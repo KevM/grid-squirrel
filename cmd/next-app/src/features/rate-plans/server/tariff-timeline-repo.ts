@@ -7,7 +7,6 @@ import { estimateFreshness } from '@/features/rate-plans/domain/urdb/match';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import type {
-  ExportRateProvenance,
   RateCountrySource,
   RatePlanEligibility,
   SiteTariffReattributionRow,
@@ -41,7 +40,6 @@ import type { UrdbRate } from '@/lib/urdb/types';
 import type {
   SiteRateCountryDTO,
   SiteTariffsTimelineResponse,
-  TariffApproximationNote,
   TariffReviewPlanSnapshot,
   TariffSeasonInput,
   TariffSelectionCommit,
@@ -57,46 +55,36 @@ import {
   UtilityChangedError,
   validateSiteRateCountryInput,
 } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
+import { siteLocalDateString } from '@/lib/calendar-day';
 import {
   compileSeasonsToParsedTariff,
   computeSpanMutations,
   decompileTariffToSeasons,
-  isProtectedSpan,
   MAX_EFFECTIVE_PERIODS_PER_SITE,
   tariffHasDaySpecificSchedules,
   TariffValidationError,
   validateEffectiveDates,
   validateTariffPlanInput,
-  type ExistingSpan,
-  type NewSpanRow,
-  type SpanMutationPlan,
   type TariffPlanWriteInput,
 } from '@/features/rate-plans/domain/tariff-timeline';
 import { actualSellRateForDate, averageSell, pickTariffIdForDate, type EffectivePeriodPick } from '../domain/effective-period';
 import {
   buildSiteTariffsTimelineResponse,
-  parseApproximationNotes,
   parseSiteBattery,
   toIsoOrNull,
   type LatestTeslaTariffSummary,
 } from './timeline-response';
 import { insertTariffGraph, hydrateTariffs } from './tariff-graph';
-import {
-  loadExistingSpans,
-  applySpanMutationPlan,
-  healVacatedIntervalWithTesla,
-  countProtectedResultingSpans,
-} from './tariff-period-store';
+import { loadExistingSpans, applySpanMutationPlan } from './tariff-period-store';
 import { clearUnprotectedUrdbSourcesOnClient, applyEstimatesOnClient } from './tariff-estimate-store';
-import { assertPlanNameAvailable, availableEstimateName } from './tariff-names';
+import { availableEstimateName } from './tariff-names';
 import {
   bumpSiteTimelineRevisionOnClient,
   stampSelectionTimelineRevisionOnClient,
   insertTariffSelectionOnClient,
 } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';
-import { maxEnd, minDate, spansOverlap } from '../domain/period-dates';
+import { maxEnd, minDate } from '../domain/period-dates';
 import { loadScopePeriodRows, loadScopeSelectionSpans } from './selection-spans';
 import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient, loadRestorationTargets } from './tariff-restoration';
 import {
@@ -114,6 +102,9 @@ import {
   writeFixedComparisonsOnClient,
   type FixedComparisonWrite,
 } from './fixed-comparisons';
+
+import { createManualPeriod, updatePeriod, deleteManualPeriod } from './actual-period-edits';
+import { createReferencePeriod, updateReferencePeriod, deleteReferencePeriod } from './reference-period-edits';
 
 export { PublicPlansIneligibleError, UtilityChangedError };
 
@@ -327,100 +318,6 @@ export async function loadSiteSellFallbackOnClient(
   return {
     fallbackSellRate: roundRate(averageSell(tariff)),
     hasTeslaSellFallback: true,
-  };
-}
-
-interface ProtectedPublicPatchMetadata {
-  urdbLabel: string | null;
-  utilityName: string | null;
-  revisionStart: string | null;
-  exportRateProvenance: ExportRateProvenance;
-  holidaysUseWeekend: boolean;
-  approximationNotes: TariffApproximationNote[];
-  contentHash: string | null;
-}
-
-function assertLegacyMutationPreservesProtectedSpans(
-  spans: ExistingSpan[],
-  effectiveFrom: string,
-  effectiveTo: string | null
-): void {
-  const overlapsProtected = spans.some(
-    span => spansOverlap(span.effectiveFrom, span.effectiveTo, effectiveFrom, effectiveTo) && isProtectedSpan(span)
-  );
-  if (overlapsProtected) {
-    throw new TariffValidationError(
-      'This date range includes a protected rate plan selection. Review the change before replacing it.'
-    );
-  }
-}
-
-async function loadProtectedTeslaSelectionMetadata(
-  client: Pick<PoolClient, 'query'>,
-  selectionId: number | null | undefined
-): Promise<{ candidateKind: 'tesla_sync' | 'restore_tesla'; restoredFromSelectionId: number | null }> {
-  if (selectionId === null || selectionId === undefined) {
-    return { candidateKind: 'tesla_sync', restoredFromSelectionId: null };
-  }
-  const selRes = await client.query<{
-    candidate_kind: string;
-    restored_from_selection_id: number | null;
-  }>(
-    `SELECT candidate_kind, restored_from_selection_id FROM "TariffSelection" WHERE id = $1`,
-    [selectionId]
-  );
-  const row = selRes.rows[0];
-  if (row?.candidate_kind === 'restore_tesla') {
-    return {
-      candidateKind: 'restore_tesla',
-      restoredFromSelectionId: row.restored_from_selection_id === null ? null : Number(row.restored_from_selection_id),
-    };
-  }
-  return { candidateKind: 'tesla_sync', restoredFromSelectionId: null };
-}
-
-async function loadProtectedPublicPatchMetadata(
-  client: Pick<PoolClient, 'query'>,
-  selectionId: number | null | undefined,
-  tariffId: number
-): Promise<ProtectedPublicPatchMetadata> {
-  const hashRes = await client.query<{ content_hash: string | null }>(
-    'SELECT content_hash FROM "Tariff" WHERE id = $1',
-    [tariffId]
-  );
-  const contentHash = hashRes.rows[0]?.content_hash ?? null;
-  if (selectionId === null || selectionId === undefined) {
-    return {
-      urdbLabel: null,
-      utilityName: null,
-      revisionStart: null,
-      exportRateProvenance: 'published',
-      holidaysUseWeekend: true,
-      approximationNotes: [],
-      contentHash,
-    };
-  }
-  const selRes = await client.query<{
-    urdb_label: string | null;
-    utility_name: string | null;
-    revision_start: string | null;
-    export_rate_provenance: ExportRateProvenance;
-    holidays_use_weekend: boolean;
-    approximation_notes: unknown;
-  }>(
-    `SELECT urdb_label, utility_name, revision_start::text, export_rate_provenance, holidays_use_weekend, approximation_notes
-     FROM "TariffSelection" WHERE id = $1`,
-    [selectionId]
-  );
-  const row = selRes.rows[0];
-  return {
-    urdbLabel: row?.urdb_label ?? null,
-    utilityName: row?.utility_name ?? null,
-    revisionStart: row?.revision_start ? row.revision_start.slice(0, 10) : null,
-    exportRateProvenance: row?.export_rate_provenance ?? 'published',
-    holidaysUseWeekend: row?.holidays_use_weekend ?? true,
-    approximationNotes: parseApproximationNotes(row?.approximation_notes),
-    contentHash,
   };
 }
 
@@ -1151,90 +1048,7 @@ export class TariffTimelineRepo {
     userId: string,
     input: TariffPlanWriteInput
   ): Promise<SiteTariffsTimelineResponse> {
-    const client = await pool.connect();
-    let createdPeriodId = 0;
-    let newTariffId = 0;
-    let validated: TariffPlanWriteInput;
-    let reattribution: EnqueueReattributionParams;
-    let queued: EnqueuedReattribution;
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{ timezone: string }>(
-        'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
-        [siteId]
-      );
-      if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
-      const today = siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC');
-      validated = validateTariffPlanInput(input, today);
-      await assertPlanNameAvailable(client, siteId, validated.name, null);
-
-      const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-      const newHash = tariffContentHash(parsed);
-      newTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-
-      const existing = await loadExistingSpans(client, siteId);
-      assertLegacyMutationPreservesProtectedSpans(existing, validated.effectiveFrom, validated.effectiveTo);
-      const replacedOriginals = await collectReplacedOriginalsOnClient(client, existing, validated.effectiveFrom, validated.effectiveTo);
-      const selectionId = await insertTariffSelectionOnClient(client, {
-        siteId,
-        scope: 'actual',
-        tariffId: newTariffId,
-        effectiveFrom: validated.effectiveFrom,
-        effectiveTo: validated.effectiveTo,
-        source: 'manual',
-        choiceKind: 'owner',
-        candidateKind: 'manual',
-        selectedByUserId: userId,
-        exportRateProvenance: 'manual',
-        selectedContentHash: newHash,
-      });
-      await storeSelectionOriginalsOnClient(client, siteId, 'actual', selectionId, replacedOriginals);
-
-      const incoming: NewSpanRow = {
-        tariffId: newTariffId,
-        source: 'manual',
-        effectiveFrom: validated.effectiveFrom,
-        effectiveTo: validated.effectiveTo,
-        updatedByUserId: userId,
-        ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-      };
-      const plan = computeSpanMutations(existing, incoming);
-      if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
-        throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
-      }
-      const inserted = await applySpanMutationPlan(client, siteId, plan);
-      createdPeriodId = inserted.at(-1)?.id ?? 0;
-      const estimateChanges = (await applyEstimatesOnClient(client, siteId, today)).changed;
-      // The site now has a rate plan: rerun the estimate job so the actual timeline is built from it.
-      await client.query(`UPDATE "SiteUtility" SET status = 'pending', next_check_at = NULL, updated_at = clock_timestamp() WHERE site_id = $1 AND status = 'needs_plan'`, [siteId]);
-      reattribution = {
-        siteId, fromDate: validated.effectiveFrom, toDate: validated.effectiveTo, requestedByUserId: userId, trigger: 'create',
-      };
-      for (const range of estimateChanges) {
-        reattribution.fromDate = minDate(reattribution.fromDate, range.from);
-        reattribution.toDate = maxEnd(reattribution.toDate, range.to);
-      }
-      queued = await enqueueReattributionOnClient(client, reattribution);
-      await bumpSiteTimelineRevisionOnClient(client, siteId);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    new SiteRepo().invalidateCache(siteId);
-    logReattributionEnqueued(reattribution, queued);
-    logEvent('info', 'tariff.period.created', {
-      periodId: createdPeriodId,
-      tariffId: newTariffId,
-      source: 'manual',
-      effectiveFrom: validated.effectiveFrom,
-      effectiveTo: validated.effectiveTo,
-      seasonCount: validated.seasons.length,
-      accountId: accountFingerprint(userId),
-    });
+    await createManualPeriod(siteId, userId, input);
     return this.getTimeline(siteId, userId);
   }
 
@@ -1247,197 +1061,8 @@ export class TariffTimelineRepo {
     timeline: SiteTariffsTimelineResponse;
     affectedRange: { fromDate: string; toDate: string | null };
   }> {
-    const client = await pool.connect();
-    let oldFrom = '';
-    let oldTo: string | null = null;
-    let nextFrom = '';
-    let nextTo: string | null = null;
-    let reattribution: EnqueueReattributionParams;
-    let queued: EnqueuedReattribution;
-    let targetTariffId = 0;
-    let source: TariffSource = 'manual';
-    let seasonCount = 0;
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{ timezone: string }>(
-        'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
-        [siteId]
-      );
-      if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
-      const today = siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC');
-
-      const existing = await loadExistingSpans(client, siteId);
-      const target = existing.find(s => s.id === periodId);
-      if (!target) throw new TariffNotFoundError('Rate plan period not found');
-
-      oldFrom = target.effectiveFrom;
-      oldTo = target.effectiveTo;
-      source = target.source;
-      nextFrom = patch.effectiveFrom ?? target.effectiveFrom;
-      nextTo = patch.effectiveTo !== undefined ? patch.effectiveTo : target.effectiveTo;
-      const remaining = existing.filter(s => s.id !== periodId);
-      assertLegacyMutationPreservesProtectedSpans(remaining, nextFrom, nextTo);
-
-      let nextContentHash: string | null = null;
-      let nextSource: TariffSource = target.source === 'estimated' ? 'manual' : target.source;
-      let protectedPublicMeta: ProtectedPublicPatchMetadata | null = null;
-      let protectedTeslaMeta: { candidateKind: 'tesla_sync' | 'restore_tesla'; restoredFromSelectionId: number | null } | null = null;
-      if (target.source === 'tesla') {
-        if (patch.name !== undefined || patch.seasons !== undefined) {
-          throw new TariffValidationError('Tesla-synced rate plans only allow adjusting effective dates');
-        }
-        validateEffectiveDates(nextFrom, nextTo, today);
-        targetTariffId = target.tariffId;
-        const hashRes = await client.query<{ content_hash: string | null }>(
-          'SELECT content_hash FROM "Tariff" WHERE id = $1',
-          [target.tariffId]
-        );
-        nextContentHash = hashRes.rows[0]?.content_hash ?? null;
-        if (isProtectedSpan(target)) {
-          protectedTeslaMeta = await loadProtectedTeslaSelectionMetadata(client, target.selectionId);
-        }
-      } else if (target.source === 'estimated' && isProtectedSpan(target)) {
-        if (patch.name !== undefined || patch.seasons !== undefined) {
-          throw new TariffValidationError('Public rate plan selections must be reviewed before changing rates or name.');
-        }
-        validateEffectiveDates(nextFrom, nextTo, today);
-        targetTariffId = target.tariffId;
-        nextSource = 'estimated';
-        protectedPublicMeta = await loadProtectedPublicPatchMetadata(client, target.selectionId, target.tariffId);
-        nextContentHash = protectedPublicMeta.contentHash;
-      } else {
-        const tariffMap = await hydrateTariffs(client, [target.tariffId]);
-        const currentTariff = tariffMap.get(target.tariffId);
-        if (!currentTariff) throw new TariffNotFoundError('Tariff not found');
-        const currentSeasons: TariffSeasonInput[] = decompileTariffToSeasons(currentTariff);
-        const keepsEstimateName = target.source === 'estimated' &&
-          (patch.name ?? currentTariff.name ?? '').trim().toLowerCase() === (currentTariff.name ?? '').trim().toLowerCase();
-        const validated = validateTariffPlanInput({
-          name: keepsEstimateName ? await availableEstimateName(client, siteId, currentTariff.name ?? '', nextFrom) : patch.name ?? currentTariff.name ?? '',
-          effectiveFrom: nextFrom,
-          effectiveTo: nextTo,
-          seasons: patch.seasons ?? currentSeasons,
-        }, today);
-        seasonCount = validated.seasons.length;
-        if (target.source === 'estimated' || validated.name.trim().toLowerCase() !== (currentTariff.name ?? '').trim().toLowerCase()) {
-          await assertPlanNameAvailable(client, siteId, validated.name, target.tariffId);
-        }
-        const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-        const newHash = tariffContentHash(parsed);
-        nextContentHash = newHash;
-        if (target.source === 'estimated' || newHash !== currentTariff.content_hash || validated.name !== currentTariff.name) {
-          targetTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-        } else {
-          targetTariffId = target.tariffId;
-        }
-      }
-
-      const replacedOriginals = await collectReplacedOriginalsOnClient(client, existing, nextFrom, nextTo);
-      const selectionId = await insertTariffSelectionOnClient(client, {
-        siteId,
-        scope: 'actual',
-        tariffId: targetTariffId,
-        effectiveFrom: nextFrom,
-        effectiveTo: nextTo,
-        source: nextSource,
-        choiceKind: 'owner',
-        candidateKind: nextSource === 'tesla'
-          ? (protectedTeslaMeta?.candidateKind ?? 'tesla_sync')
-          : nextSource === 'estimated'
-            ? 'public'
-            : 'manual',
-        selectedByUserId: userId,
-        restoredFromSelectionId: protectedTeslaMeta?.restoredFromSelectionId ?? null,
-        ...(protectedPublicMeta
-          ? {
-              urdbLabel: protectedPublicMeta.urdbLabel,
-              utilityName: protectedPublicMeta.utilityName,
-              revisionStart: protectedPublicMeta.revisionStart,
-              exportRateProvenance: protectedPublicMeta.exportRateProvenance,
-              holidaysUseWeekend: protectedPublicMeta.holidaysUseWeekend,
-              approximationNotes: protectedPublicMeta.approximationNotes,
-            }
-          : {
-              exportRateProvenance: nextSource === 'tesla' ? 'tesla' : 'manual',
-            }),
-        selectedContentHash: nextContentHash,
-      });
-      await storeSelectionOriginalsOnClient(client, siteId, 'actual', selectionId, replacedOriginals);
-
-      const mutationPlan = computeSpanMutations(remaining, {
-        tariffId: targetTariffId,
-        source: nextSource,
-        effectiveFrom: nextFrom,
-        effectiveTo: nextTo,
-        updatedByUserId: userId,
-        ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-      });
-      const plan: SpanMutationPlan = {
-        deleteIds: [periodId, ...mutationPlan.deleteIds],
-        inserts: mutationPlan.inserts,
-      };
-      if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
-        throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
-      }
-      await applySpanMutationPlan(client, siteId, plan);
-
-      // If shrinking vacated dates adjacent to a 'tesla' span, heal/extend that tesla span cleanly.
-      // Bound each vacated interval to the original period so dates it never covered
-      // (already preserved as Tesla fragments) are not re-extended into an overlap.
-      // Only manual edits heal: for a Tesla edit the replacement span would be found as its own
-      // Tesla neighbour and restore the dates the user just changed.
-      if (source === 'manual' && oldFrom < nextFrom) {
-        const dayBeforeNext = addCalendarDays(nextFrom, -1);
-        const vacatedTo = oldTo !== null ? minDate(oldTo, dayBeforeNext) : dayBeforeNext;
-        await healVacatedIntervalWithTesla(client, siteId, oldFrom, vacatedTo);
-      }
-      if (source === 'manual' && nextTo !== null && (oldTo === null || oldTo > nextTo)) {
-        const dayAfterNext = addCalendarDays(nextTo, 1);
-        const vacatedFrom = dayAfterNext > oldFrom ? dayAfterNext : oldFrom;
-        await healVacatedIntervalWithTesla(client, siteId, vacatedFrom, oldTo);
-      }
-
-      const estimateChanges = (await applyEstimatesOnClient(client, siteId, today)).changed;
-      reattribution = {
-        siteId,
-        fromDate: minDate(oldFrom, nextFrom),
-        toDate: maxEnd(oldTo, nextTo),
-        requestedByUserId: userId,
-        trigger: 'update',
-      };
-      for (const range of estimateChanges) {
-        reattribution.fromDate = minDate(reattribution.fromDate, range.from);
-        reattribution.toDate = maxEnd(reattribution.toDate, range.to);
-      }
-      queued = await enqueueReattributionOnClient(client, reattribution);
-      await bumpSiteTimelineRevisionOnClient(client, siteId);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    new SiteRepo().invalidateCache(siteId);
-    logReattributionEnqueued(reattribution, queued);
-    logEvent('info', 'tariff.period.updated', {
-      periodId,
-      tariffId: targetTariffId,
-      source,
-      effectiveFrom: nextFrom,
-      effectiveTo: nextTo,
-      seasonCount,
-      accountId: accountFingerprint(userId),
-    });
-    const timeline = await this.getTimeline(siteId, userId);
-    return {
-      timeline,
-      affectedRange: {
-        fromDate: minDate(oldFrom, nextFrom),
-        toDate: maxEnd(oldTo, nextTo),
-      },
-    };
+    const affectedRange = await updatePeriod(siteId, periodId, userId, patch);
+    return { timeline: await this.getTimeline(siteId, userId), affectedRange };
   }
 
   async deleteManualPeriod(
@@ -1448,97 +1073,8 @@ export class TariffTimelineRepo {
     timeline: SiteTariffsTimelineResponse;
     removedRange: { fromDate: string; toDate: string | null };
   }> {
-    const client = await pool.connect();
-    let removedFrom = '';
-    let removedTo: string | null = null;
-    let tariffId = 0;
-    let reattribution: EnqueueReattributionParams;
-    let queued: EnqueuedReattribution;
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{ timezone: string }>(
-        'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
-        [siteId]
-      );
-      if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
-      const today = siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC');
-
-      const existing = await loadExistingSpans(client, siteId);
-      const target = existing.find(s => s.id === periodId);
-      if (!target) throw new TariffNotFoundError('Rate plan period not found');
-      if (target.source === 'estimated' && !isProtectedSpan(target)) {
-        throw new TariffValidationError('Estimated rate plans fill days without a plan. Add your rate plan to replace one.');
-      }
-      if (target.source === 'estimated' && isProtectedSpan(target)) {
-        throw new TariffValidationError('Public rate plan selections cannot be deleted directly. Restore or replace the plan in review.');
-      }
-      if (target.source === 'tesla') {
-        throw new TariffValidationError('Only custom rate plan periods can be deleted');
-      }
-
-      removedFrom = target.effectiveFrom;
-      removedTo = target.effectiveTo;
-      tariffId = target.tariffId;
-
-      await client.query('DELETE FROM "TariffEffectivePeriod" WHERE site_id = $1 AND id = $2', [siteId, periodId]);
-      await healVacatedIntervalWithTesla(client, siteId, removedFrom, removedTo);
-
-      // Ensure today stays covered if a Tesla fallback tariff exists and today became uncovered.
-      const afterHeal = await loadExistingSpans(client, siteId);
-      const coversToday = afterHeal.some(s => s.effectiveFrom <= today && (s.effectiveTo === null || s.effectiveTo >= today));
-      if (!coversToday) {
-        const latestTesla = await client.query<{ id: number }>(
-          `SELECT id FROM "Tariff" WHERE site_id = $1 AND source = 'tesla' ORDER BY id DESC LIMIT 1`,
-          [siteId]
-        );
-        if (latestTesla.rows[0]) {
-          const nextSpan = afterHeal.find(s => s.effectiveFrom > today);
-          await applySpanMutationPlan(client, siteId, {
-            deleteIds: [],
-            inserts: [{
-              tariffId: Number(latestTesla.rows[0].id),
-              source: 'tesla',
-              effectiveFrom: today,
-              effectiveTo: nextSpan ? addCalendarDays(nextSpan.effectiveFrom, -1) : null,
-              updatedByUserId: null,
-            }],
-          });
-        }
-      }
-
-      const estimateChanges = (await applyEstimatesOnClient(client, siteId, today)).changed;
-      reattribution = {
-        siteId, fromDate: removedFrom, toDate: removedTo, requestedByUserId: userId, trigger: 'delete',
-      };
-      for (const range of estimateChanges) {
-        reattribution.fromDate = minDate(reattribution.fromDate, range.from);
-        reattribution.toDate = maxEnd(reattribution.toDate, range.to);
-      }
-      queued = await enqueueReattributionOnClient(client, reattribution);
-      await bumpSiteTimelineRevisionOnClient(client, siteId);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    new SiteRepo().invalidateCache(siteId);
-    logReattributionEnqueued(reattribution, queued);
-    logEvent('info', 'tariff.period.deleted', {
-      periodId,
-      tariffId,
-      source: 'manual',
-      effectiveFrom: removedFrom,
-      effectiveTo: removedTo,
-      accountId: accountFingerprint(userId),
-    });
-    const timeline = await this.getTimeline(siteId, userId);
-    return {
-      timeline,
-      removedRange: { fromDate: removedFrom, toDate: removedTo },
-    };
+    const removedRange = await deleteManualPeriod(siteId, periodId, userId);
+    return { timeline: await this.getTimeline(siteId, userId), removedRange };
   }
 
   async resolveTariffForDate(
@@ -1615,71 +1151,7 @@ export class TariffTimelineRepo {
     userId: string,
     input: TariffPlanWriteInput
   ): Promise<SiteTariffsTimelineResponse> {
-    const client = await pool.connect();
-    let createdPeriodId = 0;
-    let newTariffId = 0;
-    let validated: TariffPlanWriteInput;
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{ timezone: string }>(
-        'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
-        [siteId]
-      );
-      if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
-      const today = siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC');
-      validated = validateTariffPlanInput(input, today);
-
-      const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-      const newHash = tariffContentHash(parsed);
-      newTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-
-      const existing = await loadExistingSpans(client, siteId, 'reference');
-      assertLegacyMutationPreservesProtectedSpans(existing, validated.effectiveFrom, validated.effectiveTo);
-      const selectionId = await insertTariffSelectionOnClient(client, {
-        siteId,
-        scope: 'reference',
-        tariffId: newTariffId,
-        effectiveFrom: validated.effectiveFrom,
-        effectiveTo: validated.effectiveTo,
-        source: 'manual',
-        choiceKind: 'owner',
-        candidateKind: 'manual',
-        selectedByUserId: userId,
-        exportRateProvenance: 'manual',
-        selectedContentHash: newHash,
-      });
-      const plan = computeSpanMutations(existing, {
-        tariffId: newTariffId,
-        source: 'manual',
-        effectiveFrom: validated.effectiveFrom,
-        effectiveTo: validated.effectiveTo,
-        updatedByUserId: userId,
-        ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-      });
-      if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
-        throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
-      }
-      const inserted = await applySpanMutationPlan(client, siteId, plan, 'reference');
-      createdPeriodId = inserted.find(row => row.tariffId === newTariffId)?.id ?? inserted.at(-1)?.id ?? 0;
-      await applyEstimatesOnClient(client, siteId, today, 'reference');
-      await bumpSiteTimelineRevisionOnClient(client, siteId);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    new SiteRepo().invalidateCache(siteId);
-    logEvent('info', 'tariff.reference_period.created', {
-      periodId: createdPeriodId,
-      tariffId: newTariffId,
-      effectiveFrom: validated.effectiveFrom,
-      effectiveTo: validated.effectiveTo,
-      seasonCount: validated.seasons.length,
-      accountId: accountFingerprint(userId),
-    });
+    await createReferencePeriod(siteId, userId, input);
     return this.getTimeline(siteId, userId);
   }
 
@@ -1689,125 +1161,7 @@ export class TariffTimelineRepo {
     periodId: number,
     patch: Partial<TariffPlanWriteInput>
   ): Promise<SiteTariffsTimelineResponse> {
-    const client = await pool.connect();
-    let targetTariffId = 0;
-    let nextFrom = '';
-    let nextTo: string | null = null;
-    let seasonCount = 0;
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{ timezone: string }>(
-        'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
-        [siteId]
-      );
-      if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
-      const today = siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC');
-
-      const existing = await loadExistingSpans(client, siteId, 'reference');
-      const target = existing.find(s => s.id === periodId);
-      if (!target) throw new TariffNotFoundError('Reference rate plan period not found');
-
-      nextFrom = patch.effectiveFrom ?? target.effectiveFrom;
-      nextTo = patch.effectiveTo !== undefined ? patch.effectiveTo : target.effectiveTo;
-      const remaining = existing.filter(s => s.id !== periodId);
-      assertLegacyMutationPreservesProtectedSpans(remaining, nextFrom, nextTo);
-
-      let nextSource: Exclude<TariffSource, 'tesla'> = 'manual';
-      let nextContentHash: string | null = null;
-      let protectedPublicMeta: ProtectedPublicPatchMetadata | null = null;
-
-      if (target.source === 'estimated' && isProtectedSpan(target)) {
-        if (patch.name !== undefined || patch.seasons !== undefined) {
-          throw new TariffValidationError('Public rate plan selections must be reviewed before changing rates or name.');
-        }
-        validateEffectiveDates(nextFrom, nextTo, today);
-        targetTariffId = target.tariffId;
-        nextSource = 'estimated';
-        protectedPublicMeta = await loadProtectedPublicPatchMetadata(client, target.selectionId, target.tariffId);
-        nextContentHash = protectedPublicMeta.contentHash;
-      } else {
-        const tariffMap = await hydrateTariffs(client, [target.tariffId]);
-        const currentTariff = tariffMap.get(target.tariffId);
-        if (!currentTariff) throw new TariffNotFoundError('Tariff not found');
-        const currentSeasons: TariffSeasonInput[] = decompileTariffToSeasons(currentTariff);
-        const validated = validateTariffPlanInput({
-          name: patch.name ?? currentTariff.name ?? '',
-          effectiveFrom: nextFrom,
-          effectiveTo: nextTo,
-          seasons: patch.seasons ?? currentSeasons,
-        }, today);
-        seasonCount = validated.seasons.length;
-
-        const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-        const newHash = tariffContentHash(parsed);
-        nextContentHash = newHash;
-        if (target.source === 'estimated' || newHash !== currentTariff.content_hash || validated.name !== currentTariff.name) {
-          targetTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-        } else {
-          targetTariffId = target.tariffId;
-        }
-      }
-
-      const selectionId = await insertTariffSelectionOnClient(client, {
-        siteId,
-        scope: 'reference',
-        tariffId: targetTariffId,
-        effectiveFrom: nextFrom,
-        effectiveTo: nextTo,
-        source: nextSource,
-        choiceKind: 'owner',
-        candidateKind: nextSource === 'estimated' ? 'public' : 'manual',
-        selectedByUserId: userId,
-        ...(protectedPublicMeta
-          ? {
-              urdbLabel: protectedPublicMeta.urdbLabel,
-              utilityName: protectedPublicMeta.utilityName,
-              revisionStart: protectedPublicMeta.revisionStart,
-              exportRateProvenance: protectedPublicMeta.exportRateProvenance,
-              holidaysUseWeekend: protectedPublicMeta.holidaysUseWeekend,
-              approximationNotes: protectedPublicMeta.approximationNotes,
-            }
-          : {
-              exportRateProvenance: 'manual',
-            }),
-        selectedContentHash: nextContentHash,
-      });
-
-      const mutationPlan = computeSpanMutations(remaining, {
-        tariffId: targetTariffId,
-        source: nextSource,
-        effectiveFrom: nextFrom,
-        effectiveTo: nextTo,
-        updatedByUserId: userId,
-        ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-      });
-      const plan: SpanMutationPlan = {
-        deleteIds: [periodId, ...mutationPlan.deleteIds],
-        inserts: mutationPlan.inserts,
-      };
-      if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
-        throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
-      }
-      await applySpanMutationPlan(client, siteId, plan, 'reference');
-      await applyEstimatesOnClient(client, siteId, today, 'reference');
-      await bumpSiteTimelineRevisionOnClient(client, siteId);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    new SiteRepo().invalidateCache(siteId);
-    logEvent('info', 'tariff.reference_period.updated', {
-      periodId,
-      tariffId: targetTariffId,
-      effectiveFrom: nextFrom,
-      effectiveTo: nextTo,
-      seasonCount,
-      accountId: accountFingerprint(userId),
-    });
+    await updateReferencePeriod(siteId, userId, periodId, patch);
     return this.getTimeline(siteId, userId);
   }
 
@@ -1816,42 +1170,7 @@ export class TariffTimelineRepo {
     periodId: number,
     viewerUserId: string | null = null
   ): Promise<SiteTariffsTimelineResponse> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{ timezone: string }>(
-        'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
-        [siteId]
-      );
-      if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
-
-      const target = (await loadExistingSpans(client, siteId, 'reference')).find(row => row.id === periodId);
-      if (target?.source === 'estimated' && !isProtectedSpan(target)) {
-        throw new TariffValidationError('Estimated rate plans fill days without a plan. Add your rate plan to replace one.');
-      }
-      if (target?.source === 'estimated' && isProtectedSpan(target)) {
-        throw new TariffValidationError('Public rate plan selections cannot be deleted directly. Restore or replace the plan in review.');
-      }
-      const delRes = await client.query<{ id: number }>(
-        'DELETE FROM "TariffReferencePeriod" WHERE site_id = $1 AND id = $2 RETURNING id',
-        [siteId, periodId]
-      );
-      if (delRes.rowCount === 0) throw new TariffNotFoundError('Reference rate plan period not found');
-      await applyEstimatesOnClient(client, siteId, siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC'), 'reference');
-      await bumpSiteTimelineRevisionOnClient(client, siteId);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    new SiteRepo().invalidateCache(siteId);
-    logEvent('info', 'tariff.reference_period.deleted', {
-      periodId,
-      accountId: viewerUserId ? accountFingerprint(viewerUserId) : null,
-    });
+    await deleteReferencePeriod(siteId, periodId, viewerUserId);
     return this.getTimeline(siteId, viewerUserId);
   }
 

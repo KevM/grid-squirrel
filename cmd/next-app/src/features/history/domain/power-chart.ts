@@ -1,3 +1,4 @@
+import { smoothSoc } from '@/lib/soc-chart';
 import { buildSocCheckpoints } from '@/lib/soc-checkpoints';
 import type { HistoryPowerPoint } from './history-chart';
 
@@ -16,64 +17,12 @@ const parseDate = (val: string | Date | number) => {
 };
 
 export function chartRows(data: HistoryPowerPoint[]) {
-    const baseRows = data.map(d => {
-        const dt = parseDate(d.timestamp);
-        return {
-            ...d,
-            time: dt.getTime(),
-            batterySocInterpolated: typeof d.batterySoc === 'number' ? d.batterySoc : null as number | null,
-        };
-    });
-
-    const knownIndexes: number[] = [];
-    for (let i = 0; i < baseRows.length; i++) {
-        if (typeof baseRows[i].batterySocInterpolated === 'number') knownIndexes.push(i);
-    }
-    if (knownIndexes.length === 0) return baseRows;
-
-    const firstKnown = knownIndexes[0];
-    const lastKnown = knownIndexes[knownIndexes.length - 1];
-
-    for (let i = 0; i < firstKnown; i++) {
-        baseRows[i].batterySocInterpolated = baseRows[firstKnown].batterySocInterpolated;
-    }
-    for (let i = lastKnown + 1; i < baseRows.length; i++) {
-        baseRows[i].batterySocInterpolated = baseRows[lastKnown].batterySocInterpolated;
-    }
-
-    for (let k = 0; k < knownIndexes.length - 1; k++) {
-        const leftIdx = knownIndexes[k];
-        const rightIdx = knownIndexes[k + 1];
-        const left = baseRows[leftIdx].batterySocInterpolated;
-        const right = baseRows[rightIdx].batterySocInterpolated;
-        if (left === null || right === null) continue;
-
-        const span = rightIdx - leftIdx;
-        if (span <= 1) continue;
-
-        for (let i = leftIdx + 1; i < rightIdx; i++) {
-            const t = (i - leftIdx) / span;
-            baseRows[i].batterySocInterpolated = left + (right - left) * t;
-        }
-    }
-
-    // Preserve the existing left-to-right smoothing, including previously smoothed values.
-    const windowRadius = 2;
-    for (let i = 0; i < baseRows.length; i++) {
-        let sum = 0;
-        let count = 0;
-        for (let j = i - windowRadius; j <= i + windowRadius; j++) {
-            if (j < 0 || j >= baseRows.length) continue;
-            const v = baseRows[j].batterySocInterpolated;
-            if (typeof v === 'number') {
-                sum += v;
-                count++;
-            }
-        }
-        baseRows[i].batterySocInterpolated = count > 0 ? sum / count : null;
-    }
-
-    return baseRows;
+    const values = smoothSoc(data.map(row => row.batterySoc), 'left-to-right');
+    return data.map((row, i) => ({
+        ...row,
+        time: parseDate(row.timestamp).getTime(),
+        batterySocInterpolated: values[i] ?? null,
+    }));
 }
 
 export function chartClock(timeZone?: string) {

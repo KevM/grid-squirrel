@@ -43,7 +43,8 @@ async function main(): Promise<void> {
     const { attributeTrips } = await import('../src/features/ev-calendar/server/calendar-trips');
     const { fetchIcs } = await import('../src/features/ev-calendar/server/ics-fetch');
     const { parseIcs } = await import('../src/features/ev-calendar/server/ics-parse');
-    const { expandEvents, forecastWindow } = await import('../src/features/ev-calendar/server/ics-recurrence');
+    const { forecastWindow } = await import('../src/features/ev-calendar/server/calendar-window');
+    const { expandEvents } = await import('../src/features/ev-calendar/server/ics-recurrence');
     const { chainDailyTrips } = await import('../src/features/ev-calendar/server/trip-chainer');
 
     const icsUrl = values.ics ?? process.env.EV_CALENDAR_ICS_URL;

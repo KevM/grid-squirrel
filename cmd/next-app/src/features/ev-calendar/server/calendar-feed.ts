@@ -2,7 +2,8 @@ import { attributeTrips, type CalendarCar } from './calendar-trips';
 import type { CalendarSubscriptionForSync, SiteForecastBasis } from './ev-calendar-repo';
 import { IcsFetchError, type fetchIcs, type IcsFetchErrorCode } from './ics-fetch';
 import { parseIcs } from './ics-parse';
-import { expandEvents, type forecastWindow } from './ics-recurrence';
+import type { CalendarWindow } from './calendar-window';
+import { expandEvents } from './ics-recurrence';
 
 type Fetched =
     | { kind: 'body'; body: string; etag: string | null; lastModified: string | null }
@@ -29,7 +30,7 @@ export async function fetchCalendar(
 
 // Parsing depends on the feed and time window. Attribution also depends on
 // editable ignored locations, so repeat only that part after a conflicting edit.
-export function expandFeed(body: string, window: ReturnType<typeof forecastWindow>) {
+export function expandFeed(body: string, window: CalendarWindow) {
     const parsed = parseIcs(body, { windowStart: window.start });
     return { eventCount: parsed.events.length, ...expandEvents(parsed.events, window) };
 }
