@@ -16,8 +16,8 @@ import { objectStoreFromEnv } from './history-archive/config';
 import { LOCAL_BUCKET, LOCAL_PREFIX } from './history-archive/local-archive';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
-import { BatteryHoldRepo } from './battery-hold-repo';
-import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 
 // Mirrors the production foreign keys for the tables this test creates by hand.
 const TARIFF_TABLES = `

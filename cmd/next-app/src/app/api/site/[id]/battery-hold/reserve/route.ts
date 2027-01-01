@@ -1,5 +1,5 @@
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 

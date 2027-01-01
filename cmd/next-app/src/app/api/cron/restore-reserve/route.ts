@@ -6,10 +6,10 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyBatteryReserves } from '@/lib/battery-reserve-verification';
+import { verifyBatteryReserves } from '@/features/battery-saver/server/battery-reserve-verification';
 import { withIoDeadline } from '@/lib/io-deadline';
-import { BATTERY_HOLD_CRON_BUDGET_MS, runBatteryHoldCron } from '@/lib/battery-hold-cron-service';
-import { activityErrorTag } from '@/lib/battery-hold-activity-repo';
+import { BATTERY_HOLD_CRON_BUDGET_MS, runBatteryHoldCron } from '@/features/battery-saver/server/battery-hold-cron-service';
+import { activityErrorTag } from '@/features/battery-saver/server/battery-hold-activity-repo';
 
 // Battery Saver's one cron: checks every active hold, then sends the Live
 // Activity updates that check (or a manual stop) produced.

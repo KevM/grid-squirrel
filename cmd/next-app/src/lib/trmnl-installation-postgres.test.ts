@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { backfillTrmnlTokens } from './trmnl-token-backfill';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
-import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { createActivityTestDatabase, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { TrmnlInstallationRepo, TrmnlPluginConflictError } from './trmnl-installation-repo';
 import { GET as manage, POST as saveSettings } from '@/app/api/trmnl/manage/route';
 import { POST as uninstall } from '@/app/api/trmnl/uninstall/route';

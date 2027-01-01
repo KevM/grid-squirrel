@@ -17,8 +17,8 @@ vi.mock('@/lib/auth-checks', () => ({
   verifySiteAccess: mocks.verifySiteAccess,
 }));
 
-vi.mock('@/lib/battery-hold-activity-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/battery-hold-activity-repo')>();
+vi.mock('@/features/battery-saver/server/battery-hold-activity-repo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/battery-saver/server/battery-hold-activity-repo')>();
   return {
     ...actual,
     BatteryHoldActivityRepo: class {

@@ -35,8 +35,8 @@ vi.mock('./tesla-client-factory', () => ({
     createTeslaClientForSiteMember: mocks.memberClient, createTeslaClientForSite: mocks.connectionClient,
 }));
 vi.mock('./tesla-client', () => ({ TeslaAuthError: class extends Error {}, isTeslaAuthError: () => false }));
-vi.mock('./battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
-vi.mock('./battery-hold-repo', () => ({
+vi.mock('@/features/battery-saver/server/battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
+vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
     START_LEASE_MS: 60000,
     BatteryHoldRepo: class {
         getActiveHold = mocks.active;

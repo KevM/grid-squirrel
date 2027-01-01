@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
-import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/lib/battery-hold-activity-test-db';
+import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { SmartShiftJobsRepo } from './jobs-repo';
 
 describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {

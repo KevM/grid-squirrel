@@ -5,7 +5,7 @@ import {
   activityTestSocket,
   ensureRoles,
   safeActivityTestSocket,
-} from './battery-hold-activity-test-db';
+} from '@/features/battery-saver/server/battery-hold-activity-test-db';
 
 describe.skipIf(!safeActivityTestSocket)('historic_effective_tariffs migration (postgres)', () => {
   let pool: Pool | null = null;

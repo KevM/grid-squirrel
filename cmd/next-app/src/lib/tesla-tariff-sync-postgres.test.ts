@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
-import { safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { createTariffTestDatabase } from './tariff-test-db';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as Pool }));

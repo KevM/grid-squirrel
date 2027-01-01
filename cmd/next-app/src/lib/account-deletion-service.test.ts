@@ -20,10 +20,10 @@ vi.mock('./site-repo', () => ({
         repairConnection = mocks.repairConnection;
     },
 }));
-vi.mock('./battery-hold-repo', () => ({
+vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
     BatteryHoldRepo: class {},
 }));
-vi.mock('./battery-hold-service', () => ({
+vi.mock('@/features/battery-saver/server/battery-hold-service', () => ({
     createSiteTeslaClient: mocks.createClient,
     restoreBattery: mocks.restoreBattery,
 }));

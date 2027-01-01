@@ -25,7 +25,7 @@ import {
     normalizeTrmnlComponentConfig
 } from '@/lib/trmnl-component-config';
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
-import { continueUrl } from '@/app/continue/continue-logic';
+import { continueUrl } from '@/lib/continue-logic';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
 import { aggregateUsage } from '@/lib/tou-aggregation';
 import { TariffRepo } from '@/lib/tariff-repo';

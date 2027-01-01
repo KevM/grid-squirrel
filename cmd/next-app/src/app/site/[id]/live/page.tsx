@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { after } from 'next/server';
-import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
 import { SiteRepo } from '@/lib/site-repo';
 import type { SiteWithTariffs } from '@/lib/db-types';
 import { verifySiteAccess } from '@/lib/auth-checks';
