@@ -1,21 +1,13 @@
+import { credentialId, decryptUserTokens, encodeCredentials } from './tesla-credential-storage';
 import { logEvent, flushLogEvents } from './observability';
 import { ioDelay, checkIoDeadline, withIoDeadline, ioFailureDetails } from './io-deadline';
 import { pool } from './db';
 import { TeslaConnectionRequiredError, TeslaRefreshBackoffError, TeslaRefreshError, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { parseRefreshedTokens, type RefreshedTokens } from './tesla-auth';
 import { parseTeslaAppId } from './tesla-apps';
 import { after } from 'next/server';
-import { decryptToken, encryptToken, tokenFingerprint } from './token-crypto';
-
-/** The stored pair, decrypted. Legacy plaintext rows pass through. */
-function decryptCredentials<T extends { access_token: string | null; refresh_token: string | null }>(row: T, userId: string): T {
-    return {
-        ...row,
-        access_token: decryptToken(row.access_token, 'access_token', userId),
-        refresh_token: decryptToken(row.refresh_token, 'refresh_token', userId),
-    };
-}
+import { tokenFingerprint } from './token-crypto';
 
 /**
  * Compare-and-swap predicate for the single-use refresh grant. Ciphertext is
@@ -53,10 +45,6 @@ function settled(result: RefreshedTokens | typeof RETRY_CLAIM): RefreshedTokens 
     return result;
 }
 
-function credentialId(value: string): string {
-    return createHash('sha256').update(value).digest('hex').slice(0, 16);
-}
-
 export class TeslaTokenRepo {
     // === Queries ===
     private async waitForUserRefresh(userId: string, suppliedRefresh: string, timeoutMs = 20000, start = Date.now()): Promise<RefreshedTokens | typeof RETRY_CLAIM> {
@@ -66,7 +54,7 @@ export class TeslaTokenRepo {
             if (!res.rows[0]) {
                 throw new Error('Token refresh wait failed: user not found');
             }
-            const row = decryptCredentials(res.rows[0], userId);
+            const row = decryptUserTokens(res.rows[0], userId);
             if (row.tesla_refresh_state === 'in_flight' && Number(row.refresh_lock_expires) <= Date.now()) {
                 // The worker died mid-exchange. Its grant is retried after a
                 // backoff: if Tesla consumed it, the replacement was never
@@ -159,7 +147,7 @@ export class TeslaTokenRepo {
 
         // The caller may stop waiting, but a dispatched rotation must run through
         // persistence under its own deadline and the serverless request lifecycle.
-        const operation = this.refreshClaimedUser(userId, suppliedRefresh, lease, decryptCredentials(claim.rows[0], userId), fields, exchangeId);
+        const operation = this.refreshClaimedUser(userId, suppliedRefresh, lease, decryptUserTokens(claim.rows[0], userId), fields, exchangeId);
         try {
             after(async () => { await operation.catch(() => undefined); });
         } catch {
@@ -175,8 +163,7 @@ export class TeslaTokenRepo {
      */
     private async saveRotation(userId: string, next: RefreshedTokens, previousRefresh: string, generation: number, exchangeId: string): Promise<boolean> {
         // Encrypt once so a retried save writes the same envelope.
-        const encryptedAccess = encryptToken(next.access_token, 'access_token', userId);
-        const encryptedRefresh = encryptToken(next.refresh_token, 'refresh_token', userId);
+        const { encryptedAccess, encryptedRefresh, fingerprint } = encodeCredentials(userId, next.access_token, next.refresh_token);
         const save = () => pool.query(`
             UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $7, token_expires_at = $9,
                 tesla_credential_generation = tesla_credential_generation + 1,
@@ -186,7 +173,7 @@ export class TeslaTokenRepo {
             WHERE id = $3 AND ${grantMatches('$4', '$8')}
               AND tesla_credential_generation = $5 AND tesla_refresh_attempt_id = $6
         `, [encryptedAccess, encryptedRefresh, userId, tokenFingerprint(previousRefresh), generation, exchangeId,
-            tokenFingerprint(next.refresh_token), previousRefresh, next.tokenExpiresAt ?? null]);
+            fingerprint, previousRefresh, next.tokenExpiresAt ?? null]);
         let lastError: unknown;
         for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
             try {
