@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CURRENT_SOLAR_DETECTOR_VERSION } from './layout-validation';
+import { CURRENT_SOLAR_DETECTOR_VERSION } from './detected-layout';
 
 const DETECTOR_SWIFT = path.resolve(
   process.cwd(),

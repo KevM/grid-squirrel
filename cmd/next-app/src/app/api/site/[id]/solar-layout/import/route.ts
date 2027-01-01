@@ -6,7 +6,8 @@ import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
-import { SolarLayoutValidationError, validateSolarSetupUpload } from '@/features/solar/domain/layout-validation';
+import { SolarLayoutValidationError } from '@/features/solar/domain/layout-validation';
+import { validateSolarSetupUpload } from '@/features/solar/domain/setup-upload';
 import { loadSolarSystemBody, solarSystemEtag } from '@/features/solar/server/solar-system-body';
 
 export const dynamic = 'force-dynamic';

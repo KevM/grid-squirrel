@@ -2,12 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import artifact from '@/lib/solar-limits.generated.json';
 import { describe, expect, it } from 'vitest';
-import {
-    SolarLayoutValidationError,
-    validateDetectedResult,
-    validateManualSolarLayout,
-    validateSolarSetupUpload,
-} from './layout-validation';
+import { SolarLayoutValidationError } from './layout-validation';
+import { validateDetectedResult } from './detected-layout';
+import { validateManualSolarLayout } from './manual-layout';
+import { validateSolarSetupUpload } from './setup-upload';
 import type { DetectedSolarLayoutDTO } from '../contracts/layout';
 
 const UUID_A = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
@@ -289,4 +287,21 @@ it('checks manual layout bounds before any Wasm integer coercion', () => {
   for (const invalid of [{ label: system.label + 'a' }, { installMonth: 1.5 }, { installYear: 1989 }, { inverterAcKw: 0 }]) {
     expect(() => validateManualSolarLayout({ systems: [{ ...system, ...invalid }] })).toThrow(SolarLayoutValidationError);
   }
+});
+
+it('omits null manual fields but preserves zero angles and trimmed labels', () => {
+  const face = { panelCount: 2, panelWatts: 350, azimuthDegrees: 0, tiltDegrees: 0 };
+  const systems = [{ label: '  East ', installMonth: null, inverterAcKw: null, faces: [{ ...face, label: null }] }];
+  expect(validateManualSolarLayout({ systems })).toStrictEqual({ systems: [{ label: 'East', faces: [face] }] });
+});
+
+it.each([
+  [null, 'Each solar system must be an object.'],
+  [{ faces: [[]] }, 'Each roof face must be an object.'],
+  [{ faces: [{ panelCount: '2', panelWatts: 350 }] }, 'Panel count must be a positive whole number.'],
+] as const)('rejects malformed manual data independently of a valid location (%j)', (system, message) => {
+  const location = { latitude: 42, longitude: -87, source: 'map' };
+  expect(validateSolarSetupUpload({ location, manualLayout: { systems: [system] } })).toEqual({
+    upload: { location }, rejected: { manualLayout: message },
+  });
 });
