@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Conflict, gaps, optionsFor, type Scenario } from './timeline-alternatives';
+import { jobRules } from '../job-rules';
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatTouName } from '../format-utils';
@@ -23,8 +24,8 @@ import type { VehicleCurrentSoc } from './vehicle-soc-repo';
 export const FORECAST_HORIZON_DAYS = 10;
 const HALF_HOUR_SECONDS = 30 * 60;
 const DAY_MS = 86_400_000;
-const LEVEL1_POWER_KW = 1.5;
-const LEVEL2_POWER_KW = 9.0;
+const LEVEL1_POWER_KW = jobRules.power(1);
+const LEVEL2_POWER_KW = jobRules.power(2);
 /** Extra battery buffer added above the strict D1 reserve requirement when splitting an urgent charge. */
 const URGENT_CHARGE_MARGIN_FRACTION = 0.05;
 /** Minimum battery kWh deferred to Charge 2 for an urgent split to be worth evaluating. */

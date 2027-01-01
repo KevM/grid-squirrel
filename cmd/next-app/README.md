@@ -1005,3 +1005,14 @@ System Costs. The current Bill shows the billing cycle scenario comparison.
 Both views read the stored snapshot and show its computation time. The System
 Costs editor loads the existing site costs on demand and saves through the
 site System Costs API.
+
+### Shared Smart Shift rules
+
+After changing the Core job catalog, rebuild with `bash scripts/build-pwusage-core-wasm.sh`
+and run `node --import tsx scripts/generate-job-metadata.ts` here. The checked-in snapshot lets
+the browser render forms without downloading the server's WASI module. Vitest compares it to
+the real bridge. Web retains its starter list order and initial field labels.
+
+Run `bash scripts/build-embedded-rules.sh` with the pinned Swift toolchain after editing the
+numeric rules. It builds small, synchronous, import-free WASM modules from Core and records
+each source digest alongside the bytes. Commit the generated JSON with the Swift changes.

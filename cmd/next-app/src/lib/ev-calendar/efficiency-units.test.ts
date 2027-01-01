@@ -26,6 +26,8 @@ describe('efficiency-units', () => {
 
     it('rejects non-positive or non-finite inputs', () => {
         expect(toMiPerKwh(0, 'mi_per_kwh')).toBeNull();
+        expect(toMiPerKwh(0.49, "mi_per_kwh")).toBeNull();
+        expect(toMiPerKwh(10.01, "mi_per_kwh")).toBeNull();
         expect(toMiPerKwh(-3, 'wh_per_mi')).toBeNull();
         expect(toMiPerKwh(Number.NaN, 'km_per_kwh')).toBeNull();
     });

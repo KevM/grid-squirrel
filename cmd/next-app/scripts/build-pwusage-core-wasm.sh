@@ -47,7 +47,7 @@ cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingCycl
    "$core_dir"/SolarLayout/{LayoutFit,LayoutFit+PlaneCount,LayoutFit+Refine,LayoutPOA,LayoutSelection,LayoutSunSample,MobileSolarLayout,ShadeMask,SiteHistoryCheckpoints,SolarLayoutDetector,SolarLayoutDetector+ClearDays,SolarLayoutDetector+Support,SolarLayoutReadiness,SolarPosition}.swift \
    "$core_dir"/SolarHealth/{OpenMeteoArrayModel,ManualSolarLayout,ManualSolarLayout+Model,SolarHealthBaseline,SolarHealthBaseline+Score,SolarHealthClassifier,SolarHealthClassifier+Aging,SolarHealthClassifier+Rules,SolarHealthFindings,SolarHealthFit,SolarHealthPass,SolarHealthReference,SolarHealthYear,SolarHealthYearFit,SolarHealthYearFit+Reference}.swift \
    "$core_dir"/SolarForecast/{OpenMeteoClientError,OpenMeteoWeather,SolarForecast,SolarForecastCorrection}.swift \
-   "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,EnergyFlowProjection,JobGlyphs,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
+   "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,EnergyFlowProjection,JobGlyphs,JobRules,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
    "$core_dir"/EvCalendar/CarDrivingUnits.swift \
    "$build_dir/Sources/PWUsageCoreWasm/"
 
@@ -81,6 +81,7 @@ build_args=(--package-path "$build_dir" -c release --swift-sdk "$sdk"
     -Xlinker --export=solar_forecast_open_meteo
     -Xlinker --export=solar_forecast_correct
     -Xlinker --export=smart_shift_evaluate
+    -Xlinker --export=smart_shift_job_metadata
     -Xlinker --export=smart_shift_car_estimate
     -Xlinker --strip-all)
 swift build "${build_args[@]}"
