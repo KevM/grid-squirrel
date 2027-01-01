@@ -17,7 +17,7 @@ import {
     INCOMPLETE_HISTORY_MESSAGE,
     isFinalWeek,
 } from '../presentation/bill-outlook-presentation';
-import type { BillOutlookViewModel } from '../contracts';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
 
 interface BillEstimateHeaderCardProps {
     model: BillOutlookViewModel;

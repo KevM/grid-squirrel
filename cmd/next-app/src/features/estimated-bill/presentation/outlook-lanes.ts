@@ -1,5 +1,5 @@
-import type { BillOutlookPoint } from '../domain/bill-outlook-history';
-import type { BillOutlookViewModel } from '../contracts';
+import type { BillOutlookPoint } from '@/features/billing/domain/bill-outlook-history';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
 
 export interface OutlookLaneChartPoint {
     timeMs: number;

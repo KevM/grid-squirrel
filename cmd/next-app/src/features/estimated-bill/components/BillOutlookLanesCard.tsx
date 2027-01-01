@@ -11,7 +11,7 @@ import {
     getLaneSummary,
     selectNearestOutlookPoint,
 } from '../presentation/bill-outlook-presentation';
-import type { BillOutlookViewModel } from '../contracts';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
 import { formatTouName } from '@/lib/format-utils';
 
 // Load Recharts lazily so its ~450 KB bundle never blocks hydration of tabs, buttons,

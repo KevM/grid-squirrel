@@ -14,7 +14,7 @@ import {
     formatProjectionBasis,
     getDaysLeft,
 } from '../presentation/bill-outlook-presentation';
-import type { BillOutlookViewModel } from '../contracts';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
 
 interface EstimatedBillViewProps {
     billSummarySlot: ReactNode;

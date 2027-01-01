@@ -10,7 +10,8 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Account removal, shared-home retention and reserve restoration | [Account deletion](account-deletion/README.md) |
 | Rate plan editing, history, selection and sync previews | [Rate plans](rate-plans/README.md) |
 | Panel layout, forecasts, health, savings and payback | [Solar](solar/README.md) |
-| Cycle dates, pricing, current bills and the Estimated Bill tab | [Billing](billing/README.md) |
+| Cycle dates, pricing and current bills | [Billing](billing/README.md) |
+| Estimated Bill tab, projection charts and planned charging callout | [Estimated Bill](estimated-bill/README.md) |
 | Job editing, timing recommendations and the Smart Shift tab | [Smart Shift](smart-shift/README.md) |
 | Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](ev-calendar/README.md) |
 | Day records, sample encoding and tariff attribution | [Energy history](../lib/energy-history/README.md) |

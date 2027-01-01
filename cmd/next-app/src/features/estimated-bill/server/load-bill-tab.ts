@@ -1,14 +1,14 @@
-import type { BillOutlookViewModel } from '../contracts';
-import { canProjectBill } from '../domain/can-project-bill';
-import { loadBillOutlookViewModel } from './bill-outlook-service';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
+import { canProjectBill } from '@/features/billing/domain/can-project-bill';
+import { loadBillOutlookViewModel } from '@/features/billing/server/bill-outlook-service';
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
-import { summarizeBillUsage } from '../domain/mobile-bill-summary';
+import { summarizeBillUsage } from '@/features/billing/domain/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
-import { pricePreviewBill } from './bill-pricing-wasm';
+import { pricePreviewBill } from '@/features/billing/server/bill-pricing-wasm';
 import { logEvent } from '@/lib/observability';
 import type { SitePageDataResult } from '@/lib/site-service';
 

@@ -1,6 +1,6 @@
-import type { BillOutlookPoint } from '../domain/bill-outlook-history';
-import type { BillOutlookViewModel } from '../contracts';
-import type { BillOutlookPeriodDTO } from '../contracts';
+import type { BillOutlookPoint } from '@/features/billing/domain/bill-outlook-history';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
+import type { BillOutlookPeriodDTO } from '@/features/billing/contracts';
 import { formatTouName } from '@/lib/format-utils';
 import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 
