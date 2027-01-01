@@ -60,6 +60,19 @@ describe('site jobs API routes', () => {
         syncHookMock.mockResolvedValue(undefined);
     });
 
+    it.each(['{', 'null', '[]', '42'])('rejects malformed job writes (%s) without executing them', async body => {
+        for (const handler of [PATCH, POST, PATCH_JOB]) {
+            const res = await handler(new NextRequest('https://example.test/api/site/s1/jobs', {
+                method: handler === POST ? 'POST' : 'PATCH', headers: { 'content-type': 'application/json' }, body,
+            }), { params: Promise.resolve({ id: 's1', jobId: 'job' }) });
+            expect(res.status).toBe(400);
+            expect(res.headers.get('Cache-Control')).toBe('private, no-store, max-age=0');
+        }
+        expect(createMock).not.toHaveBeenCalled();
+        expect(listOrSeedMock).not.toHaveBeenCalled();
+        expect(syncHookMock).not.toHaveBeenCalled();
+    });
+
     it('returns 401 when unauthorized on GET/POST/PATCH/DELETE', async () => {
         verifySiteAccessMock.mockResolvedValue(false);
         const getRes = await GET(new NextRequest('https://example.test/api/site/s1/jobs'), {

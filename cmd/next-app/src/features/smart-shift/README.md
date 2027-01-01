@@ -20,3 +20,10 @@ A recommendation and an EV forecast need the same billing, household pattern, we
 The [page tests](../../app/site/%5Bid%5D/page.test.ts) check these request boundaries. Tests next to the evaluator exercise the calculation through Wasm. The [calendar module](../ev-calendar/README.md) owns trip processing and the charging plan. It can read jobs without calling the tab loader. [Generated job rules](../../../README.md#shared-smart-shift-rules) stay shared because both planners use them.
 
 ESLint rejects direct imports of server modules, the database pool, PostgreSQL and Node built-ins from the feature's browser-facing files. Keep HTTP and database concerns out of those files even when adding a new helper.
+
+## Job writes
+
+The [job request handler](../../app/api/site/%5Bid%5D/jobs/job-request.ts) owns origin, media type,
+access and HTTP responses. [Job commands](server/job-commands.ts) coordinate Load Planning writes
+and EV calendar invalidation. Keep this orchestration here so neither shared feature needs to
+import Smart Shift. A failed calendar refresh is logged separately from a successful write.
