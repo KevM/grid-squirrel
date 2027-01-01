@@ -98,8 +98,8 @@ struct AutomaticForecastPresentationTests {
         await harness.coordinator.loadTimingDetailAppeared()
         let through = try #require(harness.coordinator.bill.response?.sources.energyDataThrough)
         #expect(harness.coordinator.solar.connection != .ready)
-        #expect(harness.coordinator.energyDataIsAgingForForecast(
-            at: through.addingTimeInterval(DashboardCoordinator.forecastEnergyDataRefreshAge)
+        #expect(harness.coordinator.billRefreshPolicy.isAging(
+            at: through.addingTimeInterval(BillRefreshPolicy.forecastRefreshAge)
         ))
     }
 
