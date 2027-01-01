@@ -49,6 +49,7 @@ struct SmartShiftTimeline: View {
                 Text("No trips planned in the next three days.").font(.subheadline).foregroundStyle(.secondary)
             }
             track(sections)
+                .modifier(TimelineWeather(ready: ready, sections: sections, folded: state.folded, stops: stops))
             footer(days)
         }
         .sheet(isPresented: $adjusting) {
@@ -92,9 +93,13 @@ struct SmartShiftTimeline: View {
 
     private func track(_ sections: [TimelineDaySection]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Now · \(Int(wire.currentPct.rounded()))%")
-                .font(.subheadline.bold())
-                .gaugeMark("now", wire.currentPct)
+            HStack(spacing: 6) {
+                Text("Now")
+                TimelineBattery(percent: wire.currentPct)
+            }
+            .accessibilityElement(children: .combine)
+            .font(.subheadline.bold())
+            .gaugeMark("now", wire.currentPct)
             ForEach(sections) { section($0, today: $0.id == sections.first?.id) }
         }
         .padding(.leading, gaugeWidth + 10)
@@ -334,24 +339,6 @@ struct SmartShiftTimeline: View {
                 level
             }
             .gaugeMark(point.key, point.afterPct)
-        }
-    }
-}
-
-struct TimelineLevel: View {
-    let point: EvTimeline.Point
-    let minimum: Double
-
-    var body: some View {
-        if let after = point.afterPct, let before = point.beforePct {
-            let delta = Int((after - before).rounded())
-            let change = delta > 0 ? "+\(delta)" : "\(delta)"
-            let label = after < minimum ? " · Below minimum" : after <= minimum + 5 ? " · Near minimum" : ""
-            Text("\(Int(after.rounded()))%  \(change)\(label)")
-                .font(.caption.weight(.semibold)).monospacedDigit()
-                .accessibilityLabel("\(Int(after.rounded())) percent, \(change) percentage points\(label)")
-        } else {
-            Text("Battery unknown").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

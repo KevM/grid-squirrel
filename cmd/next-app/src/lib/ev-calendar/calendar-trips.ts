@@ -35,6 +35,7 @@ export interface CalendarTrip {
     displayTitle: string;
     /** Transient: geocoding input only, never persisted. */
     location: string;
+    weatherLocation?: { latitude: number; longitude: number };
     locationHash: string;
 }
 
@@ -206,6 +207,7 @@ export function attributeTrips(instances: readonly EventInstance[], options: Att
                 end: instance.end,
                 displayTitle: displayTitle(event.summary),
                 location,
+                ...(event.weatherLocation ? { weatherLocation: event.weatherLocation } : {}),
                 locationHash: hash,
             });
         }

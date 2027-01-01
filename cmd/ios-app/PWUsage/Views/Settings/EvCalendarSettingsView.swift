@@ -138,6 +138,9 @@ private struct EvCalendarSettingsContent: View {
                     .foregroundStyle(.red)
             }
             calendarsContent
+            if let account = coordinator.accountScopeID, account != DemoSession.accountScopeID {
+                DestinationWeatherSetting(account: account, site: siteID)
+            }
             if !model.ignoredLocations.isEmpty { ignoredPlacesSection }
             #if DEBUG
                 ChargingReminderTestSection(coordinator: coordinator, siteID: siteID)
