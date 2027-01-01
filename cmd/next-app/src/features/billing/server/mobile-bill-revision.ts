@@ -4,7 +4,6 @@ import { Temporal } from '@js-temporal/polyfill';
 import { effectiveTariffIdSql } from '@/lib/effective-tariff-sql';
 import { pool, type SiteWithTariffs } from '@/lib/db';
 import { readMobileHistoryRevision, type MobileHistoryRevision } from '@/lib/mobile-history-revision';
-import { getRequestContext } from '@/lib/request-context';
 import type { SiteRepo } from '@/lib/site-repo';
 import type { Schedule } from '@/lib/schedule';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
@@ -51,7 +50,6 @@ export async function readCurrentMobileSite(
     ]);
     if (!site || !config) return { config: null };
     if (matchesMobileBillConfiguration(site, config)) return { site, config };
-    getRequestContext().siteCache.delete(siteId);
     siteRepo.invalidateCache(siteId);
     const reloaded = await siteRepo.getSite(siteId);
     return { site: reloaded, config: reloaded && matchesMobileBillConfiguration(reloaded, config) ? config : null };

@@ -1,64 +1,21 @@
-import { billingColumnSql, serviceBillingReads } from './utility-service-billing';
+import { invalidateSiteConfig, readSiteConfigs, syncLiveFieldsInSiteCache } from './site-config/cache';
+import type { SiteQueryOptions } from './site-config/store';
+export type { SiteQueryOptions } from './site-config/store';
+import { billingColumnSql } from './utility-service-billing';
 import { LISTED_HOLD_REPLACEMENT, LISTED_PAUSED_HARDWARE, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
-import { unstable_cache } from 'next/cache';
-import { formatSiteDate } from './date-utils';
-import { effectiveTariffIdSql } from './effective-tariff-sql';
-import { pool, Site, SiteWithTariffs, Tariff, TariffSeason } from './db';
-import { getRequestContext } from './request-context';
+import { pool, Site, SiteWithTariffs } from './db';
 import { latestStoredSampleSql } from './latest-stored-sample-sql';
 import { UPSERT_SITE_SQL } from './site-upsert-sql';
-import { decryptToken } from './token-crypto';
 import { homeReadMode, readableMembersSql, retainedMembersSql } from './home-membership-access';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { logEvent } from './observability';
 import { sweepAfterDeletion } from './history-archive/post-delete-sweep';
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
-import { isNextCacheUnavailableError, revalidateSiteConfig, siteConfigTag } from './next-cache-utils';
 import { createHash } from 'node:crypto';
 import { siteAuthLostSql, siteAuthRestoredSql, siteConnectionUserSql } from './site-outage-sql';
 
-// Use global cache to persist across reloads in dev
-interface SiteCacheEntry {
-    data: SiteWithTariffs;
-    serviceBilling: boolean;
-    expires: number;
-    effectiveDate: string;
-}
-
-interface CrossInstanceSiteConfig {
-    site: SiteWithTariffs;
-    effectiveDate: string;
-}
-
-const globalForCache = global as unknown as { siteCache: Map<string, SiteCacheEntry> };
-const siteCache = globalForCache.siteCache || new Map<string, SiteCacheEntry>();
-if (process.env.NODE_ENV !== 'production') globalForCache.siteCache = siteCache;
-const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const SITE_CONFIG_REVALIDATE_SECONDS = 60 * 60 * 24;
-
-function rehydrateSiteWithTariffs(site: SiteWithTariffs): SiteWithTariffs {
-    return {
-        ...site,
-        updated: new Date(site.updated),
-        installed: new Date(site.installed),
-        fresh_history_start: site.fresh_history_start ? new Date(site.fresh_history_start) : null,
-        billing_start_day_confirmed_at: site.billing_start_day_confirmed_at
-            ? new Date(site.billing_start_day_confirmed_at)
-            : null,
-        tariffs: site.tariffs.map(tariff => ({
-            ...tariff,
-            updated: new Date(tariff.updated),
-        })),
-    };
-}
-
 interface SiteIdRow {
     id: string;
-}
-
-export interface SiteQueryOptions {
-    includeJson?: boolean;
-    includeTokens?: boolean;
 }
 
 export interface SiteHistoryOverview {
@@ -407,261 +364,12 @@ export class SiteRepo {
     }
 
     async getSitesWithTariffs(siteIds: string[], options?: SiteQueryOptions): Promise<SiteWithTariffs[]> {
-        if (siteIds.length === 0) return [];
-
-        const now = Date.now();
-        const requestCtx = getRequestContext();
-        const results: SiteWithTariffs[] = [];
-        const uncachedIds: string[] = [];
-
-        // When includeTokens is requested, always hit the DB to get fresh auth_status.
-        // The global cache can serve stale auth_status (e.g., after external recovery scripts
-        // reset users from 'revoked' to 'active'), which would cause the markup endpoint to
-        // continue showing re-auth QR codes for up to 15 minutes.
-        for (const id of siteIds) {
-            if (options?.includeTokens) {
-                uncachedIds.push(id);
-                continue;
-            }
-
-            const reqCached = requestCtx.siteCache.get(id);
-            if (reqCached && (!options?.includeJson || reqCached.json !== undefined)) {
-                results.push(reqCached);
-                continue;
-            }
-            const cached = siteCache.get(id);
-            if (
-                cached
-                && cached.serviceBilling === serviceBillingReads()
-                && cached.expires > now
-                && cached.effectiveDate === formatSiteDate(new Date(now), cached.data.timezone)
-                && (!options?.includeJson || cached.data.json !== undefined)
-            ) {
-                requestCtx.siteCache.set(id, cached.data);
-                results.push(cached.data);
-                continue;
-            }
-            uncachedIds.push(id);
-        }
-
-        if (uncachedIds.length > 0) {
-            const canUseDataCache = !options?.includeTokens && !options?.includeJson && uncachedIds.length === 1;
-            const fresh = canUseDataCache
-                ? await this.loadSiteConfigCrossInstance(uncachedIds[0]).then(site => (site ? [site] : []))
-                : await this.loadSitesFromDB(uncachedIds, options);
-            for (const site of fresh) {
-                // Don't populate the global cache when tokens/auth_status are included —
-                // those fields can change outside this process and shouldn't be cached.
-                if (!options?.includeTokens) {
-                    siteCache.set(site.id, {
-                        data: site,
-                        serviceBilling: serviceBillingReads(),
-                        expires: now + CACHE_TTL_MS,
-                        effectiveDate: formatSiteDate(new Date(now), site.timezone),
-                    });
-                    requestCtx.siteCache.set(site.id, site);
-                }
-                results.push(site);
-            }
-        }
-
-        const inputOrder = new Map(siteIds.map((id, i) => [id, i]));
-        results.sort((a, b) => (inputOrder.get(a.id) ?? 0) - (inputOrder.get(b.id) ?? 0));
-        return results;
+        return readSiteConfigs(siteIds, options);
     }
 
     async getSite(siteId: string, options?: SiteQueryOptions): Promise<SiteWithTariffs | undefined> {
         const results = await this.getSitesWithTariffs([siteId], options);
         return results[0];
-    }
-
-    private async loadSiteConfigCrossInstance(siteId: string): Promise<SiteWithTariffs | undefined> {
-        const loadEntry = async (): Promise<CrossInstanceSiteConfig | null> => {
-            const rows = await this.loadSitesFromDB([siteId]);
-            const site = rows[0];
-            if (!site) return null;
-            return { site, effectiveDate: formatSiteDate(new Date(), site.timezone) };
-        };
-        const baseLoader = unstable_cache(
-            loadEntry,
-            [serviceBillingReads() ? 'service-site-config' : 'site-config', 'history-v2', siteId],
-            {
-                tags: [siteConfigTag(siteId)],
-                revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
-            },
-        );
-        let loaded: CrossInstanceSiteConfig | null;
-        try {
-            loaded = await baseLoader();
-            if (loaded) {
-                // `effectiveTariffIdSql` depends on the site's current local date.
-                // Once site-local midnight passes, switch to a date-keyed entry so
-                // scheduled tariff changes take effect immediately across all instances.
-                const currentLocalDate = formatSiteDate(new Date(), loaded.site.timezone);
-                if (loaded.effectiveDate !== currentLocalDate) {
-                    const dayLoader = unstable_cache(
-                        loadEntry,
-                        [serviceBillingReads() ? 'service-site-config-day' : 'site-config-day', 'history-v2', siteId, currentLocalDate],
-                        {
-                            tags: [siteConfigTag(siteId)],
-                            revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
-                        },
-                    );
-                    loaded = await dayLoader();
-                }
-            }
-        } catch (error) {
-            if (!isNextCacheUnavailableError(error)) throw error;
-            loaded = await loadEntry();
-        }
-        return loaded ? rehydrateSiteWithTariffs(loaded.site) : undefined;
-    }
-
-    private async loadSitesFromDB(siteIds: string[], options?: SiteQueryOptions): Promise<SiteWithTariffs[]> {
-        const includeLiveCols = Boolean(options?.includeJson || options?.includeTokens);
-        const liveCols = includeLiveCols
-            ? ', s.last_live_refresh_at, s.last_live_claim_at, s.live_status_cache'
-            : '';
-        const jsonCol = options?.includeJson ? ', s.json' : '';
-        const tokenCols = options?.includeTokens ? ', u.id AS token_owner_id, u.access_token, u.refresh_token, u.auth_status, u.fleet_api_base_url, u.tesla_refresh_state, u.refresh_lock_expires' : '';
-        const userJoin = options?.includeTokens ? 'LEFT JOIN "User" u ON u.id = s.tesla_connection_user_id' : '';
-        // Site-level columns are fetched one row per site, separately from the
-        // tariff tree. Selecting them through the Site × Tariff × Season ×
-        // Schedule join repeats the wide values (json blob, Tesla tokens,
-        // live_status_cache) on every join row, multiplying DB egress by the
-        // schedule count on hot paths like the TRMNL markup poll.
-        const siteSql = `
-            SELECT
-                s.id, s.user_id, s.name, s.utility, s.updated, s.installed, s.fresh_history_start,
-                s.timezone, ${billingColumnSql('billing_start_day', 's')}, ${billingColumnSql('billing_start_day_confirmed_at', 's')}, s.timezone_display_mode, s.sankey_renderer${liveCols}${jsonCol}${tokenCols}
-            FROM "Site" s
-            ${userJoin}
-            WHERE s.id = ANY($1::text[])
-        `;
-        const tariffSql = `
-            SELECT
-                t.id          AS tariff_id,
-                t.name        AS tariff_name,
-                t.updated     AS tariff_updated,
-                t.site_id     AS tariff_site_id,
-                ts.id         AS season_id,
-                ts.name       AS season_name,
-                ts.from_month, ts.from_day, ts.to_month, ts.to_day,
-                ts.buy_rate   AS season_buy_rate,
-                ts.sell_rate  AS season_sell_rate,
-                sch.id        AS schedule_id,
-                sch.name      AS schedule_name,
-                sch.buy_rate  AS schedule_buy_rate,
-                sch.sell_rate AS schedule_sell_rate,
-                sch.from_day_of_week, sch.from_hour, sch.from_minute,
-                sch.to_day_of_week,   sch.to_hour,  sch.to_minute
-            FROM "Tariff" t
-            LEFT JOIN "TariffSeason"   ts  ON ts.tariff_id  = t.id
-            LEFT JOIN "TariffSchedule" sch ON sch.season_id = ts.id
-            WHERE t.site_id = ANY($1::text[]) AND t.id = ${effectiveTariffIdSql('t.site_id')}
-        `;
-        const [siteRes, tariffRes] = await Promise.all([
-            pool.query(siteSql, [siteIds]),
-            pool.query(tariffSql, [siteIds]),
-        ]);
-        return this.assembleFromRows(siteRes.rows, tariffRes.rows, options);
-    }
-
-    private assembleFromRows(
-        siteRows: Record<string, unknown>[],
-        tariffRows: Record<string, unknown>[],
-        options?: SiteQueryOptions
-    ): SiteWithTariffs[] {
-        // Tariff/season IDs are global serial PKs — safe to use as cross-site map keys.
-        const siteMap = new Map<string, SiteWithTariffs>();
-        const tariffMap = new Map<number, Tariff>();
-        const seasonMap = new Map<number, TariffSeason>();
-
-        for (const row of siteRows) {
-            const siteId = row.id as string;
-            if (siteMap.has(siteId)) continue;
-            siteMap.set(siteId, {
-                id: siteId,
-                user_id: (row.user_id as string | null) ?? null,
-                name: row.name as string,
-                utility: (row.utility as string | null) ?? null,
-                updated: new Date(row.updated as string | Date),
-                installed: new Date(row.installed as string | Date),
-                fresh_history_start: (row.fresh_history_start as Date | null) ?? null,
-                timezone: row.timezone as string,
-                billing_start_day: row.billing_start_day as number,
-                billing_start_day_confirmed_at: (row.billing_start_day_confirmed_at as Date | null | undefined) ?? null,
-                timezone_display_mode: (row.timezone_display_mode as 'SITE' | 'BROWSER') ?? undefined,
-                sankey_renderer: (row.sankey_renderer as string) ?? undefined,
-                last_live_refresh_at: row.last_live_refresh_at != null ? Number(row.last_live_refresh_at) : undefined,
-                last_live_claim_at: row.last_live_claim_at != null ? Number(row.last_live_claim_at) : undefined,
-                live_status_cache: row.live_status_cache ?? undefined,
-                json: options?.includeJson ? row.json : undefined,
-                token_owner_id: options?.includeTokens ? (row.token_owner_id as string | null) ?? null : undefined,
-                access_token: options?.includeTokens ? decryptToken((row.access_token as string | null) ?? null, 'access_token', row.token_owner_id as string) : undefined,
-                refresh_token: options?.includeTokens ? decryptToken((row.refresh_token as string | null) ?? null, 'refresh_token', row.token_owner_id as string) : undefined,
-                tesla_refresh_state: options?.includeTokens ? row.tesla_refresh_state as SiteWithTariffs['tesla_refresh_state'] : undefined,
-                refresh_lock_expires: options?.includeTokens ? Number(row.refresh_lock_expires) : undefined,
-                auth_status: options?.includeTokens ? (row.auth_status as string | null) ?? null : undefined,
-                fleet_api_base_url: options?.includeTokens ? (row.fleet_api_base_url as string | null) ?? null : undefined,
-                tariffs: [],
-            });
-        }
-
-        for (const row of tariffRows) {
-            const site = siteMap.get(row.tariff_site_id as string);
-            if (!site || row.tariff_id == null) continue;
-            const tariffId = Number(row.tariff_id);
-            if (!tariffMap.has(tariffId)) {
-                const tariff: Tariff = {
-                    id: tariffId,
-                    site_id: row.tariff_site_id as string,
-                    updated: new Date(row.tariff_updated as string | Date),
-                    name: (row.tariff_name as string | null) ?? null,
-                    seasons: [],
-                };
-                tariffMap.set(tariffId, tariff);
-                site.tariffs.push(tariff);
-            }
-            const tariff = tariffMap.get(tariffId)!;
-
-            if (row.season_id == null) continue;
-            const seasonId = Number(row.season_id);
-            if (!seasonMap.has(seasonId)) {
-                const season: TariffSeason = {
-                    id: seasonId,
-                    tariff_id: tariffId,
-                    name: (row.season_name as string | null) ?? null,
-                    from_month: row.from_month as number,
-                    from_day: row.from_day as number,
-                    to_month: row.to_month as number,
-                    to_day: row.to_day as number,
-                    buy_rate: row.season_buy_rate as number,
-                    sell_rate: row.season_sell_rate as number,
-                    schedules: [],
-                };
-                seasonMap.set(seasonId, season);
-                tariff.seasons!.push(season);
-            }
-            const season = seasonMap.get(seasonId)!;
-
-            if (row.schedule_id == null) continue;
-            season.schedules!.push({
-                id: Number(row.schedule_id),
-                season_id: seasonId,
-                name: (row.schedule_name as string | null) ?? null,
-                buy_rate: row.schedule_buy_rate != null ? Number(row.schedule_buy_rate) : null,
-                sell_rate: row.schedule_sell_rate != null ? Number(row.schedule_sell_rate) : null,
-                from_day_of_week: row.from_day_of_week as number | null,
-                from_hour: row.from_hour as number | null,
-                from_minute: row.from_minute as number | null,
-                to_day_of_week: row.to_day_of_week as number | null,
-                to_hour: row.to_hour as number | null,
-                to_minute: row.to_minute as number | null,
-            });
-        }
-
-        return Array.from(siteMap.values());
     }
 
     async getSiteIds(): Promise<string[]> {
@@ -942,20 +650,6 @@ export class SiteRepo {
     }
 
     /**
-     * Keep the cached site entry warm across live-status writes: patch the live columns in place
-     * instead of evicting, so the next request (for example iOS `today/refresh` or `bill-summary`
-     * right after `power`) does not reload the whole Site + tariff tree.
-     */
-    private syncLiveFieldsInSiteCache(
-        siteId: string,
-        patch: Partial<Pick<SiteWithTariffs, 'last_live_claim_at' | 'last_live_refresh_at' | 'live_status_cache'>>,
-    ): void {
-        const cached = siteCache.get(siteId);
-        if (!cached) return;
-        cached.data = { ...cached.data, ...patch };
-    }
-
-    /**
      * Atomically claim the right to refresh a site's live status across
      * serverless instances, using last_live_claim_at as a dedicated claim
      * marker so last_live_refresh_at is kept separate and only updated when
@@ -971,7 +665,7 @@ export class SiteRepo {
         `, [nowMs, siteId, nowMs - minIntervalMs]);
         const claimed = (result.rowCount ?? 0) > 0;
         if (claimed) {
-            this.syncLiveFieldsInSiteCache(siteId, { last_live_claim_at: nowMs });
+            syncLiveFieldsInSiteCache(siteId, { last_live_claim_at: nowMs });
         }
         return claimed;
     }
@@ -988,7 +682,7 @@ export class SiteRepo {
             WHERE id = $2 AND last_live_claim_at = $3
         `, [previousMs, siteId, claimMs]);
         if ((result.rowCount ?? 0) > 0) {
-            this.syncLiveFieldsInSiteCache(siteId, { last_live_claim_at: previousMs ?? undefined });
+            syncLiveFieldsInSiteCache(siteId, { last_live_claim_at: previousMs ?? undefined });
         }
     }
 
@@ -1011,7 +705,7 @@ export class SiteRepo {
             SET live_status_cache = $1, last_live_refresh_at = $2
             WHERE id = $3
         `, [JSON.stringify(status), fetchedAt, siteId]);
-        this.syncLiveFieldsInSiteCache(siteId, {
+        syncLiveFieldsInSiteCache(siteId, {
             live_status_cache: status,
             last_live_refresh_at: fetchedAt,
         });
@@ -1075,7 +769,6 @@ export class SiteRepo {
 
     // Utility
     invalidateCache(siteId: string) {
-        siteCache.delete(siteId);
-        revalidateSiteConfig(siteId);
+        invalidateSiteConfig(siteId);
     }
 }
