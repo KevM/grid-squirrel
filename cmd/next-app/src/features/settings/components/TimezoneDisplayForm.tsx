@@ -1,9 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import { updateTimezoneDisplayMode } from '@/app/site/[id]/settings/actions';
+import { updateTimezoneDisplayMode } from '@/features/settings/actions/site-preferences';
 import { Label, Radio } from '@/components/ui/Form';
-import { checkAuthAfterFailure, isAuthRequiredForCurrentPath } from '@/lib/auth-required-client';
+import { useDisplayPreference } from '../use-display-preference';
 
 interface TimezoneDisplayFormProps {
     siteId: string;
@@ -11,29 +10,9 @@ interface TimezoneDisplayFormProps {
 }
 
 export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayFormProps) {
-    const [currentMode, setCurrentMode] = useState(initialMode);
-    const [isPending, setIsPending] = useState(false);
-
-    const handleSubmit = async (mode: 'SITE' | 'BROWSER') => {
-        // The radios stay enabled while saving: disabling one would drop keyboard focus.
-        if (isPending) return;
-        setIsPending(true);
-        const formData = new FormData();
-        formData.append('siteId', siteId);
-        formData.append('displayMode', mode);
-
-        try {
-            await updateTimezoneDisplayMode(formData);
-            setCurrentMode(mode);
-        } catch (error) {
-            console.error('Failed to update timezone display mode:', error);
-            // Let the probe finish first: a blocking alert would sit over the sign-in takeover.
-            await checkAuthAfterFailure();
-            if (!isAuthRequiredForCurrentPath()) alert('Failed to update settings. Please try again.');
-        } finally {
-            setIsPending(false);
-        }
-    };
+    const [currentMode, isPending, handleSubmit] = useDisplayPreference(
+        siteId, initialMode, 'displayMode', updateTimezoneDisplayMode,
+    );
 
     return (
         <form className="space-y-4">
