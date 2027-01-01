@@ -7,7 +7,7 @@ import {
     type SmartShiftBar,
     type SmartShiftChoiceID,
     type SmartShiftVerdict,
-} from '@/lib/smart-shift-presentation';
+} from '@/features/smart-shift/presentation/build-presentation';
 
 interface SmartShiftBankChartProps {
     verdict: SmartShiftVerdict;

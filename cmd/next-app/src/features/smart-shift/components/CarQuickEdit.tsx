@@ -8,7 +8,7 @@ import {
     stepDownCarCharge,
     stepUpCarCharge,
     type SiteLoadProfile,
-} from '@/lib/smart-shift-jobs';
+} from '@/features/smart-shift/domain/jobs';
 
 interface CarQuickEditProps {
     job: SiteLoadProfile;

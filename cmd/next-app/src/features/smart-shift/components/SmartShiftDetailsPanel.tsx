@@ -7,7 +7,7 @@ import {
     SMART_SHIFT_COPY,
     type SmartShiftChoiceID,
     type SmartShiftVerdict,
-} from '@/lib/smart-shift-presentation';
+} from '@/features/smart-shift/presentation/build-presentation';
 
 interface SmartShiftDetailsPanelProps {
     verdict: SmartShiftVerdict;

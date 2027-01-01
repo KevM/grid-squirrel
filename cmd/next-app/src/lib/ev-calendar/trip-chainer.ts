@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { drivingWallKwh, type ResolvedCarDrivingSettings } from '../smart-shift-jobs';
+import { drivingWallKwh, type ResolvedCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import type { CalendarTrip } from './calendar-trips';
 
 // Per-car daily trip chaining. Each car starts the day at home, visits its events in order, and

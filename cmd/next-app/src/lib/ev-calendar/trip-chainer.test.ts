@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
-import { resolveCarDrivingSettings } from '../smart-shift-jobs';
+import { resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import type { CalendarTrip } from './calendar-trips';
 import { chainDailyTrips, METERS_PER_MILE, tripKey, type LatLng, type TripRouter } from './trip-chainer';
 

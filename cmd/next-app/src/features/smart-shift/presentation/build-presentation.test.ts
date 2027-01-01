@@ -3,9 +3,9 @@ import {
     buildSmartShiftPresentation,
     computeSmartShiftBarGeometry,
     SMART_SHIFT_COPY,
-} from './smart-shift-presentation';
-import type { SmartShiftViewModel } from './smart-shift-service';
-import type { SmartShiftSafetyDTO } from './smart-shift-wasm';
+} from './build-presentation';
+import type { SmartShiftViewModel } from '../view-model';
+import type { SmartShiftSafetyDTO } from '@/features/smart-shift/contracts';
 
 function makeViewModel(safety: SmartShiftSafetyDTO = { kind: 'nowSafe' }): SmartShiftViewModel {
     const nowSec = Math.floor(Date.parse('2026-11-28T16:00:00Z') / 1000);

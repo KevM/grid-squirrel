@@ -5,8 +5,8 @@ import { createEnergyRepo } from '../energy-repo-factory';
 import type { CachedHouseholdPattern } from '../household-pattern-cache';
 import { loadHouseholdPatternForSite } from '../household-pattern-service';
 import { SiteRepo } from '../site-repo';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
-import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import {
     getSolarForecastForSite,
     type SolarForecastResult,

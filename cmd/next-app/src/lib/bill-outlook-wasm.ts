@@ -1,7 +1,7 @@
 import type { BillOutlookPoint } from './bill-outlook-history';
 import type { MobileBillOutlook } from './mobile-dashboard-contract';
 import { buildSiteTimeZone, callPWUsageCoreJson } from './pwusage-core-wasm';
-import type { SmartShiftPlanningContextDTO } from './smart-shift-wasm';
+import type { SmartShiftPlanningContextDTO } from '@/features/smart-shift/contracts';
 import type { SolarForecastIntervalDTO } from './solar-forecast-wasm';
 
 export interface BillOutlookBucketDTO {

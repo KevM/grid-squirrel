@@ -20,6 +20,8 @@ For site announcements, Home Admin notices, invitations and service updates, sta
 
 ## Architecture patterns
 
+Follow [web feature ownership](src/features/README.md) for feature modules, including their colocated components, services and repositories. The paths below describe existing shared and unmigrated code.
+
 - **Repository pattern**: data access in `src/lib/*-repo.ts` (for example `EnergyRepo`).
 - **Service pattern**: business logic in `src/lib/*-service.ts` (for example `SiteService`).
 - **Authorization**: see [`Authentication.md`](../../Authentication.md) for the route-level rules.
@@ -73,7 +75,7 @@ npm run build
 ## Conventions
 
 - **Files**: kebab-case.
-- **Components**: functional components in `src/components`.
+- **Components**: functional components in their feature or shared `src/components`.
 - **Scripts**: standalone maintenance scripts in `scripts/`, run with
   `npx tsx scripts/script-name.ts`. They must load `.env` explicitly (for example with `dotenv`) at
   the very start so CLI runs get real configuration.

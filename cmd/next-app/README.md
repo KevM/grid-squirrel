@@ -1,5 +1,7 @@
 # Grid Squirrel web app
 
+See [web feature ownership](src/features/README.md) for dependency rules and the Smart Shift example.
+
 The support page lists the support email address and what to include when reporting a problem.
 
 Grid Squirrel helps Powerwall owners track energy use and solar production, estimate bills and plan around time-of-use rates.

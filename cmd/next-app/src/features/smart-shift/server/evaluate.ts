@@ -1,48 +1,21 @@
-import type { SiteWithTariffs } from './db-types';
-import { readCurrentBilling } from './current-billing-service';
-import type { CachedHouseholdPattern } from './household-pattern-cache';
-import { loadHouseholdPatternForSite, toPlanningContextDTO } from './household-pattern-service';
-import { SiteRepo } from './site-repo';
-import { SmartShiftJobsRepo } from './smart-shift-jobs-repo';
-import { pickSmartShiftJob } from './smart-shift-job-pick';
-import type { SiteLoadProfile } from './smart-shift-jobs';
-import {
-    evaluateSmartShiftWasm,
-    type SmartShiftEvaluationDTO,
-    type SmartShiftLoadTimingDTO,
-    type SmartShiftUnavailableReason,
-} from './smart-shift-wasm';
+import type { SiteWithTariffs } from '@/lib/db-types';
+import { readCurrentBilling } from '@/lib/current-billing-service';
+import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
+import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
+import { SiteRepo } from '@/lib/site-repo';
+import { SmartShiftJobsRepo } from './jobs-repo';
+import { pickSmartShiftJob } from '@/features/smart-shift/domain/job-pick';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { evaluateSmartShiftWasm } from './wasm';
+import type { SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from '../contracts';
 import {
     getSolarForecastForSite,
     MAXIMUM_USABLE_AGE_MS,
     OPEN_METEO_ATTRIBUTION,
     type SolarForecastResult,
-} from './solar-forecast-service';
+} from '@/lib/solar-forecast-service';
 
-export interface SmartShiftViewModel {
-    state: 'ready' | 'no-jobs' | 'unavailable';
-    site: {
-        id: string;
-        name: string;
-        timezone: string;
-    };
-    currencyCode: string;
-    nowSec: number;
-    billingCycleEndSec: number;
-    balanceSourceTimeSec: number | null;
-    minorUnit: number;
-    jobs: SiteLoadProfile[];
-    selectedJobId: string | null;
-    timing: SmartShiftLoadTimingDTO | null;
-    evaluations: SmartShiftEvaluationDTO[];
-    unavailableReason: SmartShiftUnavailableReason | null;
-    usesSolar: boolean;
-    solarAttribution: { label: string; url: string } | null;
-    forecastStatus: 'ready' | 'none' | 'unusable';
-    forecastFetchedAtSec: number | null;
-    energyDataThrough: string | null;
-    calculatedAt: string;
-}
+import type { SmartShiftViewModel } from '../view-model';
 
 export interface EvaluateSmartShiftOptions {
     now?: Date;

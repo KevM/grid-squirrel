@@ -4,8 +4,8 @@ import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
 import { EvCalendarRepo, EvCalendarValidationError, isCalendarColor } from '@/lib/ev-calendar/ev-calendar-repo';
-import { resolveCarDrivingSettings } from '@/lib/smart-shift-jobs';
-import { SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
+import { resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
+import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 
 export const dynamic = 'force-dynamic';
 

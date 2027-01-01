@@ -1,10 +1,10 @@
-import metadata from './job-metadata.generated.json';
-import { jobRules } from './job-rules';
-import { CROSSOVER_MI_PER_KWH } from './ev-calendar/efficiency-units';
+import metadata from '@/lib/job-metadata.generated.json';
+import { jobRules } from '@/lib/job-rules';
+import { CROSSOVER_MI_PER_KWH } from '@/lib/ev-calendar/efficiency-units';
 import type {
     SmartShiftCarSettingsDTO,
     SmartShiftLoadProfileDTO,
-} from './smart-shift-wasm';
+} from '@/features/smart-shift/contracts';
 
 export type JobKind = 'car' | 'appliance' | 'custom';
 export type JobSize = 'small' | 'medium' | 'large';

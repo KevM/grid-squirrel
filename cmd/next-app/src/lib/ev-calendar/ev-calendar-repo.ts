@@ -8,7 +8,7 @@ import { calendarUrlContext } from './calendar-secret-backfill';
 import { locationHash } from './calendar-trips';
 import { normalizeCalendarUrl } from './ics-fetch';
 import { tripKey, type LatLng, type PlannedTrip, type TripSkipReason } from './trip-chainer';
-import { drivingWallKwh, resolveCarDrivingSettings, type ResolvedCarDrivingSettings } from '../smart-shift-jobs';
+import { drivingWallKwh, resolveCarDrivingSettings, type ResolvedCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import {
     insertVehicleSocSnapshot,
     type VehicleSocSnapshot,

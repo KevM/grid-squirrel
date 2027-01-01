@@ -1,13 +1,13 @@
-import { formatTouName } from './format-utils';
-import type { SiteLoadProfile } from './smart-shift-jobs';
-import type { SmartShiftViewModel } from './smart-shift-service';
+import { formatTouName } from '@/lib/format-utils';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import type { SmartShiftViewModel } from '../view-model';
 import type {
     SmartShiftBalanceLaneDTO,
     SmartShiftComparisonDTO,
     SmartShiftEvaluationDTO,
     SmartShiftLoadTimingDTO,
     SmartShiftUnavailableReason,
-} from './smart-shift-wasm';
+} from '@/features/smart-shift/contracts';
 
 export type SmartShiftChoiceID = 'recommended' | 'now';
 

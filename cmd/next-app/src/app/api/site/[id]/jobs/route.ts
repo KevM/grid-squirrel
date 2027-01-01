@@ -8,8 +8,8 @@ import {
     SmartShiftJobsNotFoundError,
     SmartShiftJobsRepo,
     SmartShiftJobsValidationError,
-} from '@/lib/smart-shift-jobs-repo';
-import type { CreateJobInput } from '@/lib/smart-shift-jobs';
+} from '@/features/smart-shift/server/jobs-repo';
+import type { CreateJobInput } from '@/features/smart-shift/domain/jobs';
 import { refreshCalendar } from './refresh-calendar';
 
 const json = (body: unknown, status = 200) =>

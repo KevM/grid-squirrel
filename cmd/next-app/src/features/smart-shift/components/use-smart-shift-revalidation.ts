@@ -6,8 +6,8 @@ import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/lib/data-syn
 import { isValidSiteId } from '@/lib/site-live-data-client';
 import { getSiteStore, type SiteStore } from '@/lib/site-store/site-store';
 import { useSiteStoreState } from '@/lib/site-store/use-site-store';
-import type { SmartShiftScreenPresentation } from '@/lib/smart-shift-presentation';
-import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
+import type { SmartShiftScreenPresentation } from '@/features/smart-shift/presentation/build-presentation';
+import type { SmartShiftViewModel } from '../view-model';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 
 export const SMART_SHIFT_STALE_MS = 15 * 60 * 1000;

@@ -1,6 +1,6 @@
-import type { SiteLoadProfile, UpdateJobInput } from '../smart-shift-jobs';
-import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '../smart-shift-jobs';
-import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
+import type { SiteLoadProfile, UpdateJobInput } from '@/features/smart-shift/domain/jobs';
+import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
+import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { defaultCalendarSyncDeps, syncSiteCalendars } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
 import { resolveVehicleCurrentSoc, VehicleSocRepo } from './vehicle-soc-repo';

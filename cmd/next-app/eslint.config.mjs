@@ -45,6 +45,19 @@ const eslintConfig = defineConfig([
       // Markdown links need the same tabIndex; ui/Markdown adds it.
       "no-restricted-imports": ["error", { paths: [{ name: "react-markdown", message: "Use @/components/ui/Markdown." }] }],
     }
+  },
+  {
+    files: ["src/features/smart-shift/{components,domain,presentation}/**/*.{ts,tsx}", "src/features/smart-shift/*.ts"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: [{ name: "react-markdown", message: "Use @/components/ui/Markdown." }],
+        patterns: [{
+          group: ["**/server/**", "**/lib/db", "pg", "node:*"],
+          message: "Keep Smart Shift client code independent of server modules. Use contracts or the view model for data types.",
+        }],
+      }],
+    },
   }
 ]);
 

@@ -1,4 +1,4 @@
-import { formatSmartShiftCurrency } from '../smart-shift-presentation';
+import { formatSmartShiftCurrency } from '@/features/smart-shift/presentation/build-presentation';
 import type { PlannedChargeSessionDTO, VehicleChargePlanDTO } from './charge-planner';
 import type { EvCalendarBillSummaryDTO } from './ev-calendar-forecast-service';
 import type { DetectedEvChargePrompt } from './ev-charge-detection';

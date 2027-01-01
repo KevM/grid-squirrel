@@ -4,13 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
 import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from './open-meteo-client';
 import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
-import {
-    estimateCarChargeWasm,
-    evaluateSmartShiftWasm,
-    type SmartShiftLoadProfileDTO,
-    type SmartShiftLoadTimingDTO,
-    type SmartShiftPlanningSlotDTO,
-} from './smart-shift-wasm';
+import { estimateCarChargeWasm, evaluateSmartShiftWasm } from '@/features/smart-shift/server/wasm';
+import type {
+    SmartShiftLoadProfileDTO,
+    SmartShiftLoadTimingDTO,
+    SmartShiftPlanningSlotDTO,
+} from '@/features/smart-shift/contracts';
 import {
     computeOpenMeteoForecastWasm,
     correctSolarForecastWasm,

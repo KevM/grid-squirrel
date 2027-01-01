@@ -1,5 +1,5 @@
 import { pool } from '../db';
-import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
+import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { calendarCars } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
 

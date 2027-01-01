@@ -1,5 +1,4 @@
-import { buildSiteTimeZone, callPWUsageCoreJson } from './pwusage-core-wasm';
-import type { SolarForecastIntervalDTO } from './solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
 
 export interface SmartShiftTariffSegmentDTO {
     /** UTC epoch seconds. */
@@ -184,43 +183,4 @@ export interface SmartShiftCarEstimateOutput {
     durationHours: number;
     initialStateOfCharge: number;
     targetStateOfCharge: number;
-}
-
-export async function evaluateSmartShiftWasm(
-    input: SmartShiftEvaluateInput,
-): Promise<SmartShiftEvaluateOutput> {
-    const startSec = Math.min(input.nowSec, input.balanceSourceTimeSec ?? input.nowSec);
-    let endSec = Math.max(input.nowSec, input.billingCycleEndSec);
-    for (const interval of input.intervals ?? []) {
-        if (interval.periodEnd > endSec) endSec = interval.periodEnd;
-    }
-    const siteTimeZone = buildSiteTimeZone(input.timeZone, startSec, endSec);
-    return callPWUsageCoreJson<unknown, SmartShiftEvaluateOutput>(
-        'smart_shift_evaluate',
-        {
-            now: input.nowSec,
-            timing: input.timing,
-            forecastAvailable: input.forecastAvailable,
-            intervals: input.intervals ?? null,
-            context: input.context ?? null,
-            balanceSourceTime: input.balanceSourceTimeSec ?? null,
-            billingCycleEnd: input.billingCycleEndSec,
-            currencyCode: input.currencyCode,
-            siteTimeZone,
-            profiles: input.profiles,
-        },
-    );
-}
-
-
-export async function estimateCarChargeWasm(
-    input: SmartShiftCarEstimateInput,
-): Promise<SmartShiftCarEstimateOutput> {
-    return callPWUsageCoreJson('smart_shift_car_estimate', {
-        capacityKwh: input.capacityKwh,
-        initialStateOfCharge: input.initialStateOfCharge,
-        targetStateOfCharge: input.targetStateOfCharge,
-        chargingLevel: input.chargingLevel,
-        snapStatesOfCharge: input.snapStatesOfCharge ?? false,
-    });
 }

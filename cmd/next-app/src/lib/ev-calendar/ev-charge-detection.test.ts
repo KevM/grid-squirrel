@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { computeFinishedDriveDeductions } from './ev-calendar-repo';
 import { detectCompletedEvCharge } from './ev-charge-detection';
 import { resolveVehicleCurrentSoc, type VehicleCurrentSoc, type VehicleSocSnapshot } from './vehicle-soc-repo';

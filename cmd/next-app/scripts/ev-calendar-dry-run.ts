@@ -38,7 +38,7 @@ loadEnvConfig(values['env-dir'] ?? path.resolve(__dirname, '../'));
 async function main(): Promise<void> {
     // Imported after the env loads.
     const { Temporal } = await import('@js-temporal/polyfill');
-    const { resolveCarDrivingSettings } = await import('../src/lib/smart-shift-jobs');
+    const { resolveCarDrivingSettings } = await import('../src/features/smart-shift/domain/jobs');
     const { appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } = await import('../src/lib/ev-calendar/apple-maps-client');
     const { attributeTrips } = await import('../src/lib/ev-calendar/calendar-trips');
     const { fetchIcs } = await import('../src/lib/ev-calendar/ics-fetch');

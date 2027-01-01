@@ -5,17 +5,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { rememberSmartShiftJob } from '@/lib/smart-shift-job-pick';
+import { rememberSmartShiftJob } from '@/features/smart-shift/domain/job-pick';
 import { siteSettingsHref } from '@/lib/site-settings';
-import type { CreateJobInput, UpdateJobInput } from '@/lib/smart-shift-jobs';
+import type { CreateJobInput, UpdateJobInput } from '@/features/smart-shift/domain/jobs';
 import {
     buildSmartShiftPresentation,
     SMART_SHIFT_COPY,
     type SmartShiftChoiceID,
     type SmartShiftScreenPresentation,
-} from '@/lib/smart-shift-presentation';
+} from '@/features/smart-shift/presentation/build-presentation';
 import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
-import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
+import type { SmartShiftViewModel } from '../view-model';
 import { EvCalendarForecastCard } from './EvCalendarForecastCard';
 import { JobSelectorBar } from './JobSelectorBar';
 import { ManageJobsDialog } from './ManageJobsDialog';
