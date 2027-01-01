@@ -82,6 +82,27 @@ struct TimelineWeather: ViewModifier {
         }
     }
 
+    static func retryAttribution<Value>(
+        active: () -> Bool,
+        load: @MainActor () async throws -> Value,
+        sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async -> Value? {
+        var seconds = 5
+        while !Task.isCancelled, active() {
+            do {
+                let value = try await load()
+                return !Task.isCancelled && active() ? value : nil
+            } catch is CancellationError {
+                return nil
+            } catch {
+                guard !Task.isCancelled, active() else { return nil }
+                do { try await sleep(.seconds(seconds)) } catch { return nil }
+                seconds = min(seconds * 2, 300)
+            }
+        }
+        return nil
+    }
+
     private func refresh(_ active: Request?) async {
         if loaded?.scope != active?.scope || loaded?.generation != active?.generation || !enabled {
             service = DestinationWeather()
@@ -89,11 +110,15 @@ struct TimelineWeather: ViewModifier {
         loaded = nil
         hours = [:]
         guard let active, current() else { return }
-        if attribution == nil { attribution = try? await WeatherService.shared.attribution }
-        guard attribution != nil else { return }
-        while !Task.isCancelled, current() {
+        if attribution == nil {
+            guard let value = await Self.retryAttribution(active: { enabled && current() }, load: {
+                try await WeatherService.shared.attribution
+            }) else { return }
+            attribution = value
+        }
+        while !Task.isCancelled, enabled, current() {
             let result = await service.load(active.stops)
-            guard !Task.isCancelled, current() else { return }
+            guard !Task.isCancelled, enabled, current() else { return }
             loaded = active
             hours = result
             let delay = await service.refreshDelay()

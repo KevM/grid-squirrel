@@ -27,6 +27,35 @@ struct DestinationWeatherTests {
                                temperature: .init(value: 8, unit: .celsius), chance: 0.4)
     }
 
+    @MainActor @Test func attributionRecoversWithoutARequestChange() async {
+        var delays: [Duration] = []
+        let value = await TimelineWeather.retryAttribution(active: { true }, load: {
+            guard !delays.isEmpty else { throw URLError(.notConnectedToInternet) }
+            return "Apple Weather"
+        }, sleep: { delays.append($0) })
+        #expect(value == "Apple Weather")
+        #expect(delays == [.seconds(5)])
+    }
+
+    @MainActor @Test func attributionBackoffStopsOnOptOut() async {
+        var delays: [Duration] = []
+        let value: String? = await TimelineWeather.retryAttribution(active: { delays.count < 9 }, load: {
+            throw URLError(.notConnectedToInternet)
+        }, sleep: { delays.append($0) })
+        #expect(value == nil)
+        #expect(delays == [5, 10, 20, 40, 80, 160, 300, 300, 300].map { Duration.seconds($0) })
+    }
+
+    @MainActor @Test func cancelledAttributionDoesNotRetry() async {
+        var attempts = 0
+        let value: String? = await TimelineWeather.retryAttribution(active: { true }, load: {
+            attempts += 1
+            throw URLError(.notConnectedToInternet)
+        }, sleep: { _ in throw CancellationError() })
+        #expect(value == nil)
+        #expect(attempts == 1)
+    }
+
     @Test func precipitationOnlyAppearsForNonzeroWholePercentages() {
         func visible(_ chance: Double) -> Double? {
             DestinationHour(start: .now, symbol: "cloud", condition: "Cloudy",
