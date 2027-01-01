@@ -10,19 +10,13 @@ import {
     TeslaRegionError,
     type FleetProduct,
 } from './tesla-client';
-import { Importer } from './importer';
+import type { Importer } from './importer';
 import { isUniqueViolation } from './db';
-import {
-    TeslaTokenEndpointError,
-    postToTeslaTokenEndpoint,
-} from './tesla-token-endpoint';
-import { parseRefreshedTokens } from './tesla-auth';
-import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
-import { homeReadMode } from './home-membership-access';
+import { exchangeTeslaCode, type ExchangedTokens } from './tesla-code-exchange';
+import { resolveLoginSites, type LoginSitesResult } from './tesla-login-sites';
+export type { ExchangedTokens } from './tesla-code-exchange';
 import { siteMembershipEnabled } from './site-membership-flag';
-import { isArchiveErasurePending } from './history-archive/paused-alias';
-import { SiteMembershipService } from './site-membership-service';
-import { LEGACY_TESLA_APP, teslaAppCredentials, type TeslaAppId } from './tesla-apps';
+import { LEGACY_TESLA_APP, type TeslaAppId } from './tesla-apps';
 import { accountFingerprint, errorFields, logEvent } from './observability';
 
 
@@ -40,48 +34,6 @@ export interface TeslaCallbackParams {
     attachToMember?: MemberConnectSession;
     /** Optional gate called after resolving `userId` and before writing tokens or syncing sites. Return false to abort with `refused`. */
     beforePersist?: (resolved: { userId: string; accountExists: boolean }) => Promise<boolean>;
-}
-
-// The documented /token response. Declared once so the injected `tokenExchange`
-// seam and the parsed body cannot drift apart.
-export interface ExchangedTokens {
-    id_token: string;
-    access_token: string;
-    refresh_token: string;
-    expires_in: number;
-}
-
-/**
- * Narrow the /token response the exchange path consumes.
- *
- * The twin of parseRefreshedTokens, which already covers `access_token` and
- * `refresh_token` and is called first so the two paths cannot drift. This adds
- * the two exchange-only fields: `id_token`, without which there is nothing to
- * verify, and `expires_in`, whose absence is the failure that reached the DB as
- * `NaN`. `pg` serialises NaN as the *string* "NaN" (pg/lib/utils.js:69), which
- * Postgres rejects for `"User"."token_expires_at" BIGINT` — so a missing
- * `expires_in` produced a silent-but-total login failure: the catch around the
- * DB writes swallowed the rejection and the callback still returned success.
- *
- * Non-finite numbers are rejected as well as non-numbers, because a NaN from a
- * `Number()`-style coercion is just as unusable as a string and `typeof` alone
- * would let it through.
- *
- * The messages are fixed templates, never an interpolation of the payload:
- * see the same rule in parseRefreshedTokens and DesignDecisions.md section 5.
- */
-function parseExchangedTokens(payload: unknown): ExchangedTokens {
-    const { access_token, refresh_token } = parseRefreshedTokens(payload);
-
-    const { id_token, expires_in } = payload as Record<string, unknown>;
-    if (typeof id_token !== 'string' || id_token === '') {
-        throw new Error('Tesla token response did not include a non-empty string id_token');
-    }
-    if (typeof expires_in !== 'number' || !Number.isFinite(expires_in)) {
-        throw new Error('Tesla token response did not include a finite numeric expires_in');
-    }
-
-    return { id_token, access_token, refresh_token, expires_in };
 }
 
 /**
@@ -133,18 +85,7 @@ export type TeslaCallbackResult =
     // Caller's `beforePersist` gate refused the resolved account. Nothing was
     // written and no session may be issued.
     | { status: 'refused'; userId: string }
-    | {
-        status: 'fleet-api-failed';
-        reason: 'region' | 'upstream' | 'sites';
-      }
-    | {
-        status: 'success';
-        userId: string;
-        siteIds: string[];
-        archivePending?: boolean;
-        noEnergyProducts?: boolean;
-        roles: string[];
-      };
+    | LoginSitesResult;
 
 export interface TeslaAuthServiceDeps {
     userRepo?: UserRepo;
@@ -154,17 +95,6 @@ export interface TeslaAuthServiceDeps {
     importerCreator?: (client: TeslaClient) => Pick<Importer, 'ensureSite'>;
     tokenExchange?: (code: string, callbackUrl: string) => Promise<ExchangedTokens>;
     verifyIdToken?: (token: string) => Promise<jwt.JwtPayload>;
-}
-
-// Both token-exchange failure paths run through here, so the invariant holds in
-// one direction only *for the pair*: anything that is not an HTTP error we
-// actually received (a null status from a network failure, or an unexpected
-// 3xx/1xx) becomes a 502 rather than being echoed into NextResponse.json's
-// `status` option. The helper's contract makes the returned-response path 4xx
-// today, so this is not a live bug — it is the guard that keeps a future helper
-// change from emitting `NextResponse.json(..., { status: 302 })`.
-function toUpstreamStatus(status: number | null): number {
-    return status !== null && status >= 400 ? status : 502;
 }
 
 export class TeslaAuthService {
@@ -178,58 +108,11 @@ export class TeslaAuthService {
             return { status: 'state-mismatch' };
         }
 
-        // Exchange Token
-        let authData: ExchangedTokens;
-        if (this.deps.tokenExchange) {
-            authData = await this.deps.tokenExchange(code, callbackUrl);
-        } else {
-            let tokenResponse: Response;
-            try {
-                // Tesla documents fleet-auth as the required host for
-                // server-to-server /token calls; see tesla-token-endpoint.ts
-                // for the fallback policy.
-                const { clientId, clientSecret } = teslaAppCredentials(teslaApp);
-                const exchange = await postToTeslaTokenEndpoint({
-                    client_id: clientId,
-                    client_secret: clientSecret,
-                    audience: DEFAULT_FLEET_BASE_URL,
-                    redirect_uri: callbackUrl,
-                    grant_type: 'authorization_code',
-                    code,
-                });
-                tokenResponse = exchange.response;
-            } catch (err) {
-                // Every Tesla host failed. Without this catch the error escapes
-                // handleTeslaCallback, and src/app/auth/tesla-callback/route.ts
-                // rethrows it on the web path — converting today's clean 503
-                // token-exchange-failed response into a raw 500.
-                if (!(err instanceof TeslaTokenEndpointError)) throw err;
-                console.error('[TeslaAuthService] Token exchange failed on all hosts:', err.message);
-                return { status: 'token-exchange-failed', statusCode: toUpstreamStatus(err.status) };
-            }
-
-            if (!tokenResponse.ok) {
-                return { status: 'token-exchange-failed', statusCode: toUpstreamStatus(tokenResponse.status) };
-            }
-
-            try {
-                authData = parseExchangedTokens(await tokenResponse.json());
-            } catch (err) {
-                // A 2xx body we cannot use is an upstream fault, so report it as
-                // an exchange failure at 502 rather than letting the error
-                // escape: route.ts rethrows anything that leaves
-                // handleTeslaCallback on the web path, and a malformed JSON body
-                // or a missing `expires_in` must not become a raw 500. Failing
-                // here is the point — the previous code assigned `response.json()`
-                // (typed `any`) straight into the declared shape, so a 200
-                // without `expires_in` reached tokenExpiresAt as NaN, was
-                // rejected by Postgres as the string "NaN", had that rejection
-                // swallowed by the catch around the DB writes below, and then
-                // returned success with siteIds: [] — no cookie, no error.
-                console.error('[TeslaAuthService] Token exchange returned a malformed 2xx response:', err);
-                return { status: 'token-exchange-failed', statusCode: toUpstreamStatus(null) };
-            }
-        }
+        const exchange = this.deps.tokenExchange
+            ? { status: 'exchanged' as const, tokens: await this.deps.tokenExchange(code, callbackUrl) }
+            : await exchangeTeslaCode(code, callbackUrl, teslaApp);
+        if (exchange.status !== 'exchanged') return exchange;
+        const authData = exchange.tokens;
 
         const checked = await checkCallbackToken(authData.id_token, teslaApp, savedNonce, this.deps.verifyIdToken);
         if (checked.status !== 'checked') return checked;
@@ -407,10 +290,6 @@ export class TeslaAuthService {
             return { status: 'invalid-id-token' };
         }
 
-        const siteIds: string[] = [];
-        let archivePending = false;
-        let joinBlocked = false;
-        let resolvedBeforeFiltering = false;
         let roles: string[] = [];
 
         const credentials = (targetUserId: string) => ({
@@ -565,92 +444,9 @@ export class TeslaAuthService {
 
         await storeLearnedBaseUrl();
 
-        const importableProducts = products.filter(
-            (product): product is FleetProduct & { energy_site_id: number } => Boolean(product.energy_site_id)
-        );
-
-        if (siteMembershipEnabled() && productsFetched) {
-            const importer = this.deps.importerCreator
-                ? this.deps.importerCreator(client)
-                : new Importer(client);
-            try {
-                siteIds.push(...await new SiteMembershipService(client, importer).syncLogin(
-                    userId, products, productsFetchedAt, () => { archivePending = true; }, () => { joinBlocked = true; }));
-                if (homeReadMode()) {
-                    // Tesla discovery can omit explicit members' systems or include
-                    // revoked mappings. Both web and mobile get the current readable set.
-                    // A successful reconciliation can leave zero visible systems after revocation.
-                    resolvedBeforeFiltering = siteIds.length > 0;
-                    const readable = await siteRepo.getSiteSummariesForUser(userId);
-                    siteIds.splice(0, siteIds.length, ...readable.map(site => site.id));
-                }
-            } catch (err) {
-                console.error('[TeslaAuthService] Failed to reconcile shared site memberships:', err);
-                logEvent('warn', 'tesla.sign-in.membership-sync-failed', {
-                    accountId: accountFingerprint(userId), productCount: products.length, ...errorFields(err),
-                });
-                return { status: 'fleet-api-failed', reason: 'sites' };
-            }
-        } else if (importableProducts.length > 0) {
-            const importer = this.deps.importerCreator
-                ? this.deps.importerCreator(client)
-                : new Importer(client);
-
-            for (const product of importableProducts) {
-                const siteId = product.energy_site_id.toString();
-
-                try {
-                    await importer.ensureSite(siteId, userId);
-                    await siteRepo.assignSiteToUser(siteId, userId);
-                    siteIds.push(siteId);
-                    console.log(`[TeslaAuthService] Linked site ${siteId} to account ${accountFingerprint(userId)}.`);
-                } catch (err) {
-                    if (isArchiveErasurePending(err)) {
-                        archivePending = true;
-                        continue;
-                    }
-                    console.error(`[TeslaAuthService] Failed to import/assign site ${siteId}:`, err);
-                    logEvent('warn', 'tesla.sign-in.site-assign-failed', {
-                        siteId, accountId: accountFingerprint(userId), ...errorFields(err),
-                    });
-                }
-            }
-
-        }
-
-        if (productsFetched && !siteMembershipEnabled()) {
-            // A later product can reveal a match after an earlier import succeeded.
-            const listedIds = importableProducts.map(p => p.energy_site_id.toString());
-            const paused = new Set(await siteRepo.pausedSiteIds(listedIds));
-            if (paused.size) {
-                archivePending = true;
-                siteIds.splice(0, siteIds.length, ...siteIds.filter(id => !paused.has(id)));
-            }
-            await siteRepo.removeSitesMissingFromTesla(userId, listedIds, productsFetchedAt);
-        }
-
-        const siteSummary = {
-            accountId: accountFingerprint(userId), productCount: products.length,
-            importableCount: importableProducts.length, resolvedCount: siteIds.length,
-            membershipEnabled: siteMembershipEnabled(),
-        };
-        if (!archivePending && !joinBlocked && !resolvedBeforeFiltering
-            && importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
-            logEvent('warn', 'tesla.sign-in.no-sites', siteSummary);
-            await storeLearnedBaseUrl();
-            return { status: 'fleet-api-failed', reason: 'sites' };
-        }
-
-        logEvent('info', 'tesla.sign-in.sites-resolved', siteSummary);
-        await storeLearnedBaseUrl();
-
-        return {
-            status: 'success',
-            userId,
-            siteIds,
-            ...(productsFetched && importableProducts.length === 0 ? { noEnergyProducts: true } : {}),
-            ...(archivePending ? { archivePending: true } : {}),
-            roles
-        };
+        return resolveLoginSites({
+            client, userId, roles, siteRepo, products, productsFetched, productsFetchedAt,
+            importerCreator: this.deps.importerCreator, storeLearnedBaseUrl,
+        });
     }
 }
