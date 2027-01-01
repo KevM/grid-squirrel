@@ -10,7 +10,7 @@ import type {
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { canApplyReview, canVerifyAgainstBill, type ReviewAction, type ReviewState } from '@/features/rate-plans/domain/rate-plan-editor';
+import { canApplyReview, canVerifyAgainstBill, type ReviewAction, type ReviewState } from '@/features/rate-plans/domain/rate-plan-review';
 import {
   ACKNOWLEDGEMENT_LABEL,
   POWERWALL_WARNING,

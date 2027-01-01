@@ -3,13 +3,8 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import {
-  JOB_TEMPLATES,
-  type CreateJobInput,
-  type JobTemplate,
-  type SiteLoadProfile,
-  type UpdateJobInput,
-} from '@/features/load-planning/domain/jobs';
+import { JOB_TEMPLATES, type JobTemplate } from '@/features/load-planning/domain/job-catalog';
+import type { CreateJobInput, SiteLoadProfile, UpdateJobInput } from '@/features/load-planning/domain/jobs';
 import { jobDraft, jobFields, type JobDraft } from '../domain/job-draft';
 import { JobFields } from './JobFields';
 

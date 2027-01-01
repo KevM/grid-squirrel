@@ -1,4 +1,5 @@
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/load-planning/domain/jobs';
+import { resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type { VehiclePruneCar } from './finished-drives';
 
 // Sync and job edits use updatedAt for legacy cars without a creation date.

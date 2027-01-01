@@ -6,26 +6,30 @@ import type {
 } from '@/features/rate-plans/contracts/tariff-contract';
 import {
   EMPTY_DATES,
-  allDayManualDraft,
-  addScheduleSlot,
-  allDaySlot,
-  canApplyReview,
-  canVerifyAgainstBill,
   dateBounds,
   datesProblem,
   draftDates,
+  timelineGaps,
+} from './rate-plan-dates';
+import {
+  allDayManualDraft,
+  addScheduleSlot,
+  allDaySlot,
   fixedComparisonSeasons,
   hasMinuteBoundaries,
-  latestOnly,
   manualDraftFromSeasons,
   parseFixedComparisonDraft,
   parseManualDraft,
-  reviewReducer,
   seasonPeriods,
-  sameRequest,
-  timelineGaps,
-  type ReviewState,
 } from './rate-plan-editor';
+import {
+  canApplyReview,
+  canVerifyAgainstBill,
+  latestOnly,
+  reviewReducer,
+  sameRequest,
+  type ReviewState,
+} from './rate-plan-review';
 
 const bounds = dateBounds('America/Chicago', new Date('2026-11-29T18:00:00Z'));
 
@@ -313,15 +317,15 @@ describe('manual rates', () => {
 describe('timeline gaps', () => {
   it('finds missing dates between plans and after a plan that ended before today', () => {
     const periods = [period('2026-01-01', '2026-06-30'), period('2025-01-01', '2025-09-30'), period('2024-01-01', '2024-12-31')];
-    expect(timelineGaps(periods, '2026-11-29')).toEqual([
-      { from: '2026-07-01', to: null, afterPeriodId: null },
-      { from: '2025-10-01', to: '2025-12-31', afterPeriodId: 20260101 },
+    expect([...timelineGaps(periods.reverse(), '2026-11-29')]).toEqual([
+      [null, { from: '2026-07-01', to: null }],
+      [20260101, { from: '2025-10-01', to: '2025-12-31' }],
     ]);
   });
 
   it('has no gaps for a continuous ongoing timeline and one open gap for an empty one', () => {
-    expect(timelineGaps([period('2025-01-01', null), period('2024-01-01', '2024-12-31')], '2026-11-29')).toEqual([]);
-    expect(timelineGaps([], '2026-11-29')).toEqual([{ from: null, to: null, afterPeriodId: null }]);
+    expect(timelineGaps([period('2025-01-01', null), period('2024-01-01', '2024-12-31')], '2026-11-29').size).toBe(0);
+    expect(timelineGaps([], '2026-11-29').get(null)).toEqual({ from: null, to: null });
   });
 });
 

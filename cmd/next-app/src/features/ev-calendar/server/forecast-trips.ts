@@ -1,7 +1,7 @@
 import type { TripForecast, TripSkipReason } from '../contracts/calendar';
 import type { PoolClient } from 'pg';
 import type { PlannedTrip } from './trip-chainer';
-import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
+import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 
 export interface RawTripRow {
     home_changed: boolean;

@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { drivingWallKwh } from '@/features/load-planning/domain/jobs';
+import { drivingWallKwh } from '@/features/load-planning/domain/driving-settings';
 import type { DailyDrivingTotalDTO } from '../contracts/forecast';
 import type { TripForecast } from '../contracts/calendar';
 import type { TimelineTrace } from './timeline-projection';

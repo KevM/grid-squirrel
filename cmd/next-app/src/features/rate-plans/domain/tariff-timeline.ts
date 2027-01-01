@@ -1,4 +1,4 @@
-import { cmpEnd, spansOverlap } from './period-dates';
+import { cmpEnd, effectiveDateBounds, spansOverlap } from './period-dates';
 import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
 import { addCalendarDays } from '@/lib/calendar-day';
 import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
@@ -80,7 +80,8 @@ export function validateEffectiveDates(effectiveFrom: string, effectiveTo: strin
       throw new TariffValidationError('effectiveTo must be on or after effectiveFrom');
     }
   }
-  if (effectiveFrom < '2015-01-01' || effectiveFrom > addCalendarDays(todaySiteLocal, 365)) {
+  const { min, maxStart } = effectiveDateBounds(todaySiteLocal);
+  if (effectiveFrom < min || effectiveFrom > maxStart) {
     throw new TariffValidationError('effectiveFrom is outside allowed date bounds');
   }
 }

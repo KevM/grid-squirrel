@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
-import { resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
+import { resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 import type { IcsEvent } from './ics-parse';
 import type { EventInstance } from './ics-recurrence';
 import {

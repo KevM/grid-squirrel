@@ -9,7 +9,8 @@ import { replayScenario } from './replay-scenario';
 import { jobRules } from '@/lib/job-rules';
 import { CROSSOVER_MI_PER_KWH } from '@/features/load-planning/domain/efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/load-planning/domain/jobs';
+import { resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type {
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningContextDTO,
