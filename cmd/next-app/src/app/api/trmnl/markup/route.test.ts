@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => {
         findByUuidWithSite: vi.fn(),
         getSite: vi.fn(),
         repairConnection: vi.fn(),
+        getLiveRefreshState: vi.fn(),
         getSiteCurrencyCode: vi.fn(),
         getLatestEnergyData: vi.fn(),
         getCycleAggregates: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock('@/features/trmnl/server/trmnl-installation-repo', () => ({
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
         getSite = mocks.getSite;
+        getLiveRefreshState = mocks.getLiveRefreshState;
         repairConnection = mocks.repairConnection;
         getSiteCurrencyCode = mocks.getSiteCurrencyCode;
     }
@@ -171,6 +173,23 @@ describe('/api/trmnl/markup', () => {
             expect(pane).not.toContain(CHARGING_ICON);
             expect(pane).not.toContain(DISCHARGING_ICON);
         }
+    });
+
+    it('reads stored data once for all layouts and prefers the narrow live cache over the site snapshot', async () => {
+        const now = Date.now();
+        mocks.getLiveRefreshState.mockResolvedValueOnce({
+            last_live_refresh_at: now,
+            live_status_cache: { percentage_charged: 42, timestamp: new Date(now).toISOString() },
+        });
+        const url = new URL('https://pwusage.test/api/trmnl/markup?site_id=site-1');
+        url.searchParams.set('component_config', JSON.stringify({ showLoadTiming: true }));
+        const response = await GET(new Request(url));
+        expect(response.headers.get('X-Debug-Battery-SOC')).toBe('42');
+        for (const read of [mocks.getLatestEnergyData, mocks.getCycleAggregates, mocks.getRawEnergyData,
+            mocks.getTariffsForSite, mocks.getSchedulesForSite, mocks.getLiveRefreshState]) {
+            expect(read).toHaveBeenCalledTimes(1);
+        }
+        expect(mocks.getUsageByTOU).not.toHaveBeenCalled();
     });
 
     it('returns DB markup on a cache miss without awaiting Tesla', async () => {
