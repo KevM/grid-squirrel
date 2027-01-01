@@ -39,6 +39,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Forecast orchestration](server/ev-calendar-forecast-service.ts) loads battery readings after sync or pruning, and skips them for homes without cars. Charge prompts can still appear without calendar feeds.
 
+[Calendar refresh](domain/calendar-refresh.ts) selects cached, background or blocking reads for visible feeds. Sync uses the same site-local date rule to decide when fetch validators are safe.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.

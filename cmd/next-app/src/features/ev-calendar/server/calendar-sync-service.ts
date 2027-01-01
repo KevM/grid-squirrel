@@ -3,6 +3,7 @@ import type { TransientMapStop, LatLng, LocatedPlace } from '../contracts/map';
 import { weatherArea } from './weather-area';
 import { isPaused } from '@/lib/emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
+import { parsedOnSiteDay } from '../domain/calendar-refresh';
 import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { AppleMapsError, appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } from './apple-maps-client';
@@ -204,14 +205,13 @@ async function runSyncSiteCalendars(
 
     // The window moves every site-local day, so the first sync of a day re-reads each calendar even
     // when it has not changed. Within a day, unchanged calendars cost no parsing or Maps calls.
-    const today = now.toZonedDateTimeISO(context.timeZone).toPlainDate();
-    const parsedToday = (subscription: CalendarSubscriptionForSync) => subscription.lastParsedAt !== null
-        && Temporal.Instant.from(subscription.lastParsedAt).toZonedDateTimeISO(context.timeZone).toPlainDate().equals(today);
+    const parsedToday = parsedOnSiteDay(now, context.timeZone);
+    const currentFeeds = new Set(subscriptions.filter(parsedToday).map(feed => feed.id));
     const fetched = new Map<string, Fetched>(
         await Promise.all(
             subscriptions.map(async subscription => [
                 subscription.id,
-                await fetchCalendar(deps, subscription, parsedToday(subscription) && !options.force),
+                await fetchCalendar(deps, subscription, currentFeeds.has(subscription.id) && !options.force),
             ] as const),
         ),
     );
@@ -247,7 +247,7 @@ async function runSyncSiteCalendars(
     // now is likely a passing failure, and its stored trips were chained with the others: keep the
     // whole forecast and retry next run (no validators advance). One not read today holds trips from
     // an older window; plan without it and clear them, so a dead link cannot freeze the forecast.
-    if (subscriptions.some(s => fetched.get(s.id)!.kind === 'failed' && parsedToday(s))) {
+    if (subscriptions.some(s => fetched.get(s.id)!.kind === 'failed' && currentFeeds.has(s.id))) {
         const outcomes: SubscriptionSyncOutcome[] = [];
         for (const subscription of subscriptions) {
             const result = fetched.get(subscription.id)!;
