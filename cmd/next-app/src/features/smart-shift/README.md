@@ -25,6 +25,10 @@ The [page tests](../../app/site/%5Bid%5D/page.test.ts) check these request bound
 
 ESLint rejects direct imports of server modules, the database pool, PostgreSQL and Node built-ins from the feature's browser-facing files. Keep HTTP and database concerns out of those files even when adding a new helper.
 
+## Job editor
+
+[Manage Jobs](components/ManageJobsDialog.tsx) owns navigation and save requests. Each edit or template opens a fresh [job draft](domain/job-draft.ts). [Job fields](components/JobFields.tsx) display that draft. Keep the exact driving efficiency separate from the rounded value shown when switching units.
+
 ## Job writes
 
 The [job request handler](../../app/api/site/%5Bid%5D/jobs/job-request.ts) owns origin, media type,
