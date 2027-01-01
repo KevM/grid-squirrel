@@ -19,7 +19,7 @@ extension PWUsageAPI {
     private func historyAccess(siteID: String, suffix: String, method: String) async throws -> HistoryAccess? {
         var request = URLRequest(url: try makeSiteURL(siteID: siteID, suffix: suffix))
         request.httpMethod = method
-        let data = try await perform(request)
+        let data = try await transport.perform(request)
         do {
             return try MobileContractDecoder.make().decode(HistoryAccessBody.self, from: data).access
         } catch {

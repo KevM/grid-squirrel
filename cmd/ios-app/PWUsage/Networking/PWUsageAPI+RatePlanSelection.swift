@@ -51,7 +51,7 @@ extension PWUsageAPI {
             suffix: "tariffs/ai-handoff",
             queryItems: [URLQueryItem(name: "schema", value: RatePlanAiHandoffModel.expectedSchema)]
         )
-        let data = try await request(url: url)
+        let data = try await transport.get(url)
         return try decodeSelectionPayload(TariffAiHandoffExportResponse.self, from: data)
     }
 
@@ -98,11 +98,11 @@ extension PWUsageAPI {
 
     /// Like `perform`, but turns the selection endpoints' 409 bodies into typed errors.
     private func sendSelectionRequest(_ req: URLRequest) async throws -> Data {
-        let (data, http) = try await send(req)
+        let (data, http) = try await transport.send(req)
         if http.statusCode == 409, let conflict = RatePlanSelectionConflict.decode(from: data) {
             throw conflict
         }
-        return try check(http, data: data)
+        return try transport.check(http, data: data)
     }
 
     private func decodeSelectionPayload<Value: Decodable>(_: Value.Type, from data: Data) throws -> Value {

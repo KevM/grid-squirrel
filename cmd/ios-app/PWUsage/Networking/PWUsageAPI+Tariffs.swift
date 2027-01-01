@@ -9,7 +9,7 @@ extension PWUsageAPI {
         }
         components.queryItems = [URLQueryItem(name: "q", value: query)]
         guard let url = components.url else { throw PWUsageAPIError.invalidResponse }
-        let data = try await request(url: url)
+        let data = try await transport.get(url)
         return try MobileContractDecoder.make().decode(UtilitiesResponse.self, from: data).utilities
     }
 
@@ -24,7 +24,7 @@ extension PWUsageAPI {
     }
 
     func utilityPlans(siteID: String) async throws -> [UtilityPlanDTO] {
-        let data = try await request(url: makeSiteURL(siteID: siteID, suffix: "utility/plans"))
+        let data = try await transport.get(makeSiteURL(siteID: siteID, suffix: "utility/plans"))
         return try MobileContractDecoder.make().decode(UtilityPlansResponse.self, from: data).plans
     }
 
@@ -35,7 +35,7 @@ extension PWUsageAPI {
     }
 
     func rateHistory(siteID: String) async throws -> RatePlanHistoryDTO {
-        let data = try await request(url: makeSiteURL(siteID: siteID, suffix: "utility/history"))
+        let data = try await transport.get(makeSiteURL(siteID: siteID, suffix: "utility/history"))
         do {
             return try MobileContractDecoder.make().decode(RatePlanHistoryDTO.self, from: data)
         } catch {
@@ -71,11 +71,11 @@ extension PWUsageAPI {
         if let knownETag, !knownETag.isEmpty {
             req.setValue(knownETag, forHTTPHeaderField: "If-None-Match")
         }
-        let (data, http) = try await send(req)
+        let (data, http) = try await transport.send(req)
         if http.statusCode == 304 {
             return .unchanged
         }
-        let verifiedData = try check(http, data: data)
+        let verifiedData = try transport.check(http, data: data)
         let timeline = try decodeTariffTimeline(verifiedData, siteID: siteID)
         return .changed(timeline, etag: http.value(forHTTPHeaderField: "ETag"))
     }
@@ -83,7 +83,7 @@ extension PWUsageAPI {
     func refreshTariffsFromTesla(siteID: String) async throws -> SiteTariffsTimelineResponse {
         var req = URLRequest(url: try makeSiteURL(siteID: siteID, suffix: "refresh-tariffs"))
         req.httpMethod = "POST"
-        let data = try await perform(req)
+        let data = try await transport.perform(req)
         do {
             return try MobileContractDecoder.make()
                 .decode(RefreshTariffsResponse.self, from: data)
@@ -136,7 +136,7 @@ extension PWUsageAPI {
     private func deleteTariff(siteID: String, suffix: String) async throws -> SiteTariffsTimelineResponse {
         var req = URLRequest(url: try makeSiteURL(siteID: siteID, suffix: suffix))
         req.httpMethod = "DELETE"
-        let data = try await perform(req)
+        let data = try await transport.perform(req)
         return try decodeTariffTimeline(data, siteID: siteID)
     }
 
@@ -150,7 +150,7 @@ extension PWUsageAPI {
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
-        let data = try await perform(req)
+        let data = try await transport.perform(req)
         return try decodeTariffTimeline(data, siteID: siteID)
     }
 
@@ -189,12 +189,12 @@ extension PWUsageAPI {
     }
 
     private func sendTeslaSync(_ req: URLRequest) async throws -> Data {
-        let (data, http) = try await send(req)
+        let (data, http) = try await transport.send(req)
         if http.statusCode == 409,
            let body = try? MobileContractDecoder.make().decode(TeslaSyncConflictBody.self, from: data) {
             throw TeslaSyncUnavailability(reason: body.reason, message: body.message)
         }
-        return try check(http, data: data)
+        return try transport.check(http, data: data)
     }
 
     private func decodeTeslaSyncPayload<Value: Decodable>(_: Value.Type, from data: Data) throws -> Value {

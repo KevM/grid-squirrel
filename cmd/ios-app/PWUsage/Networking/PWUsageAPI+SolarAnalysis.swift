@@ -7,7 +7,7 @@ protocol SolarAnalysisAPI: Sendable {
 
 extension PWUsageAPI: SolarAnalysisAPI {
     func fetchSolarAnalysis(siteID: String) async throws -> SolarAnalysisSnapshot? {
-        let data = try await request(url: makeSiteURL(siteID: siteID, suffix: "solar-analysis"))
+        let data = try await transport.get(makeSiteURL(siteID: siteID, suffix: "solar-analysis"))
         do {
             return try SolarAnalysisSnapshot.decoder().decode(SolarAnalysisResponse.self, from: data).snapshot
         } catch {

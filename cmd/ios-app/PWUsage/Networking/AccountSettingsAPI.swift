@@ -34,7 +34,7 @@ protocol AccountSettingsAPI: Sendable {
 extension PWUsageAPI: AccountSettingsAPI {
     func accountDetails() async throws -> AccountDetails {
         let request = URLRequest(url: try makeURL(path: "/api/account"), cachePolicy: .reloadIgnoringLocalCacheData)
-        let (data, http) = try await send(request)
+        let (data, http) = try await transport.send(request)
         guard http.statusCode == 200 else { throw Self.accountsError(http.statusCode, data: data) }
         return try JSONDecoder().decode(AccountDetails.self, from: data)
     }
@@ -43,7 +43,7 @@ extension PWUsageAPI: AccountSettingsAPI {
         struct Listing: Decodable { let passkeys: [AccountPasskey] }
         let request = URLRequest(url: try makeURL(path: "/api/account/passkeys"),
                                  cachePolicy: .reloadIgnoringLocalCacheData)
-        let (data, http) = try await send(request)
+        let (data, http) = try await transport.send(request)
         if http.statusCode == 404 { return nil }
         guard http.statusCode == 200 else { throw Self.accountsError(http.statusCode, data: data) }
         return try MobileContractDecoder.make().decode(Listing.self, from: data).passkeys
@@ -54,14 +54,14 @@ extension PWUsageAPI: AccountSettingsAPI {
         guard id.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { throw PWUsageAPIError.invalidResponse }
         var request = URLRequest(url: try makeURL(path: "/api/account/passkeys/\(id)"))
         request.httpMethod = "DELETE"
-        let (data, http) = try await send(request)
+        let (data, http) = try await transport.send(request)
         guard http.statusCode == 204 else { throw Self.accountsError(http.statusCode, data: data) }
     }
 
     func disconnectTesla() async throws {
         var request = URLRequest(url: try makeURL(path: "/api/account/tesla/disconnect"))
         request.httpMethod = "POST"
-        let (data, http) = try await send(request)
+        let (data, http) = try await transport.send(request)
         // The server also confirms an already-disconnected account with 409.
         guard http.statusCode == 204 || http.statusCode == 409 else {
             throw Self.accountsError(http.statusCode, data: data)

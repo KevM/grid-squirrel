@@ -146,6 +146,13 @@ Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to 
 
 When checking a server-side problem by hand, match the host to the build. Check `PWUSAGE_DEBUG_API_ORIGIN` before assuming which host a Debug build talks to: a `curl` against one host says nothing about what a build pointed at the other sees. Note that a `401` means the route exists but rejected the unauthenticated request, while a `404` means the route is not deployed at that host. The two are easy to conflate when only one host is checked.
 
+## API transport
+
+`PWUsageAPI` constructs the authenticated session and site URLs. Its endpoint extensions own request
+bodies, decoding and exceptions such as bill reuse and Battery Saver dispatch outcomes. `APITransport`
+applies the app version, upgrade gate, cancellation and common HTTP errors. Presigned year files use
+a separate ephemeral session without app headers or cookies.
+
 ## Server routes the app depends on
 
 Some features are only half-present in the app binary; the other half is a web route that must be deployed. Verify a route exists before blaming the device, the data, or the provider:

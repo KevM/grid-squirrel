@@ -3,7 +3,7 @@ import PWUsageCore
 
 extension PWUsageAPI {
     func fetchTrmnlDevices(siteID: String) async throws -> [TrmnlDevice] {
-        let data = try await request(url: makeSiteURL(siteID: siteID, suffix: "trmnl-devices"))
+        let data = try await transport.get(makeSiteURL(siteID: siteID, suffix: "trmnl-devices"))
         do {
             return try MobileContractDecoder.make().decode(TrmnlDevicesResponse.self, from: data).devices
         } catch { throw PWUsageAPIError.invalidResponse }
@@ -21,7 +21,7 @@ extension PWUsageAPI {
             query.append(URLQueryItem(name: "component_config", value: json))
         }
         let url = try makeURL(path: "/api/trmnl/markup", extra: query)
-        let data = try await request(url: url)
+        let data = try await transport.get(url)
         do {
             guard let document = try JSONDecoder().decode(TrmnlPreviewResponse.self, from: data).document else {
                 throw PWUsageAPIError.invalidResponse
@@ -33,7 +33,7 @@ extension PWUsageAPI {
     func fetchTrmnlScreens(uuid: String) async throws -> [TrmnlManagedScreen] {
         guard !uuid.isEmpty else { throw PWUsageAPIError.invalidResponse }
         let url = try makeURL(path: "/api/trmnl/manage", extra: [URLQueryItem(name: "uuid", value: uuid)])
-        let data = try await request(url: url)
+        let data = try await transport.get(url)
         do {
             let screens = try JSONDecoder().decode(TrmnlManagedScreensResponse.self, from: data).screens
             guard !screens.isEmpty else { throw PWUsageAPIError.invalidResponse }
@@ -50,7 +50,7 @@ extension PWUsageAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(TrmnlScreensSave(
             uuid: device.uuid, siteID: siteID, pluginSettingID: device.pluginSettingId, screens: screens))
-        let data = try await perform(request)
+        let data = try await transport.perform(request)
         guard (try? JSONDecoder().decode(TrmnlSaveResponse.self, from: data).success) == true else {
             throw PWUsageAPIError.invalidResponse
         }
