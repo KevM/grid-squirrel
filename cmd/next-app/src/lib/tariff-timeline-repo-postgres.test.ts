@@ -1,6 +1,6 @@
 import { loadHistoryWindowInput } from './urdb/history-window';
-import { priceBillUsage } from './bill-pricing';
-import { readMobileBillConfiguration } from './mobile-bill-revision';
+import { priceBillUsage } from '@/features/billing/domain/bill-pricing';
+import { readMobileBillConfiguration } from '@/features/billing/server/mobile-bill-revision';
 import { SiteRepo } from './site-repo';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';

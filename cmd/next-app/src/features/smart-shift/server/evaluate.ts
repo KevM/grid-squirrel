@@ -1,5 +1,5 @@
 import type { SiteWithTariffs } from '@/lib/db-types';
-import { readCurrentBilling } from '@/lib/current-billing-service';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
 import { SiteRepo } from '@/lib/site-repo';

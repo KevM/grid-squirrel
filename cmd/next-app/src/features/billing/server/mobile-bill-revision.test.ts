@@ -5,17 +5,17 @@ const { historyRevisionMock, reattributionMock } = vi.hoisted(() => ({
   reattributionMock: vi.fn(),
 }));
 
-vi.mock('./mobile-history-revision', () => ({
+vi.mock('@/lib/mobile-history-revision', () => ({
   readMobileHistoryRevision: historyRevisionMock,
 }));
 
-vi.mock('./tariff-reattribution', () => ({
+vi.mock('@/lib/tariff-reattribution', () => ({
   getSiteReattributionStatus: reattributionMock,
 }));
 
 import { readMobileBillRevision } from './mobile-bill-revision';
-import { Schedule } from './schedule';
-import type { SiteWithTariffs } from './db-types';
+import { Schedule } from '@/lib/schedule';
+import type { SiteWithTariffs } from '@/lib/db-types';
 
 const site: SiteWithTariffs = {
   id: 'site-1',

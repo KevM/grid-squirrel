@@ -3,7 +3,7 @@ import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
-import {readBillingAvailability} from '@/lib/billing-availability';
+import {readBillingAvailability} from '@/features/billing/server/billing-availability';
 import { after, NextResponse } from 'next/server';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { EnergyRepo, sumTodayRows } from '@/lib/energy-repo';
@@ -26,7 +26,7 @@ import {
 } from '@/lib/trmnl-component-config';
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
 import { continueUrl } from '@/app/continue/continue-logic';
-import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
+import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
 import { aggregateUsage } from '@/lib/tou-aggregation';
 import { TariffRepo } from '@/lib/tariff-repo';
 import { addDaysInSiteTimezone, getSiteMidnight } from '@/lib/date-utils';

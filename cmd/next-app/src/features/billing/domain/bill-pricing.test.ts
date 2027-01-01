@@ -38,7 +38,7 @@ describe('bill pricing across multiple historical rate buckets', () => {
     });
 });
 
-import outlookFixtures from './test-support/bill-outlook-fixtures.json';
+import outlookFixtures from '@/lib/test-support/bill-outlook-fixtures.json';
 for (const fixture of outlookFixtures) {
     it(`bill outlook parity: ${fixture.name}`, () => {
         const usage = fixture.buckets.map(bucket => ({

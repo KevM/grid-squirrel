@@ -32,7 +32,7 @@ vi.mock('@/lib/battery-hold-repo', () => ({
 vi.mock('@/lib/site-store/load-site-store-initial', () => ({
     loadAuthorizedSiteStoreData: m.loadAuthorizedStore,
 }));
-vi.mock('@/lib/current-billing-service', () => ({
+vi.mock('@/features/billing/server/current-billing-service', () => ({
     readCurrentBilling: m.readCurrentBilling,
 }));
 vi.mock('@/lib/solar-forecast-service', () => ({

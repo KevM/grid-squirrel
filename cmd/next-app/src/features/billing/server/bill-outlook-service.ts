@@ -1,39 +1,14 @@
-import type { BillOutlookPoint } from './bill-outlook-history';
-import { evaluateBillOutlookWasm, type BillOutlookShiftDTO } from './bill-outlook-wasm';
-import type { CachedHouseholdPattern } from './household-pattern-cache';
-import { loadHouseholdPatternForSite, toPlanningContextDTO } from './household-pattern-service';
-import type { MobileBillPeriod, MobileBillSummary } from './mobile-dashboard-contract';
-import type { SolarForecastIntervalDTO } from './solar-forecast-wasm';
-
-export interface SolarForecastAttribution {
-    label: string;
-    url: string;
-}
+import type { BillOutlookViewModel, SolarForecastAttribution } from '../contracts';
+import { canProjectBill } from '../domain/can-project-bill';
+import { evaluateBillOutlookWasm } from './bill-outlook-wasm';
+import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
+import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
+import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
+import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
 
 export interface BillOutlookSolarForecastInput {
     intervals: SolarForecastIntervalDTO[];
     attribution?: SolarForecastAttribution;
-}
-
-export interface BillOutlookViewModel {
-    siteId: string;
-    siteName: string;
-    timeZone: string;
-    currency: string;
-    cycleStart: string;
-    cycleEnd: string;
-    now: string;
-    observedThrough: string | null;
-    estimatedCostSoFar: number | null;
-    periodsSoFar: MobileBillPeriod[];
-    recordedPoints: BillOutlookPoint[];
-    projectedPoints: BillOutlookPoint[];
-    usesSolar: boolean;
-    usesHistory: boolean;
-    bestShift: BillOutlookShiftDTO | null;
-    isCompleteHistory: boolean;
-    isIncompleteAttribution: boolean;
-    solarAttribution: SolarForecastAttribution | null;
 }
 
 export interface LoadBillOutlookInput {
@@ -83,13 +58,7 @@ export async function loadBillOutlookViewModel({
         solarAttribution: null,
     };
 
-    if (
-        isIncompleteAttribution ||
-        !outlook ||
-        !outlook.complete ||
-        outlook.points.length === 0 ||
-        outlook.tariffTimeline.length === 0
-    ) {
+    if (!outlook || !canProjectBill(currentBill.status, outlook)) {
         return baseModel;
     }
 

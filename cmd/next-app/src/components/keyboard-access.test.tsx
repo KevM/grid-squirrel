@@ -14,7 +14,7 @@ vi.mock('@/app/site/[id]/settings/actions', () => ({
     updateTimezoneDisplayMode: vi.fn(),
 }));
 
-import { BillDateNav } from './BillDateNav';
+import { BillDateNav } from '@/features/billing/components/BillDateNav';
 import { BillingStartDayForm } from './BillingStartDayForm';
 import { AccountDeleteForm } from './account/AccountDeleteForm';
 import { Footer } from './Footer';

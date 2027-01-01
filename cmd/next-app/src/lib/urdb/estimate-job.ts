@@ -1,5 +1,5 @@
 import { pool } from '../db';
-import { IncompleteTariffAttributionError } from '../billing-availability';
+import { IncompleteTariffAttributionError } from '@/features/billing/server/billing-availability';
 import { SiteRepo } from '../site-repo';
 import { withIoDeadline } from '../io-deadline';
 import type { SiteUtilityRow, SiteUtilityStatus, Tariff } from '../db-types';

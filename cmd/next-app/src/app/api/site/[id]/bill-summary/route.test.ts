@@ -35,7 +35,7 @@ import { OpenMeteoClient } from '@/lib/open-meteo-client';
 import { SolarForecastRepo } from '@/lib/solar-forecast-repo';
 import type { Tariff, TariffSeason, TariffSchedule } from '@/lib/db';
 import { calculate } from '@/lib/test-support/bill-fixture';
-import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
+import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
 
 type TariffFixture = Omit<Tariff, 'seasons'> & {
     seasons: (Omit<TariffSeason, 'schedules'> & { schedules: TariffSchedule[] })[];
@@ -668,7 +668,7 @@ describe('GET /api/site/[id]/bill-summary', () => {
 });
 
 it('returns missing pricing without a numeric bill or load timing when attribution is incomplete', async () => {
-    const { IncompleteTariffAttributionError } = await import('@/lib/billing-availability');
+    const { IncompleteTariffAttributionError } = await import('@/features/billing/server/billing-availability');
     verifyAccessMock.mockResolvedValue(true);
     siteMock.mockResolvedValue({ id: 'site-a', name: 'Home', timezone: 'UTC', billing_start_day: 1, tariffs: [] });
     currencyMock.mockResolvedValue('USD');

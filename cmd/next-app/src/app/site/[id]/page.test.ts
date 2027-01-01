@@ -70,7 +70,7 @@ vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
-vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
+vi.mock('@/features/billing/server/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
 vi.mock('@/features/smart-shift/server/jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
@@ -80,7 +80,7 @@ vi.mock('@/lib/observability', async importOriginal => ({
     logEvent: logEventMock,
 }));
 vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
-vi.mock('@/lib/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
+vi.mock('@/features/billing/server/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
 vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
     getEvCalendarForecastForSite: getEvForecastMock,
     EV_FORECAST_BILLING_OPTIONS: { includeOutlook: false, includeLoadTimingTimeline: true, loadTimingHorizonDays: 11, refreshStale: false },
@@ -94,9 +94,9 @@ vi.mock('@/components/site/SiteTabPanels', () => ({
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
 vi.mock('@/components/site/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
 vi.mock('@/components/site/HomeAdminRequestCard', () => ({ HomeAdminRequestCard: function HomeAdminRequestCard() { return null; } }));
-vi.mock('@/components/site/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
-vi.mock('@/components/BillSummary', () => ({ BillSummary: () => null }));
-vi.mock('@/components/BillDateNav', () => ({ BillDateNav: () => null }));
+vi.mock('@/features/billing/components/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
+vi.mock('@/features/billing/components/BillSummary', () => ({ BillSummary: () => null }));
+vi.mock('@/features/billing/components/BillDateNav', () => ({ BillDateNav: () => null }));
 vi.mock('@/components/DataSyncer', () => ({ DataSyncer: () => null }));
 vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 

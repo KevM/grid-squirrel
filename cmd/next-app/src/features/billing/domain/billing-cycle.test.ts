@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getCurrentCycleStart, getNextCycleStart, parseBillingDay } from './billing-cycle';
-import { getSiteLocalDate, addMonthsInSiteTimezone } from './date-utils';
+import { getSiteLocalDate, addMonthsInSiteTimezone } from '@/lib/date-utils';
 
 describe('getCurrentCycleStart — UTC site', () => {
     it('returns this month at site-tz midnight when on the billing day', () => {

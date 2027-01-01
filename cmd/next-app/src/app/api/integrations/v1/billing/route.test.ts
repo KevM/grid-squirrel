@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { IncompleteTariffAttributionError } from '@/lib/billing-availability';
+import { IncompleteTariffAttributionError } from '@/features/billing/server/billing-availability';
 import type { Tariff } from '@/lib/db';
-import type { MobileLoadTimingWithTimeline } from '@/lib/mobile-bill-summary';
+import type { MobileLoadTimingWithTimeline } from '@/features/billing/domain/mobile-bill-summary';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 
 const mocks = vi.hoisted(() => ({

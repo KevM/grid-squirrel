@@ -1,19 +1,19 @@
-import { readBillingAvailability } from '@/lib/billing-availability';
-import type { BillOutlookHistory } from '@/lib/bill-outlook-history';
+import { readBillingAvailability } from './billing-availability';
+import type { BillOutlookHistory } from '../domain/bill-outlook-history';
 import type { UsageData } from '@/lib/energy-repo';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
-import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
+import { getCurrentCycleStart, getNextCycleStart } from '../domain/billing-cycle';
 import {
     MOBILE_DASHBOARD_CONTRACT_VERSION,
     type MobileBillOutlook,
     type MobileBillSummary,
 } from '@/lib/mobile-dashboard-contract';
-import { buildBillLoadTiming, buildMobileLoadTiming, loadTimingHorizonEnd, summarizeBillUsage, TIMELINE_LOOKBACK_MS } from '@/lib/mobile-bill-summary';
+import { buildBillLoadTiming, buildMobileLoadTiming, loadTimingHorizonEnd, summarizeBillUsage, TIMELINE_LOOKBACK_MS } from '../domain/mobile-bill-summary';
 import { readProjectionSchedule, readProjectionTariffIds } from '@/lib/projection-schedule';
 import { Schedule } from '@/lib/schedule';
 import { buildLoadTimingTimeline } from '@/lib/load-timing-timeline';
-import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from '@/lib/mobile-bill-revision';
+import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from './mobile-bill-revision';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { getSiteReattributionStatus } from '@/lib/tariff-reattribution';
 import { refreshTodayData } from '@/lib/today-refresh';

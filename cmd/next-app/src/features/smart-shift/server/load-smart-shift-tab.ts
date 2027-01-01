@@ -1,5 +1,5 @@
 import type { SiteWithTariffs } from '@/lib/db-types';
-import { readCurrentBilling } from '@/lib/current-billing-service';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
 import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
 import { logEvent } from '@/lib/observability';

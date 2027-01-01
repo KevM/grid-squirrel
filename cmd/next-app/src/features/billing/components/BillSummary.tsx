@@ -1,11 +1,11 @@
 'use client';
 
-import { UsageData } from '@/lib/energy-repo';
+import type { UsageData } from '@/lib/energy-repo';
 import { Badge } from '@/components/ui/Badge';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 
-import { formatTouName } from '../lib/format-utils';
+import { formatTouName } from '@/lib/format-utils';
 
 interface BillSummaryProps {
     usage: UsageData[];

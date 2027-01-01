@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { readCurrentBilling } from '../current-billing-service';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import type { SiteWithTariffs } from '../db-types';
 import { createEnergyRepo } from '../energy-repo-factory';
 import type { CachedHouseholdPattern } from '../household-pattern-cache';

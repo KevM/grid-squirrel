@@ -1,8 +1,8 @@
-import type { BillOutlookPoint } from './bill-outlook-history';
-import type { BillOutlookViewModel } from './bill-outlook-service';
-import type { BillOutlookPeriodDTO } from './bill-outlook-wasm';
-import { formatTouName } from './format-utils';
-import type { MobileBillPeriod } from './mobile-dashboard-contract';
+import type { BillOutlookPoint } from '../domain/bill-outlook-history';
+import type { BillOutlookViewModel } from '../contracts';
+import type { BillOutlookPeriodDTO } from '../contracts';
+import { formatTouName } from '@/lib/format-utils';
+import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 
 const SAVINGS_WINDOW_DAYS = 7;
 const MINIMUM_SAVINGS_AMOUNT = 0.25;

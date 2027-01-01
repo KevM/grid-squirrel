@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
-import type { BillSavingsPresentation } from '@/lib/bill-outlook-presentation';
+import type { BillSavingsPresentation } from '../presentation/bill-outlook-presentation';
 
 interface BillSavingsCalloutProps {
     savings: BillSavingsPresentation;

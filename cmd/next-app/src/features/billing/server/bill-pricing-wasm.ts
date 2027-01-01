@@ -1,11 +1,11 @@
-import type { UsageData } from './energy-repo';
-import { logEvent } from './observability';
+import type { UsageData } from '@/lib/energy-repo';
+import { logEvent } from '@/lib/observability';
 import {
     ensurePWUsageCoreWasm,
     isPWUsageCoreWasmStarted,
     warmPWUsageCoreWasm,
     type PWUsageCoreExports,
-} from './pwusage-core-wasm';
+} from '@/lib/pwusage-core-wasm';
 
 let hasPricedOnce = false;
 

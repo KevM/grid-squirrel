@@ -1,4 +1,4 @@
-import type { BillOutlookHistory } from './bill-outlook-history';
+import type { BillOutlookHistory } from '@/features/billing/domain/bill-outlook-history';
 import type { LoadTimingTimelineSegment } from './load-timing-timeline';
 import type { EnergySiteLiveStatus } from './tesla-client';
 import type { LoadTimingView } from './load-timing';

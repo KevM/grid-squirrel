@@ -114,7 +114,7 @@ async function measure(siteId: string, now: Date, historical: boolean, pool: Poo
     const { EnergyRepo } = await import('../src/lib/energy-repo');
     const { createEnergyRepo } = await import('../src/lib/energy-repo-factory');
     const { TariffRepo } = await import('../src/lib/tariff-repo');
-    const { getCurrentCycleStart } = await import('../src/lib/billing-cycle');
+    const { getCurrentCycleStart } = await import('../src/features/billing/domain/billing-cycle');
 
     const tariffRepo = new TariffRepo();
     const siteQueryStart = performance.now();

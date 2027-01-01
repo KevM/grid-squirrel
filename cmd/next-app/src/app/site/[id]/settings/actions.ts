@@ -3,7 +3,7 @@
 import { SiteRepo } from '@/lib/site-repo';
 import { revalidatePath } from 'next/cache';
 import { verifySiteAccess } from '@/lib/auth-checks';
-import { parseBillingDay } from '@/lib/billing-cycle';
+import { parseBillingDay } from '@/features/billing/domain/billing-cycle';
 
 export async function updateBillingStartDay(formData: FormData) {
     const siteId = formData.get('siteId') as string;

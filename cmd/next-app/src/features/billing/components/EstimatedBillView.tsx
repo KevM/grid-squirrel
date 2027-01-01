@@ -1,10 +1,10 @@
 'use client';
 
 import { ReactNode } from 'react';
-import { BillEstimateHeaderCard } from '@/components/site/bill/BillEstimateHeaderCard';
-import { BillOutlookLanesCard } from '@/components/site/bill/BillOutlookLanesCard';
-import { BillPlannedEvCallout } from '@/components/site/bill/BillPlannedEvCallout';
-import { BillSavingsCallout } from '@/components/site/bill/BillSavingsCallout';
+import { BillEstimateHeaderCard } from './BillEstimateHeaderCard';
+import { BillOutlookLanesCard } from './BillOutlookLanesCard';
+import { BillPlannedEvCallout } from './BillPlannedEvCallout';
+import { BillSavingsCallout } from './BillSavingsCallout';
 import { H2 } from '@/components/ui/Typography';
 import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import {
@@ -13,8 +13,8 @@ import {
     formatObservedThrough,
     formatProjectionBasis,
     getDaysLeft,
-} from '@/lib/bill-outlook-presentation';
-import type { BillOutlookViewModel } from '@/lib/bill-outlook-service';
+} from '../presentation/bill-outlook-presentation';
+import type { BillOutlookViewModel } from '../contracts';
 
 interface EstimatedBillViewProps {
     billSummarySlot: ReactNode;

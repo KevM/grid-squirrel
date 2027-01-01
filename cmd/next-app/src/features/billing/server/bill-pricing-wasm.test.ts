@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { priceBillUsage } from './bill-pricing';
+import { priceBillUsage } from '../domain/bill-pricing';
 import { pricePreviewBill, warmPreviewBillPricing } from './bill-pricing-wasm';
-import type { UsageData } from './energy-repo';
+import type { UsageData } from '@/lib/energy-repo';
 
 function usage(gridUsage: number, buyRate: number, sellRate: number, touName: string): UsageData {
     const start = new Date('2026-11-01T00:00:00Z');

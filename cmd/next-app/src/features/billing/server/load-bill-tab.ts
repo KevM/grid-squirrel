@@ -1,6 +1,8 @@
-import { loadBillOutlookViewModel, type BillOutlookViewModel } from '@/lib/bill-outlook-service';
+import type { BillOutlookViewModel } from '../contracts';
+import { canProjectBill } from '../domain/can-project-bill';
+import { loadBillOutlookViewModel } from './bill-outlook-service';
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
-import { summarizeBillUsage } from '@/lib/mobile-bill-summary';
+import { summarizeBillUsage } from '../domain/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
@@ -8,7 +10,7 @@ import {
     getEvCalendarForecastForSite,
     type EvCalendarForecastDTO,
 } from '@/lib/ev-calendar/ev-calendar-forecast-service';
-import { pricePreviewBill } from '@/lib/bill-pricing-wasm';
+import { pricePreviewBill } from './bill-pricing-wasm';
 import { logEvent } from '@/lib/observability';
 import type { SitePageDataResult } from '@/lib/site-service';
 
@@ -57,12 +59,7 @@ export async function loadBillTab(
             logEvent('warn', 'site.forecast.failed', { siteId: site.id });
             return { status: 'none' as const };
         });
-        // Only start the 28-day household-pattern read eagerly when Bill Outlook will actually
-        // consume it; incomplete or empty outlooks return their base model before awaiting it.
-        const needsOutlookPattern =
-            billingStatus !== 'incomplete-attribution' &&
-            Boolean(outlook && outlook.complete && outlook.points.length > 0 && outlook.tariffTimeline.length > 0);
-        const householdPatternPromise = needsOutlookPattern
+        const householdPatternPromise = canProjectBill(billingStatus, outlook)
             ? loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now)
             : undefined;
         if (householdPatternPromise) {

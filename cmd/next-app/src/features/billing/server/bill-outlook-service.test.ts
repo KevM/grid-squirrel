@@ -5,8 +5,8 @@ const { loadPatternMock, evaluateWasmMock } = vi.hoisted(() => ({
     evaluateWasmMock: vi.fn(),
 }));
 
-vi.mock('./household-pattern-service', async (importActual) => {
-    const actual = await importActual<typeof import('./household-pattern-service')>();
+vi.mock('@/lib/household-pattern-service', async (importActual) => {
+    const actual = await importActual<typeof import('@/lib/household-pattern-service')>();
     return {
         ...actual,
         loadHouseholdPatternForSite: loadPatternMock,
@@ -18,8 +18,8 @@ vi.mock('./bill-outlook-wasm', () => ({
 }));
 
 import { loadBillOutlookViewModel } from './bill-outlook-service';
-import type { HouseholdPattern } from './household-pattern-cache';
-import type { MobileBillSummary } from './mobile-dashboard-contract';
+import type { HouseholdPattern } from '@/lib/household-pattern-cache';
+import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 
 function makePattern(availability: 'available' | 'unavailable'): HouseholdPattern {
     return {
@@ -136,6 +136,19 @@ describe('bill-outlook-service', () => {
         });
         const model = await loadBillOutlookViewModel({ site, summary, now });
         expect(model.isIncompleteAttribution).toBe(true);
+        expect(model.projectedPoints).toEqual([]);
+        expect(loadPatternMock).not.toHaveBeenCalled();
+        expect(evaluateWasmMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['incomplete history', { complete: false }],
+        ['no recorded points', { points: [] }],
+        ['no future rates', { tariffTimeline: [] }],
+    ] as const)('skips household reads and projection for %s', async (_, changes) => {
+        const summary = makeSummary();
+        Object.assign(summary.outlook!, changes);
+        const model = await loadBillOutlookViewModel({ site, summary, now });
         expect(model.projectedPoints).toEqual([]);
         expect(loadPatternMock).not.toHaveBeenCalled();
         expect(evaluateWasmMock).not.toHaveBeenCalled();

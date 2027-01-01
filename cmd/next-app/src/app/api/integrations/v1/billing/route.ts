@@ -2,7 +2,7 @@ import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { authenticateGrantToken } from '@/lib/oauth/oauth-repo';
 import { INTEGRATION_RESOURCE } from '@/lib/oauth/types';
-import { readCurrentBilling } from '@/lib/current-billing-service';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { checkGrantRateLimit, grantRateLimitRejection, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
 import { errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { computeJsonETag, ifNoneMatchMatches } from '@/lib/tariff-etag';
