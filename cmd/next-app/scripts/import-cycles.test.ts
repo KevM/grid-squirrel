@@ -22,20 +22,20 @@ function staticImports(file: string, source: string): string[] {
     return imports;
 }
 
-function findCycles(files: Set<string>, read: (file: string) => string): string[] {
-    const visited = new Set<string>();
-    const stack: string[] = [];
-    const cycles: string[] = [];
+// Store one concrete import per edge so a feature cycle points to actionable files.
+type Graph = Map<string, Map<string, string>>;
 
-    function visit(file: string) {
-        const start = stack.indexOf(file);
-        if (start !== -1) {
-            cycles.push([...stack.slice(start), file].join(' -> '));
-            return;
-        }
-        if (visited.has(file)) return;
-        visited.add(file);
-        stack.push(file);
+function addEdge(graph: Graph, from: string, to: string, example: string) {
+    const edges = graph.get(from) ?? new Map<string, string>();
+    if (!edges.has(to)) edges.set(to, example);
+    graph.set(from, edges);
+}
+
+function dependencyGraphs(files: Set<string>, read: (file: string) => string) {
+    const modules: Graph = new Map();
+    const features: Graph = new Map();
+    const owner = (path: string) => /^src\/features\/([^/]+)\//.exec(path)?.[1];
+    for (const file of files) {
         for (const specifier of staticImports(file, read(file))) {
             if (!specifier.startsWith('.') && !specifier.startsWith('@/')) continue;
             const base = specifier.startsWith('@/') ? posix.join('src', specifier.slice(2))
@@ -43,12 +43,37 @@ function findCycles(files: Set<string>, read: (file: string) => string): string[
             const stem = base.replace(/\.jsx?$/, '');
             const target = [base, stem + '.ts', stem + '.tsx', stem + '/index.ts', stem + '/index.tsx']
                 .find(candidate => files.has(candidate));
-            if (target) visit(target);
+            if (!target) continue;
+            addEdge(modules, file, target, file);
+            const from = owner(file);
+            const to = owner(target);
+            if (from && to && from !== to) addEdge(features, from, to, `${file} imports ${target}`);
         }
+    }
+    return { modules, features };
+}
+
+function findCycles(graph: Graph, showExamples = false): string[] {
+    const visited = new Set<string>();
+    const stack: string[] = [];
+    const cycles: string[] = [];
+
+    function visit(file: string) {
+        const start = stack.indexOf(file);
+        if (start !== -1) {
+            const path = [...stack.slice(start), file];
+            const examples = path.slice(1).map((to, i) => graph.get(path[i])!.get(to)!);
+            cycles.push([path.join(' -> '), ...(showExamples ? examples : [])].join('\n'));
+            return;
+        }
+        if (visited.has(file)) return;
+        visited.add(file);
+        stack.push(file);
+        for (const target of graph.get(file)?.keys() ?? []) visit(target);
         stack.pop();
     }
 
-    for (const file of files) visit(file);
+    for (const file of graph.keys()) visit(file);
     return cycles;
 }
 
@@ -58,7 +83,7 @@ it('reports a closed path through aliases, directory exports and side effects', 
         ['src/view/index.ts', "export { default } from './View.js';"],
         ['src/view/View.tsx', "import '../a';"],
     ]);
-    expect(findCycles(new Set(sources.keys()), file => sources.get(file)!))
+    expect(findCycles(dependencyGraphs(new Set(sources.keys()), file => sources.get(file)!).modules))
         .toEqual(['src/a.ts -> src/view/index.ts -> src/view/View.tsx -> src/a.ts']);
 });
 
@@ -73,10 +98,33 @@ it('excludes type-only imports, type re-exports and lazy imports', () => {
     `)).toEqual(['./values']);
 });
 
-it('keeps production web modules free of circular static imports', () => {
+it('detects a three-feature cycle even when no file imports back', () => {
+    const sources = new Map([
+        ['src/features/a/view.ts', "import '@/features/b/data';"],
+        ['src/features/b/data.ts', ''],
+        ['src/features/b/view.ts', "export * from '../c/data';"],
+        ['src/features/c/data.ts', ''],
+        ['src/features/c/view.ts', "import '../a/data';"],
+        ['src/features/a/data.ts', "import './other';"],
+        ['src/features/a/other.ts', ''],
+    ]);
+    const { modules, features } = dependencyGraphs(new Set(sources.keys()), file => sources.get(file)!);
+    expect(findCycles(modules)).toEqual([]);
+    expect(findCycles(features, true)).toEqual([[
+        'a -> b -> c -> a',
+        'src/features/a/view.ts imports src/features/b/data.ts',
+        'src/features/b/view.ts imports src/features/c/data.ts',
+        'src/features/c/view.ts imports src/features/a/data.ts',
+    ].join('\n')]);
+});
+
+it('keeps production web modules and features free of circular static imports', () => {
     const files = globSync('src/**/*.{ts,tsx}', {
         exclude: ['**/node_modules/**', '**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/__tests__/**', '**/test-support/**'],
     }).map(file => file.replaceAll(sep, '/')).sort();
     expect(files.length).toBeGreaterThan(0);
-    expect(findCycles(new Set(files), file => readFileSync(file, 'utf8'))).toEqual([]);
+    const { modules, features } = dependencyGraphs(new Set(files), file => readFileSync(file, 'utf8'));
+    expect(features.size).toBeGreaterThan(0);
+    expect(findCycles(modules)).toEqual([]);
+    expect(findCycles(features, true)).toEqual([]);
 });
