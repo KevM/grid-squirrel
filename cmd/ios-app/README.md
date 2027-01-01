@@ -219,6 +219,9 @@ The previews compiled as part of the simulator build, but they were not visually
 
 Native sign-in requires the server’s mobile handoff migration to be deployed. Production deployment and real-device cookie renewal/logout checks remain release gates; they are intentionally outside this implementation task.
 
+Background solar refresh uses `BackgroundForecastSession` to recheck the saved account, home and site
+verification generation between requests. A replaced session stops work before the next fetch.
+
 ## Diagnosing an unavailable forecast
 
 The Load timing screen shows one small note when the optional forecast cannot be used, and the note names the actual blocker rather than blaming the forecast in general. A "could not reach your server" note points at sign-in or connectivity; an "app build is newer than the server" note points at a deployment gap; notes naming household history describe the server’s 14-day window, which is a server-side data question rather than a device one.
