@@ -1,16 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { UserOAuthGrantSummary } from '@/lib/oauth/oauth-repo';
+import type { UserOAuthGrantSummary } from '@/lib/oauth/types';
 import {
     ConnectionsList,
     CreatedToken,
     McpServerNotice,
+} from './Connections';
+import {
     requestConnections,
     requestCreateToken,
     requestRevoke,
     withCreated,
     withoutGrant,
-} from './Connections';
+} from '../connections-client';
 
 const app: UserOAuthGrantSummary = {
     id: 'app-1', kind: 'app', clientId: 'https://claude.ai/oauth/client.json', clientName: 'Claude', clientUri: null,
@@ -31,7 +33,7 @@ const renderList = (grants: UserOAuthGrantSummary[]) => renderToStaticMarkup(
 describe('Connections', () => {
     it('lists apps and tokens from one request', async () => {
         const fetchFn = vi.fn().mockResolvedValue(json({ grants: [app, token] }));
-        const grants = await requestConnections('home 1', fetchFn);
+        const { grants } = await requestConnections('home 1', fetchFn);
         expect(fetchFn).toHaveBeenCalledTimes(1);
         expect(fetchFn.mock.calls[0][0]).toBe('/api/oauth/grants?siteId=home%201');
 

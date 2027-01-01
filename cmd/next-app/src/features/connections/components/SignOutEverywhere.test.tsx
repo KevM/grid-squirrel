@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { requestSignOutEverywhere, SignOutEverywherePanel } from './SignOutEverywhere';
+import { requestSignOutEverywhere } from '../connections-client';
+import { SignOutEverywherePanel } from './SignOutEverywhere';
 
 const noop = () => undefined;
 const render = (props: Partial<Parameters<typeof SignOutEverywherePanel>[0]> = {}) => renderToStaticMarkup(

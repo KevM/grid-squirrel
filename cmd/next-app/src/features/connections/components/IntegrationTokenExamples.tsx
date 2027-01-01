@@ -1,23 +1,19 @@
 'use client';
 
-import { useId, useState, useSyncExternalStore } from 'react';
+import { usePageOrigin } from '../use-page-origin';
+import { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 
 export const BILLING_ENDPOINT = '/api/integrations/v1/billing';
 
-// The origin is fixed for the lifetime of this page and only available in the browser.
-const subscribeToOrigin = () => () => {};
-const browserOrigin = () => window.location.origin;
-const serverOrigin = () => 'https://your-pwusage-host';
-
 /** How to call the billing endpoint with an integration token: curl, PowerShell and Node.js. */
 export function IntegrationTokenExamples() {
     const { toast } = useToast();
     const id = useId();
     const [tab, setTab] = useState('curl');
-    const origin = useSyncExternalStore(subscribeToOrigin, browserOrigin, serverOrigin);
+    const origin = usePageOrigin();
     const endpoint = new URL(BILLING_ENDPOINT, origin).href;
     const curlExample = `curl --include --header "Authorization: Bearer $PWUSAGE_TOKEN" "${endpoint}"`;
     const powerShellExample = `$response = Invoke-WebRequest -UseBasicParsing -Uri '${endpoint.replaceAll("'", "''")}' -Headers @{

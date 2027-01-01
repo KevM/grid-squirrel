@@ -23,7 +23,7 @@ import { EmailLinkConfirm } from './auth/EmailLinkConfirm';
 import { EmailSignInForm } from './auth/EmailSignInForm';
 import { PasskeyList } from './auth/PasskeyList';
 import { PasskeyOffer } from './auth/PasskeyOffer';
-import { Connections } from './site/Connections';
+import { Connections } from '@/features/connections/components/Connections';
 import { Checkbox } from './ui/Form';
 import { Markdown } from './ui/Markdown';
 import { Breadcrumbs } from './Breadcrumbs';
