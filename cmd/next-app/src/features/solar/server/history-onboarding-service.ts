@@ -1,33 +1,34 @@
+import { incompleteSlice, retryTime } from '../domain/onboarding-retry';
+import { siteHistoryStart } from '@/lib/site-history-start';
 import { randomUUID } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
-import { formatSiteDate, parseSiteLocalDateToMidnight } from './date-utils';
+import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
 import {
   HistoryOnboardingRepo,
   type OnboardingFinishReason,
   type OnboardingPauseReason,
   type OnboardingWaitReason,
   type SiteHistoryOnboardingRow,
-} from './history-onboarding-repo';
-import { Importer, planMissingWindows } from './importer';
-import { logEvent } from './observability';
-import { readSolarHistoryDays } from './history-day-reads';
-import { SiteRepo } from './site-repo';
+} from '@/lib/history-onboarding-repo';
+import { Importer, planMissingWindows } from '@/lib/importer';
+import { logEvent } from '@/lib/observability';
+import { readSolarHistoryDays } from '@/lib/history-day-reads';
+import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
 import { encodeDayLedger } from '@/features/solar/domain/day-ledger';
 import type { SiteHistoryFinishReason, SolarLayoutSample } from '@/features/solar/contracts/layout';
 import { isUsableDetectedResult } from '@/features/solar/domain/effective-layout';
-import { isTeslaAuthError, TeslaRateLimitError } from './tesla-client';
-import { createTeslaClientForSite } from './tesla-client-factory';
-import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from './tesla-refresh-outcome';
+import { isTeslaAuthError, TeslaRateLimitError } from '@/lib/tesla-client';
+import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
+import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 
 export const SLICE_DAYS = 3;
 export const RECENT_DAYS = 14;
 export const INITIAL_CHECKPOINT_DAYS = 90;
 export const MAX_DAYS_BACK = 365;
 export const FILL_BUDGET = { maxWindows: 3, maxTimeMs: 15_000 } as const;
-export const PARTIAL_RETRIES = 3;
 export const COARSE_CHECKPOINTS = [60, 90, 180, 365] as const;
 
 const DEFAULT_INTERACTIVE_LEASE_SECONDS = 45;
@@ -121,10 +122,6 @@ function daysBetween(fromDay: string, toDay: string): number {
   return from.until(to, { largestUnit: 'days' }).days;
 }
 
-function backoffSeconds(baseSeconds: number, attempt: number, maxSeconds: number): number {
-  return Math.min(baseSeconds * Math.pow(2, Math.max(attempt - 1, 0)), maxSeconds);
-}
-
 function mapFinishReason(reason: SiteHistoryFinishReason | null): OnboardingFinishReason | null {
   switch (reason) {
     case 'layoutFound':
@@ -169,21 +166,29 @@ function isCoarseCheckpointCrossed(
   return COARSE_CHECKPOINTS.some(checkpoint => prev < checkpoint && checkedDays >= checkpoint);
 }
 
+function resolveStepDeps(deps: OnboardingServiceDeps) {
+  return {
+    onboardingRepo: deps.onboardingRepo ?? new HistoryOnboardingRepo(),
+    solarLayoutRepo: deps.solarLayoutRepo ?? new SolarLayoutRepo(),
+    siteRepo: deps.siteRepo ?? new SiteRepo(),
+    planMissing: deps.planMissingWindows ?? planMissingWindows,
+    createClient: deps.createTeslaClientForSite ?? createTeslaClientForSite,
+    ensureDataForRange: deps.ensureDataForRange,
+    readSolarDays: deps.readSolarDays ?? readSolarHistoryDays,
+    classifyDays: deps.classifySolarDays ?? classifySolarDaysWasm,
+    evaluateCheckpoint: deps.evaluateCheckpoint ?? evaluateHistoryCheckpointWasm,
+    detectLayout: deps.detectSolarLayout ?? detectSolarLayoutWasm,
+    now: deps.now ?? (() => new Date()),
+  };
+}
+
 export async function runOnboardingStepForSite(
   siteId: string,
   options: { leaseSeconds?: number; deps?: OnboardingServiceDeps } = {},
 ): Promise<OnboardingStepOutcome> {
   const deps = options.deps ?? {};
-  const onboardingRepo = deps.onboardingRepo ?? new HistoryOnboardingRepo();
-  const solarLayoutRepo = deps.solarLayoutRepo ?? new SolarLayoutRepo();
-  const siteRepo = deps.siteRepo ?? new SiteRepo();
-  const planMissing = deps.planMissingWindows ?? planMissingWindows;
-  const createClient = deps.createTeslaClientForSite ?? createTeslaClientForSite;
-  const readSolarDays = deps.readSolarDays ?? readSolarHistoryDays;
-  const classifyDays = deps.classifySolarDays ?? classifySolarDaysWasm;
-  const evaluateCheckpoint = deps.evaluateCheckpoint ?? evaluateHistoryCheckpointWasm;
-  const detectLayout = deps.detectSolarLayout ?? detectSolarLayoutWasm;
-  const now = deps.now ?? (() => new Date());
+  const stepDeps = resolveStepDeps(deps);
+  const { onboardingRepo, solarLayoutRepo, siteRepo, now } = stepDeps;
   const lockIdFactory = deps.lockIdFactory ?? randomUUID;
   const leaseSeconds = options.leaseSeconds ?? DEFAULT_INTERACTIVE_LEASE_SECONDS;
 
@@ -254,19 +259,7 @@ export async function runOnboardingStepForSite(
     lockId,
     timeZone,
     connectionUserId,
-    deps: {
-      onboardingRepo,
-      solarLayoutRepo,
-      siteRepo,
-      planMissing,
-      createClient,
-      ensureDataForRange: deps.ensureDataForRange,
-      readSolarDays,
-      classifyDays,
-      evaluateCheckpoint,
-      detectLayout,
-      now,
-    },
+    deps: stepDeps,
   });
 }
 
@@ -277,19 +270,7 @@ async function executeClaimedStep(params: {
   lockId: string;
   timeZone: string;
   connectionUserId: string;
-  deps: {
-    onboardingRepo: NonNullable<OnboardingServiceDeps['onboardingRepo']>;
-    solarLayoutRepo: NonNullable<OnboardingServiceDeps['solarLayoutRepo']>;
-    siteRepo: NonNullable<OnboardingServiceDeps['siteRepo']>;
-    planMissing: typeof planMissingWindows;
-    createClient: typeof createTeslaClientForSite;
-    ensureDataForRange?: OnboardingServiceDeps['ensureDataForRange'];
-    readSolarDays: typeof readSolarHistoryDays;
-    classifyDays: typeof classifySolarDaysWasm;
-    evaluateCheckpoint: typeof evaluateHistoryCheckpointWasm;
-    detectLayout: typeof detectSolarLayoutWasm;
-    now: () => Date;
-  };
+  deps: ReturnType<typeof resolveStepDeps>;
 }): Promise<OnboardingStepOutcome> {
   const { site, claimed, lockId, timeZone, connectionUserId, deps } = params;
   let layout = params.layout;
@@ -303,16 +284,31 @@ async function executeClaimedStep(params: {
 
   let nextOldestChecked = claimed.oldestChecked;
   let failures = claimed.failures;
-  let nextAttemptAt: Date | null = null;
-  let waitReason: OnboardingWaitReason | null = null;
   let daysWithData = claimed.daysWithData;
+
+  // A retry can retain imported days, but it must never replace the last completed assessment.
+  async function saveRetry(waitReason: OnboardingWaitReason | null, nextAttemptAt: Date | null) {
+    const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
+      status: 'active', oldestChecked: nextOldestChecked, historyStart: historyStartDay,
+      lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
+      detectedTargets: claimed.detectedTargets,
+      sortedCheckedDays: claimed.sortedCheckedDays,
+      producingDays: claimed.producingDays,
+      clearDays: claimed.clearDays,
+      lastOutlook: claimed.lastOutlook,
+      dayLedgerFirstDay: claimed.dayLedgerFirstDay,
+      dayLedgerTypes: claimed.dayLedgerTypes,
+      checkpointRanAt: claimed.checkpointRanAt,
+      checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
+      daysWithData, failures, nextAttemptAt, waitReason,
+    });
+    return saved ?? claimed;
+  }
 
   try {
     if (claimed.oldestChecked > effectiveBound) {
       const boundaryDate = await deps.siteRepo.getHistoryBackfillFrom(siteId);
-      const installedDay = formatSiteDate(site.installed, timeZone);
-      const backfillDay = boundaryDate ? formatSiteDate(boundaryDate, timeZone) : null;
-      historyStartDay = backfillDay && backfillDay > installedDay ? backfillDay : installedDay;
+      historyStartDay = siteHistoryStart(site.installed, boundaryDate, timeZone).toString();
 
       const updatedBound = historyStartDay > oneYearBound ? historyStartDay : oneYearBound;
       const earliest = addDaysToDayString(claimed.oldestChecked, -SLICE_DAYS);
@@ -351,99 +347,16 @@ async function executeClaimedStep(params: {
 
             if (!fillResult.complete) {
               failures += 1;
-              const currentNow = deps.now();
-              if (fillResult.totalWindows === 0) {
-                const delaySec = backoffSeconds(30, failures, 900);
-                nextAttemptAt = new Date(currentNow.getTime() + delaySec * 1000);
-                waitReason = 'busy';
-                const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
-                  status: 'active',
-                  oldestChecked: claimed.oldestChecked,
-                  historyStart: historyStartDay,
-                  lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
-                  detectedTargets: claimed.detectedTargets,
-                  sortedCheckedDays: claimed.sortedCheckedDays,
-                  producingDays: claimed.producingDays,
-                  clearDays: claimed.clearDays,
-                  lastOutlook: claimed.lastOutlook,
-                  daysWithData,
-                  dayLedgerFirstDay: claimed.dayLedgerFirstDay,
-                  dayLedgerTypes: claimed.dayLedgerTypes,
-                  checkpointRanAt: claimed.checkpointRanAt,
-                  checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
-                  failures,
-                  nextAttemptAt,
-                  waitReason,
-                });
-                return {
-                  outcome: 'waiting',
-                  until: nextAttemptAt,
-                  reason: 'busy',
-                  onboarding: saved ?? claimed,
-                  layout,
-                };
-              }
-
-              if (failures >= PARTIAL_RETRIES) {
-                const delaySec = backoffSeconds(60, failures - PARTIAL_RETRIES + 1, 3600);
-                nextAttemptAt = new Date(currentNow.getTime() + delaySec * 1000);
-                waitReason = 'retrying';
-                const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
-                  status: 'active',
-                  oldestChecked: claimed.oldestChecked,
-                  historyStart: historyStartDay,
-                  lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
-                  detectedTargets: claimed.detectedTargets,
-                  sortedCheckedDays: claimed.sortedCheckedDays,
-                  producingDays: claimed.producingDays,
-                  clearDays: claimed.clearDays,
-                  lastOutlook: claimed.lastOutlook,
-                  daysWithData,
-                  dayLedgerFirstDay: claimed.dayLedgerFirstDay,
-                  dayLedgerTypes: claimed.dayLedgerTypes,
-                  checkpointRanAt: claimed.checkpointRanAt,
-                  checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
-                  failures,
-                  nextAttemptAt,
-                  waitReason,
-                });
-                return {
-                  outcome: 'waiting',
-                  until: nextAttemptAt,
-                  reason: 'retrying',
-                  onboarding: saved ?? claimed,
-                  layout,
-                };
-              }
-
-              const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
-                status: 'active',
-                oldestChecked: claimed.oldestChecked,
-                historyStart: historyStartDay,
-                lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
-                detectedTargets: claimed.detectedTargets,
-                sortedCheckedDays: claimed.sortedCheckedDays,
-                producingDays: claimed.producingDays,
-                clearDays: claimed.clearDays,
-                lastOutlook: claimed.lastOutlook,
-                daysWithData,
-                dayLedgerFirstDay: claimed.dayLedgerFirstDay,
-                dayLedgerTypes: claimed.dayLedgerTypes,
-                checkpointRanAt: claimed.checkpointRanAt,
-                checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
-                failures,
-                nextAttemptAt: null,
-                waitReason: null,
-              });
-              return { outcome: 'partial', onboarding: saved ?? claimed, layout };
+              const retry = incompleteSlice(deps.now(), failures, fillResult.totalWindows);
+              const onboarding = await saveRetry(retry?.reason ?? null, retry?.until ?? null);
+              if (retry) return { outcome: 'waiting', ...retry, onboarding, layout };
+              return { outcome: 'partial', onboarding, layout };
             }
           }
         }
 
         nextOldestChecked = fromDay;
         failures = 0;
-        nextAttemptAt = null;
-        waitReason = null;
 
         // Fast-forward through consecutive already-stored days (0 Tesla fetches) up to the
         // next coarse checkpoint so sites with existing EnergyDayArchive history detect immediately.
@@ -499,14 +412,16 @@ async function executeClaimedStep(params: {
     let checkpointAzimuthRange90 = claimed.checkpointAzimuthRange90;
     let finishReason: OnboardingFinishReason | null = null;
 
-    if (highLayout && (checkedDays >= RECENT_DAYS || atBound)) {
+    async function readCheckpointDays() {
       const solarDays = await deps.readSolarDays({
-        siteId,
-        timeZone,
-        fromDay: nextOldestChecked,
-        endDay: claimed.checkedUntil,
+        siteId, timeZone, fromDay: nextOldestChecked, endDay: claimed.checkedUntil,
       });
       daysWithData = solarDays.filter(day => day.samples.length > 0).length;
+      return solarDays;
+    }
+
+    if (highLayout && (checkedDays >= RECENT_DAYS || atBound)) {
+      const solarDays = await readCheckpointDays();
       if (readyCoords) {
         const samples = toWasmSamples(solarDays);
         const classified = await deps.classifyDays({
@@ -525,25 +440,13 @@ async function executeClaimedStep(params: {
       }
       finishReason = lastAssessedCheckedDays === 0 ? 'layout_already_usable' : 'layout_found';
     } else if (!readyCoords && (checkedDays >= INITIAL_CHECKPOINT_DAYS || atBound)) {
-      const solarDays = await deps.readSolarDays({
-        siteId,
-        timeZone,
-        fromDay: nextOldestChecked,
-        endDay: claimed.checkedUntil,
-      });
-      daysWithData = solarDays.filter(day => day.samples.length > 0).length;
+      await readCheckpointDays();
       finishReason = 'location_needed';
     } else if (
       readyCoords &&
       isCoarseCheckpointCrossed(claimed.sortedCheckedDays, checkedDays, atBound)
     ) {
-      const solarDays = await deps.readSolarDays({
-        siteId,
-        timeZone,
-        fromDay: nextOldestChecked,
-        endDay: claimed.checkedUntil,
-      });
-      daysWithData = solarDays.filter(day => day.samples.length > 0).length;
+      const solarDays = await readCheckpointDays();
       const samples = toWasmSamples(solarDays);
       const classified = await deps.classifyDays({
         samples,
@@ -682,8 +585,8 @@ async function executeClaimedStep(params: {
       checkpointRanAt,
       checkpointAzimuthRange90,
       failures,
-      nextAttemptAt,
-      waitReason,
+      nextAttemptAt: null,
+      waitReason: null,
     });
 
     const finalOnboarding = saved ?? claimed;
@@ -705,60 +608,24 @@ async function executeClaimedStep(params: {
     const currentNow = deps.now();
     if (error instanceof TeslaRateLimitError) {
       await deps.onboardingRepo.setUserHistoryRetryAfter(connectionUserId, error.retryAt);
-      const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
-        status: 'active',
-        oldestChecked: nextOldestChecked,
-        historyStart: historyStartDay,
-        lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
-        detectedTargets: claimed.detectedTargets,
-        sortedCheckedDays: claimed.sortedCheckedDays,
-        producingDays: claimed.producingDays,
-        clearDays: claimed.clearDays,
-        lastOutlook: claimed.lastOutlook,
-        daysWithData,
-        dayLedgerFirstDay: claimed.dayLedgerFirstDay,
-        dayLedgerTypes: claimed.dayLedgerTypes,
-        checkpointRanAt: claimed.checkpointRanAt,
-        checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
-        failures,
-        nextAttemptAt: error.retryAt,
-        waitReason: 'tesla_limited',
-      });
+      const onboarding = await saveRetry('tesla_limited', error.retryAt);
       return {
         outcome: 'rate_limited',
         retryAfterSeconds: Math.max(Math.ceil((error.retryAt.getTime() - currentNow.getTime()) / 1000), 1),
         retryAt: error.retryAt,
-        onboarding: saved ?? claimed,
+        onboarding,
         layout,
       };
     }
 
     if (error instanceof TeslaRefreshBackoffError) {
       const retryAt = new Date(error.retryAfter);
-      const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
-        status: 'active',
-        oldestChecked: nextOldestChecked,
-        historyStart: historyStartDay,
-        lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
-        detectedTargets: claimed.detectedTargets,
-        sortedCheckedDays: claimed.sortedCheckedDays,
-        producingDays: claimed.producingDays,
-        clearDays: claimed.clearDays,
-        lastOutlook: claimed.lastOutlook,
-        daysWithData,
-        dayLedgerFirstDay: claimed.dayLedgerFirstDay,
-        dayLedgerTypes: claimed.dayLedgerTypes,
-        checkpointRanAt: claimed.checkpointRanAt,
-        checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
-        failures,
-        nextAttemptAt: retryAt,
-        waitReason: 'retrying',
-      });
+      const onboarding = await saveRetry('retrying', retryAt);
       return {
         outcome: 'waiting',
         until: retryAt,
         reason: 'retrying',
-        onboarding: saved ?? claimed,
+        onboarding,
         layout,
       };
     }
@@ -774,38 +641,19 @@ async function executeClaimedStep(params: {
       };
     }
 
-    const nextFailures = failures + 1;
-    const delaySec = backoffSeconds(60, nextFailures, 3600);
-    const retryAt = new Date(currentNow.getTime() + delaySec * 1000);
+    failures += 1;
+    const retryAt = retryTime(currentNow, failures);
     logEvent('warn', 'solar.onboarding.step.error', {
       siteId,
-      failures: nextFailures,
+      failures,
       errorMessage: error instanceof Error ? error.message : String(error),
     });
-    const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
-      status: 'active',
-      oldestChecked: nextOldestChecked,
-      historyStart: historyStartDay,
-      lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
-      detectedTargets: claimed.detectedTargets,
-      sortedCheckedDays: claimed.sortedCheckedDays,
-      producingDays: claimed.producingDays,
-      clearDays: claimed.clearDays,
-      lastOutlook: claimed.lastOutlook,
-      daysWithData,
-      dayLedgerFirstDay: claimed.dayLedgerFirstDay,
-      dayLedgerTypes: claimed.dayLedgerTypes,
-      checkpointRanAt: claimed.checkpointRanAt,
-      checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
-      failures: nextFailures,
-      nextAttemptAt: retryAt,
-      waitReason: 'retrying',
-    });
+    const onboarding = await saveRetry('retrying', retryAt);
     return {
       outcome: 'waiting',
       until: retryAt,
       reason: 'retrying',
-      onboarding: saved ?? claimed,
+      onboarding,
       layout,
     };
   }
@@ -835,16 +683,8 @@ export async function onboardSitesHistory(options: {
   const maxTimeMs = options.maxTimeMs ?? CRON_MAX_TIME_MS;
   const maxSites = options.maxSites ?? CRON_MAX_SITES;
   const clock = deps.clock ?? Date.now;
-  const onboardingRepo = deps.onboardingRepo ?? new HistoryOnboardingRepo();
-  const siteRepo = deps.siteRepo ?? new SiteRepo();
-  const solarLayoutRepo = deps.solarLayoutRepo ?? new SolarLayoutRepo();
-  const planMissing = deps.planMissingWindows ?? planMissingWindows;
-  const createClient = deps.createTeslaClientForSite ?? createTeslaClientForSite;
-  const readSolarDays = deps.readSolarDays ?? readSolarHistoryDays;
-  const classifyDays = deps.classifySolarDays ?? classifySolarDaysWasm;
-  const evaluateCheckpoint = deps.evaluateCheckpoint ?? evaluateHistoryCheckpointWasm;
-  const detectLayout = deps.detectSolarLayout ?? detectSolarLayoutWasm;
-  const now = deps.now ?? (() => new Date());
+  const stepDeps = resolveStepDeps(deps);
+  const { onboardingRepo, solarLayoutRepo, siteRepo } = stepDeps;
   const lockId = (deps.lockIdFactory ?? randomUUID)();
 
   const startedAt = clock();
@@ -878,19 +718,7 @@ export async function onboardSitesHistory(options: {
       lockId,
       timeZone: site.timezone,
       connectionUserId: row.connectionUserId,
-      deps: {
-        onboardingRepo,
-        solarLayoutRepo,
-        siteRepo,
-        planMissing,
-        createClient,
-        ensureDataForRange: deps.ensureDataForRange,
-        readSolarDays,
-        classifyDays,
-        evaluateCheckpoint,
-        detectLayout,
-        now,
-      },
+      deps: stepDeps,
     });
     result.sites.push({ siteId: row.siteId, outcome: stepOutcome.outcome });
     if (stepOutcome.outcome === 'rate_limited') {

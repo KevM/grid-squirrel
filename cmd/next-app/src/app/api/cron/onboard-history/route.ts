@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCron } from '@/lib/cron-auth';
-import { onboardSitesHistory } from '@/lib/history-onboarding-service';
+import { onboardSitesHistory } from '@/features/solar/server/history-onboarding-service';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, flushLogEvents, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
