@@ -14,11 +14,12 @@ public enum RateInput {
         guard !trimmed.hasPrefix("-"), let value = Double(trimmed), value.isFinite, value >= 0 else {
             return .failure(.negativeOrInvalid)
         }
-        if let dot = trimmed.firstIndex(of: ".") {
-            let fractionCount = trimmed.distance(from: trimmed.index(after: dot), to: trimmed.endIndex)
-            if fractionCount > 5 { return .failure(.tooManyDecimalPlaces) }
+        let decimals = trimmed.firstIndex(of: ".").map {
+            trimmed.distance(from: trimmed.index(after: $0), to: trimmed.endIndex)
+        } ?? 0
+        guard let rate = RateScheduleRules.rate(value, decimals: decimals) else {
+            return .failure(decimals > 5 ? .tooManyDecimalPlaces : .exceedsMaximum)
         }
-        if value > 10.0 { return .failure(.exceedsMaximum) }
-        return .success((value * 100_000).rounded() / 100_000)
+        return .success(rate)
     }
 }

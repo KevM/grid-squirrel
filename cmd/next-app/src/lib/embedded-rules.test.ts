@@ -1,3 +1,4 @@
+import rates from './rate-schedule-rules.generated.json';
 import charging from './charge-window-rules.generated.json';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ import jobs from './job-rules.generated.json';
 import metadata from './job-metadata.generated.json';
 import { callPWUsageCoreJson } from './pwusage-core-wasm';
 
-it.each([jobs, charging])('matches $source (regenerate with bash scripts/build-embedded-rules.sh)', artifact => {
+it.each([jobs, charging, rates])('matches $source (regenerate with bash scripts/build-embedded-rules.sh)', artifact => {
     expect(createHash('sha256').update(readFileSync(artifact.source)).digest('hex')).toBe(artifact.sha256);
 });
 
