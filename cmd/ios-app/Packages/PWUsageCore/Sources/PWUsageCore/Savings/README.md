@@ -11,6 +11,9 @@ calculator and can supply a measured solar aging rate for Payback.
 (`SavingsBatteryCarry`), and caches each `SavingsCycleResult` (`SavingsCycleResult.swift`; day statuses
 encode as calendar-day runs). Pricing in runs gives exactly the `compute` report.
 
+`SystemCostsDraft` applies installation and credit defaults, validates incentives and builds the write request.
+The app binds the form to `SystemCostsModel` in `PWUsage/State/Solar`.
+
 **App side**
 
 - `PWUsage/State/Home/DashboardCoordinator+SolarAnalysis.swift`: refreshes the authenticated

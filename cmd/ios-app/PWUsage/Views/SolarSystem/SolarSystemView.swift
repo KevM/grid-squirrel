@@ -26,12 +26,15 @@ struct SolarSystemView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.reconnectTesla) private var reconnectTesla
-    @State private var isConfirmingLocation = false
+    @State private var session = SolarSystemSession()
+    @State private var destination: SolarSystemSheet?
     @State private var outcome: SolarLocationShareResult?
-    @State private var record: SolarLayoutRecord?
-    @State private var isEditingLayout = false
-    @State private var isShowingFindings = false
-    @State private var savingsSheet: SolarSavingsSheet?
+
+    private var scope: SolarSystemSession.Scope {
+        .init(siteID: site.id, generation: coordinator.siteGeneration)
+    }
+
+    private var record: SolarLayoutRecord? { session.scope == scope ? session.record : nil }
 
     private var stored: (location: SolarHomeLocation?, layout: SolarLayout?)? {
         guard case .enabled(let location, let layout, _)? = coordinator.solar.layoutStatus else { return nil }
@@ -47,32 +50,17 @@ struct SolarSystemView: View {
         .inlineNavigationTitle()
         .onAppear { onWatchingChanged(true) }
         .onDisappear { onWatchingChanged(false) }
-        .sheet(isPresented: $isConfirmingLocation) {
-            HomeLocationSheet(coordinator: coordinator) { result in
-                outcome = result
-                onLocationSaved()
-            }
+        .sheet(item: $destination) { sheet in
+            sheetContent(sheet)
         }
-        .sheet(isPresented: $isEditingLayout) {
-            ManualLayoutEditor(initial: record?.manualLayout, detected: record?.result) { layout in
-                guard await coordinator.saveManualLayout(layout) else { return false }
-                record = await coordinator.manualLayoutRecord()
-                solarHealth?.reload()
-                await coordinator.solarAnalysis.refresh()
-                return true
-            }
-        }
-        .sheet(isPresented: $isShowingFindings) {
-            if let report = healthReport {
-                SolarHealthFindingsSheet(
-                    report: report,
-                    context: inspectionContext(layout: activeLayout))
-            }
+        .onChange(of: scope) {
+            destination = nil
+            outcome = nil
         }
         .onAppear {
             solarHealth?.markFindingsSeen()
             coordinator.solarAnalysis.markFindingsSeen()
-            if launch?.takeLocation() == true { isConfirmingLocation = true }
+            if launch?.takeLocation() == true { destination = .location }
         }
         .task { await solarHealth?.reloadIfNeeded() }
         .task(id: "\(site.id)-\(scenePhase)") {
@@ -81,37 +69,63 @@ struct SolarSystemView: View {
         .onChange(of: healthReport) { coordinator.solarAnalysis.markFindingsSeen() }
         .onChange(of: solarHealth?.hasUnreadFinding) { solarHealth?.markFindingsSeen() }
         .onDisappear { coordinator.solar.disappeared(.settings) }
-        .task(id: site.id) {
-            record = await coordinator.manualLayoutRecord()
-            await coordinator.solarSettingsAppeared()
+        .task(id: scope) {
+            await session.load(
+                scope: scope,
+                read: { await coordinator.manualLayoutRecord() },
+                refresh: { await coordinator.solarSettingsAppeared() })
             guard !Task.isCancelled else { return }
-            record = await coordinator.manualLayoutRecord()
             await coordinator.loadTimingDetailAppeared(surface: nil)
         }
         .task(id: site.id) { await coordinator.refreshSavings() }
-        .sheet(item: $savingsSheet) { sheet in
-            switch sheet {
-            case .systemCosts:
-                SystemCostsForm(
-                    costs: coordinator.savingsTimeline?.systemCosts,
-                    batteryStartDay: batteryStartDay,
-                    hasPowerwall: hasPowerwall,
-                    timeZone: siteTimeZone,
-                    currency: currency,
-                    onSave: { request in await coordinator.saveSystemCosts(request) }
-                )
-            case let .ratePlans(startsAdding, scrollTarget):
-                RatePlansSheet(
-                    site: site, actions: .live(coordinator), startsAddingPlan: startsAdding, scrollTarget: scrollTarget
-                )
-            case .rateEstimates(let prompt):
-                RateEstimatesSetupSheet(
-                    prompt: prompt,
-                    utilityName: coordinator.savingsTimeline?.estimates?.utilityName,
-                    actions: .live(coordinator)
-                )
+    }
+
+    @ViewBuilder private func sheetContent(_ sheet: SolarSystemSheet) -> some View {
+        switch sheet {
+        case .location:
+            HomeLocationSheet(coordinator: coordinator) { result in
+                outcome = result
+                onLocationSaved()
             }
+        case .panels(let origin):
+            ManualLayoutEditor(initial: record?.manualLayout, detected: record?.result) { layout in
+                await session.save(
+                    scope: origin,
+                    isCurrent: { isCurrent(origin) },
+                    write: { await coordinator.saveManualLayout(layout) },
+                    read: { await coordinator.manualLayoutRecord() },
+                    refreshAnalysis: {
+                        solarHealth?.reload()
+                        await coordinator.solarAnalysis.refresh()
+                    })
+            }
+        case .findings:
+            if let report = healthReport {
+                SolarHealthFindingsSheet(report: report, context: inspectionContext(layout: activeLayout))
+            }
+        case .systemCosts(let origin):
+            SystemCostsForm(
+                costs: coordinator.savingsTimeline?.systemCosts,
+                batteryStartDay: batteryStartDay,
+                hasPowerwall: hasPowerwall,
+                timeZone: siteTimeZone,
+                currency: currency
+            ) { request in
+                guard isCurrent(origin) else { return "The selected home changed." }
+                return await coordinator.saveSystemCosts(request)
+            }
+        case let .ratePlans(startsAdding, scrollTarget):
+            RatePlansSheet(
+                site: site, actions: .live(coordinator), startsAddingPlan: startsAdding, scrollTarget: scrollTarget)
+        case .rateEstimates(let prompt):
+            RateEstimatesSetupSheet(
+                prompt: prompt, utilityName: coordinator.savingsTimeline?.estimates?.utilityName,
+                actions: .live(coordinator))
         }
+    }
+
+    private func isCurrent(_ origin: SolarSystemSession.Scope) -> Bool {
+        origin == scope && coordinator.selectedSiteID == origin.siteID
     }
 
     /// The savings timeline's zone first, so the payback section matches the savings math; then the bill's zone.
@@ -194,8 +208,8 @@ struct SolarSystemView: View {
             savingsSection
             paybackSection
             panelHealthSection(
-                onShowFindings: { isShowingFindings = true },
-                onEditLayout: { isEditingLayout = true }
+                onShowFindings: { destination = .findings },
+                onEditLayout: { destination = .panels(scope) }
             )
             if stored != nil || status != nil { locationSection }
             #if DEBUG
@@ -214,12 +228,12 @@ struct SolarSystemView: View {
             hasRatePlans: hasRatePlans,
             onOpenRatePlans: {
                 let entry = SavingsPresentation.ratePlansEntry(hasRatePlans: hasRatePlans)
-                savingsSheet = .ratePlans(startsAdding: entry.startsAdding, scrollTo: entry.startsAdding ? nil : .today)
+                destination = .ratePlans(startsAdding: entry.startsAdding, scrollTo: entry.startsAdding ? nil : .today)
             },
             onCaveatAction: routeCaveat,
             estimatePrompt: RateEstimatesPresentation.prompt(coordinator.savingsTimeline?.estimates),
             estimateUtilityName: coordinator.savingsTimeline?.estimates?.utilityName,
-            onChooseEstimateSetup: { savingsSheet = .rateEstimates($0) },
+            onChooseEstimateSetup: { destination = .rateEstimates($0) },
             fixedPlanNote: RateEstimatesPresentation.fixedPlanMayBeOutdatedNote(
                 coordinator.savingsTimeline?.estimates,
                 referencePeriods: coordinator.savingsTimeline?.referencePeriods ?? [],
@@ -242,15 +256,15 @@ struct SolarSystemView: View {
         switch action {
         case .load: Task { await fullHistory?.optIn() }
         case .reconnectTesla: Task { await reconnectTesla?.perform() }
-        case .addRatePlan: savingsSheet = .ratePlans(startsAdding: true, scrollTo: nil)
+        case .addRatePlan: destination = .ratePlans(startsAdding: true, scrollTo: nil)
         }
     }
 
     private func routeCaveat(_ action: SavingsCaveat.Action) {
         switch action {
         case let .openRatePlans(ranges):
-            savingsSheet = .ratePlans(startsAdding: false, scrollTo: .firstUncovered(within: ranges))
-        case .fixRatePlans: savingsSheet = .ratePlans(startsAdding: false, scrollTo: nil)
+            destination = .ratePlans(startsAdding: false, scrollTo: .firstUncovered(within: ranges))
+        case .fixRatePlans: destination = .ratePlans(startsAdding: false, scrollTo: nil)
         }
     }
 
@@ -261,7 +275,7 @@ struct SolarSystemView: View {
             change: solarHealth?.report?.changeOverTime,
             currency: currency,
             timeZone: siteTimeZone,
-            onEditCosts: { savingsSheet = .systemCosts },
+            onEditCosts: { destination = .systemCosts(scope) },
             onCaveatAction: routeCaveat,
             historyCoverage: historyCoverage,
             computedAt: analysisSnapshot?.computedAt,
@@ -285,7 +299,7 @@ struct SolarSystemView: View {
             Text(hasLayout ? "System" : "Find Your Solar System")
             Spacer()
             if hasLayout {
-                Button("Edit") { isEditingLayout = true }
+                Button("Edit") { destination = .panels(scope) }
                     .textCase(nil)
                     .font(.subheadline.weight(.medium))
             }
@@ -310,10 +324,10 @@ struct SolarSystemView: View {
                     .emphasisProminentButton()
             }
         case .addLocation:
-            Button("Add Location") { isConfirmingLocation = true }
+            Button("Add Location") { destination = .location }
                 .emphasisProminentButton()
         case .useExactLocation:
-            Button("Set Home Location") { isConfirmingLocation = true }
+            Button("Set Home Location") { destination = .location }
         }
     }
 
@@ -345,7 +359,7 @@ struct SolarSystemView: View {
         Section {
             LabeledContent("Home location", value: locationValue)
             if let outcome { SolarLocationOutcomeView(outcome: outcome) }
-            Button(locationButtonTitle) { isConfirmingLocation = true }
+            Button(locationButtonTitle) { destination = .location }
         } header: {
             Text("Home Location")
         } footer: {
@@ -374,20 +388,6 @@ struct SolarSystemView: View {
         case .none: "Add Location"
         case .estimated: "Set Home Location"
         case .exact: "Update Home Location"
-        }
-    }
-}
-
-private enum SolarSavingsSheet: Identifiable {
-    case ratePlans(startsAdding: Bool, scrollTo: RatePlansScrollTarget?)
-    case rateEstimates(RateEstimatesPrompt)
-    case systemCosts
-
-    var id: String {
-        switch self {
-        case .ratePlans: "ratePlans"
-        case .systemCosts: "systemCosts"
-        case .rateEstimates(let prompt): "rateEstimates-\(prompt)"
         }
     }
 }

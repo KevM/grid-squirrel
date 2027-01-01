@@ -1,20 +1,19 @@
 import Foundation
-import PWUsageCore
 
 extension ManualSolarLayout {
     /// What the editor opens with when nothing was entered yet: one system, one face, with the
     /// largest detected plane's direction and tilt filled in.
-    static func starting(detected: DetectedSolarLayout?) -> ManualSolarLayout {
+    public static func starting(detected: DetectedSolarLayout?) -> ManualSolarLayout {
         var system = ManualSolarSystem(label: nil, installDate: nil, inverterAcKw: nil, faces: [])
         system.addFace(detected: detected)
         return ManualSolarLayout(systems: [system])
     }
 
     /// Whether the layout can be saved: every field is valid and what is saved fits the server's limits.
-    var canSave: Bool { isValid && normalized().serverLimitIssue == nil }
+    public var canSave: Bool { isValid && normalized().serverLimitIssue == nil }
 
     /// Install dates to the start of their month, and blank labels to nil, as saved.
-    func normalized(calendar: Calendar = .current) -> ManualSolarLayout {
+    public func normalized(calendar: Calendar = .current) -> ManualSolarLayout {
         ManualSolarLayout(systems: systems.map { system in
             var copy = system
             copy.label = Self.trimmed(system.label)
@@ -39,7 +38,7 @@ extension ManualSolarLayout {
 extension ManualSolarSystem {
     /// Panel wattage is per face but a system's panels usually match, so a new face copies the last
     /// one's. Direction and tilt come from the detected planes, largest first, one per face.
-    mutating func addFace(detected: DetectedSolarLayout?) {
+    public mutating func addFace(detected: DetectedSolarLayout?) {
         let planes = (detected?.planes ?? []).sorted { $0.dcKwp > $1.dcKwp }
         let plane = planes.indices.contains(faces.count) ? planes[faces.count] : nil
         faces.append(ManualSolarFace(

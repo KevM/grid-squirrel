@@ -1,6 +1,5 @@
 import Foundation
-@testable import PWUsage
-import PWUsageCore
+@testable import PWUsageCore
 import Testing
 
 @Suite("System costs draft")
@@ -92,11 +91,11 @@ struct SystemCostsDraftTests {
         draft.solar.price = 1_000
         draft.solar.incentives = 1_500
         #expect(draft.request == nil)
-        #expect(draft.validationMessage != nil)
+        #expect(draft.issue != nil)
 
         draft.solar.incentives = 1_000
         #expect(draft.request?.solar?.incentives == 1_000)
-        #expect(draft.validationMessage == nil)
+        #expect(draft.issue == nil)
     }
 
     @Test("Without a battery the form has no Powerwall, even with a price typed")
@@ -105,10 +104,10 @@ struct SystemCostsDraftTests {
             costs: Self.costs(), batteryStartDay: nil, hasPowerwall: false, timeZone: Self.utc
         )
         draft.powerwall.price = 9_000
-        draft.powerwall.installDay = "2024-03-04"
+        draft.powerwall.setInstallDay("2024-03-04")
         #expect(draft.powerwallNetCost == nil)
         #expect(draft.request?.powerwall == nil)
-        #expect(draft.validationMessage == nil)
+        #expect(draft.issue == nil)
     }
 
     @Test("A cleared component is sent as an explicit null")
@@ -139,10 +138,10 @@ struct SystemCostsDraftTests {
         )
         draft.powerwall.price = 9_000
         #expect(draft.request == nil)
-        #expect(draft.validationMessage != nil)
+        #expect(draft.issue != nil)
 
         draft.powerwall.setInstallDay("2024-03-04")
         #expect(draft.request?.powerwall?.installDate == "2024-03-04")
-        #expect(draft.validationMessage == nil)
+        #expect(draft.issue == nil)
     }
 }
