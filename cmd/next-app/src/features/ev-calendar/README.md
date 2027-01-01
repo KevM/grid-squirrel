@@ -41,6 +41,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Calendar refresh](domain/calendar-refresh.ts) selects cached, background or blocking reads for visible feeds. Sync uses the same site-local date rule to decide when fetch validators are safe.
 
+[Calendar feedback](presentation/calendar-feedback.ts) formats advice from visible trips and diagnostics. After a refresh, filter sync results against the viewer’s current feeds before passing them to presentation.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
