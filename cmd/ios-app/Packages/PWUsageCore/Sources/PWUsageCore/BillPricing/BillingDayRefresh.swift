@@ -1,8 +1,6 @@
-import PWUsageCore
-
 /// Merge only billing fields for homes whose billing settings have not changed since the fetch began.
-struct BillingDayRefresh {
-    private struct Settings: Equatable {
+public struct BillingDayRefresh: Sendable {
+    private struct Settings: Equatable, Sendable {
         let day: Int
         let confirmed: Bool
 
@@ -14,11 +12,11 @@ struct BillingDayRefresh {
 
     private let original: [String: Settings]
 
-    init(sites: [MobileSite]) {
+    public init(sites: [MobileSite]) {
         original = Dictionary(sites.map { ($0.id, Settings($0)) }, uniquingKeysWith: { first, _ in first })
     }
 
-    func merging(_ fetched: [MobileSite], into current: [MobileSite]) -> [MobileSite] {
+    public func merging(_ fetched: [MobileSite], into current: [MobileSite]) -> [MobileSite] {
         let incoming = Dictionary(fetched.map { ($0.id, Settings($0)) }, uniquingKeysWith: { first, _ in first })
         return current.map { site in
             let settings = Settings(site)

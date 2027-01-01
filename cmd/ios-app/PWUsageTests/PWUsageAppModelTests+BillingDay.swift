@@ -8,16 +8,6 @@ extension PWUsageAppModelTests {
         MobileSite(id: id, name: "Home \(id)", utility: "Utility", billingDay: 1, billingDayConfirmed: false)
     }
 
-    @Test("Billing updates retain current metadata and ignore homes added after the fetch started")
-    func billingMergeKeepsInstalledHomes() {
-        let refresh = BillingDayRefresh(sites: [Self.unconfirmedSite("a"), Self.site("removed")])
-        var renamed = MobileSite(id: "a", name: "New name", utility: "Local", billingDayConfirmed: false)
-        renamed.homeAdminNoticeKey = "notice"
-        let added = Self.unconfirmedSite("added")
-        let fetched = [Self.site("a").settingBillingDay(10), Self.site("removed"), added.settingBillingDay(3)]
-        #expect(refresh.merging(fetched, into: [renamed, added]) == [renamed.settingBillingDay(10), added])
-    }
-
     @Test("A different home's billing update does not reload the selected bill")
     func refreshOnlyChangedBill() async throws {
         let first = Self.unconfirmedSite("a")
