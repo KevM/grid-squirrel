@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { activityTestSocket, ensureRoles } from './battery-hold-activity-test-db';
+import { activityTestSocket, ensureRoles } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 
 /**
  * A fresh throwaway Postgres database with the tariff schema and migrations, for the tariff

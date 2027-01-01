@@ -16,9 +16,9 @@ vi.mock('./site-membership-service', () => ({
   SiteMembershipService: class { syncLogin = daily.sync; },
 }));
 import { changeControl, readControls, isPaused } from './emergency-controls';
-import { restoreBattery } from './battery-hold-service';
-import { BatteryHoldRepo } from './battery-hold-repo';
-import { BatteryHoldActivityRepo } from './battery-hold-activity-repo';
+import { restoreBattery } from '@/features/battery-saver/server/battery-hold-service';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import { BatteryHoldActivityRepo } from '@/features/battery-saver/server/battery-hold-activity-repo';
 import { SiteRepo } from './site-repo';
 import { reconcileDueMemberships } from './site-membership-daily';
 import { createTeslaClientForSite } from './tesla-client-factory';
@@ -916,7 +916,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         [{ energy_site_id: 12 } as FleetProduct], new Date(Date.now() + offset));
       await login(1000);
       await login(2000);
-      const { parkBattery } = await import('./battery-hold-service');
+      const { parkBattery } = await import('@/features/battery-saver/server/battery-hold-service');
       const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
       const client = {
         getLiveStatus: async () => ({ percentage_charged: 99, load_power: 450 }),
@@ -1633,7 +1633,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
 
   it('keeps a fallback start visible to deletion and competing starts while learning hardware', async () => {
     const db = local.database;
-    const { lockBatterySaverSites, ActiveBatterySaverError } = await import('./battery-saver-guard');
+    const { lockBatterySaverSites, ActiveBatterySaverError } = await import('@/features/battery-saver/server/battery-saver-guard');
     await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
     const key = await repo.getStartClaimKey('s1');
     const owner = randomUUID();
@@ -1663,7 +1663,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
     await repo.createHold({ siteId: 's2', originalReserve: 20, targetReserve: 100,
       parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
-    const { parkBattery } = await import('./battery-hold-service');
+    const { parkBattery } = await import('@/features/battery-saver/server/battery-hold-service');
     const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
     const client = {
       getLiveStatus: async () => ({ percentage_charged: 99, load_power: 450 }),

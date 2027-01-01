@@ -20,11 +20,11 @@ hold_started=true
 export BATTERY_HOLD_TEST_SOCKET="$hold_socket"
 # The APNs timeout test checks the delivery budget against a hung endpoint.
 # Keep unrelated migration and query load out of that timing window.
-npm test -- --run src/lib/battery-hold-activity-delivery-postgres.test.ts "$@"
+npm test -- --run src/features/battery-saver/server/battery-hold-activity-delivery-postgres.test.ts "$@"
 # Run account deletion without concurrent migrations competing for its test budget.
 npm test -- --run src/lib/account-deletion-postgres.test.ts "$@"
-npm test -- --run src/lib/emergency-rehearsal-postgres.test.ts src/lib/battery-hold-postgres.test.ts src/lib/battery-hold-activity-postgres.test.ts \
-  scripts/credential-boundaries.test.ts src/lib/battery-hold-cron-postgres.test.ts src/lib/battery-hold-activity-test-db.test.ts \
+npm test -- --run src/lib/emergency-rehearsal-postgres.test.ts src/features/battery-saver/server/battery-hold-postgres.test.ts src/features/battery-saver/server/battery-hold-activity-postgres.test.ts \
+  scripts/credential-boundaries.test.ts src/features/battery-saver/server/battery-hold-cron-postgres.test.ts src/features/battery-saver/server/battery-hold-activity-test-db.test.ts \
   src/lib/tariff-timeline-repo-postgres.test.ts src/lib/tariff-selection-audit-postgres.test.ts \
   src/lib/tesla-tariff-sync-repo-postgres.test.ts src/lib/tesla-tariff-sync-postgres.test.ts \
   src/lib/history-onboarding-postgres.test.ts src/features/solar/server/solar-forecast-postgres.test.ts \

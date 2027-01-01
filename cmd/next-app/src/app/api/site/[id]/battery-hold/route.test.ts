@@ -9,10 +9,10 @@ const { verifyMock, currentUserMock, memberClientMock, parkMock, restoreMock, ge
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyMock, getCurrentUser: currentUserMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ createMemberCommandClient: memberClientMock }));
-vi.mock('@/lib/battery-hold-service', () => ({
+vi.mock('@/features/battery-saver/server/battery-hold-service', () => ({
   parkBattery: parkMock, restoreBattery: restoreMock, createSiteTeslaClient: createClientMock,
 }));
-vi.mock('@/lib/battery-hold-repo', () => ({
+vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
   BatteryHoldRepo: class {
     getActiveHold = getActiveMock;
     getLatestCancelledUnacked = getNoticeMock;

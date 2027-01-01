@@ -23,7 +23,7 @@
     "test:dev-maintenance": "PATH=\"${DEV_COPY_PG_BIN:+$DEV_COPY_PG_BIN:}$PATH\" bash scripts/test-dev-migrations.sh --maintenance",
     "test:dev-copy:postgres": "bash scripts/test-dev-copy-scripts.sh && npm run test:dev-maintenance",
     "test:dev-history:postgres": "bash scripts/test-dev-history-scripts.sh",
-    "test:hold:timing": "BATTERY_HOLD_TIMING_REALTIME=1 vitest --run src/lib/battery-hold-monitor-timing.test.ts",
+    "test:hold:timing": "BATTERY_HOLD_TIMING_REALTIME=1 vitest --run src/features/battery-saver/server/battery-hold-monitor-timing.test.ts",
     "fixtures:bill-pricing": "tsx scripts/bill-pricing-fixtures.ts",
     "sandbox:seed": "tsx scripts/sandbox-seed.ts"
   },

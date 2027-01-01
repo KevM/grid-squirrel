@@ -1,7 +1,7 @@
 import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
-import { BatteryHoldRepo } from './battery-hold-repo';
-import { createSiteTeslaClient, restoreBattery, type RestoreResult } from './battery-hold-service';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import { createSiteTeslaClient, restoreBattery, type RestoreResult } from '@/features/battery-saver/server/battery-hold-service';
 import { accountFingerprint, logEvent } from './observability';
 import { verifyAfterAccountDeletion } from './history-archive/post-delete-sweep';
 import { SiteRepo } from './site-repo';

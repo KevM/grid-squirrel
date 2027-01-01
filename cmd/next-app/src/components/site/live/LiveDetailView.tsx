@@ -8,7 +8,7 @@ import { DailyTotalsRow } from './DailyTotalsRow';
 import { DailyByPeriodTable } from './DailyByPeriodTable';
 import { PeriodCardRow } from './PeriodCardRow';
 import { TodayEnergyChart, type TodayEnergyChartProps } from './TodayEnergyChart';
-import { BatteryHoldCard } from './BatteryHoldCard';
+import { BatteryHoldCard } from '@/features/battery-saver/components/BatteryHoldCard';
 import { SankeyCard } from './SankeyCard';
 import { buildLoadAffordanceNow } from '@/lib/load-affordance-now';
 

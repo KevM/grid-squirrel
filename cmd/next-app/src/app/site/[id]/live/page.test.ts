@@ -23,7 +23,7 @@ vi.mock('@/lib/site-repo', () => ({
         getSite = m.getSite;
     },
 }));
-vi.mock('@/lib/battery-hold-repo', () => ({
+vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
     BatteryHoldRepo: class {
         getActiveHold = m.getActiveHold;
         getLatestCancelledUnacked = m.getLatestCancelledUnacked;

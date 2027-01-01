@@ -6,7 +6,7 @@ import { effectiveTariffIdSql } from './effective-tariff-sql';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
-import { safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { createTariffTestDatabase } from './tariff-test-db';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as Pool }));

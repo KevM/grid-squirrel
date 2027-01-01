@@ -34,7 +34,7 @@ import NILMChart from './NILMChart';
 import { SankeyRendererForm } from './SankeyRendererForm';
 import { SiteSetup } from './SiteSetup';
 import { TimezoneDisplayForm } from './TimezoneDisplayForm';
-import { ConfirmHoldModal } from './site/live/ConfirmHoldModal';
+import { ConfirmHoldModal } from '@/features/battery-saver/components/ConfirmHoldModal';
 import { RunLoadNowWidget } from './site/live/RunLoadNowWidget';
 import { SankeyCard } from './site/live/SankeyCard';
 import { ScreenCard } from './trmnl/ScreenCard';
@@ -50,7 +50,7 @@ import { TariffList } from './site/TariffList';
 import { TeslaSyncDialog } from './site/TeslaSyncDialog';
 import { backfill, syncPreview, timeline as rateTimeline } from './site/rate-plan-test-fixtures';
 import { createRatePlanClient } from '@/lib/rate-plan-client';
-import { planReserve } from '@/lib/battery-hold-rules';
+import { planReserve } from '@/features/battery-saver/domain/battery-hold-rules';
 
 const noop = () => {};
 const html = renderToStaticMarkup;
