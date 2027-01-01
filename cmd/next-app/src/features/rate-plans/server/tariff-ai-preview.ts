@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { type RatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { parseRatePlanAiHandoffInput, sourcesCiteUtilityBill } from '@/features/rate-plans/domain/tariff-ai-handoff';
+import { parseRatePlanAiHandoffInput, sourcesCiteUtilityBill } from './parse-ai-handoff';
 import type {
   TariffAiHandoffPreviewResponse,
   TariffReviewPlanSnapshot,
