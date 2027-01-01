@@ -56,6 +56,18 @@ extension DashboardCoordinator {
         }
     }
 
+    func previewTeslaSync() async throws -> TeslaSyncPreviewDTO {
+        try await withTariffSession { try await $0.previewTeslaSync() }
+    }
+
+    func commitTeslaSync(fingerprint: String) async throws -> TeslaSyncResultDTO {
+        try await withTariffSession { session in
+            try await session.commitTeslaSync(fingerprint: fingerprint, verify: verifyCommandAccess) {
+                requiresTeslaReconnect
+            }
+        }
+    }
+
     func runTariffQuery<Value>(
         _ action: (any MobileTariffDataAPI, String) async throws -> Value
     ) async throws -> Value {

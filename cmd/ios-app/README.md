@@ -236,7 +236,7 @@ A site's bill start day defaults to 1 on the server, so a stored 1 cannot say wh
 `TariffTimelineRepository` in `PWUsage/State/Home` pairs saved rate plans with their ETags.
 Edits preserve the full receipt, validate the returned home and compare pricing inputs before the dashboard reprices a bill.
 A read that overlaps a successful edit cannot replace that edit. `TariffSession` checks the
-original home and access before and after requests. The dashboard publishes the result to
+original home and access before and after requests. It also rechecks the home and Tesla connection after command verification and sends the reviewed fingerprint once. The dashboard publishes the result to
 Savings and the widget and refreshes the bill when its pricing inputs change.
 
 The tariff sheet reads saved seasons, periods, rates, and current activity with `GET /api/site/[id]/refresh-tariffs`. This shares the web app’s existing tariff endpoint; `POST` explicitly refreshes rates from Tesla. GET does not call Tesla. The server must include GET support before testing this app build on a device.

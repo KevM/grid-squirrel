@@ -1,26 +1,6 @@
 import Foundation
 import PWUsageCore
 
-/// A request keeps the original home and authorization generation across cache and network waits.
-@MainActor
-struct TariffSession {
-    let siteID: String
-    let scope: SolarForecastSiteScope?
-    let api: any MobileTariffDataAPI
-    let isCurrent: () -> Bool
-
-    func checkAccess() throws {
-        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
-    }
-
-    func query<Value>(_ action: (any MobileTariffDataAPI, String) async throws -> Value) async throws -> Value {
-        try checkAccess()
-        let result = try await action(api, siteID)
-        try checkAccess()
-        return result
-    }
-}
-
 /// Resolves conditional reads and persists validated timelines for the dashboard session.
 @MainActor
 final class TariffTimelineRepository {
