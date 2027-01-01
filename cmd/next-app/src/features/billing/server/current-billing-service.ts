@@ -28,19 +28,31 @@ type CurrentBillingInternalResult =
     | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
     | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; tariffVersions: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
 
+interface BillingOptions {
+    includeOutlook?: boolean;
+    includeLoadTimingTimeline?: boolean;
+    loadTimingHorizonDays?: number;
+    acceptRevision?: (revision: string, energyDataThrough?: Date | null) => boolean;
+    refreshStale?: boolean;
+    /** Current render only. Never reuse preview prices or a snapshot from another cycle. */
+    cycleUsage?: {
+        siteId: string;
+        timezone: string;
+        start: Date;
+        end: Date;
+        usage: UsageData[];
+        observedThrough: string;
+    };
+}
+
 async function readCurrentBillingInternal(siteId: string, {
     includeOutlook = false,
     includeLoadTimingTimeline = true,
     loadTimingHorizonDays,
     acceptRevision,
     refreshStale = false,
-}: {
-    includeOutlook?: boolean;
-    includeLoadTimingTimeline?: boolean;
-    loadTimingHorizonDays?: number;
-    acceptRevision?: (revision: string, energyDataThrough?: Date | null) => boolean;
-    refreshStale?: boolean;
-}): Promise<CurrentBillingInternalResult> {
+    cycleUsage,
+}: BillingOptions): Promise<CurrentBillingInternalResult> {
     const siteRepo = new SiteRepo();
     const { site, config: currentConfig } = acceptRevision !== undefined
         ? await readCurrentMobileSite(siteRepo, siteId)
@@ -81,10 +93,15 @@ async function readCurrentBillingInternal(siteId: string, {
     if (before && acceptRevision?.(before, energyDataThrough)) {
         return { status: 'unchanged', revision: before, energyDataThrough: energyDataThrough ?? null };
     }
+    // EV planning still needs its own forward schedule, which can extend past the bill.
+    const snapshot = !includeOutlook && !refreshStale && !acceptRevision
+        && cycleUsage?.siteId === siteId && cycleUsage.timezone === site.timezone
+        && +cycleUsage.start === +cycleStart && +cycleUsage.end === +cycleEnd
+        ? cycleUsage : undefined;
     const [billing, currencyCode, latest, fetchedReattribution] = await Promise.all([
         readBillingAvailability(async () => includeOutlook
             ? energyRepo.getBillOutlook(siteId, cycleStart, cycleEnd)
-            : { usage: await energyRepo.getUsageByTOU(siteId, cycleStart, cycleEnd), outlook: null },
+            : { usage: snapshot?.usage ?? await energyRepo.getUsageByTOU(siteId, cycleStart, cycleEnd), outlook: null },
             { usage: [], outlook: null }),
         currentConfig ? Promise.resolve(currentConfig.currency) : siteRepo.getSiteCurrencyCode(siteId),
         energyDataThrough === undefined ? energyRepo.getLatestTimestamp(siteId) : Promise.resolve(energyDataThrough),
@@ -116,9 +133,8 @@ async function readCurrentBillingInternal(siteId: string, {
     const usage = billing.value.usage;
     // Keep the advertised watermark aligned with the usage snapshot so a concurrent import
     // finishing after usage but before `getLatestTimestamp` cannot hide samples from delta merges.
-    const observedThrough = billing.value.outlook?.observedThrough
-        ? new Date(billing.value.outlook.observedThrough)
-        : null;
+    const watermark = billing.value.outlook?.observedThrough ?? snapshot?.observedThrough;
+    const observedThrough = watermark ? new Date(watermark) : null;
     // `buildBillOutlook` reports exclusive `lastSample + 5m`; convert to inclusive last-sample watermark.
     const inclusiveObservedThrough = observedThrough && Number.isFinite(+observedThrough)
         ? new Date(+observedThrough - 300_000)
@@ -167,13 +183,7 @@ async function readCurrentBillingInternal(siteId: string, {
         tariffVersions: projection.selections };
 }
 
-export async function readCurrentBilling(siteId: string, options: {
-    includeOutlook?: boolean;
-    includeLoadTimingTimeline?: boolean;
-    loadTimingHorizonDays?: number;
-    acceptRevision?: (revision: string, energyDataThrough?: Date | null) => boolean;
-    refreshStale?: boolean;
-}): Promise<CurrentBillingResult> {
+export async function readCurrentBilling(siteId: string, options: BillingOptions): Promise<CurrentBillingResult> {
     const result = await readCurrentBillingInternal(siteId, options);
     if (result.status !== 'current') return result;
     return {

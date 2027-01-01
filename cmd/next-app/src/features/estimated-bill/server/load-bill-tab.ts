@@ -1,4 +1,5 @@
 import type { BillOutlookViewModel } from '@/features/billing/contracts';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { canProjectBill } from '@/features/billing/domain/can-project-bill';
 import { loadBillOutlookViewModel } from '@/features/billing/server/bill-outlook-service';
 import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
@@ -71,6 +72,16 @@ export async function loadBillTab(
                 site,
                 syncIfStale: false,
                 includeChargeDetection: false,
+                // Keep billing lazy: homes without calendars never request an EV timeline.
+                deps: {
+                    readBilling: (siteId, options) => readCurrentBilling(siteId, {
+                        ...options,
+                        cycleUsage: billingStatus === 'complete' && usage && outlook ? {
+                            siteId: site.id, timezone: site.timezone, start, end, usage,
+                            observedThrough: outlook.observedThrough,
+                        } : undefined,
+                    }),
+                },
                 solarForecast: solarForecastPromise,
                 householdPattern: householdPatternPromise,
                 now,
