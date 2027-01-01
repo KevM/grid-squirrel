@@ -1,54 +1,10 @@
 import PWUsageCore
 import SwiftUI
 
-extension TariffPeriodName {
-    var tintColor: Color {
-        switch self {
-        case .onPeak: Color(red: 0.90, green: 0.30, blue: 0.28)
-        case .partialPeak: Color(red: 0.94, green: 0.58, blue: 0.18)
-        case .offPeak: Color(red: 0.45, green: 0.50, blue: 0.58)
-        case .superOffPeak: Color(red: 0.16, green: 0.68, blue: 0.55)
-        }
-    }
-}
-
-struct DayStripBarView: View {
-    let windows: [TimePeriodWindowInput]
-
-    var body: some View {
-        GeometryReader { proxy in
-            HStack(spacing: 0) {
-                ForEach(0 ..< 48, id: \.self) { slot in
-                    let periodName = period(forSlot: slot)
-                    Rectangle()
-                        .fill(periodName?.tintColor ?? Color.secondary.opacity(0.2))
-                        .frame(width: max(1, proxy.size.width / 48))
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        }
-        .frame(height: 8)
-        .accessibilityHidden(true)
-    }
-
-    private func period(forSlot slot: Int) -> TariffPeriodName? {
-        for window in windows {
-            let start = window.fromHour * 2 + (window.fromMinute >= 30 ? 1 : 0)
-            let end = window.toHour == 24 ? 48 : window.toHour * 2 + (window.toMinute >= 30 ? 1 : 0)
-            if end > start {
-                if slot >= start && slot < end { return window.touName }
-            } else if start > end {
-                if slot >= start || slot < end { return window.touName }
-            }
-        }
-        return nil
-    }
-}
-
 struct TariffPeriodCardView: View {
-    let period: TariffPeriodDTO
+    let details: TariffPeriodPresentation
+    private var period: TariffPeriodDTO { details.period }
     let currency: String
-    var estimates: SiteRateEstimatesDTO?
     let onEditPlan: () -> Void
     let onCopyPlan: () -> Void
     let onEditDates: () -> Void
@@ -155,63 +111,27 @@ struct TariffPeriodCardView: View {
     }
 
     private var metadataRow: some View {
-        Text(metadataLine)
+        Text(details.metadataLine)
             .font(.caption)
             .foregroundStyle(.secondary)
     }
 
-    /// Where the plan came from, who chose it and who verified it, as separate facts.
     @ViewBuilder private var provenanceRow: some View {
-        if period.choiceKind != nil || period.verification != nil {
-            let parts = [
-                RatePlanSourcePresentation.sourceLabel(period.source, candidateKind: period.candidateKind),
-                RatePlanSourcePresentation.chooserLabel(period.choiceKind, updatedBy: period.updatedBy),
-                RatePlanSourcePresentation.verificationLabel(period.verification)
-            ].compactMap(\.self)
-            Text(parts.joined(separator: " · "))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        if let text = details.provenance {
+            Text(text).font(.caption).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder private var startSourceRow: some View {
-        if let label = RateEstimatesPresentation.startSourceLabel(period.startSource) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        if let label = details.startSource {
+            Text(label).font(.caption).foregroundStyle(.secondary)
         }
     }
 
-    @ViewBuilder private var estimateNotes: some View {
-        if let note = RateEstimatesPresentation.estimateNote(for: period) {
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private var estimateNotes: some View {
+        ForEach(Array(details.notes.enumerated()), id: \.offset) { _, note in
+            Text(note).font(.caption).foregroundStyle(.secondary)
         }
-        if period.isCurrentToday, let note = RateEstimatesPresentation.mayBeOutdatedNote(estimates),
-           period.source == .estimated {
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var metadataLine: String {
-        let range = RatePlanTimelineFormatting.displayRange(from: period.effectiveFrom, to: period.effectiveTo)
-        if period.choiceKind != nil || period.verification != nil {
-            return range
-        }
-        if period.candidateKind == .aiHandoff {
-            return "\(range) · Imported with AI assistant"
-        }
-        guard let updated = period.updatedBy else { return range }
-        if updated.isCurrentUser {
-            return "\(range) · Edited by you"
-        }
-        if let email = updated.email, !email.isEmpty {
-            return "\(range) · Edited by \(email)"
-        }
-        return range
     }
 
     private func badge(_ title: String, tint: Color) -> some View {
@@ -254,7 +174,7 @@ struct TariffPeriodCardView: View {
     }
 
     private func rateSummaryGrid(season: TariffSeasonInput) -> some View {
-        let distinctRates = uniqueRates(from: season)
+        let distinctRates = season.legendRates
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(distinctRates.enumerated()), id: \.offset) { _, item in
                 rowLayout(spacing: 6).callAsFunction {
@@ -273,15 +193,5 @@ struct TariffPeriodCardView: View {
                 }
             }
         }
-    }
-
-    private func uniqueRates(from season: TariffSeasonInput) -> [TimePeriodWindowInput] {
-        var seen: Set<TariffPeriodName> = []
-        var result: [TimePeriodWindowInput] = []
-        for window in season.weekdayPeriods + season.weekendPeriods where !seen.contains(window.touName) {
-            seen.insert(window.touName)
-            result.append(window)
-        }
-        return result
     }
 }

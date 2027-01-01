@@ -70,39 +70,21 @@ extension TariffSheet {
 
     /// Opens Sync to Tesla from either entry point; the prompt goes away once the owner acts on it.
     func openTeslaSync() {
-        offersTeslaSyncAfterApply = false
-        activeModal = .teslaSync
-    }
-
-    var rateHistorySheet: some View {
-        RatePlanHistorySheet(
-            // Opens from the loaded timeline (the Find button lives on it), so its reference periods are there.
-            teslaPlanName: timeline?.teslaSync.latestTariffName, currency: timeline?.currency ?? "USD",
-            referencePeriods: timeline?.referencePeriods ?? [],
-            load: { try await actions.loadRateHistory() },
-            save: { model.accept(try await actions.saveRateHistory($0)) }
-        )
+        model.dismissSyncOffer()
+        route.activeModal = .teslaSync
     }
 
     /// The fixed comparison plan rows beneath a rate plan; Change needs the server's reviewed selection.
     @ViewBuilder
-    func comparisonRows(for period: TariffPeriodDTO, in data: SiteTariffsTimelineResponse) -> some View {
+    func comparisonRows(for row: TariffTimelineRow, in data: SiteTariffsTimelineResponse) -> some View {
         FixedComparisonRowsView(
-            rows: FixedComparisonPairing.rows(
-                for: (period.effectiveFrom, period.effectiveTo), references: data.referencePeriods
-            ),
+            rows: row.comparisons,
             currency: data.currency,
-            onChangeRow: data.supportsRatePlanSelection ? { activeModal = .fixedComparison($0) } : nil
+            onChangeRow: data.supportsRatePlanSelection ? { route.activeModal = .fixedComparison($0) } : nil
         )
         .padding(12)
         .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.top, -6)
-    }
-
-    /// An applied change returns the new timeline and offers Sync to Tesla when it covers today.
-    func selectionApplied(_ response: TariffSelectionCommitResponse, _ request: TariffSelectionRequest) {
-        model.accept(response.timeline)
-        offersTeslaSyncAfterApply = TeslaSyncPrompt.offers(afterApplying: request, timeline: response.timeline)
     }
 
     /// Offered right after the owner applies a change that covers today, while Tesla can take it.

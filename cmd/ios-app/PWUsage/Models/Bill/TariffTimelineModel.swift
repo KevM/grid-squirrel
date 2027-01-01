@@ -22,6 +22,12 @@ final class TariffTimelineModel {
     private(set) var refreshError: String?
     private(set) var isLoading = false
     private(set) var minuteTick = Date()
+    private(set) var actionError: String?
+    private(set) var syncNotice: String?
+    private(set) var offersTeslaSyncAfterApply = false
+    private(set) var isSyncing = false
+    private(set) var isRetryingReattribution = false
+    private var deletingIDs: Set<Int> = []
     @ObservationIgnored private var didCheckTesla = false
     @ObservationIgnored private var revision = 0
 
@@ -113,5 +119,57 @@ final class TariffTimelineModel {
                 return
             }
         }
+    }
+
+    /// Check Tesla is a read. Sending a plan still requires the separate reviewed sync sheet.
+    func checkTesla(_ pull: Read) async {
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        syncNotice = nil
+        let previous = timeline?.teslaSync.latestTariffId
+        if let response = await perform(pull) {
+            syncNotice = TeslaDivergenceCopy.syncNotice(previousTeslaPlan: previous, refreshed: response)
+        }
+    }
+
+    func retryReattribution(_ retry: Read) async {
+        guard !isRetryingReattribution else { return }
+        isRetryingReattribution = true
+        defer { isRetryingReattribution = false }
+        await perform(retry)
+    }
+
+    func delete(
+        _ period: TariffPeriodDTO, using remove: @MainActor (Int) async throws -> SiteTariffsTimelineResponse
+    ) async {
+        let id = period.periodId
+        guard deletingIDs.insert(id).inserted else { return }
+        defer { deletingIDs.remove(id) }
+        await perform { try await remove(id) }
+    }
+
+    @discardableResult
+    private func perform(_ action: Read) async -> SiteTariffsTimelineResponse? {
+        actionError = nil
+        do {
+            let response = try await action()
+            accept(response)
+            return response
+        } catch is CancellationError {
+            return nil
+        } catch {
+            actionError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func selectionApplied(_ response: TariffSelectionCommitResponse, _ request: TariffSelectionRequest) {
+        accept(response.timeline)
+        offersTeslaSyncAfterApply = TeslaSyncPrompt.offers(afterApplying: request, timeline: response.timeline)
+    }
+
+    func dismissSyncOffer() {
+        offersTeslaSyncAfterApply = false
     }
 }

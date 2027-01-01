@@ -14,14 +14,7 @@ struct TariffSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @State var model = TariffTimelineModel()
     var timeline: SiteTariffsTimelineResponse? { model.timeline }
-    @State private var actionError: String?
-    @State private var isSyncing = false
-    @State private var syncNotice: String?
-    @State var offersTeslaSyncAfterApply = false
-    @State private var isRetryingReattribution = false
-    @State var activeModal: TariffSheetModal?
-    @State private var pendingDeletion: TariffPeriodDTO?
-    @State private var didOpenStartingAddForm = false
+    @State var route = TariffSheetRoute()
     private let historyOfferDismissals = RateEstimatesAccessoryDismissals.sharedHistoryOffer
 
     var body: some View {
@@ -32,17 +25,19 @@ struct TariffSheet: View {
         #endif
             .toolbar { toolbarContent }
             .task(id: site.id) { await model.open(load: actions.load, checkTesla: actions.refreshFromTesla) }
-            .task(id: model.pollingKey(siteID: site.id, paused: activeModal != nil)) {
-                await model.poll(paused: { activeModal != nil }, load: actions.load)
+            .task(id: model.pollingKey(siteID: site.id, paused: route.activeModal != nil)) {
+                await model.poll(paused: { route.activeModal != nil }, load: actions.load)
             }
             .task(id: scenePhase) { if scenePhase == .active { await model.tickMinutes() } }
-            .onChange(of: timeline != nil, initial: true) { _, loaded in openStartingAddFormIfNeeded(loaded) }
-            .sheet(item: $activeModal, onDismiss: reloadTimeline) { modalView(for: $0) }
+            .onChange(of: timeline != nil, initial: true) { _, loaded in
+                route.openIfNeeded(startsAddingPlan: startsAddingPlan, loaded: loaded)
+            }
+            .sheet(item: $route.activeModal, onDismiss: reloadTimeline) { modalView(for: $0) }
             .confirmationDialog(
                 "Delete Rate Plan?",
                 isPresented: isDeletingBinding,
                 titleVisibility: .visible,
-                presenting: pendingDeletion,
+                presenting: route.pendingDeletion,
                 actions: deleteDialogActions,
                 message: deleteDialogMessage
             )
@@ -70,13 +65,13 @@ struct TariffSheet: View {
             Button {
                 syncFromTesla()
             } label: {
-                if isSyncing {
+                if model.isSyncing {
                     ProgressView().controlSize(.small)
                 } else {
                     Label("Sync from Tesla", systemImage: "arrow.triangle.2.circlepath")
                 }
             }
-            .disabled(isSyncing || model.isLoading)
+            .disabled(model.isSyncing || model.isLoading)
         }
     }
 
@@ -88,8 +83,8 @@ struct TariffSheet: View {
                     headerBannerSection(data)
                     timelinePeriodsSection(data)
                     TariffSheetFooterButtons(
-                        onAddPlan: { activeModal = .editor(.add) },
-                        onAiHandoff: { activeModal = .aiHandoff }
+                        onAddPlan: { route.activeModal = .editor(.add) },
+                        onAiHandoff: { route.activeModal = .aiHandoff }
                     )
                 }
                 .padding(16)
@@ -106,26 +101,26 @@ struct TariffSheet: View {
         RateEstimatesRatePlanSection(
             estimates: data.estimates,
             historyStart: historyOfferStart(data),
-            onFindHistory: { activeModal = .rateHistory },
+            onFindHistory: { route.activeModal = .rateHistory },
             onDismissHistory: { historyOfferDismissals.dismiss(siteID: site.id) },
-            onAddRatePlan: { activeModal = .newPlan(for: data) },
+            onAddRatePlan: { route.activeModal = .newPlan(for: data) },
             addRatePlanTitle: RateEstimatesPresentation.addRatePlanTitle(for: data),
             onChooseUtility: {
-                activeModal = .estimates(RateEstimatesPresentation.utilityRowPrompt(data.estimates))
+                route.activeModal = .estimates(RateEstimatesPresentation.utilityRowPrompt(data.estimates))
             },
-            onChoosePlan: { activeModal = .estimates(.pickPlan) }
+            onChoosePlan: { route.activeModal = .estimates(.pickPlan) }
         )
-        if let actionError = actionError ?? model.refreshError {
+        if let actionError = model.actionError ?? model.refreshError {
             errorBanner(actionError)
         }
         if let reattribution = data.reattribution {
             ReattributionBannerView(
                 status: reattribution,
-                isRetrying: isRetryingReattribution,
+                isRetrying: model.isRetryingReattribution,
                 onRetry: retryReattribution
             )
         }
-        if let syncNotice {
+        if let syncNotice = model.syncNotice {
             Label(syncNotice, systemImage: "checkmark.circle.fill")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -133,19 +128,21 @@ struct TariffSheet: View {
                 .padding(.horizontal, 4)
         }
         if data.teslaSync.differsFromActiveManual {
-            teslaDivergenceBanner(data.teslaSync, isSyncing: isSyncing, onCheck: syncFromTesla, onSend: openTeslaSync)
+            teslaDivergenceBanner(
+                data.teslaSync, isSyncing: model.isSyncing, onCheck: syncFromTesla, onSend: openTeslaSync
+            )
         }
-        if offersTeslaSyncAfterApply, data.teslaSync.syncAvailable {
-            teslaSyncPromptCard(onSend: openTeslaSync, onNotNow: { offersTeslaSyncAfterApply = false })
+        if model.offersTeslaSyncAfterApply, data.teslaSync.syncAvailable {
+            teslaSyncPromptCard(onSend: openTeslaSync, onNotNow: { model.dismissSyncOffer() })
         }
         ActiveRatePlanCardView(timeline: data, now: model.minuteTick, onChangePlan: data.supportsRatePlanSelection
-            ? { activeModal = .changePlan(for: data) } : nil)
+            ? { route.activeModal = .changePlan(for: data) } : nil)
     }
 
     @ViewBuilder
     private func timelinePeriodsSection(_ data: SiteTariffsTimelineResponse) -> some View {
-        let sortedPeriods = data.periods.sorted { $0.effectiveFrom > $1.effectiveFrom }
-        if sortedPeriods.isEmpty {
+        let rows = TariffTimelineRow.rows(in: data)
+        if rows.isEmpty {
             CardContainer(padding: 18, cornerRadius: 16, spacing: 8) {
                 Text("No rate plans yet")
                     .font(.headline)
@@ -157,71 +154,22 @@ struct TariffSheet: View {
             Text("Rate Plan History")
                 .font(.headline)
                 .padding(.top, 4)
-            ForEach(Array(sortedPeriods.enumerated()), id: \.element.periodId) { index, period in
-                if index > 0,
-                   let gapText = RatePlanTimelineFormatting.gapDescription(
-                       newer: sortedPeriods[index - 1],
-                       older: period
-                   ) {
-                    timelineGapRow(gapText)
-                }
+            ForEach(rows) { row in
+                let period = row.details.period
+                if let gap = row.gap { timelineGapRow(gap) }
                 TariffPeriodCardView(
-                    period: period,
+                    details: row.details,
                     currency: data.currency,
-                    estimates: data.estimates,
-                    onEditPlan: { activeModal = .editor(.edit(period)) },
-                    onCopyPlan: { activeModal = .editor(.copy(period)) },
-                    onEditDates: { activeModal = .effectiveDates(period) },
-                    onDelete: { pendingDeletion = period },
-                    onRestoreTesla: RatePlanSourcePresentation.canRestoreTesla(period, in: data)
-                        ? { activeModal = .restore(period) } : nil
+                    onEditPlan: { route.activeModal = .editor(.edit(period)) },
+                    onCopyPlan: { route.activeModal = .editor(.copy(period)) },
+                    onEditDates: { route.activeModal = .effectiveDates(period) },
+                    onDelete: { route.pendingDeletion = period },
+                    onRestoreTesla: row.canRestore
+                        ? { route.activeModal = .restore(period) } : nil
                 )
                 .id(period.periodId)
-                comparisonRows(for: period, in: data)
+                comparisonRows(for: row, in: data)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func modalView(for modal: TariffSheetModal) -> some View {
-        switch modal {
-        case .effectiveDates(let period):
-            EffectiveDatesSheet(period: period) { periodID, patch in
-                let updated = try await actions.updatePeriod(periodID, patch)
-                model.accept(updated)
-            }
-        case .estimates(let prompt):
-            RateEstimatesSetupSheet(prompt: prompt, utilityName: timeline?.estimates?.utilityName, actions: actions)
-        case .rateHistory:
-            rateHistorySheet
-        case .changePlan, .restore:
-            RatePlanChangeFlow.make(
-                kind: modal.changeKind, timeline: timeline, actions: actions,
-                onEnterManually: { activeModal = .editor(.add) }, onApplied: selectionApplied
-            )
-        case .aiHandoff:
-            RatePlanAiHandoffSheet(actions: actions.aiHandoff) { model.accept($0) }
-        case .fixedComparison(let row):
-            FixedComparisonChangeFlow(row: row, timeline: timeline, actions: actions, onApplied: selectionApplied)
-        case .teslaSync:
-            TeslaSyncSheet(actions: actions.teslaSync, currency: timeline?.currency ?? "USD") { model.accept($0) }
-        case .billingDay:
-            billingDaySheet
-        case .editor(let mode):
-            RatePlanEditorFlow(
-                mode: mode,
-                timeZone: timeline.flatMap { TimeZone(identifier: $0.timezone) } ?? .current,
-                currency: timeline?.currency ?? "USD",
-                takenNames: mode.takenNames(among: timeline?.periods ?? []),
-                onCreate: { writeRequest in
-                    model.accept(try await actions.createPeriod(writeRequest))
-                },
-                onUpdate: { periodID, patch in
-                    model.accept(try await actions.updatePeriod(periodID, patch))
-                },
-                selection: timeline?.supportsRatePlanSelection == true ? actions.selection : nil,
-                onApplied: selectionApplied
-            )
         }
     }
 
@@ -231,16 +179,6 @@ struct TariffSheet: View {
         return data.estimates?.historyGuide?.historyStart
     }
 
-    private func openStartingAddFormIfNeeded(_ timelineLoaded: Bool) {
-        guard RatePlanAddFormRule.shouldOpen(
-            startsAddingPlan: startsAddingPlan,
-            timelineLoaded: timelineLoaded,
-            alreadyOpened: didOpenStartingAddForm
-        ) else { return }
-        didOpenStartingAddForm = true
-        activeModal = .editor(.add)
-    }
-
     /// Estimate and editor sheets can change the plans they show, so reload when one closes.
     private func reloadTimeline() {
         Task { await model.refresh(load: actions.load) }
@@ -248,19 +186,19 @@ struct TariffSheet: View {
 
     private var isDeletingBinding: Binding<Bool> {
         Binding(
-            get: { pendingDeletion != nil },
-            set: { if !$0 { pendingDeletion = nil } }
+            get: { route.pendingDeletion != nil },
+            set: { if !$0 { route.pendingDeletion = nil } }
         )
     }
 
     @ViewBuilder
     private func deleteDialogActions(for period: TariffPeriodDTO) -> some View {
         Button("Delete Rate Plan", role: .destructive) {
-            pendingDeletion = nil
-            deletePeriod(period)
+            route.pendingDeletion = nil
+            Task { await model.delete(period, using: actions.deletePeriod) }
         }
         Button("Cancel", role: .cancel) {
-            pendingDeletion = nil
+            route.pendingDeletion = nil
         }
     }
 
@@ -272,45 +210,10 @@ struct TariffSheet: View {
     }
 
     private func syncFromTesla() {
-        actionError = nil
-        syncNotice = nil
-        isSyncing = true
-        let previousTeslaPlan = timeline?.teslaSync.latestTariffId
-        Task {
-            do {
-                let refreshed = try await actions.refreshFromTesla()
-                model.accept(refreshed)
-                syncNotice = TeslaDivergenceCopy.syncNotice(previousTeslaPlan: previousTeslaPlan, refreshed: refreshed)
-                isSyncing = false
-            } catch {
-                isSyncing = false
-                actionError = error.localizedDescription
-            }
-        }
+        Task { await model.checkTesla(actions.refreshFromTesla) }
     }
 
     private func retryReattribution() {
-        actionError = nil
-        isRetryingReattribution = true
-        Task {
-            do {
-                model.accept(try await actions.retryReattribution())
-                isRetryingReattribution = false
-            } catch {
-                isRetryingReattribution = false
-                actionError = error.localizedDescription
-            }
-        }
-    }
-
-    private func deletePeriod(_ period: TariffPeriodDTO) {
-        actionError = nil
-        Task {
-            do {
-                model.accept(try await actions.deletePeriod(period.periodId))
-            } catch {
-                actionError = error.localizedDescription
-            }
-        }
+        Task { await model.retryReattribution(actions.retryReattribution) }
     }
 }
