@@ -12,6 +12,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Reserve holds, restoration and Live Activities | [Battery Saver](battery-saver/README.md) |
 | Saved jobs, driving efficiency, load timing, cycle surplus and cost to run a job | [Load planning](load-planning/README.md) |
 | Site preferences, display modes and billing day | [Settings](settings/README.md) |
+| Authorized homes, vehicles and live product cards | [Products](products/README.md) |
 | Connected apps, integration tokens and session revocation | [Connections](connections/README.md) |
 | Account removal, shared-home retention and reserve restoration | [Account deletion](account-deletion/README.md) |
 | Rate plan editing, history, selection and sync previews | [Rate plans](rate-plans/README.md) |
