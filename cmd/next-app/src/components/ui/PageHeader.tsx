@@ -37,7 +37,7 @@ export function PageHeader({
                         {eyebrow}
                     </div>
                 ) : null}
-                <TitleTag className={`font-bold tracking-tight ${titleColorClass} ${titleClass}`}>
+                <TitleTag className={`wrap-anywhere font-bold tracking-tight ${titleColorClass} ${titleClass}`}>
                     {title}
                 </TitleTag>
                 {description ? (

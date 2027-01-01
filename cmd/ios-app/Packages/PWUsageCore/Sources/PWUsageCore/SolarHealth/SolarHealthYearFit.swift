@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// One calendar year of the health pass: clear rows against the reference model, then capacity
 /// per year and month, shade per season and the daily ratios. It reuses the detector's clear-day
@@ -8,9 +12,9 @@ public struct SolarHealthYearFit {
         public let reference: SolarHealthReference
         public let latitude: Double
         public let longitude: Double
-        public let timeZone: TimeZone
+        public let timeZone: SiteZone
 
-        public init(reference: SolarHealthReference, latitude: Double, longitude: Double, timeZone: TimeZone) {
+        public init(reference: SolarHealthReference, latitude: Double, longitude: Double, timeZone: SiteZone) {
             self.reference = reference
             self.latitude = latitude
             self.longitude = longitude
@@ -38,8 +42,13 @@ public struct SolarHealthYearFit {
 
     /// Nil when the year has too little to select clear days from.
     init?(samples: [(timestamp: Date, solarWh: Double)], place: Place, checkCancellation: () throws -> Void) throws {
+        #if os(WASI)
+            let zone = place.timeZone
+        #else
+            let zone = SiteTimeZone(place.timeZone)
+        #endif
         let series = layoutSeries(
-            samples: samples, latitude: place.latitude, longitude: place.longitude, timeZone: place.timeZone)
+            samples: samples, latitude: place.latitude, longitude: place.longitude, siteTimeZone: zone)
         try checkCancellation()
         guard !series.points.isEmpty,
               case .selected(let selection) = try SolarLayoutDetector.selectClearDays(

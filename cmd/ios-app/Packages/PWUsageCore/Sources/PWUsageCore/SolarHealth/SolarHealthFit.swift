@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Least-squares capacity: the scale factor of measured production to the reference model.
 enum SolarHealthFit {

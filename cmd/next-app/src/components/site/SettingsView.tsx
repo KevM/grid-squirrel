@@ -59,7 +59,7 @@ function PeopleSettings({ emails }: { emails: string[] }) {
                 {emails.length > 0 ? (
                     <ul className="space-y-2" aria-label="People with access">
                         {emails.map((email, index) => (
-                            <li key={index} className="text-sm text-gray-700 dark:text-gray-200">{email}</li>
+                            <li key={index} className="wrap-anywhere text-sm text-gray-700 dark:text-gray-200">{email}</li>
                         ))}
                     </ul>
                 ) : (
@@ -120,7 +120,7 @@ export function SettingsView(props: SettingsViewProps) {
     return (
         <div className="mx-auto w-full max-w-4xl space-y-6">
             {selected && (
-                <Link tabIndex={0} href={siteSettingsHref(site.id, undefined, date)} className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">
+                <Link tabIndex={0} href={siteSettingsHref(site.id, undefined, date)} className="inline-flex min-h-11 items-center text-sm font-medium text-blue-700 sm:min-h-0 hover:underline dark:text-blue-300">
                     Back to Site Settings
                 </Link>
             )}
