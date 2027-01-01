@@ -148,6 +148,29 @@ export async function insertVehicleSocSnapshot(
     return res.rows[0] ? mapRow(res.rows[0]) : null;
 }
 
+// A detected charge can prevent a repeat detection, but it cannot tell us
+// whether a driver already used the outbound leg of an unfinished trip.
+const snapshotFilters = {
+    latest: '',
+    confirmed: "AND source <> 'estimated_drift'",
+    direct: "AND source NOT IN ('estimated_drift', 'detected_charge')",
+} as const;
+
+export async function readVehicleSnapshots(
+    db: Queryable,
+    siteId: string,
+    selection: keyof typeof snapshotFilters,
+): Promise<Map<string, VehicleSocSnapshot>> {
+    const res = await db.query<RawSnapshotRow>(
+        `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
+         FROM "VehicleSocSnapshot"
+         WHERE site_id = $1 ${snapshotFilters[selection]}
+         ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
+        [siteId],
+    );
+    return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
+}
+
 export class VehicleSocRepo {
     constructor(private readonly db: Pool = defaultPool) {}
 
@@ -170,30 +193,13 @@ export class VehicleSocRepo {
     }
 
     /** Latest snapshot per car job on the site in one query. */
-    async latestBySite(siteId: string): Promise<Map<string, VehicleSocSnapshot>> {
-        const res = await this.db.query<RawSnapshotRow>(
-            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
-             FROM "VehicleSocSnapshot"
-             WHERE site_id = $1
-             ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
-            [siteId],
-        );
-        return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
+    latestBySite(siteId: string) {
+        return readVehicleSnapshots(this.db, siteId, 'latest');
     }
 
-    /**
-     * Latest confirmed anchor per car job (manual, detected charge, or measured telemetry —
-     * never `estimated_drift`, which only deducts driving and must not suppress charge detection).
-     */
-    async latestConfirmedAnchorsBySite(siteId: string): Promise<Map<string, VehicleSocSnapshot>> {
-        const res = await this.db.query<RawSnapshotRow>(
-            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
-             FROM "VehicleSocSnapshot"
-             WHERE site_id = $1 AND source <> 'estimated_drift'
-             ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
-            [siteId],
-        );
-        return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
+    /** Detected charges suppress duplicate detection, but drift does not. */
+    latestConfirmedAnchorsBySite(siteId: string) {
+        return readVehicleSnapshots(this.db, siteId, 'confirmed');
     }
 
     /** Unified current-SoC getter used by planner and UI (v1 estimated + v2 measured seam). */

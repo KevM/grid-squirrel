@@ -15,8 +15,7 @@ import { tripKey } from '../domain/trip-key';
 import type { PlannedTrip } from './trip-chainer';
 import type { LatLng } from '../contracts/map';
 import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
-import { insertVehicleSocSnapshot } from './vehicle-soc-repo';
-import type { VehicleSocSnapshot, VehicleSocSource, VehicleSocConfidence } from '../contracts/vehicle';
+import { insertVehicleSocSnapshot, readVehicleSnapshots } from './vehicle-soc-repo';
 
 // Storage for calendar subscriptions, the short-lived trip forecast and the ignore list.
 // The .ics URL is a bearer secret: it is encrypted with its row id as AAD and only
@@ -744,63 +743,8 @@ export class EvCalendarRepo {
         await client.query('DELETE FROM "SiteProcessedCalendarTrip" WHERE site_id = $1', [siteId]);
 
         if (cars.length > 0) {
-            const snapRes = await client.query<{
-                id: string | number;
-                vehicle_job_id: string;
-                soc_pct: number | string;
-                unclamped_soc_pct: number | string | null;
-                source: VehicleSocSource;
-                confidence: VehicleSocConfidence;
-                recorded_at: Date;
-            }>(
-                `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
-                 FROM "VehicleSocSnapshot"
-                 WHERE site_id = $1
-                 ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
-                [siteId],
-            );
-            const latestSnapshots = new Map<string, VehicleSocSnapshot>(
-                snapRes.rows.map(row => [
-                    row.vehicle_job_id,
-                    {
-                        id: Number(row.id),
-                        vehicleJobId: row.vehicle_job_id,
-                        socPct: Number(row.soc_pct),
-                        unclampedSocPct: numberOrNull(row.unclamped_soc_pct),
-                        source: row.source,
-                        confidence: row.confidence,
-                        recordedAt: row.recorded_at.toISOString(),
-                    },
-                ]),
-            );
-
-            const confirmedSnapRes = await client.query<{
-                id: string | number;
-                vehicle_job_id: string;
-                soc_pct: number | string;
-                source: VehicleSocSource;
-                confidence: VehicleSocConfidence;
-                recorded_at: Date;
-            }>(
-                `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
-                 FROM "VehicleSocSnapshot"
-                 WHERE site_id = $1 AND source NOT IN ('estimated_drift', 'detected_charge')
-                 ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
-                [siteId],
-            );
-            const latestConfirmedAnchors = new Map<string, VehicleSocSnapshot>(
-                confirmedSnapRes.rows.map(row => [
-                    row.vehicle_job_id,
-                    {
-                        id: Number(row.id),
-                        vehicleJobId: row.vehicle_job_id,
-                        socPct: Number(row.soc_pct),
-                        source: row.source,
-                        confidence: row.confidence,
-                        recordedAt: row.recorded_at.toISOString(),
-                    },
-                ]),
-            );
+            const latestSnapshots = await readVehicleSnapshots(client, siteId, 'latest');
+            const latestConfirmedAnchors = await readVehicleSnapshots(client, siteId, 'direct');
 
             const drivingByJob = new Map(cars.map(car => [car.jobId, car.driving]));
             const cachedFinished: FinishedTripForDeduction[] = finishedRes.rows.map(row => ({

@@ -29,6 +29,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Finished drives](domain/finished-drives.ts) groups trips by vehicle and applies driving deductions from the latest battery reading. Routing, sync and deductions use the same [trip identity](domain/trip-key.ts) so a shared event stays distinct for each car.
 
+[Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
