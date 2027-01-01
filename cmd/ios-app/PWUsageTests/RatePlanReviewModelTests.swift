@@ -70,8 +70,8 @@ struct RatePlanReviewModelTests {
         #expect(await model.apply() == false)
         #expect(spy.commits.isEmpty)
 
-        #expect(!model.isVerifiedAgainstBill, "Applying never implies bill verification")
-        model.isAcknowledged = true
+        #expect(!model.session.isVerifiedAgainstBill, "Applying never implies bill verification")
+        model.session.isAcknowledged = true
         #expect(await model.apply())
         #expect(spy.commits.first == TariffSelectionCommit(
             request: Self.request, expectedReviewHash: "hash-1", verifiedAgainstBill: false
@@ -83,8 +83,8 @@ struct RatePlanReviewModelTests {
         let spy = try Spy(preview: Self.preview())
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
-        model.isAcknowledged = true
-        model.isVerifiedAgainstBill = true
+        model.session.isAcknowledged = true
+        model.session.isVerifiedAgainstBill = true
         await model.apply()
         #expect(spy.commits.first?.verifiedAgainstBill == true)
     }
@@ -95,14 +95,14 @@ struct RatePlanReviewModelTests {
         spy.commitError = try RatePlanSelectionError.reviewStale(Self.preview(hash: "hash-2"))
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
-        model.isAcknowledged = true
-        model.isVerifiedAgainstBill = true
+        model.session.isAcknowledged = true
+        model.session.isVerifiedAgainstBill = true
         #expect(await model.apply() == false)
         #expect(spy.commits.count == 1, "No automatic second commit")
-        #expect(!model.isVerifiedAgainstBill, "Bill verification was for the old rates")
+        #expect(!model.session.isVerifiedAgainstBill, "Bill verification was for the old rates")
         #expect(model.preview?.reviewHash == "hash-2")
         #expect(model.isRefreshedAfterConflict)
-        #expect(!model.isAcknowledged)
+        #expect(!model.session.isAcknowledged)
         #expect(!model.canApply)
     }
 
@@ -112,7 +112,7 @@ struct RatePlanReviewModelTests {
         spy.commitError = PWUsageAPIError.recoverableServerError(statusCode: 503)
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
-        model.isAcknowledged = true
+        model.session.isAcknowledged = true
         await model.apply()
         #expect(model.preview?.reviewHash == "hash-1")
         #expect(model.applyError != nil)
@@ -127,7 +127,7 @@ struct RatePlanReviewModelTests {
         )
         let model = RatePlanReviewModel(request: restore, actions: spy.actions)
         await model.load()
-        model.isAcknowledged = true
+        model.session.isAcknowledged = true
         #expect(!model.canApply)
     }
 
@@ -159,7 +159,7 @@ struct RatePlanReviewModelTests {
         #expect(spy.previews.first?.scope == .reference)
         #expect(!model.canApply)
 
-        model.isAcknowledged = true
+        model.session.isAcknowledged = true
         #expect(await model.apply())
         #expect(spy.commits.first == TariffSelectionCommit(
             request: request, expectedReviewHash: "hash-1", verifiedAgainstBill: false

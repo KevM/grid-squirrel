@@ -49,7 +49,7 @@ extension PWUsageAPI {
         let url = try makeSiteURL(
             siteID: siteID,
             suffix: "tariffs/ai-handoff",
-            queryItems: [URLQueryItem(name: "schema", value: RatePlanAiHandoffModel.expectedSchema)]
+            queryItems: [URLQueryItem(name: "schema", value: RatePlanAiHandoffInput.expectedSchema)]
         )
         let data = try await transport.get(url)
         return try decodeSelectionPayload(TariffAiHandoffExportResponse.self, from: data)

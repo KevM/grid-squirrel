@@ -14,37 +14,23 @@ struct RatePlanSelectionActions: Sendable {
 @MainActor
 @Observable
 final class RatePlanReviewModel {
-    enum Phase: Equatable {
-        case loading
-        case reviewing(TariffSelectionPreviewResponse)
-        case failed(String)
-        case applying(TariffSelectionPreviewResponse)
-        case applied(TariffSelectionCommitResponse)
-    }
+    typealias Session = RatePlanReviewSession<
+        TariffSelectionRequest, TariffSelectionPreviewResponse, TariffSelectionCommitResponse
+    >
 
-    let request: TariffSelectionRequest
-    private(set) var phase: Phase = .loading
-    /// "I reviewed these changes": required to apply.
-    var isAcknowledged = false
-    /// "I checked these details against my utility bill": optional and separate.
-    var isVerifiedAgainstBill = false
-    /// The timeline changed under the review the owner saw, so this is a fresh one.
-    private(set) var isRefreshedAfterConflict = false
-    private(set) var applyError: String?
-
-    @ObservationIgnored private let actions: RatePlanSelectionActions
+    let session: Session
+    private let actions: RatePlanSelectionActions
 
     init(request: TariffSelectionRequest, actions: RatePlanSelectionActions) {
-        self.request = request
+        session = Session(input: request)
         self.actions = actions
     }
 
-    var preview: TariffSelectionPreviewResponse? {
-        switch phase {
-        case .reviewing(let preview), .applying(let preview): preview
-        case .loading, .failed, .applied: nil
-        }
-    }
+    var request: TariffSelectionRequest { session.input }
+    var phase: Session.Phase { session.phase }
+    var preview: TariffSelectionPreviewResponse? { session.preview }
+    var applyError: String? { session.applyError }
+    var isRefreshedAfterConflict: Bool { session.isRefreshedAfterConflict }
 
     var isRestoration: Bool {
         if case .restoreTesla = request.candidate { return true }
@@ -60,47 +46,28 @@ final class RatePlanReviewModel {
 
     /// A restoration with no saved Tesla original in range has nothing to apply.
     var canApply: Bool {
-        guard case .reviewing(let preview) = phase, isAcknowledged else { return false }
+        guard session.canApply, let preview else { return false }
         return !isRestoration || preview.restoration.canApplyRestoration
     }
 
     func load() async {
-        phase = .loading
-        applyError = nil
-        do {
-            phase = .reviewing(try await actions.preview(request))
-        } catch is CancellationError {
-            return
-        } catch {
-            phase = .failed(error.localizedDescription)
-        }
+        await session.load(actions.preview)
     }
 
-    /// Applies exactly the review on screen. A conflict shows the server's fresh review and asks
-    /// for acknowledgement again; it never retries on its own.
     @discardableResult
     func apply() async -> Bool {
-        guard canApply, case .reviewing(let preview) = phase else { return false }
-        applyError = nil
-        phase = .applying(preview)
-        let commit = TariffSelectionCommit(
-            request: request,
-            expectedReviewHash: preview.reviewHash,
-            verifiedAgainstBill: canVerifyAgainstBill && isVerifiedAgainstBill
+        guard canApply else { return false }
+        return await session.apply(
+            replacement: { error in
+                guard case RatePlanSelectionError.reviewStale(let fresh) = error else { return nil }
+                return fresh
+            },
+            commit: { request, preview, verified in
+                try await actions.commit(TariffSelectionCommit(
+                    request: request, expectedReviewHash: preview.reviewHash,
+                    verifiedAgainstBill: canVerifyAgainstBill && verified
+                ))
+            }
         )
-        do {
-            phase = .applied(try await actions.commit(commit))
-            return true
-        } catch RatePlanSelectionError.reviewStale(let fresh) {
-            phase = .reviewing(fresh)
-            // Both choices were made against the old details; ask for them again.
-            isAcknowledged = false
-            isVerifiedAgainstBill = false
-            isRefreshedAfterConflict = true
-        } catch {
-            phase = .reviewing(preview)
-            applyError = error.localizedDescription
-        }
-        return false
     }
 }

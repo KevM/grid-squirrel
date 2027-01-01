@@ -11,12 +11,6 @@ struct RatePlanAiHandoffModelTests {
         return try MobileContractDecoder.make().decode(TariffAiHandoffPreviewResponse.self, from: Data(json.utf8))
     }
 
-    @Test("Accepts replies from previously exported PWUsage prompts")
-    func acceptsLegacySchema() throws {
-        let json = #"{"schema":"pwusage-rate-plan-handoff/v1","actualPeriods":[]}"#
-        #expect(try RatePlanAiHandoffModel.extractValidatedJSON(from: json).get() == json)
-    }
-
     @Test("Extracts JSON from surrounding Markdown and prose before previewing")
     func stripsProseAndMarkdownAroundJSON() async {
         var sentRawInput: String?
@@ -81,15 +75,15 @@ struct RatePlanAiHandoffModelTests {
         #expect(model.preview != nil)
         #expect(model.presentedPreview != nil)
 
-        model.isAcknowledged = true
-        model.isVerifiedAgainstBill = true
+        model.session?.isAcknowledged = true
+        model.session?.isVerifiedAgainstBill = true
         #expect(model.canApply)
 
         model.rawInput = #"{"schema":"grid-squirrel-rate-plan-handoff/v1", "notes":["changed"]}"#
         #expect(model.preview == nil)
         #expect(model.presentedPreview == nil)
-        #expect(!model.isAcknowledged)
-        #expect(!model.isVerifiedAgainstBill)
+        #expect(model.session?.isAcknowledged != true)
+        #expect(model.session?.isVerifiedAgainstBill != true)
         #expect(!model.canApply)
     }
 
@@ -105,16 +99,62 @@ struct RatePlanAiHandoffModelTests {
         )
         model.rawInput = #"{"schema":"grid-squirrel-rate-plan-handoff/v1"}"#
         await model.loadPreview()
-        model.isAcknowledged = true
-        model.isVerifiedAgainstBill = true
+        model.session?.isAcknowledged = true
+        model.session?.isVerifiedAgainstBill = true
 
         let applied = await model.apply()
         #expect(!applied)
         #expect(model.preview?.reviewHash == "hash-fresh")
         #expect(model.presentedPreview?.reviewHash == "hash-fresh")
-        #expect(!model.isAcknowledged)
-        #expect(!model.isVerifiedAgainstBill)
+        #expect(model.session?.isAcknowledged != true)
+        #expect(model.session?.isVerifiedAgainstBill != true)
         #expect(model.isRefreshedAfterConflict)
+    }
+
+    @Test("A second confirmation commits the reviewed JSON and refreshed hash without carrying over verification")
+    func handoffConfirmsTheExactPreview() async throws {
+        let json = #"{"schema":"grid-squirrel-rate-plan-handoff/v1","actualPeriods":[]}"#
+        let response = """
+        {
+          "selectionIds": [1], "tariffIds": [2], "appliedActualCount": 1, "appliedReferenceCount": 0,
+          "unchanged": false, "reattributionRange": null, "timeline": \(TariffSheetTests.fixture)
+        }
+        """
+        let receipt = try MobileContractDecoder.make().decode(
+            TariffAiHandoffCommitResponse.self, from: Data(response.utf8)
+        )
+        var writes: [TariffAiHandoffCommitRequest] = []
+        let model = RatePlanAiHandoffModel(actions: RatePlanAiHandoffActions(
+            exportMarkdown: { throw PWUsageAPIError.invalidResponse },
+            preview: { input in
+                #expect(input == json)
+                return try Self.makePreview(hash: "original")
+            },
+            commit: { request in
+                writes.append(request)
+                if writes.count == 1 {
+                    throw RatePlanSelectionError.aiHandoffReviewStale(try Self.makePreview(hash: "replacement"))
+                }
+                return receipt
+            }
+        ))
+        model.rawInput = "Here is the plan.\n```json\n\(json)\n```"
+        await model.loadPreview()
+        let session = try #require(model.session)
+        session.isAcknowledged = true
+        session.isVerifiedAgainstBill = true
+        #expect(await model.apply() == false)
+        #expect(await model.apply() == false)
+        #expect(writes.count == 1)
+        session.isAcknowledged = true
+        #expect(await model.apply())
+        #expect(writes == [
+            TariffAiHandoffCommitRequest(rawInput: json, expectedReviewHash: "original", verifiedAgainstBill: true),
+            TariffAiHandoffCommitRequest(rawInput: json, expectedReviewHash: "replacement", verifiedAgainstBill: false)
+        ])
+        #expect(model.committedResponse == receipt)
+        #expect(model.presentedPreview == nil)
+        #expect(!model.canApply)
     }
 
     @Test("AI handoff provenance displays Imported with AI assistant separately from manual edits")

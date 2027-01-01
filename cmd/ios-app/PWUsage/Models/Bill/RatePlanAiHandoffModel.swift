@@ -8,38 +8,10 @@ struct RatePlanAiHandoffActions: Sendable {
     var commit: @MainActor (TariffAiHandoffCommitRequest) async throws -> TariffAiHandoffCommitResponse
 }
 
-enum RatePlanAiHandoffInputError: LocalizedError, Equatable {
-    case empty
-    case missingJSONObject
-    case invalidJSON
-    case unsupportedSchema(String?)
-
-    var errorDescription: String? {
-        switch self {
-        case .empty:
-            return "Paste the AI assistant response or JSON block to preview changes."
-        case .missingJSONObject:
-            return "Could not find a JSON object in the pasted text. Include the ```json block from your AI assistant."
-        case .invalidJSON:
-            return "Could not parse JSON from the pasted text. Check that the JSON block is complete."
-        case .unsupportedSchema(let found):
-            let expected = RatePlanAiHandoffModel.expectedSchema
-            if let found, !found.isEmpty {
-                return "Unsupported schema \"\(found)\". Expected \"\(expected)\"."
-            }
-            return "Missing schema field. Expected \"\(expected)\"."
-        }
-    }
-}
-
 @MainActor
 @Observable
 final class RatePlanAiHandoffModel {
-    nonisolated static let expectedSchema = "grid-squirrel-rate-plan-handoff/v1"
-
-    private struct SchemaEnvelope: Decodable {
-        let schema: String?
-    }
+    typealias Session = RatePlanReviewSession<String, TariffAiHandoffPreviewResponse, TariffAiHandoffCommitResponse>
 
     private(set) var markdown: String?
     private(set) var isLoadingMarkdown = false
@@ -49,29 +21,24 @@ final class RatePlanAiHandoffModel {
         didSet {
             guard rawInput != oldValue else { return }
             inputRevision += 1
-            extractedJSON = nil
-            preview = nil
+            session = nil
             presentedPreview = nil
-            isAcknowledged = false
-            isVerifiedAgainstBill = false
-            isRefreshedAfterConflict = false
-            reviewError = nil
+            previewError = nil
         }
     }
 
-    private(set) var preview: TariffAiHandoffPreviewResponse?
+    private(set) var session: Session?
     var presentedPreview: TariffAiHandoffPreviewResponse?
     private(set) var isPreviewing = false
-    private(set) var isApplying = false
-    private(set) var reviewError: String?
-    private(set) var isRefreshedAfterConflict = false
+    private var previewError: String?
     private(set) var committedResponse: TariffAiHandoffCommitResponse?
 
-    var isAcknowledged = false
-    var isVerifiedAgainstBill = false
+    var preview: TariffAiHandoffPreviewResponse? { session?.preview }
+    var isApplying: Bool { session?.isApplying == true }
+    var reviewError: String? { previewError ?? session?.applyError }
+    var isRefreshedAfterConflict: Bool { session?.isRefreshedAfterConflict == true }
 
     @ObservationIgnored private let actions: RatePlanAiHandoffActions
-    @ObservationIgnored private var extractedJSON: String?
     @ObservationIgnored private var inputRevision = 0
 
     init(actions: RatePlanAiHandoffActions) {
@@ -83,29 +50,7 @@ final class RatePlanAiHandoffModel {
     }
 
     var canApply: Bool {
-        guard let preview, preview.hasChanges else { return false }
-        return isAcknowledged && !isPreviewing && !isApplying
-    }
-
-    static func extractValidatedJSON(from rawInput: String) -> Result<String, RatePlanAiHandoffInputError> {
-        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure(.empty) }
-        guard let firstBrace = trimmed.firstIndex(of: "{"),
-              let lastBrace = trimmed.lastIndex(of: "}"),
-              firstBrace <= lastBrace
-        else {
-            return .failure(.missingJSONObject)
-        }
-        let candidate = String(trimmed[firstBrace ... lastBrace])
-        guard let data = candidate.data(using: .utf8),
-              let envelope = try? JSONDecoder().decode(SchemaEnvelope.self, from: data)
-        else {
-            return .failure(.invalidJSON)
-        }
-        guard envelope.schema == expectedSchema || envelope.schema == "pwusage-rate-plan-handoff/v1" else {
-            return .failure(.unsupportedSchema(envelope.schema))
-        }
-        return .success(candidate)
+        !isPreviewing && session?.canApply == true && preview?.hasChanges == true
     }
 
     func loadMarkdownIfNeeded() async {
@@ -129,60 +74,52 @@ final class RatePlanAiHandoffModel {
     func loadPreview() async {
         guard canPreview else { return }
         let cleanedJSON: String
-        switch Self.extractValidatedJSON(from: rawInput) {
+        switch RatePlanAiHandoffInput.extractValidatedJSON(from: rawInput) {
         case .success(let json):
             cleanedJSON = json
         case .failure(let error):
-            reviewError = error.localizedDescription
+            previewError = error.message
             return
         }
 
         let requestRevision = inputRevision
         isPreviewing = true
-        reviewError = nil
-        isRefreshedAfterConflict = false
+        previewError = nil
         defer { isPreviewing = false }
         do {
             let loaded = try await actions.preview(cleanedJSON)
             guard inputRevision == requestRevision else { return }
-            extractedJSON = cleanedJSON
-            preview = loaded
+            session = Session(input: cleanedJSON, preview: loaded)
             presentedPreview = loaded
-            isAcknowledged = false
-            isVerifiedAgainstBill = false
         } catch is CancellationError {
             return
         } catch {
             guard inputRevision == requestRevision else { return }
-            reviewError = error.localizedDescription
+            previewError = error.localizedDescription
         }
     }
 
     @discardableResult
     func apply() async -> Bool {
-        guard canApply, let currentPreview = preview else { return false }
-        isApplying = true
-        reviewError = nil
-        defer { isApplying = false }
-        let request = TariffAiHandoffCommitRequest(
-            rawInput: extractedJSON ?? rawInput,
-            expectedReviewHash: currentPreview.reviewHash,
-            verifiedAgainstBill: isVerifiedAgainstBill
+        guard canApply, let session else { return false }
+        let applied = await session.apply(
+            replacement: { error in
+                guard case RatePlanSelectionError.aiHandoffReviewStale(let fresh) = error else { return nil }
+                return fresh
+            },
+            commit: { input, preview, verified in
+                try await actions.commit(TariffAiHandoffCommitRequest(
+                    rawInput: input, expectedReviewHash: preview.reviewHash, verifiedAgainstBill: verified
+                ))
+            }
         )
-        do {
-            committedResponse = try await actions.commit(request)
+        if applied, case .applied(let response) = session.phase {
+            committedResponse = response
             presentedPreview = nil
             return true
-        } catch RatePlanSelectionError.aiHandoffReviewStale(let fresh) {
-            preview = fresh
-            presentedPreview = fresh
-            isAcknowledged = false
-            isVerifiedAgainstBill = false
-            isRefreshedAfterConflict = true
-        } catch is CancellationError {
-            return false
-        } catch {
-            reviewError = error.localizedDescription
+        }
+        if self.session === session, session.isRefreshedAfterConflict {
+            presentedPreview = session.preview
         }
         return false
     }

@@ -126,7 +126,7 @@ struct DemoAPITests {
         #expect(exported.markdown.contains(DemoFixtures.demoUtilityName))
         #expect(exported.filename.hasPrefix("grid-squirrel-demo-rate-plans-"))
 
-        let extracted = RatePlanAiHandoffModel.extractValidatedJSON(from: exported.markdown)
+        let extracted = RatePlanAiHandoffInput.extractValidatedJSON(from: exported.markdown)
         guard case .success(let json) = extracted else {
             Issue.record("Expected valid handoff JSON in demo export")
             return

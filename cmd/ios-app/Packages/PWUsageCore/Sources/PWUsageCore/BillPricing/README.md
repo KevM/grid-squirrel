@@ -11,7 +11,7 @@ Everything that prices a bill or edits a rate plan without touching the UI:
   the rate plan history guide's walk-back, fixed comparison pairing and staging, Rate Plans polling
   and scroll targets.
 - **Contracts**: tariff writes, public utility plans, Tesla Sync, rate plan reviews and selection
-  (including 409 conflicts), AI handoff.
+  (including 409 conflicts), AI handoff schema and pasted JSON validation.
 
 `BillingAnchor` chooses the current billing month and clamps the configured day in each
 month. Calendar and Temporal supply site-local dates. When editing this rule, regenerate
