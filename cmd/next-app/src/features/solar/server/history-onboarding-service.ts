@@ -17,19 +17,18 @@ import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
-import { encodeDayLedger } from '@/features/solar/domain/day-ledger';
-import type { SiteHistoryFinishReason, SolarLayoutSample } from '@/features/solar/contracts/layout';
-import { isUsableDetectedResult } from '@/features/solar/domain/effective-layout';
+import {
+  assessHistoryCheckpoint, priorAssessment, hasHighConfidenceLayout, hasUsableLocation,
+  RECENT_DAYS, INITIAL_CHECKPOINT_DAYS, COARSE_CHECKPOINTS,
+} from './history-checkpoint';
+export { RECENT_DAYS, INITIAL_CHECKPOINT_DAYS, COARSE_CHECKPOINTS };
 import { isTeslaAuthError, TeslaRateLimitError } from '@/lib/tesla-client';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 
 export const SLICE_DAYS = 3;
-export const RECENT_DAYS = 14;
-export const INITIAL_CHECKPOINT_DAYS = 90;
 export const MAX_DAYS_BACK = 365;
 export const FILL_BUDGET = { maxWindows: 3, maxTimeMs: 15_000 } as const;
-export const COARSE_CHECKPOINTS = [60, 90, 180, 365] as const;
 
 const DEFAULT_INTERACTIVE_LEASE_SECONDS = 45;
 const DEFAULT_CRON_LEASE_SECONDS = 90;
@@ -120,50 +119,6 @@ function daysBetween(fromDay: string, toDay: string): number {
   const from = Temporal.PlainDate.from(fromDay);
   const to = Temporal.PlainDate.from(toDay);
   return from.until(to, { largestUnit: 'days' }).days;
-}
-
-function mapFinishReason(reason: SiteHistoryFinishReason | null): OnboardingFinishReason | null {
-  switch (reason) {
-    case 'layoutFound':
-      return 'layout_found';
-    case 'layoutAlreadyUsable':
-      return 'layout_already_usable';
-    case 'reachedHistoryStart':
-      return 'reached_history_start';
-    case 'reachedOneYear':
-      return 'reached_one_year';
-    case 'noSolarProduction':
-      return 'no_solar_production';
-    case 'locationNeeded':
-      return 'location_needed';
-    case 'detectorNeedsOtherAction':
-      return 'detector_needs_other_action';
-    case 'historyUnavailable':
-      return 'history_unavailable';
-    default:
-      return null;
-  }
-}
-
-function hasUsableLocation(layout: SiteSolarLayoutRow | null): layout is SiteSolarLayoutRow & {
-  latitude: number;
-  longitude: number;
-} {
-  return layout !== null && layout.latitude !== null && layout.longitude !== null;
-}
-
-function hasHighConfidenceLayout(layout: SiteSolarLayoutRow | null): boolean {
-  return layout?.result?.status === 'detected' && layout.result.confidence === 'high';
-}
-
-function isCoarseCheckpointCrossed(
-  prevSortedDays: number | null,
-  checkedDays: number,
-  atBound: boolean,
-): boolean {
-  if (atBound) return true;
-  const prev = prevSortedDays ?? 0;
-  return COARSE_CHECKPOINTS.some(checkpoint => prev < checkpoint && checkedDays >= checkpoint);
 }
 
 function resolveStepDeps(deps: OnboardingServiceDeps) {
@@ -290,16 +245,7 @@ async function executeClaimedStep(params: {
   async function saveRetry(waitReason: OnboardingWaitReason | null, nextAttemptAt: Date | null) {
     const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
       status: 'active', oldestChecked: nextOldestChecked, historyStart: historyStartDay,
-      lastAssessedCheckedDays: claimed.lastAssessedCheckedDays,
-      detectedTargets: claimed.detectedTargets,
-      sortedCheckedDays: claimed.sortedCheckedDays,
-      producingDays: claimed.producingDays,
-      clearDays: claimed.clearDays,
-      lastOutlook: claimed.lastOutlook,
-      dayLedgerFirstDay: claimed.dayLedgerFirstDay,
-      dayLedgerTypes: claimed.dayLedgerTypes,
-      checkpointRanAt: claimed.checkpointRanAt,
-      checkpointAzimuthRange90: claimed.checkpointAzimuthRange90,
+      ...priorAssessment(claimed),
       daysWithData, failures, nextAttemptAt, waitReason,
     });
     return saved ?? claimed;
@@ -395,23 +341,6 @@ async function executeClaimedStep(params: {
     const finalBound =
       historyStartDay && historyStartDay > oneYearBound ? historyStartDay : oneYearBound;
     const atBound = nextOldestChecked <= finalBound;
-    const highLayout = hasHighConfidenceLayout(layout);
-    const readyCoords = hasUsableLocation(layout)
-      ? { latitude: layout.latitude, longitude: layout.longitude, locationSource: layout.locationSource }
-      : null;
-
-    let lastAssessedCheckedDays = claimed.lastAssessedCheckedDays;
-    let detectedTargets = claimed.detectedTargets;
-    let sortedCheckedDays = claimed.sortedCheckedDays;
-    let producingDays = claimed.producingDays;
-    let clearDays = claimed.clearDays;
-    let lastOutlook = claimed.lastOutlook;
-    let dayLedgerFirstDay = claimed.dayLedgerFirstDay;
-    let dayLedgerTypes = claimed.dayLedgerTypes;
-    let checkpointRanAt = claimed.checkpointRanAt;
-    let checkpointAzimuthRange90 = claimed.checkpointAzimuthRange90;
-    let finishReason: OnboardingFinishReason | null = null;
-
     async function readCheckpointDays() {
       const solarDays = await deps.readSolarDays({
         siteId, timeZone, fromDay: nextOldestChecked, endDay: claimed.checkedUntil,
@@ -420,170 +349,20 @@ async function executeClaimedStep(params: {
       return solarDays;
     }
 
-    if (highLayout && (checkedDays >= RECENT_DAYS || atBound)) {
-      const solarDays = await readCheckpointDays();
-      if (readyCoords) {
-        const samples = toWasmSamples(solarDays);
-        const classified = await deps.classifyDays({
-          samples,
-          latitude: readyCoords.latitude,
-          longitude: readyCoords.longitude,
-          timeZone,
-        });
-        const encoded = encodeDayLedger(classified.days);
-        dayLedgerFirstDay = encoded.firstDay;
-        dayLedgerTypes = encoded.types;
-        sortedCheckedDays = checkedDays;
-        producingDays = classified.producingDays;
-        clearDays = classified.clearDays;
-        checkpointRanAt = deps.now();
-      }
-      finishReason = lastAssessedCheckedDays === 0 ? 'layout_already_usable' : 'layout_found';
-    } else if (!readyCoords && (checkedDays >= INITIAL_CHECKPOINT_DAYS || atBound)) {
-      await readCheckpointDays();
-      finishReason = 'location_needed';
-    } else if (
-      readyCoords &&
-      isCoarseCheckpointCrossed(claimed.sortedCheckedDays, checkedDays, atBound)
-    ) {
-      const solarDays = await readCheckpointDays();
-      const samples = toWasmSamples(solarDays);
-      const classified = await deps.classifyDays({
-        samples,
-        latitude: readyCoords.latitude,
-        longitude: readyCoords.longitude,
-        timeZone,
-      });
-      const encoded = encodeDayLedger(classified.days);
-      dayLedgerFirstDay = encoded.firstDay;
-      dayLedgerTypes = encoded.types;
-      sortedCheckedDays = checkedDays;
-      producingDays = classified.producingDays;
-      clearDays = classified.clearDays;
-      checkpointRanAt = deps.now();
-
-      const preEval = await deps.evaluateCheckpoint({
-        checkedDays,
-        sortedCheckedDays: checkedDays,
-        lastAssessedCheckedDays,
-        detectedTargets,
-        clearDays: classified.clearDays,
-        producingDays: classified.producingDays,
-        hasLocation: true,
-        layoutConfidence:
-          layout?.result?.confidence === 'high' || layout?.result?.confidence === 'medium'
-            ? layout.result.confidence
-            : null,
-        lastDetectionResult: layout?.result ?? null,
-        atBound,
-        recentDays: RECENT_DAYS,
-        initialCheckpointDays: INITIAL_CHECKPOINT_DAYS,
-      });
-
-      const shouldDetect =
-        preEval.detectionDue ||
-        (atBound && classified.producingDays >= 7 && checkedDays > lastAssessedCheckedDays);
-
-      if (shouldDetect) {
-        const currentNow = deps.now();
-        const detectOut = await deps.detectLayout({
-          samples,
-          latitude: readyCoords.latitude,
-          longitude: readyCoords.longitude,
-          timeZone,
-          detectedAtSec: Math.floor(currentNow.getTime() / 1000),
-        });
-
-        const expectedCoords = readyCoords;
-        if (detectOut.result.status === 'detected') {
-          layout = (await deps.solarLayoutRepo.saveDetectionResult(
-            siteId,
-            expectedCoords,
-            detectOut,
-            currentNow,
-          )) ?? layout;
-        } else {
-          layout = (await deps.solarLayoutRepo.saveDetectionFailure(
-            siteId,
-            expectedCoords,
-            detectOut.result.status,
-            detectOut.result,
-            currentNow,
-          )) ?? layout;
-        }
-
-        lastAssessedCheckedDays = checkedDays;
-        detectedTargets = preEval.reachedTargets;
-        lastOutlook = detectOut.historyOutlook;
-        const largest = detectOut.result.planes.reduce<(typeof detectOut.result.planes)[number] | null>(
-          (best, plane) => (!best || plane.effectiveKw > best.effectiveKw ? plane : best),
-          null,
-        );
-        if (largest) {
-          checkpointAzimuthRange90 = largest.azimuthRange90;
-        }
-
-        // A save never downgrades a usable result, so judge the row it kept.
-        const keptResult = layout?.result ?? null;
-        const kept = isUsableDetectedResult(keptResult) ? keptResult : null;
-        const postEval = await deps.evaluateCheckpoint({
-          checkedDays,
-          sortedCheckedDays: checkedDays,
-          lastAssessedCheckedDays,
-          detectedTargets,
-          clearDays: classified.clearDays,
-          producingDays: classified.producingDays,
-          hasLocation: true,
-          layoutConfidence: kept
-            ? kept.confidence === 'high'
-              ? 'high'
-              : 'medium'
-            : detectOut.forecastLayout?.confidence === 'high' ||
-                detectOut.forecastLayout?.confidence === 'medium'
-              ? detectOut.forecastLayout.confidence
-              : null,
-          lastDetectionResult: kept ?? detectOut.result,
-          atBound,
-          recentDays: RECENT_DAYS,
-          initialCheckpointDays: INITIAL_CHECKPOINT_DAYS,
-        });
-        finishReason = mapFinishReason(postEval.finishReason);
-      } else {
-        finishReason = mapFinishReason(preEval.finishReason);
-      }
-
-      if (!finishReason && !atBound && checkedDays >= INITIAL_CHECKPOINT_DAYS && classified.producingDays === 0) {
-        finishReason = 'no_solar_production';
-      }
-      if (!finishReason && atBound) {
-        finishReason =
-          historyStartDay && historyStartDay >= oneYearBound
-            ? 'reached_history_start'
-            : 'reached_one_year';
-      }
-    } else if (atBound) {
-      finishReason =
-        historyStartDay && historyStartDay >= oneYearBound
-          ? 'reached_history_start'
-          : 'reached_one_year';
-    }
+    const checkpoint = await assessHistoryCheckpoint({
+      siteId, timeZone, layout, claimed, checkedDays, atBound, historyStartDay, oneYearBound,
+      readCheckpointDays, deps,
+    });
+    layout = checkpoint.layout;
+    const { finishReason } = checkpoint;
 
     const saved = await deps.onboardingRepo.saveProgress(siteId, lockId, {
       status: finishReason ? 'finished' : 'active',
       finishReason,
       oldestChecked: nextOldestChecked,
       historyStart: historyStartDay,
-      lastAssessedCheckedDays,
-      detectedTargets,
-      sortedCheckedDays,
-      producingDays,
-      clearDays,
-      lastOutlook,
+      ...checkpoint.assessment,
       daysWithData,
-      dayLedgerFirstDay,
-      dayLedgerTypes,
-      checkpointRanAt,
-      checkpointAzimuthRange90,
       failures,
       nextAttemptAt: null,
       waitReason: null,
@@ -657,21 +436,6 @@ async function executeClaimedStep(params: {
       layout,
     };
   }
-}
-
-function toWasmSamples(
-  solarDays: Awaited<ReturnType<typeof readSolarHistoryDays>>,
-): SolarLayoutSample[] {
-  const samples: SolarLayoutSample[] = [];
-  for (const day of solarDays) {
-    for (const sample of day.samples) {
-      samples.push({
-        timestampSec: Math.floor(sample.timestamp.getTime() / 1000),
-        solarWh: sample.solarWh,
-      });
-    }
-  }
-  return samples;
 }
 
 export async function onboardSitesHistory(options: {
