@@ -9,8 +9,6 @@ import PWUsageCore
 @MainActor
 @Observable
 final class FullHistoryModel {
-    /// How long a successful activity record covers the same site on the same local day.
-    private static let throttle: TimeInterval = 15 * 60
     /// How often a loading site is re-read. Every screen with the site shows the loading indicator (the tab
     /// accessory, or the Full History section where the accessory hides), so reading always serves one.
     static let pollInterval: Duration = .seconds(90)
@@ -18,15 +16,9 @@ final class FullHistoryModel {
     private let api: any FullHistoryAPI
     private let now: () -> Date
     private let calendar: Calendar
-    private let sleep: @Sendable (Duration) async throws -> Void
+    private let poller: FullHistoryPoller
     @ObservationIgnored private let defaults: UserDefaults
-    private var scope: SolarForecastSiteScope?
-    /// In memory only: a relaunch always calls.
-    @ObservationIgnored private var lastRecorded: (scope: SolarForecastSiteScope, at: Date)?
-    /// The one loop that re-reads a loading site; nil while the site is not loading.
-    @ObservationIgnored private var pollTask: Task<Void, Never>?
-    /// Bumped whenever the loop is replaced or stopped, so an ending loop clears only its own handle.
-    @ObservationIgnored private var pollGeneration = 0
+    @ObservationIgnored private var session: FullHistorySession?
     private(set) var access: HistoryAccess?
     private(set) var isOptingIn = false
     /// The last failed call, for the Debug section; cleared by the next answer.
@@ -44,48 +36,44 @@ final class FullHistoryModel {
         self.api = api
         self.now = now
         self.calendar = calendar
-        self.sleep = sleep
+        poller = FullHistoryPoller(sleep: sleep)
         self.defaults = defaults
     }
 
     /// Follow the selected site and record its activity, unless it was recorded a moment ago today.
     func activate(scope next: SolarForecastSiteScope) async {
-        if next != scope {
-            stopPolling()
-            scope = next
-            access = nil
-            lastRecorded = nil
-            finishNotice = nil
-        } else if let last = lastRecorded, last.scope == next, isRecent(last.at) {
-            return
+        if let session, session.scope == next {
+            guard session.needsActivity(at: now(), calendar: calendar) else { return }
+        } else {
+            end()
+            session = FullHistorySession(scope: next)
         }
-        await record(next)
+        await refresh()
     }
 
-    /// Record activity for the current site now, for example after Tesla was reconnected.
+    /// Explicit refresh bypasses the activity throttle.
     func refresh() async {
-        guard let scope else { return }
-        await record(scope)
+        guard let session else { return }
+        await read(session, activity: true)
     }
 
-    /// The owner chose to load the full history; the answer is the new state.
     func optIn() async {
-        guard let scope, !isOptingIn else { return }
+        guard let session, !isOptingIn else { return }
         isOptingIn = true
-        defer { isOptingIn = false }
+        defer { if self.session === session { isOptingIn = false } }
         do {
-            let answer = try await api.optInFullHistory(siteID: scope.siteID)
-            guard self.scope == scope else { return }
-            settle(answer, for: scope)
+            let answer = try await api.optInFullHistory(siteID: session.scope.siteID)
+            guard self.session === session else { return }
+            session.optedIn()
+            settle(answer, in: session)
         } catch {
-            // A failed call keeps the last state.
+            guard self.session === session else { return }
             lastFailure = "opt-in: \(error)"
         }
     }
 
-    /// Waits for the current read loop to end; for tests.
     func pollingSettled() async {
-        await pollTask?.value
+        await poller.settled()
     }
 
     /// The owner closed the finish notice, which it could only do after showing it.
@@ -96,81 +84,49 @@ final class FullHistoryModel {
 
     /// The finish notice was shown: only now does this device stop owing it.
     func markFinishNoticeSeen() {
-        guard let finishNotice, let scope else { return }
+        guard let finishNotice, let scope = session?.scope else { return }
         defaults.set(finishNotice.completedAt, forKey: Self.doneSeenKey(scope.siteID))
     }
 
     /// Sign-out or a lost session: no site and nothing to show.
     func end() {
-        stopPolling()
-        scope = nil
+        poller.stop()
+        session = nil
         access = nil
-        lastRecorded = nil
+        isOptingIn = false
         finishNotice = nil
         lastFailure = nil
     }
 
-    private func record(_ target: SolarForecastSiteScope) async {
+    private func read(_ session: FullHistorySession, activity: Bool) async {
+        let ticket = session.beginRead()
+        let siteID = session.scope.siteID
         do {
-            let answer = try await api.recordSiteActivity(siteID: target.siteID)
-            guard scope == target else {
-                lastFailure = "activity answer dropped: site changed"
-                return
-            }
-            settle(answer, for: target)
-            lastRecorded = (target, now())
+            let answer = try await activity
+                ? api.recordSiteActivity(siteID: siteID)
+                : api.historyAccess(siteID: siteID)
+            guard self.session === session else { return }
+            if activity { session.recorded(at: now()) }
+            guard session.accepts(ticket) else { return }
+            session.commit(ticket)
+            settle(answer, in: session)
         } catch {
-            // A failed call keeps the last state.
-            lastFailure = "activity: \(error)"
+            guard self.session === session, session.accepts(ticket) else { return }
+            lastFailure = activity ? "activity: \(error)" : "read: \(error)"
         }
     }
 
-    /// Takes the answer as the state and keeps the read loop running only while it loads. The finish notice is
-    /// marked seen only when an owner shows it (`markFinishNoticeSeen`).
-    private func settle(_ answer: HistoryAccess?, for target: SolarForecastSiteScope) {
-        apply(answer, for: target)
+    private func settle(_ answer: HistoryAccess?, in session: FullHistorySession) {
         if answer?.state == .loading {
-            startPolling(target)
-        } else {
-            stopPolling()
-        }
-    }
-
-    /// While the state is `loading`, re-read it every `pollInterval` until it leaves loading, the site changes
-    /// or the session ends. A failed read keeps the last state and tries again at the next tick.
-    private func startPolling(_ target: SolarForecastSiteScope) {
-        guard pollTask == nil else { return }
-        pollGeneration += 1
-        let generation = pollGeneration
-        pollTask = Task { [weak self] in
-            await self?.poll(target, generation: generation)
-        }
-    }
-
-    private func poll(_ target: SolarForecastSiteScope, generation: Int) async {
-        defer { if generation == pollGeneration { pollTask = nil } }
-        while generation == pollGeneration, scope == target, access?.state == .loading {
-            do { try await sleep(Self.pollInterval) } catch { return }
-            guard generation == pollGeneration, scope == target else { return }
-            do {
-                let answer = try await api.historyAccess(siteID: target.siteID)
-                guard generation == pollGeneration, scope == target else { return }
-                apply(answer, for: target)
-            } catch {
-                // Keep the last state; the next tick reads again.
-                lastFailure = "read: \(error)"
+            poller.start(interval: Self.pollInterval) { [weak self] in
+                guard let self, self.session === session else { return false }
+                await read(session, activity: false)
+                return self.session === session && access?.state == .loading
             }
+        } else {
+            poller.stop()
         }
-    }
-
-    private func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
-        pollGeneration += 1
-    }
-
-    /// Takes the answer as the state and latches the finish notice this device is owed.
-    private func apply(_ answer: HistoryAccess?, for target: SolarForecastSiteScope) {
+        let target = session.scope
         access = answer
         lastFailure = answer == nil ? "server sent no access" : nil
         guard let answer, let due = FullHistoryFinishNotice.due(
@@ -188,10 +144,5 @@ final class FullHistoryModel {
 
     private static func doneSeenKey(_ siteID: String) -> String {
         "fullHistory.doneSeen.\(siteID)"
-    }
-
-    private func isRecent(_ date: Date) -> Bool {
-        let current = now()
-        return calendar.isDate(date, inSameDayAs: current) && current.timeIntervalSince(date) < Self.throttle
     }
 }
