@@ -255,6 +255,24 @@ describe('site page tabs', () => {
         await expect(getEvForecastMock.mock.calls[0][1].solarForecast).resolves.toEqual({ status: 'none' });
     });
 
+    it('keeps the current bill outlook when the optional EV forecast fails', async () => {
+        getEvForecastMock.mockRejectedValueOnce(new Error('calendar unavailable'));
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            outlook: { points: [], observedThrough: '2026-11-19T00:00:00Z', complete: true, tariffTimeline: [] },
+        });
+        const tree = await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        const panel = findTabs(tree as ReactNode)?.props.children as ReactElement<{
+            outlookModel: unknown;
+            plannedEvForecast: unknown;
+        }>;
+        expect(panel.props.outlookModel).toEqual({ siteId: 's1' });
+        expect(panel.props.plannedEvForecast).toBeNull();
+        expect(getEvForecastMock).toHaveBeenCalledWith('s1', expect.objectContaining({
+            memberId: 'u1', syncIfStale: false, includeChargeDetection: false,
+        }));
+    });
+
     it('current cycle with outlook loads BillOutlookViewModel without double-reading usage', async () => {
         const forecastIntervals = [{ periodStart: 1000, periodEnd: 4600, powerKw: 2.5 }];
         const forecastAttribution = { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' };
