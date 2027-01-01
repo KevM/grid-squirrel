@@ -10,7 +10,7 @@ import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
 import { DateField } from './ui/DateField';
 import { subscribeToHistoryChanges } from '@/features/site-state/history-events';
-import { changedDaysTouchDate } from '@/lib/data-sync-client';
+import { changedDaysTouchDate } from '@/features/history/domain/day-ranges';
 import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';

@@ -97,7 +97,7 @@ vi.mock('@/components/site/HomeAdminRequestCard', () => ({ HomeAdminRequestCard:
 vi.mock('@/features/estimated-bill/components/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
 vi.mock('@/features/billing/components/BillSummary', () => ({ BillSummary: () => null }));
 vi.mock('@/features/billing/components/BillDateNav', () => ({ BillDateNav: () => null }));
-vi.mock('@/components/DataSyncer', () => ({ DataSyncer: () => null }));
+vi.mock('@/features/history/components/DataSyncer', () => ({ DataSyncer: () => null }));
 vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 
 import { renderToStaticMarkup } from 'react-dom/server';

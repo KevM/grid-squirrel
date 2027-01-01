@@ -2,11 +2,11 @@
 
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DataSyncDeps } from '../day-fill-client';
 import {
   refreshTodayViaDayRefresh,
   runDataSync,
-  type DataSyncDeps,
-} from '@/lib/data-sync-client';
+} from '@/features/history/data-sync-client';
 import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/features/site-state/history-events';
 import { getSiteStore, resetSiteStoresForTests } from '@/features/site-state/site-store';
 import { DataSyncer } from './DataSyncer';
@@ -25,8 +25,8 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 
-vi.mock('@/lib/data-sync-client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/data-sync-client')>();
+vi.mock('@/features/history/data-sync-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/history/data-sync-client')>();
   return {
     ...actual,
     refreshTodayViaDayRefresh: refreshTodayViaDayRefreshMock,

@@ -12,7 +12,7 @@ import { SignInRequired } from '@/components/auth/SignInRequired';
 
 import { BillSummary } from '@/features/billing/components/BillSummary';
 import { BillDateNav } from '@/features/billing/components/BillDateNav';
-import { DataSyncer } from '@/components/DataSyncer';
+import { DataSyncer } from '@/features/history/components/DataSyncer';
 
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
 import { PageHeader } from '@/components/ui/PageHeader';

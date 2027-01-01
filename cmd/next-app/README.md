@@ -976,7 +976,7 @@ Fills reach at most `FULL_HISTORY_FREE_FILL_DAYS` (365) days back for every memb
 A fill whose Tesla import would start earlier than that answers `403 FULL_HISTORY_NOT_ENABLED` until
 the site opts in (`isFullHistoryEnabled`: `Site.history_opted_in_at` set, or a `SiteHistoryBackfill`
 row exists). The refusal is checked before any Tesla client or import lock. The web sync
-(`data-sync-client.ts`) treats it as a quiet skip: no error status and no retry. The refused slice's
+([history sync](src/features/history/data-sync-client.ts)) treats it as a quiet skip: no error status and no retry. The refused slice's
 days inside the free year are sent on their own, the run goes on to its other slices, and once the gate
 is known it no longer sends slices wholly before the free year. Slices wholly before the history start never reach Tesla and are never refused.
 
