@@ -8,6 +8,7 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 
 ## History and selection
 
+- [Effective period selection](domain/effective-period.ts) selects the covering plan, then the nearest prior or earliest plan for gaps. Billing, display and export-rate comparisons share this choice. [Timeline response assembly](server/timeline-response.ts) maps loaded rows to the timeline and review snapshots without querying the database.
 - `domain/tariff-timeline.ts` owns calendar spans and schedule validation. `domain/tariff-estimates.ts` fits estimates around protected spans.
 - `server/tariff-repo.ts` stores [append-only tariff versions](../../../../../DesignDecisions.md#2-append-only-tariff-versioning). Use `server/tariff-selection-service.ts` for preview and selection. The timeline repository owns the transaction, including the queue entry for any affected history.
 - AI-assisted imports use `server/tariff-ai-handoff-service.ts`. Both initial review and the locked commit use the same preview builder in `server/tariff-ai-preview.ts`. Pass spans into that builder so it never needs to start its own transaction.

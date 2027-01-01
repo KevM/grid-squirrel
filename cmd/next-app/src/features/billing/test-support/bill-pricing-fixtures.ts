@@ -12,9 +12,9 @@ import { siteLocalDateString } from '@/lib/calendar-day';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 import {
     buildSiteTariffsTimelineResponse,
-    pickActivePeriodForDate,
     type PeriodQueryRow,
-} from '@/features/rate-plans/server/tariff-timeline-repo';
+} from '@/features/rate-plans/server/timeline-response';
+import { pickActivePeriodForDate } from '@/features/rate-plans/domain/effective-period';
 
 const MONTH_MAX_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const FIVE_MIN_MS = 5 * 60 * 1000;
