@@ -1,7 +1,7 @@
 import { tripKey } from '../domain/trip-key';
 import { describe, expect, it } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
-import { resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
+import { resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 import type { CalendarTrip } from './calendar-trips';
 import { chainDailyTrips, METERS_PER_MILE, type TripRouter } from './trip-chainer';
 import type { LatLng } from '../contracts/map';

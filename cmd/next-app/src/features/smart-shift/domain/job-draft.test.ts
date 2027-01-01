@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JOB_TEMPLATES, STARTER_LOAD_PROFILES } from '../../load-planning/domain/jobs';
+import { JOB_TEMPLATES, STARTER_LOAD_PROFILES } from '../../load-planning/domain/job-catalog';
 import { displayEfficiency, jobDraft, jobFields } from './job-draft';
 
 const template = JOB_TEMPLATES.find(item => item.draft.kind === 'car')!.draft;

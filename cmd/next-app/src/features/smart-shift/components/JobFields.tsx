@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { Button } from '@/components/ui/Button';
-import { CAR_CHARGE_STEP, JOB_SIZE_PRESETS, MAXIMUM_CAR_CAPACITY_KWH, type CarChargingLevel } from '@/features/load-planning/domain/jobs';
+import { CAR_CHARGE_STEP, MAXIMUM_CAR_CAPACITY_KWH, type CarChargingLevel } from '@/features/load-planning/domain/jobs';
+import { JOB_SIZE_PRESETS } from '@/features/load-planning/domain/job-catalog';
 import {
   CROSSOVER_MI_PER_KWH,
   formatEfficiency,

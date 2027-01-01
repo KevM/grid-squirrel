@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
-import { STARTER_LOAD_PROFILES, type CreateJobInput, type SiteLoadProfile, type UpdateJobInput } from '@/features/load-planning/domain/jobs';
+import { STARTER_LOAD_PROFILES } from '@/features/load-planning/domain/job-catalog';
+import type { CreateJobInput, SiteLoadProfile, UpdateJobInput } from '@/features/load-planning/domain/jobs';
 import { tryRollback } from '@/lib/pg-transaction';
 import { prepareNewJob, prepareJobUpdate, SmartShiftJobsValidationError } from './job-input';
 import {

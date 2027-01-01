@@ -1,16 +1,18 @@
 import {
-  DEFAULT_CHARGING_EFFICIENCY,
-  DEFAULT_COMFORT_FLOOR_PCT,
-  DEFAULT_DAILY_BASELINE_MILES,
-  parseCalendarTags,
-  resolveCarDrivingSettings,
-  type CarChargingLevel,
-  type CreateJobInput,
-  type JobKind,
-  type JobSize,
-  type JobTemplate,
-  type SiteLoadProfile,
+    DEFAULT_CHARGING_EFFICIENCY,
+    DEFAULT_COMFORT_FLOOR_PCT,
+    DEFAULT_DAILY_BASELINE_MILES,
+    parseCalendarTags,
+    resolveCarDrivingSettings,
+} from '@/features/load-planning/domain/driving-settings';
+import type {
+    CarChargingLevel,
+    CreateJobInput,
+    JobKind,
+    JobSize,
+    SiteLoadProfile,
 } from '@/features/load-planning/domain/jobs';
+import type { JobTemplate } from '@/features/load-planning/domain/job-catalog';
 import { fromMiPerKwh, type EfficiencyUnit } from '@/features/load-planning/domain/efficiency-units';
 
 export interface JobDraft {

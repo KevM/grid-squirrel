@@ -1,5 +1,5 @@
 import { readableMembersSql } from './home-membership-access';
-import { DEFAULT_CHARGING_EFFICIENCY, drivingWallKwh } from '@/features/load-planning/domain/jobs';
+import { DEFAULT_CHARGING_EFFICIENCY, drivingWallKwh } from '@/features/load-planning/domain/driving-settings';
 import { pool } from './db';
 import { memberLabel, type MemberIdentity } from './member-identity';
 

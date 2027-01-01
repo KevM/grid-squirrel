@@ -10,7 +10,7 @@ Use `domain/load-timing.ts` for Live and TRMNL. A single schedule lookup feeds t
 
 ## Shared planner inputs
 
-Smart Shift and EV calendar both use [job rules](domain/jobs.ts), [efficiency conversions](domain/efficiency-units.ts), [planning contracts](contracts.ts) and [currency formatting](presentation/currency.ts). Keep these independent of either tab. The DTO names match the existing Smart Shift wire format.
+Smart Shift and EV calendar both use [job validation and charge edits](domain/jobs.ts), [driving settings and energy](domain/driving-settings.ts), [efficiency conversions](domain/efficiency-units.ts), [planning contracts](contracts.ts) and [currency formatting](presentation/currency.ts). Keep these independent of either tab. [The job catalog](domain/job-catalog.ts) builds editor templates and starter profiles only for consumers that need them. The DTO names match the existing Smart Shift wire format.
 
 The [job repository](server/jobs-repo.ts) owns job transactions and first-use seeding. [Job storage](server/job-storage.ts) shares row mapping and inserts across starter jobs, creation and duplication. [Input preparation](server/job-input.ts) validates edits and uses the [Wasm adapter](server/wasm.ts) for car estimates. The adapter also exposes the recommendation engine. Smart Shift owns recommendation orchestration and browser selection. EV calendar owns trip scheduling and invalidation after job edits.
 

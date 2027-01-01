@@ -1,4 +1,4 @@
-import type { ResolvedCarDrivingSettings } from '@/features/load-planning/domain/jobs';
+import type { ResolvedCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 import type { TripSkipReason } from '../contracts/calendar';
 import type { VehicleSocSnapshot } from '../contracts/vehicle';
 import { baselineBatteryKwh } from './vehicle-soc';
