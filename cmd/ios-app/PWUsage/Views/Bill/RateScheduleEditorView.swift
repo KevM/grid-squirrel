@@ -135,17 +135,7 @@ struct RateScheduleEditorView: View {
 
     private func updatePeriodType(at index: Int, to periodName: TariffPeriodName, isWeekday: Bool) {
         guard state.draft.seasons.indices.contains(seasonIndex) else { return }
-        if isWeekday {
-            guard state.draft.seasons[seasonIndex].weekdayWindows.indices.contains(index) else { return }
-            state.draft.seasons[seasonIndex].weekdayWindows[index].touName = periodName
-            if state.draft.seasons[seasonIndex].sameScheduleAsWeekdays {
-                state.draft.seasons[seasonIndex].weekendWindows = state.draft.seasons[seasonIndex].weekdayWindows
-            }
-        } else {
-            guard state.draft.seasons[seasonIndex].weekendWindows.indices.contains(index) else { return }
-            state.draft.seasons[seasonIndex].sameScheduleAsWeekdays = false
-            state.draft.seasons[seasonIndex].weekendWindows[index].touName = periodName
-        }
+        state.draft.seasons[seasonIndex].setPeriodType(at: index, to: periodName, isWeekday: isWeekday)
     }
 
     private func moveBoundary(afterIndex index: Int, toSlot slot: Int, isWeekday: Bool) {

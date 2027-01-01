@@ -243,13 +243,7 @@ public struct RatePlanDraft: Equatable, Sendable {
 
     /// The manual selection to review, once the plan and both dates are valid.
     public func selectionRequest(scope: TariffSelectionScope = .actual) -> TariffSelectionRequest? {
-        guard let write = toWriteRequest() else { return nil }
-        return TariffSelectionRequest(
-            scope: scope,
-            candidate: .manual(name: write.name, seasons: write.seasons),
-            effectiveFrom: write.effectiveFrom,
-            effectiveTo: write.effectiveTo
-        )
+        toWriteRequest()?.selectionRequest(scope: scope)
     }
 
     /// Site-calendar YYYY-MM-DD dates; nil until both the start and the end are chosen.
@@ -327,5 +321,14 @@ public struct RatePlanDraft: Equatable, Sendable {
 
     private func wrapMonth(_ raw: Int) -> Int {
         ((raw - 1) % 12 + 12) % 12 + 1
+    }
+}
+
+extension TariffPlanWriteRequest {
+    public func selectionRequest(scope: TariffSelectionScope) -> TariffSelectionRequest {
+        TariffSelectionRequest(
+            scope: scope, candidate: .manual(name: name, seasons: seasons),
+            effectiveFrom: effectiveFrom, effectiveTo: effectiveTo
+        )
     }
 }

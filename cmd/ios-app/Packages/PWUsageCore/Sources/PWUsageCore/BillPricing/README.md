@@ -7,6 +7,7 @@ Everything that prices a bill or edits a rate plan without touching the UI:
   TOU-netted cost projection (`TodayCostCalculator`), and Bill Outlook projections and shifts. The
   server builds the cycle bill; the app no longer assembles one.
 - **Rate plans**: the timeline cache, tariff timeline validation, drafts and their write requests,
+  schedule linking, season templates and pricing edits in `SeasonDraft+Editing.swift`,
   the rate plan history guide's walk-back, fixed comparison pairing and staging, Rate Plans polling
   and scroll targets.
 - **Contracts**: tariff writes, public utility plans, Tesla Sync, rate plan reviews and selection
