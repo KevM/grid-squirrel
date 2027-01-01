@@ -1,5 +1,5 @@
 import type { TrmnlSection } from './types';
-import { escapeHtml } from '../../trmnl-renderer';
+import { escapeHtml } from '../../escape-html';
 import { formatTouName, formatCentsPerKwhShort } from '../../format-utils';
 
 function netLabel(basis: string, netExportKwh: number): string {

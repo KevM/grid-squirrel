@@ -15,7 +15,7 @@ import { refreshTodayData, refreshLiveStatus } from '@/lib/today-refresh';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { withRequestContext } from '@/lib/request-context';
 import QRCode from 'qrcode';
-import { TrmnlRenderer } from '@/lib/trmnl-renderer';
+import { TrmnlRenderer } from '@/lib/trmnl/renderer';
 import { buildTrmnlPreviewDocument } from '@/lib/trmnl-preview-document';
 import { computeLoadTiming } from '@/features/load-planning/domain/load-timing';
 import {

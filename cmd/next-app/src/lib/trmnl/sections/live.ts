@@ -1,5 +1,5 @@
 import type { TrmnlSection } from './types';
-import { escapeHtml } from '../../trmnl-renderer';
+import { escapeHtml } from '../../escape-html';
 import { getSunIcon, getGridIcon } from '../icons';
 import * as components from '../components';
 

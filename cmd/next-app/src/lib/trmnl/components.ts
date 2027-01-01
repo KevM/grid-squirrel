@@ -5,11 +5,11 @@
  * and alternative layout entry points (Half Vertical, Half Horizontal, Quadrant).
  */
 
-import { RenderContext, TariffGroup } from './types';
+import type { RenderContext, TariffGroup } from './types';
 import { wattsToKilowatts } from '../energy-utils';
 import { CHARGING_ICON, DISCHARGING_ICON } from './icons';
 import { renderMashupCharts, type MashupPane } from './mashup-charts';
-import { escapeHtml } from '../trmnl-renderer';
+import { escapeHtml } from '../escape-html';
 
 /* ------------------------------------------------------------------ */
 /*  Stat Helpers                                                      */

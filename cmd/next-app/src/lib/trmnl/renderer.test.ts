@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TrmnlRenderer, RenderContext } from './trmnl-renderer';
+import { TrmnlRenderer } from './renderer';
+import type { RenderContext } from './types';
 
 describe('TRMNL mashups', () => {
     it('separates today’s energy from the billing cycle in the vertical half', () => {

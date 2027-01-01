@@ -1,19 +1,9 @@
-import { DEFAULT_TRMNL_COMPONENT_CONFIG } from './trmnl-component-config';
-import { calculateLayoutBudget } from './trmnl/layout-engine';
-import { RenderContext } from './trmnl/types';
-import * as components from './trmnl/components';
-import { SECTION_REGISTRY } from './trmnl/sections/registry';
-
-export type { RenderContext, TariffGroup } from './trmnl/types';
-
-export function escapeHtml(text: string): string {
-    return text
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
-}
+import { escapeHtml } from '../escape-html';
+import { DEFAULT_TRMNL_COMPONENT_CONFIG } from '../trmnl-component-config';
+import { calculateLayoutBudget } from './layout-engine';
+import type { RenderContext } from './types';
+import * as components from './components';
+import { SECTION_REGISTRY } from './sections/registry';
 
 export class TrmnlRenderer {
     static renderFull(ctx: RenderContext): string {
