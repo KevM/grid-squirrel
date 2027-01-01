@@ -3,12 +3,11 @@
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  HISTORY_CHANGED_EVENT,
   refreshTodayViaDayRefresh,
   runDataSync,
   type DataSyncDeps,
-  type HistoryChangedDetail,
 } from '@/lib/data-sync-client';
+import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/features/site-state/history-events';
 import { getSiteStore, resetSiteStoresForTests } from '@/features/site-state/site-store';
 import { DataSyncer } from './DataSyncer';
 

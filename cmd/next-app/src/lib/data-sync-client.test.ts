@@ -1,3 +1,4 @@
+import { requestTodayRefresh } from '@/features/site-state/today-refresh-client';
 import { describe, expect, it, vi } from 'vitest';
 import {
     changedDaysTouchDate,
@@ -5,7 +6,6 @@ import {
     MAX_SYNC_ATTEMPTS,
     planSyncSlices,
     refreshTodayViaDayRefresh,
-    requestTodayRefresh,
     runDataSync,
     runSyncStep,
     type DataSyncDeps,

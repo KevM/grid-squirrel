@@ -3,11 +3,10 @@ import type { Tariff } from '@/lib/db-types';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import {
   requestTodayRefresh,
-  type TodayHistoryStatus,
   type TodayRefreshOutcome,
   type TodayRefreshRequest,
-} from '@/lib/data-sync-client';
-import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
+} from './today-refresh-client';
+import type { MobileBillSummary, MobileLivePowerContract, MobileHistoryRefreshStatus } from '@/lib/mobile-dashboard-contract';
 import { fetchSitePower, SiteLiveDataFetchError } from './site-live-data-client';
 import { startVisiblePolling, type VisibilitySource } from '@/lib/use-visible-polling';
 import type { PriorCycleBalances } from './domain/derive';
@@ -72,7 +71,7 @@ export interface SiteStoreState {
     /** The etag of the `today` the latest server render showed: the baseline for "did today move since the page rendered". */
     hydratedTodayEtag: string | null;
     yesterday: DayRecordJson | null;
-    historyStatus: TodayHistoryStatus | null;
+    historyStatus: MobileHistoryRefreshStatus | null;
     power: MobileLivePowerContract | null;
     powerError: SitePowerError | null;
     /** Tesla needs reconnecting (409 from either endpoint); stored data stays. */

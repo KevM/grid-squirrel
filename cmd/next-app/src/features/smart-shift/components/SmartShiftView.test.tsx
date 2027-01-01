@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/lib/data-sync-client';
+import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/features/site-state/history-events';
 import type { DayRecordJson } from '@/lib/day-records';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import { smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';

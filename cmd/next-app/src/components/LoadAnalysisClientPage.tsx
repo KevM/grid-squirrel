@@ -9,7 +9,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
 import { DateField } from './ui/DateField';
-import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
+import { subscribeToHistoryChanges } from '@/features/site-state/history-events';
+import { changedDaysTouchDate } from '@/lib/data-sync-client';
 import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
@@ -334,14 +335,9 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
 
     // The page's sync imported days near this one: re-read the chart. History
     // fetches on the client, so a server refresh alone would not update it.
-    useEffect(() => {
-        const onHistoryChanged = (event: Event) => {
-            const detail = (event as CustomEvent<HistoryChangedDetail>).detail;
-            if (detail?.siteId === siteId && changedDaysTouchDate(detail.changedDays, date)) fetchData(false);
-        };
-        window.addEventListener(HISTORY_CHANGED_EVENT, onHistoryChanged);
-        return () => window.removeEventListener(HISTORY_CHANGED_EVENT, onHistoryChanged);
-    }, [siteId, date, fetchData]);
+    useEffect(() => subscribeToHistoryChanges(siteId, days => {
+        if (changedDaysTouchDate(days, date)) fetchData(false);
+    }), [siteId, date, fetchData]);
 
     // Live Refresh for Today
     useEffect(() => {

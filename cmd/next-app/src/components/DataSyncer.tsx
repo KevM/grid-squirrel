@@ -3,13 +3,12 @@
 import { startTransition, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-    HISTORY_CHANGED_EVENT,
     hotZone,
     refreshTodayViaDayRefresh,
     runDataSync,
     type DataSyncDeps,
-    type HistoryChangedDetail,
 } from '@/lib/data-sync-client';
+import { publishHistoryChange } from '@/features/site-state/history-events';
 import { getSiteStore } from '@/features/site-state/site-store';
 
 interface DataSyncerProps {
@@ -82,9 +81,7 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
                 if (refreshPageRef.current) {
                     startTransition(() => router.refresh());
                 }
-                window.dispatchEvent(new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
-                    detail: { siteId, changedDays },
-                }));
+                publishHistoryChange(siteId, changedDays);
             },
         };
 
