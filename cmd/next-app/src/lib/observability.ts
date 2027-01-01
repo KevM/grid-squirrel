@@ -13,7 +13,7 @@ interface LogScope {
     context: Fields;
     /** Numbers the handler reports about its response; added to `request.completed` only. */
     metrics?: Record<string, number | boolean>;
-    pageMetrics?: Partial<Record<PageStage, number>> & { tab?: SiteTabId };
+    pageMetrics?: Partial<Record<PageStage, number>> & { tab?: SiteTabId; ev?: Partial<Record<EvStage, number>> };
     events: Fields[];
     scheduled: boolean;
     count: number;
@@ -221,6 +221,26 @@ type PageStage =
     | 'dashboardMs' | 'visitMs' | 'connectionMs' | 'settingsMs' | 'homeAdminMs' | 'returningSetupMs'
     | 'memberMs' | 'tabMs' | 'billPricingMs' | 'billOutlookMs' | 'currentBillingMs'
     | 'patternMs' | 'solarForecastMs' | 'jobsMs' | 'smartShiftMs' | 'evForecastMs';
+
+type EvStage = 'subscriptionsMs' | 'jobsMs' | 'viewerMs' | 'syncMs' | 'pruneMs'
+    | 'vehicleMs' | 'tripsMs' | 'unavailabilityMs' | 'billingMs' | 'patternMs' | 'solarMs' | 'planMs';
+
+/** Keep the EV breakdown in one map so it cannot crowd out other page fields. */
+export function recordEvStage(stage: EvStage, start: number): void {
+    const metrics = scopes.getStore()?.pageMetrics;
+    if (!metrics) return;
+    const ev = metrics.ev ??= {};
+    ev[stage] = Math.round(performance.now() - start);
+}
+
+export async function timeEvStage<T>(stage: EvStage, load: () => Promise<T>): Promise<T> {
+    const start = performance.now();
+    try {
+        return await load();
+    } finally {
+        recordEvStage(stage, start);
+    }
+}
 
 export function setPageTab(tab: SiteTabId): void {
     const metrics = scopes.getStore()?.pageMetrics;
