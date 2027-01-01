@@ -576,3 +576,7 @@ long fixed hold; overdue text once updates stop; Dynamic Island layouts; taps op
 the sheet when locked, signed out, and cold. Repeat on a Release/TestFlight build for
 production APNs. Simulator tests cover the contract and lifecycle with a fake
 ActivityKit, not system rendering or delivery.
+
+### Trmnl editor
+
+`TrmnlScreenRotation` in PWUsageCore owns order, selection and device limits. The editor stages complete snapshots with `TrmnlScreenSaves`. Structural changes save immediately and settings edits wait for quiet. A device switch flushes its draft, including any undo made while a write was in progress.

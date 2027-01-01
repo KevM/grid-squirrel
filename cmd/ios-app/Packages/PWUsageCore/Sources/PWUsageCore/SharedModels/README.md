@@ -38,3 +38,5 @@ Apple builds use Foundation's calendar and time zone. Wasm uses the host's `Site
 transitions and does civil-date arithmetic in GMT with FoundationEssentials.
 
 `DayEnergyAccumulator` sums raw Wh for native slots and Web archive samples. Each caller rounds once after accumulation.
+
+`TrmnlScreenRotation` validates screen identity and count, keeps names in position order and follows selection through edits. The app editor owns saving and preview requests.
