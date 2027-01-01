@@ -1,6 +1,7 @@
+import { chargeableGaps } from './home-windows';
 import type { SmartShiftTariffSegmentDTO } from '@/features/smart-shift/contracts';
 import type { PlannedChargeSessionDTO } from '../contracts/forecast';
-import { Conflict, gaps, optionsFor, type Scenario } from './timeline-alternatives';
+import { Conflict, optionsFor, type Scenario } from './timeline-alternatives';
 import type { TimelineTrace } from './timeline-projection';
 import { batteryAtTime, type ConsumptionEvent } from './driving-demand';
 import { findBestWindow, formatChargeSession, maxWallForHomeDuration } from './charge-windows';
@@ -51,7 +52,7 @@ export function replayScenario({
         const lower = fixed ? start : Math.max(earliest, gap?.start ?? nowSec);
         const upper = fixed ? end : (gap?.end ?? deadline);
         const ceiling = Math.min(capacityKwh, originalLevel + gain);
-        const windows = fixed ? [[start, end]] : gaps(lower, upper, trace.blocked ?? []);
+        const windows = fixed ? [[start, end]] : chargeableGaps(lower, upper, trace.blocked ?? []);
         const choices = windows
             .flatMap(([from, to]) => {
                 const level = batteryAtTime(events, currentBatteryKwh + added, from);

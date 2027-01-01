@@ -1,3 +1,4 @@
+import { maxContiguousHomeDurationSec, MIN_CHARGE_SECONDS, overlapsAway } from './home-windows';
 import type { PlannedChargeSessionDTO, VehicleChargePlanDTO } from '../contracts/forecast';
 import { buildAvailability } from './availability';
 import type { Scenario } from './timeline-alternatives';
@@ -23,7 +24,7 @@ import {
     findFirstDeadline, type DayDemand,
 } from './driving-demand';
 import {
-    findBestWindow, formatChargeSession, maxContiguousHomeDurationSec, overlapsAway, scoreWindow,
+    findBestWindow, formatChargeSession, scoreWindow,
     maxWallForHomeDuration as wallCapacity,
     type ScoredWindow,
 } from './charge-windows';
@@ -806,7 +807,7 @@ export function planVehicleCharges(params: {
                 splitSavings = comparableBigCost - small2Window.best.cost;
             } else {
                 const extraWallKwh = small2WallKwh - deltaWallKwh;
-                const extraDurationSec = Math.max(300, Math.round((extraWallKwh / powerKw) * 3600));
+                const extraDurationSec = Math.max(MIN_CHARGE_SECONDS, Math.round((extraWallKwh / powerKw) * 3600));
                 const extraAtStart = scoreWindow({
                     startSec: small2Window.best.startSec,
                     wallKwh: extraWallKwh,

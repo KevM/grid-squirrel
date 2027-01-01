@@ -1,3 +1,4 @@
+import { MIN_CHARGE_SECONDS, overlapsAway, type AwayInterval } from './home-windows';
 import { intervalSweep } from './interval-sweep';
 import { formatTouName } from '@/lib/format-utils';
 import type { SmartShiftTariffSegmentDTO } from '@/features/smart-shift/contracts';
@@ -84,43 +85,6 @@ function priceWindow(params: WindowInput, segments: Iterable<SmartShiftTariffSeg
     };
 }
 
-export interface AwayInterval {
-    startSec: number;
-    endSec: number;
-}
-
-export function overlapsAway(startSec: number, endSec: number, awayIntervals: readonly AwayInterval[]): boolean {
-    return awayIntervals.some(away => away.startSec < endSec && away.endSec > startSec);
-}
-
-export function maxContiguousHomeDurationSec(
-    earliestStartSec: number,
-    deadlineSec: number,
-    awayIntervals: readonly AwayInterval[],
-): number {
-    if (deadlineSec <= earliestStartSec) return 0;
-    const clamped = awayIntervals
-        .filter(interval => interval.endSec > earliestStartSec && interval.startSec < deadlineSec)
-        .map(interval => ({
-            startSec: Math.max(earliestStartSec, interval.startSec),
-            endSec: Math.min(deadlineSec, interval.endSec),
-        }))
-        .sort((a, b) => a.startSec - b.startSec);
-
-    let maxGap = 0;
-    let cursor = earliestStartSec;
-    for (const interval of clamped) {
-        if (interval.startSec > cursor) {
-            maxGap = Math.max(maxGap, interval.startSec - cursor);
-        }
-        cursor = Math.max(cursor, interval.endSec);
-    }
-    if (deadlineSec > cursor) {
-        maxGap = Math.max(maxGap, deadlineSec - cursor);
-    }
-    return maxGap;
-}
-
 export function findBestWindow(params: {
     earliestStartSec: number;
     deadlineSec: number;
@@ -131,7 +95,7 @@ export function findBestWindow(params: {
     billingCycleEndSec: number;
     awayIntervals?: readonly AwayInterval[];
 }): { best: ScoredWindow; baseline: ScoredWindow } | null {
-    const durationSec = Math.max(300, Math.round((params.wallKwh / params.powerKw) * 3600));
+    const durationSec = Math.max(MIN_CHARGE_SECONDS, Math.round((params.wallKwh / params.powerKw) * 3600));
     const latestStartSec = params.deadlineSec - durationSec;
     if (latestStartSec < params.earliestStartSec) return null;
 
@@ -211,5 +175,5 @@ export function formatChargeSession(params: {
 
 /** Five minutes is the shortest schedulable session. Round down to stay inside the window. */
 export function maxWallForHomeDuration(homeSec: number, powerKw: number): number {
-    return homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0;
+    return homeSec >= MIN_CHARGE_SECONDS ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0;
 }
