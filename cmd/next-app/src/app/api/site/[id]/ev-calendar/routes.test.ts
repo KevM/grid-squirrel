@@ -13,7 +13,7 @@ const {
     listIgnoredLocationsMock,
     listTripForecastsMock,
     getSiteContextMock,
-    setTripExcludedMock,
+    updateTripMock,
     ignoreTripLocationMock,
     removeIgnoredLocationMock,
     pruneFinishedTripsMock,
@@ -37,7 +37,7 @@ const {
     listIgnoredLocationsMock: vi.fn(),
     listTripForecastsMock: vi.fn(),
     getSiteContextMock: vi.fn(),
-    setTripExcludedMock: vi.fn(),
+    updateTripMock: vi.fn(),
     ignoreTripLocationMock: vi.fn(),
     removeIgnoredLocationMock: vi.fn(),
     pruneFinishedTripsMock: vi.fn(),
@@ -72,7 +72,7 @@ vi.mock('@/features/ev-calendar/server/ev-calendar-repo', async () => {
             listIgnoredLocations = listIgnoredLocationsMock;
             listTripForecasts = listTripForecastsMock;
             getSiteContext = getSiteContextMock;
-            setTripExcluded = setTripExcludedMock;
+            updateTrip = updateTripMock;
             ignoreTripLocation = ignoreTripLocationMock;
             removeIgnoredLocation = removeIgnoredLocationMock;
         },
@@ -289,6 +289,18 @@ describe('ev-calendar site API routes', () => {
         expect(getForecastMock).toHaveBeenCalledWith('s1', expect.objectContaining({ memberId: 'u1', syncIfStale: false }));
     });
 
+    it('saves both trip fields in one edit and reads trips only for the response', async () => {
+        updateTripMock.mockResolvedValueOnce(true);
+        const response = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/12', {
+            method: 'PATCH', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ excluded: false, chainOverride: null }),
+        }), { params: Promise.resolve({ id: 's1', tripId: '12' }) });
+        expect(response.status).toBe(200);
+        expect(updateTripMock).toHaveBeenCalledExactlyOnceWith('s1', 12, { excluded: false, chainOverride: null });
+        expect(syncSiteCalendarsMock).toHaveBeenCalledTimes(1);
+        expect(listTripForecastsMock).toHaveBeenCalledTimes(1);
+    });
+
     it('handles trip exclusion, ignored locations, map stops, forecast, and SoC confirmation', async () => {
         const forecastRes = await GET_FORECAST(new NextRequest('https://example.test/api/site/s1/ev-calendar/forecast'), {
             params: Promise.resolve({ id: 's1' }),
@@ -300,14 +312,14 @@ describe('ev-calendar site API routes', () => {
         });
         expect(tripsRes.status).toBe(200);
 
-        setTripExcludedMock.mockResolvedValue(true);
+        updateTripMock.mockResolvedValue(true);
         const patchTrip = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/12', {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ excluded: true }),
         }), { params: Promise.resolve({ id: 's1', tripId: '12' }) });
         expect(patchTrip.status).toBe(200);
-        expect(setTripExcludedMock).toHaveBeenCalledWith('s1', 12, true);
+        expect(updateTripMock).toHaveBeenCalledWith('s1', 12, { excluded: true });
 
         ignoreTripLocationMock.mockResolvedValue({ id: 5, label: 'Office', createdAt: '2026-12-07T00:00:00Z' });
         const ignoreRes = await POST_IGNORED(new NextRequest('https://example.test/api/site/s1/ev-calendar/ignored-locations', {
@@ -438,7 +450,7 @@ describe('ev-calendar site API routes', () => {
             skipReason: null,
         };
         listTripForecastsMock.mockResolvedValue([standaloneTrip]);
-        setTripExcludedMock.mockResolvedValue(true);
+        updateTripMock.mockResolvedValue(true);
         getSiteContextMock.mockResolvedValue({ timeZone: 'America/Chicago', home: null, memberEmails: [] });
         getForecastMock.mockResolvedValue({ siteId: 's1', hasCalendars: true });
 

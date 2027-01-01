@@ -50,8 +50,8 @@ it('restricts editable settings and maps to the connecting member', async () => 
     await repo.listSubscriptions('home');
     await repo.listSubscriptionsForSync('home');
     await repo.listTripForecasts('home');
-    expect(await repo.setTripExcluded('home', 1, true)).toBe(false);
-    expect(await repo.setTripChainOverride('home', 1, true)).toBe(false);
+    expect(await repo.updateTrip('home', 1, { excluded: true })).toBe(false);
+    expect(await repo.updateTrip('home', 1, { chainOverride: true })).toBe(false);
     expect(await repo.ignoreTripLocation('home', 1, 'Place')).toBeNull();
     expect(await repo.updateSubscription('home', 'calendar', { taggedOnly: true })).toBeNull();
     expect(await repo.deleteSubscription('home', 'calendar')).toBe(false);
