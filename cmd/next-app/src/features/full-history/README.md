@@ -30,3 +30,5 @@ Design: `docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md`.
 - `server/opt-in.ts` — `optInFullHistory` (`POST /api/site/[id]/history/opt-in`): sets `history_opted_in_at` once, only
   when the state is `available`, and logs `site.history.opted-in`; any other state returns its current access.
   `server/opt-in.postgres.test.ts` covers the opt-in, the untouched states and a retry.
+
+[FullHistoryCard](components/FullHistoryCard.tsx) and [FullHistoryNote](components/FullHistoryNote.tsx) share the offer and opt-in action. [Access requests](access-client.ts) use the signed-in browser session. The [polling hook](use-history-access.ts) checks progress while visible, with one request at a time. [Notice storage](notice-storage.ts) keeps dismissal and completion keys per site.

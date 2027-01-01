@@ -13,7 +13,7 @@ import { useHistoryChart } from '../use-history-chart';
 import { historyPickerMinDate } from '../domain/history-days-urls';
 import type { DayRecordJson } from '@/lib/day-records';
 import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
-import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
+import { FullHistoryNote } from '@/features/full-history/components/FullHistoryNote';
 
 interface LoadAnalysisClientPageProps {
     siteId: string;
