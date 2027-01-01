@@ -251,8 +251,9 @@ failures return 500 and log `projection_failed`. Keep the timeline shell and off
 Preview can report `home_window_required` without disclosing any private absence times.
 
 - `timeline-inputs.ts` loads saved inputs without seeding jobs, pruning trips,
-  syncing calendars or requesting solar updates. Both forecast paths plan all
-  cars in order with one fresh household export cushion per pass.
+  syncing calendars or requesting solar updates. The full forecast plans cars in
+  display order. A timeline plans preceding cars once per request. Each alternative
+  starts from their remaining export cushion and skips cars later in the order.
 - `timeline-projection.ts` reconciles the selected car’s unrounded battery energy
   against the planner. It credits overnight charging as time elapses and counts
   usual driving once. Shared driving contributes anonymous demand. Only the

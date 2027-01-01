@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
-import { loadTimelineInputs, planHousehold, type VehicleInputs } from './timeline-inputs';
+import { loadTimelineInputs, prepareVehicle, type VehicleInputs } from './timeline-inputs';
 import { projectTimeline, type TimelineTrace } from './timeline-projection';
 
 import { Conflict, optionsFor, ticket, type Edit, type PreviewRequest, type Scenario } from './timeline-alternatives';
@@ -26,12 +26,19 @@ export function laterTrip(
 
 export function buildTimeline(household: Household, siteId: string, memberId: string, jobId: string,
     scenario?: Scenario, capture?: (trace: TimelineTrace) => void) {
-    const { inputs, currencyCode, basis } = household;
-    const index = inputs.findIndex(input => input.car.id === jobId);
+    const index = household.inputs.findIndex(input => input.car.id === jobId);
     if (index < 0) return null;
+    const plan = prepareVehicle(household.inputs, index);
+    return renderTimeline(household, siteId, memberId, index, plan, scenario, capture);
+}
+
+function renderTimeline(household: Household, siteId: string, memberId: string, index: number,
+    planVehicle: ReturnType<typeof prepareVehicle>, scenario?: Scenario, capture?: (trace: TimelineTrace) => void) {
+    const { inputs, currencyCode, basis } = household;
+    const jobId = inputs[index].car.id;
     const { now, timeZone, timing, trips, visibleSubscriptionIds, intervals, context, billingCycleEndSec } = inputs[index];
     const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
-    const plan = planHousehold(inputs.map((input, i) => i === index ? { ...input, trace, scenario } : input))[index];
+    const plan = planVehicle({ trace, scenario });
     if (plan.status === 'missing_tariff' || plan.status === 'missing_efficiency') return null;
     const projection = projectTimeline(plan, trace, now, timeZone);
     if (!projection) {
@@ -89,10 +96,12 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
 
 export function preview(household: Household, site: string, member: string, request: PreviewRequest, actual: number) {
     const { vehicleJobId: job, revision, sessionKey, edits } = request;
-    const input = household.inputs.find((i) => i.car.id === job);
-    if (!input) throw new Conflict(sessionKey);
+    const carIndex = household.inputs.findIndex(i => i.car.id === job);
+    if (carIndex < 0) throw new Conflict(sessionKey);
+    const input = household.inputs[carIndex];
+    const plan = prepareVehicle(household.inputs, carIndex);
     let trace: TimelineTrace | undefined;
-    const original = buildTimeline(household, site, member, job, undefined, (t) => {
+    const original = renderTimeline(household, site, member, carIndex, plan, undefined, (t) => {
         trace = t;
     });
     if (!original || original.revision !== revision || Date.parse(original.validUntil) <= actual || !trace) {
@@ -118,7 +127,7 @@ export function preview(household: Household, site: string, member: string, requ
     const scenario = { sessions, revision, cutoff, edits, rateChanges: trace.rateChanges ?? [] };
     function calculate(changes: Edit[]) {
         if (!changes.length) return baseline;
-        const value = buildTimeline(household, site, member, job, { ...scenario, edits: changes });
+        const value = renderTimeline(household, site, member, carIndex, plan, { ...scenario, edits: changes });
         if (
             !value ||
             value.sessions.some((s) => Date.parse(s.charge.startAt) < actual &&
