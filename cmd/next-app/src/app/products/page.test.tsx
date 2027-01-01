@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Product } from '@/features/products/contracts/product';
 import type { ReactElement } from 'react';
 
 // Real auth-checks and SiteRepo against a fake pool; the Tesla client is faked.
@@ -58,14 +59,14 @@ const getSiteSpy = vi.spyOn(SiteRepo.prototype, 'getSite');
 
 const props = () => ({ searchParams: Promise.resolve({}) });
 
-/** The products handed to DashboardCards, or [] when the empty state renders. */
-function cards(page: ReactElement): { id: string; site_name: string; type?: string }[] {
-    let found: { id: string; site_name: string }[] = [];
+/** The products handed to ProductCards, or [] when the empty state renders. */
+function cards(page: ReactElement): Product[] {
+    let found: Product[] = [];
     const walk = (node: unknown) => {
         if (!node || typeof node !== 'object') return;
         if (Array.isArray(node)) return node.forEach(walk);
-        const el = node as { props?: { initialProducts?: typeof found; children?: unknown } };
-        if (el.props?.initialProducts) found = el.props.initialProducts;
+        const el = node as { props?: { products?: typeof found; children?: unknown } };
+        if (el.props?.products) found = el.props.products;
         walk(el.props?.children);
     };
     walk(page);
@@ -94,9 +95,10 @@ describe('ProductsPage', () => {
 
         const page = await ProductsPage(props());
 
-        expect(cards(page).map(c => [c.id, c.site_name])).toEqual([
+        expect(cards(page).map(c => [c.id, c.name])).toEqual([
             ['s1', 'Home'], ['s2', 'Cabin'], ['vehicle-7', 'Model Y'],
         ]);
+        expect(cards(page)[2]).toEqual({ type: 'vehicle', id: 'vehicle-7', name: 'Model Y', vehicleId: 7, vin: 'VIN1' });
         // resolveAuth loads the site summaries; the Tesla state read follows.
         // Tariffs come from the cached site config, one read per authorized site.
         expect(h.queries).toHaveLength(3);
@@ -142,12 +144,11 @@ describe('ProductsPage', () => {
         });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-        const products = cards(await ProductsPage(props())) as unknown as { id: string; currentTariff: string; tariffs?: unknown; percentage_charged: number | null }[];
+        const products = cards(await ProductsPage(props())).filter(p => p.type === 'energy');
         expect(products.map(p => [p.id, p.currentTariff])).toEqual([['s1', 'All year - EV2-A'], ['s2', 'Unknown']]);
         expect(products[0].tariffs).toBe(tariffs);
         expect(products[1].tariffs).toBeUndefined();
-        // Charge stays unknown until the first live reading.
-        expect(products[0].percentage_charged).toBeNull();
+        expect(products[0]).not.toHaveProperty('live');
         warn.mockRestore();
     });
 
