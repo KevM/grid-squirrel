@@ -1,3 +1,4 @@
+import { forecastCharges } from '../domain/forecast-charges';
 import { describe, expect, it } from 'vitest';
 import { projectTimeline, type TimelineTrace } from './timeline-projection';
 import type { PlannedChargeSessionDTO, VehicleChargePlanDTO } from '../contracts/forecast';
@@ -122,4 +123,18 @@ it('settles simultaneous trips before a charge and credits only elapsed energy a
     const result = projectTimeline(plan, trace, now, 'UTC');
     expect(result?.points.at(-1)).toMatchObject({ kind: 'charge', beforePct: 48, afterPct: 80 });
     expect(result?.days.map(day => day.endPct)).toEqual([64, 80]);
+});
+
+it('bills the same sessions the timeline projects before adapting a second stop for legacy clients', () => {
+    const { plan, trace } = fixture();
+    plan.charge2!.needsChargingStop = true;
+    const extra = session(60, 5);
+    plan.additionalCharges = [extra];
+    trace.gains.set(extra, 4);
+    const projected = projectTimeline(plan, trace, now, 'UTC');
+    const { vehicles: [wire], billSummary } = forecastCharges([plan], 'USD');
+    expect(wire.charge2).toBeNull();
+    expect([wire.charge1, ...wire.additionalCharges ?? []]).toEqual(projected?.sessions.map(s => s.charge));
+    expect(billSummary).toMatchObject({ totalPlannedWallKwh: 75, totalEstimatedCost: 12 });
+    expect(plan.charge2?.needsChargingStop).toBe(true);
 });
