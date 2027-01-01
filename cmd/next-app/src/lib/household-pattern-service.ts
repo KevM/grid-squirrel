@@ -7,8 +7,8 @@ import {
     type CachedHouseholdPattern,
     type HouseholdPattern,
 } from './household-pattern-cache';
-import { buildLoadPlanningContext } from './load-planning-context';
-import { buildGridHistory, GRID_HISTORY_DAYS } from './load-planning-grid-history';
+import { buildLoadPlanningContext } from '@/features/load-planning/domain/load-planning-context';
+import { buildGridHistory, GRID_HISTORY_DAYS } from '@/features/load-planning/domain/load-planning-grid-history';
 import { householdPatternTag, isNextCacheUnavailableError } from './history-day-reads';
 import type { SmartShiftPlanningContextDTO } from '@/features/smart-shift/contracts';
 

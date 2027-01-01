@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
-import type { EnergyData } from './db-types';
+import type { EnergyData } from '@/lib/db-types';
 import { buildGridHistory, GRID_HISTORY_DAYS } from './load-planning-grid-history';
 
 const TIME_ZONE = 'America/Chicago';

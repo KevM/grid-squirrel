@@ -1,4 +1,4 @@
-import type { LoadGlyph } from './load-profiles';
+import type { LoadGlyph } from '@/features/load-planning/domain/load-profiles';
 import type { MobileLivePowerContract } from './mobile-dashboard-contract';
 
 export interface SiteLiveSparklinePoint {

@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { LOAD_PROFILES, MAX_PROFILE_KWH, type LoadProfile } from '@/lib/load-profiles';
-import { buildRunLoadTiles } from '@/lib/run-load-view';
-import type { LoadTimingPeriod } from '@/lib/load-timing';
+import { LOAD_PROFILES, MAX_PROFILE_KWH, type LoadProfile } from '@/features/load-planning/domain/load-profiles';
+import { buildRunLoadTiles } from '@/features/load-planning/presentation/run-load-view';
+import type { LoadTimingPeriod } from '@/features/load-planning/domain/load-timing';
 
 export interface RunLoadNowWidgetProps {
     periods: LoadTimingPeriod[];

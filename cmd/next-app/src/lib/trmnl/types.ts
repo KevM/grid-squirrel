@@ -1,6 +1,6 @@
 import { EnergyData } from '../db';
 import { TrmnlComponentConfig } from '../trmnl-component-config';
-import type { LoadTimingView } from '../load-timing';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { TodayForecast } from '../today-chart-forecast';
 
 export interface TrmnlSolarForecast extends TodayForecast {

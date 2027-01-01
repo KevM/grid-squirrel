@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { EnergyData } from '@/lib/db-types';
-import type { LoadTimingView } from '@/lib/load-timing';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { TodayPeriodUsage } from '@/lib/site-store/derive';
 import type { TodayTotals } from '@/lib/today-totals';
 import { DailyTotalsRow } from './DailyTotalsRow';
@@ -10,7 +10,7 @@ import { PeriodCardRow } from './PeriodCardRow';
 import { TodayEnergyChart, type TodayEnergyChartProps } from './TodayEnergyChart';
 import { BatteryHoldCard } from '@/features/battery-saver/components/BatteryHoldCard';
 import { SankeyCard } from './SankeyCard';
-import { buildLoadAffordanceNow } from '@/lib/load-affordance-now';
+import { buildLoadAffordanceNow } from '@/features/load-planning/presentation/load-affordance-now';
 
 export interface LiveDetailViewProps {
     siteId: string;

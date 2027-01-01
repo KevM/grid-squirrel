@@ -2,7 +2,7 @@ import { addDaysInSiteTimezone, formatSiteDate, parseSiteLocalDateToMidnight } f
 import type { DayRecordJson } from '../day-records';
 import type { EnergyData, Tariff } from '../db-types';
 import { STORED_LIVE_MAX_AGE_MS } from '../live-page-data';
-import type { LoadTimingView } from '../load-timing';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { MobileBillSummary, MobileLivePowerContract } from '../mobile-dashboard-contract';
 import { buildCumulativeModel, buildSnapshotModel } from '../sankey/build-flow-model';
 import { getRenderer } from '../sankey/renderers/registry';

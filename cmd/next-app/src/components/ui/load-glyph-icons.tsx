@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { LoadGlyph } from '@/lib/load-profiles';
+import type { LoadGlyph } from '@/features/load-planning/domain/load-profiles';
 
 export interface LoadGlyphIconProps {
     className?: string;

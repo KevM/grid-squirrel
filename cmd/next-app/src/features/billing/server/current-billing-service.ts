@@ -12,7 +12,7 @@ import {
 import { buildBillLoadTiming, buildMobileLoadTiming, loadTimingHorizonEnd, summarizeBillUsage, TIMELINE_LOOKBACK_MS } from '../domain/mobile-bill-summary';
 import { readProjectionSchedule, readProjectionTariffIds } from '@/lib/projection-schedule';
 import { Schedule } from '@/lib/schedule';
-import { buildLoadTimingTimeline } from '@/lib/load-timing-timeline';
+import { buildLoadTimingTimeline } from '@/features/load-planning/domain/load-timing-timeline';
 import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from './mobile-bill-revision';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { getSiteReattributionStatus } from '@/lib/tariff-reattribution';

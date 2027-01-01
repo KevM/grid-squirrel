@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import type { LoadTimingView } from '@/lib/load-timing';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import { formatTouName, formatCentsPerKwh } from '@/lib/format-utils';
 import { PeriodCard } from './PeriodCard';
-import { RunLoadNowWidget } from './RunLoadNowWidget';
+import { RunLoadNowWidget } from '@/features/load-planning/components/RunLoadNowWidget';
 
 export interface ActivePeriod {
     name: string;

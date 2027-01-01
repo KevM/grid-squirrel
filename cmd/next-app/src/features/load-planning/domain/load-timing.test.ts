@@ -1,8 +1,9 @@
+import { cyclePeriods } from './cycle-periods';
 import { describe, it, expect } from 'vitest';
 import { computeLoadTiming } from './load-timing';
-import { Schedule } from './schedule';
-import type { UsageData } from './energy-repo';
-import type { Tariff } from './db';
+import { Schedule } from '@/lib/schedule';
+import type { UsageData } from '@/lib/energy-repo';
+import type { Tariff } from '@/lib/db-types';
 
 const TZ = 'America/Los_Angeles';
 
@@ -228,5 +229,22 @@ describe('computeLoadTiming pricingPeriods', () => {
         const now = new Date('2026-05-19T19:00:00Z');
         const view = computeLoadTiming(schedule, [], now, TZ, null);
         expect(view.pricingPeriods).toEqual([]);
+    });
+});
+
+describe('cyclePeriods', () => {
+    it('keeps the source rows intact when combining seasons and repricing the current one', () => {
+        const now = new Date('2026-05-05T18:00:00Z');
+        const active = new Schedule([tariff()], TZ).getTariffPeriod(now);
+        const rows = [
+            Object.freeze(usage('OFF_PEAK', 0.12, 0.03, 4)),
+            Object.freeze(usage('OFF_PEAK', 0.20, 0.05, -1)),
+            Object.freeze(usage('RETIRED', 0.45, 0.05, 6)),
+        ];
+        const { groupedCycle, pricingCycle } = cyclePeriods(rows, active, now);
+        expect(groupedCycle).toEqual([expect.objectContaining({
+            touName: 'OFF_PEAK', gridUsage: 3, buyRate: 0.20,
+        })]);
+        expect(pricingCycle.map(row => row.touName)).toEqual(['OFF_PEAK', 'ON_PEAK', 'OFF_PEAK_LATE']);
     });
 });

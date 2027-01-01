@@ -1,7 +1,7 @@
 import type { BillOutlookHistory } from '@/features/billing/domain/bill-outlook-history';
-import type { LoadTimingTimelineSegment } from './load-timing-timeline';
+import type { LoadTimingTimelineSegment } from '@/features/load-planning/domain/load-timing-timeline';
 import type { EnergySiteLiveStatus } from './tesla-client';
-import type { LoadTimingView } from './load-timing';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { ReattributionStatusDTO } from './tariff-contract';
 
 export const MOBILE_DASHBOARD_CONTRACT_VERSION = 1;

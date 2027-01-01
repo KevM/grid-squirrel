@@ -5,7 +5,7 @@
  */
 import { buildTrmnlPreviewDocument } from '../trmnl-preview-document';
 import { TrmnlRenderer } from '../trmnl-renderer';
-import type { LoadTimingPeriod, LoadTimingView } from '../load-timing';
+import type { LoadTimingPeriod, LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { RenderContext } from './types';
 
 const DEMO_TIMEZONE = 'America/Los_Angeles';

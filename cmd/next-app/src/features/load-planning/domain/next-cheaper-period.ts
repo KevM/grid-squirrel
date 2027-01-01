@@ -1,7 +1,7 @@
-import type { Schedule, TariffPeriod } from './schedule';
-import type { TariffSchedule } from './db';
-import type { UsageData } from './energy-repo';
-import { computeMarginalCost, type MarginalCostResult } from './marginal-cost';
+import type { Schedule, TariffPeriod } from '@/lib/schedule';
+import type { TariffSchedule } from '@/lib/db-types';
+import type { UsageData } from '@/lib/energy-repo';
+import { computeMarginalCost, type MarginalCostResult } from '@/lib/marginal-cost';
 
 export interface CheaperPeriod {
     name: string;

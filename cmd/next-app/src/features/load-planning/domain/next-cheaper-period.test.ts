@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { formatRelativeStart, findNextCheaperPeriod, findNextStartsByKey, periodKey } from './next-cheaper-period';
-import type { UsageData } from './energy-repo';
-import { Schedule, type TariffPeriod } from './schedule';
-import type { Tariff } from './db';
+import type { UsageData } from '@/lib/energy-repo';
+import { Schedule, type TariffPeriod } from '@/lib/schedule';
+import type { Tariff } from '@/lib/db-types';
 
 describe('formatRelativeStart', () => {
     const tz = 'America/Los_Angeles';

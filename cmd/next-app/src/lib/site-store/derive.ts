@@ -1,8 +1,8 @@
 import type { DayRecordJson } from '../day-records';
 import type { EnergyData, Tariff } from '../db-types';
 import { energyToAveragePower } from '../energy-utils';
-import { activePeriodSurplusKwh } from '../headroom-from-bins';
-import { glyphForHeadroom, profileForHeadroom } from '../load-affordance';
+import { activePeriodSurplusKwh } from '@/features/load-planning/domain/headroom-from-bins';
+import { glyphForHeadroom, profileForHeadroom } from '@/features/load-planning/domain/load-affordance';
 import type { MobileLivePowerContract } from '../mobile-dashboard-contract';
 import { getCurrentTariffLabel, Schedule } from '../schedule';
 import type {

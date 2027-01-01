@@ -1,4 +1,4 @@
-import type { EnergyData } from './db-types';
+import type { EnergyData } from '@/lib/db-types';
 import { alignHistoryDays, averageKw, observedSlotRows } from './load-planning-days';
 
 const HALF_HOUR_MINUTES = 30;

@@ -17,7 +17,7 @@ import { withRequestContext } from '@/lib/request-context';
 import QRCode from 'qrcode';
 import { TrmnlRenderer } from '@/lib/trmnl-renderer';
 import { buildTrmnlPreviewDocument } from '@/lib/trmnl-preview-document';
-import { computeLoadTiming } from '@/lib/load-timing';
+import { computeLoadTiming } from '@/features/load-planning/domain/load-timing';
 import {
     DEFAULT_TRMNL_COMPONENT_CONFIG,
     extractTrmnlCarouselIndex,
