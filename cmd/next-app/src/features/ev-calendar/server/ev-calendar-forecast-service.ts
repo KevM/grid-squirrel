@@ -8,6 +8,7 @@ import type { SiteWithTariffs } from '@/lib/db-types';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import type { CachedHouseholdPattern } from '@/features/load-planning/domain/household-pattern';
 import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
+import { recordEvStage, timeEvStage } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
@@ -95,9 +96,9 @@ export async function getEvCalendarForecastForSite(
     const includeChargeDetection = options.includeChargeDetection ?? true;
     const [site, initialSubscriptions, initialJobs] = await Promise.all([
         options.site ? Promise.resolve(options.site) : siteRepo.getSite(siteId),
-        calendarRepo.listSubscriptions(siteId),
+        timeEvStage('subscriptionsMs', () => calendarRepo.listSubscriptions(siteId)),
         includeChargeDetection || options.jobs !== undefined
-            ? (options.jobs ?? jobsRepo.listOrSeed(siteId))
+            ? timeEvStage('jobsMs', () => options.jobs ?? jobsRepo.listOrSeed(siteId))
             : Promise.resolve<SiteLoadProfile[] | null>(null),
     ]);
     if (!site) return null;
@@ -110,7 +111,7 @@ export async function getEvCalendarForecastForSite(
     const viewerRepo = options.deps?.viewerRepo ?? (options.memberId ? new EvCalendarRepo(undefined, undefined, options.memberId) : null);
     let subscriptions = initialSubscriptions;
     // Headless reads with no calendars never need to seed jobs.
-    const jobs = initialJobs ?? (subscriptions.length ? await jobsRepo.listOrSeed(siteId) : []);
+    const jobs = initialJobs ?? (subscriptions.length ? await timeEvStage('jobsMs', () => jobsRepo.listOrSeed(siteId)) : []);
     const carJobs = jobs.filter(job => job.kind === 'car' && job.carSettings);
     const timeZone = site.timezone;
 
@@ -139,8 +140,9 @@ export async function getEvCalendarForecastForSite(
         return { socByJob, confirmedAnchorsByJob, detectedCharge };
     }
 
+    const vehicleCharge = () => timeEvStage('vehicleMs', loadVehicleCharge);
     if (subscriptions.length === 0) {
-        const detectedCharge = includeChargeDetection ? (await loadVehicleCharge()).detectedCharge : null;
+        const detectedCharge = includeChargeDetection ? (await vehicleCharge()).detectedCharge : null;
         return {
             siteId,
             timeZone: site.timezone,
@@ -155,13 +157,14 @@ export async function getEvCalendarForecastForSite(
         };
     }
 
-    let visible = viewerRepo ? await viewerRepo.listSubscriptions(siteId) : [];
+    let visible = viewerRepo ? await timeEvStage('viewerMs', () => viewerRepo.listSubscriptions(siteId)) : [];
     const refresh = calendarRefresh(visible, now, site.timezone, options);
     const syncPending = refresh === 'background';
 
     let syncResult: SiteCalendarSyncResult | undefined;
     let syncFailed = false;
     if (refresh === 'blocking') {
+        const start = performance.now();
         try {
             syncResult = await syncFn(siteId, undefined, options.forceSync ? { force: true } : undefined);
             subscriptions = await calendarRepo.listSubscriptions(siteId);
@@ -169,6 +172,8 @@ export async function getEvCalendarForecastForSite(
         } catch {
             syncFailed = true;
             // Transient sync failures still serve the latest cached forecast.
+        } finally {
+            recordEvStage('syncMs', start);
         }
     } else if (syncPending) {
         options.scheduleBackground?.(async () => {
@@ -184,7 +189,7 @@ export async function getEvCalendarForecastForSite(
             // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
             // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
             const pruneCars = calendarCars(carJobs, 'subscription');
-            await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
+            await timeEvStage('pruneMs', () => calendarRepo.pruneFinishedTrips!(siteId, now, pruneCars));
         }
     }
 
@@ -192,17 +197,20 @@ export async function getEvCalendarForecastForSite(
         { socByJob, confirmedAnchorsByJob, detectedCharge },
         trips, unavailableUntil, billingResult, patternEntry, forecastResult,
     ] = await Promise.all([
-        loadVehicleCharge(),
-        subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId, undefined, now) : Promise.resolve<TripForecast[]>([]),
-        subscriptions.length > 0 ? calendarRepo.vehicleUnavailability?.(siteId, now) : undefined,
-        options.billing ?? readBilling(siteId, EV_FORECAST_BILLING_OPTIONS),
-        options.householdPattern ?? loadPattern({ id: site.id, timezone: site.timezone }, now),
-        (options.solarForecast ?? getForecast(
+        vehicleCharge(),
+        subscriptions.length > 0 ? timeEvStage('tripsMs', () => calendarRepo.listTripForecasts(siteId, undefined, now)) : Promise.resolve<TripForecast[]>([]),
+        subscriptions.length > 0 && calendarRepo.vehicleUnavailability
+            ? timeEvStage('unavailabilityMs', () => calendarRepo.vehicleUnavailability!(siteId, now))
+            : undefined,
+        timeEvStage('billingMs', () => options.billing ?? readBilling(siteId, EV_FORECAST_BILLING_OPTIONS)),
+        timeEvStage('patternMs', () => options.householdPattern ?? loadPattern({ id: site.id, timezone: site.timezone }, now)),
+        timeEvStage('solarMs', () => options.solarForecast ?? getForecast(
             { id: site.id, timezone: site.timezone },
             { now, allowBlockingRefresh: false, scheduleBackground: options.scheduleBackground },
         )).catch(() => ({ status: 'none' as const })),
     ]);
 
+    const planStart = performance.now();
     const { currencyCode, ...pricing } = planningRates(trips, site.timezone, now, billingResult, patternEntry, forecastResult);
     const visibleIds = new Set(visible.map(sub => sub.id));
     const vehicles = subscriptions.length > 0 ? planHousehold(carJobs.map(car => ({
@@ -210,6 +218,8 @@ export async function getEvCalendarForecastForSite(
         unavailableUntil: unavailableUntil?.get(car.id), ...pricing, now, timeZone: site.timezone,
         confirmedAnchor: confirmedAnchorsByJob.get(car.id) ?? null,
     }))) : [];
+
+    recordEvStage('planMs', planStart);
 
     // Car and trip edits also clear lastParsedAt. Only an actual move
     // invalidates distances, including previously unreachable destinations.

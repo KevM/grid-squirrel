@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { observePage } from '@/lib/observability';
 import { loadTimingHorizonEnd } from '@/features/billing/domain/mobile-bill-summary';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import { getEvCalendarForecastForSite, type EvCalendarForecastOptions } from './ev-calendar-forecast-service';
@@ -163,6 +164,28 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
 }
 
 describe('getEvCalendarForecastForSite', () => {
+    it('records only elapsed stages on the page and omits work skipped without subscriptions', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+        try {
+            const { options } = scenario();
+            const render = observePage('/site/[id]', () => getEvCalendarForecastForSite('site-1', options));
+            await render();
+            options.deps!.calendarRepo!.listSubscriptions = async () => [];
+            options.includeChargeDetection = false;
+            await render();
+            const events = info.mock.calls.filter(([name]) => name === 'page.completed').map(([, data]) => data.ev);
+            const ms = expect.any(Number);
+            expect(events[0]).toMatchObject({
+                subscriptionsMs: ms, jobsMs: ms, viewerMs: ms, pruneMs: ms, vehicleMs: ms,
+                tripsMs: ms, billingMs: ms, patternMs: ms, solarMs: ms, planMs: ms,
+            });
+            expect(Object.values(events[0]).every(Number.isFinite)).toBe(true);
+            expect(events[1]).toEqual({ subscriptionsMs: ms });
+        } finally {
+            info.mockRestore();
+        }
+    });
+
     it.each([true, false])('reports unrefreshed household distances without exposing the owner (viewer calendar %s)', async owns => {
         const { options } = scenario();
         const repo = options.deps!.calendarRepo!;

@@ -231,6 +231,30 @@ started a cold load. Initialization overlaps page work. A render can also
 reuse an instance another request started. Check `page.failed` and
 `page.redirected` separately for requests that did not complete normally.
 
+### EV forecast timings
+
+On site renders, compare `data.evForecastMs` with the elapsed milliseconds in
+`data.ev`. The breakdown uses only fixed keys and numbers. The full forecast
+includes member lookup and response assembly. Skipped stages have no field.
+
+- `subscriptionsMs`, `jobsMs` and `viewerMs` cover the initial calendar and job reads.
+  `syncMs` includes blocking sync and the subsequent subscription reads.
+  Background sync is excluded. `pruneMs` covers completed trip reconciliation.
+- `vehicleMs`, `tripsMs`, `unavailabilityMs`, `billingMs`, `patternMs` and `solarMs`
+  overlap. For inputs already started by the caller these measure remaining wait
+  time. Vehicle work includes charge detection when enabled.
+- `planMs` isolates synchronous rate preparation and household charge planning.
+  Compare it with the longest wait above before optimizing planner CPU time.
+
+```apl
+['pwusage']
+| where environment == "production" and route == "/site/[id]" and event == "page.completed"
+| where isnotnull(data.evForecastMs)
+| project _time, requestId, tab = data.tab, forecast = data.evForecastMs, stages = data.ev
+| order by _time desc
+| take 20
+```
+
 ### Top-level fields and the `data` map
 
 The Axiom dataset has a fixed field limit (256 on the current plan), so only a
