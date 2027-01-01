@@ -17,7 +17,6 @@ final class DashboardCoordinator: ObservableObject {
     }
 
     static let liveInterval: TimeInterval = 5 * 60
-    static let livePowerInterval: TimeInterval = 60
     static let summaryInterval: TimeInterval = 30 * 60
     static let billInterval: TimeInterval = 30 * 60
     /// Floor under appearance-driven bill refreshes, so opening the Load timing
@@ -110,7 +109,9 @@ final class DashboardCoordinator: ObservableObject {
     /// Waits before each read-only check on another request's import.
     var pendingHistoryCheckDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
     /// Whether a selected screen shows live power. Not published: nothing draws from it.
-    var livePowerIsVisible = true
+    private(set) lazy var livePowerRefresh = LivePowerRefresh(
+        api: api, scheduler: scheduler, cadenceNow: cadenceNow)
+    var livePowerIsVisible: Bool { livePowerRefresh.isVisible }
     var flowSyncTask: Task<Void, Never>?
     var siteGeneration = 0 {
         didSet {
