@@ -8,7 +8,7 @@ extension DashboardCoordinatorTests {
     func pendingHistoryGetsBoundedFollowUps() async throws {
         let api = HistoryDashboardAPISpy(status: .pending)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        coordinator.pendingHistoryCheckDelays = [.milliseconds(1), .milliseconds(1)]
+        coordinator.historyRefresh.pendingDelays = [.milliseconds(1), .milliseconds(1)]
         coordinator.scenePhaseChanged(isActive: true)
 
         try await eventually { coordinator.refreshSettled }
@@ -25,7 +25,7 @@ extension DashboardCoordinatorTests {
         let api = HistoryDashboardAPISpy(status: .pending)
         api.followUpStatuses = [.pending, .current]
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        coordinator.pendingHistoryCheckDelays = [.milliseconds(1), .milliseconds(1), .milliseconds(1)]
+        coordinator.historyRefresh.pendingDelays = [.milliseconds(1), .milliseconds(1), .milliseconds(1)]
         coordinator.scenePhaseChanged(isActive: true)
 
         try await eventually { coordinator.refreshSettled }
@@ -39,7 +39,7 @@ extension DashboardCoordinatorTests {
         let clock = DashboardTestClock()
         let api = HistoryDashboardAPISpy(status: .pending)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
-        coordinator.pendingHistoryCheckDelays = []
+        coordinator.historyRefresh.pendingDelays = []
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled }
         #expect(api.base.todayRequests.map(\.mode) == [.automatic])
@@ -59,7 +59,7 @@ extension DashboardCoordinatorTests {
         let api = HistoryDashboardAPISpy(status: .pending)
         api.followUpError = .recoverableServerError(statusCode: 503)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        coordinator.pendingHistoryCheckDelays = [.milliseconds(1), .milliseconds(1)]
+        coordinator.historyRefresh.pendingDelays = [.milliseconds(1), .milliseconds(1)]
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled }
 

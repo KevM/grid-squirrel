@@ -16,8 +16,6 @@ final class DashboardCoordinator: ObservableObject {
         var skipsCadence: Bool { self == .userGesture || self == .automaticRecovery }
     }
 
-    static let liveInterval: TimeInterval = 5 * 60
-    static let summaryInterval: TimeInterval = 30 * 60
     @Published var selectedSiteID: String
     @Published var today = DashboardEndpointState<SiteTodayState>()
     @Published var power = DashboardEndpointState<MobileLivePowerResponse>()
@@ -96,9 +94,7 @@ final class DashboardCoordinator: ObservableObject {
     /// When the app last left the foreground: the readings were on screen until then.
     var leftForegroundAt: Date?
     let scheduler = DashboardRefreshScheduler()
-    /// Waits before each read-only check on another request's import.
-    var pendingHistoryCheckDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
-    /// Whether a selected screen shows live power. Not published: nothing draws from it.
+    var historyRefresh = TodayHistoryRefresh()
     private(set) lazy var livePowerRefresh = LivePowerRefresh(
         api: api, scheduler: scheduler, cadenceNow: cadenceNow)
     var livePowerIsVisible: Bool { livePowerRefresh.isVisible }
