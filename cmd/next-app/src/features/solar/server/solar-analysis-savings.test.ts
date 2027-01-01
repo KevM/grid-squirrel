@@ -1,3 +1,4 @@
+import type { WorkBudget } from './analysis-budget';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ cycles: vi.fn(), price: vi.fn(), finish: vi.fn() }));
@@ -8,7 +9,7 @@ vi.mock('./savings-wasm', () => ({
     finishSavingsWasm: mocks.finish,
 }));
 
-import { evaluateSavingsIncremental, type SavingsCycleCache, type WorkBudget } from './solar-analysis-savings';
+import { evaluateSavingsIncremental, type SavingsCycleCache } from './solar-analysis-savings';
 import type { SavingsBatteryCarry, SavingsCycle } from './savings-wasm';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 

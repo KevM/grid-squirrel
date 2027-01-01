@@ -10,6 +10,10 @@ Solar owns panel layout, generation forecasts, panel health, savings and payback
 | What will the site produce? | [Forecast service](server/solar-forecast-service.ts) serves Bill, Smart Shift, EV planning and Live. Use the read-only option to avoid demand writes and refreshes. |
 | How did the system perform? | [Analysis service](server/solar-analysis-service.ts) refreshes stored [snapshots](contracts/solar-analysis-contract.ts) in the background. [History reads](server/solar-analysis-history.ts) use the [archive](../../lib/history-archive/README.md). |
 
+## Analysis checkpoints
+
+[Panel health](server/solar-analysis-health.ts) caches completed months by year. [Savings](server/solar-analysis-savings.ts) caches billing cycles. Both phases share the [refresh budget](server/analysis-budget.ts) and [cache key encoding](server/analysis-cache-key.ts). Preserve valid later years when pausing for the next invocation.
+
 ## Forecast storage
 
 [Configuration](server/forecast-configuration.ts) fingerprints the layout. [Forecast correction](server/forecast-correction.ts) records raw history and applies actuals before the service conditionally saves the result. The cache, Smart Shift and EV planning share [forecast freshness](domain/forecast-freshness.ts). Refresh at three hours and allow a matching forecast through six hours.
