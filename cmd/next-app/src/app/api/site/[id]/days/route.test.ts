@@ -161,11 +161,13 @@ describe('site day records', () => {
     });
 
     it('reads the site-local window from the day through today, with one row beyond the page and the changedSince watermark', async () => {
+        boundaryMock.mockClear();
         const changedSince = '2026-10-26T00:00:00.000Z';
         const res = await get(`from=2026-10-20&changedSince=${changedSince}`);
         expect(res.status).toBe(200);
         expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
         expect(await res.json()).toEqual({ version: 1, timeZone: TZ, days: [], nextFrom: null });
+        expect(boundaryMock).not.toHaveBeenCalled();
         expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-20'), midnight('2026-10-28'), new Date(changedSince), 93);
         expect(midnight('2026-10-20').toISOString()).toBe('2026-10-20T05:00:00.000Z');
         expect(midnight('2026-10-28').toISOString()).toBe('2026-10-28T05:00:00.000Z');

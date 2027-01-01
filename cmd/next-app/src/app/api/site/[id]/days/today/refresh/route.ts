@@ -1,5 +1,6 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
+import { dayResponse } from '../../day-response';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { formatSiteDate, getSiteMidnight, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
 import { dayRecordJson } from '@/lib/day-records';
@@ -36,14 +37,7 @@ interface TodayRefreshBody {
     knownEtag: string | null;
 }
 
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): NextResponse {
-    const text = JSON.stringify(body);
-    setRequestMetrics({ responseBytes: Buffer.byteLength(text) });
-    return new NextResponse(text, {
-        status,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': NO_STORE, ...headers },
-    });
-}
+const json = dayResponse(NO_STORE);
 
 async function parseRefreshBody(request: Request): Promise<{ ok: true; value: TodayRefreshBody } | { ok: false; error: string }> {
     const raw = await request.text();
