@@ -1,12 +1,15 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public enum BillingCycle {
     /// Returns the `[start, end)` UTC instants of the site-local billing cycle containing `now`.
     /// Clamps `billingDay` to each month's length (e.g. 31 -> Feb 28/29) and re-anchors on the next month.
-    public static func current(billingDay: Int, now: Date, timeZone: TimeZone) -> (start: Date, end: Date) {
+    public static func current(billingDay: Int, now: Date, timeZone: SiteZone) -> (start: Date, end: Date) {
         let anchorDay = (1 ... 31).contains(billingDay) ? billingDay : 1
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = SiteCalendar(siteZone: timeZone)
 
         let comps = calendar.dateComponents([.year, .month, .day], from: now)
         let daysInMonth = calendar.range(of: .day, in: .month, for: now)?.count ?? 28
@@ -47,7 +50,7 @@ public enum BillingCycle {
         billingDay: Int,
         from startDate: Date,
         through endDate: Date,
-        timeZone: TimeZone
+        timeZone: SiteZone
     ) -> [(start: Date, end: Date)] {
         let effectiveStart = min(startDate, endDate)
         let first = current(billingDay: billingDay, now: effectiveStart, timeZone: timeZone)
@@ -68,7 +71,7 @@ public enum BillingCycle {
         year: Int,
         month: Int,
         anchorDay: Int,
-        calendar: Calendar
+        calendar: SiteCalendar
     ) -> Date {
         guard let firstOfMonth = calendar.date(from: DateComponents(year: year, month: month, day: 1)) else {
             return Date(timeIntervalSince1970: 0)

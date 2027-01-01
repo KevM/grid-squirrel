@@ -90,6 +90,13 @@ raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
 the failed stage before a CDN retry. Set `PWUSAGE_WASM_BROTLI=off` and redeploy
 to bypass decompression if cold requests regress.
 
+The server passes IANA transitions to Core for Savings and Solar Health, including
+the 30-year Payback projection. Keep the Wasm target on FoundationEssentials.
+Importing full Foundation can pull in the entire ICU data archive. CI checks
+the optimized module against 12 MB raw and 3.5 MB Brotli limits during the
+web build. Run `CI=true node scripts/stage-core-wasm.mjs` after building with
+Binaryen to check both limits locally.
+
 The change classifier prepares Wasm on the same Linux runner for code changes.
 CI restores the shared Wasm binary before starting Swift.
 The key covers the Swift source tree, bridge, build script, Swift version, and

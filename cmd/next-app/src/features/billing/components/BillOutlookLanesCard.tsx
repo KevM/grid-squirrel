@@ -123,7 +123,7 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
                                             {formatTouName(lane.periodName)}
                                         </span>
                                         {distinctTariffsCount > 1 ? (
-                                            <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
+                                            <span className="block text-xs text-slate-500 dark:text-slate-400 sm:ml-2 sm:inline">
                                                 {lane.tariffName}
                                             </span>
                                         ) : null}

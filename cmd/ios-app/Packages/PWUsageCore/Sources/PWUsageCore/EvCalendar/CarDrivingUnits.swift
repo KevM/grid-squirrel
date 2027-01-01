@@ -73,7 +73,7 @@ public enum CarDrivingUnits {
         var tags: [String] = []
         let parts = raw.split { $0 == "," || $0.isWhitespace }
         for part in parts {
-            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = String(part)
             let withoutHash = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
             let normalized = withoutHash.lowercased()
             guard !normalized.isEmpty, isNormalizedTag(normalized) else { return nil }

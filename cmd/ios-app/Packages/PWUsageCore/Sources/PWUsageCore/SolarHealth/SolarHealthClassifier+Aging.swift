@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension SolarHealthClassifier {
     // MARK: - Aging & Change Over Time
@@ -40,7 +44,11 @@ extension SolarHealthClassifier {
         var finding: SolarHealthFinding?
         if let rate, let confidence, rate <= agingFindingThresholdPercent {
             let clearDays = trendMonths.reduce(0) { $0 + $1.clearDays }
-            let formatted = String(format: "%.1f", abs(rate))
+            #if os(WASI)
+                let formatted = String((abs(rate) * 10).rounded(.toNearestOrEven) / 10)
+            #else
+                let formatted = String(format: "%.1f", abs(rate))
+            #endif
             finding = SolarHealthFinding(
                 id: "aging",
                 kind: .aging,

@@ -1,4 +1,9 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+    import WASILibc
+#else
+    import Foundation
+#endif
 
 /// One plane of the health reference: what a healthy array of this size should produce.
 public struct SolarHealthPlane: Codable, Equatable, Sendable {
