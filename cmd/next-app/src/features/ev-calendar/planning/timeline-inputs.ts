@@ -19,6 +19,17 @@ export function planHousehold(cars: readonly VehicleInputs[]) {
     return cars.map(inputs => planVehicleCharges({ ...inputs, sharedBanksRef }));
 }
 
+/** Later cars cannot affect an earlier recommendation. Freeze the balance
+ * after the preceding cars, then isolate each alternative's writes. */
+export function prepareVehicle(cars: readonly VehicleInputs[], index: number) {
+    const sharedBanksRef: { current: Map<string, number> | null } = { current: null };
+    for (const input of cars.slice(0, index)) planVehicleCharges({ ...input, sharedBanksRef });
+    const balance = sharedBanksRef.current;
+    return (overrides: Pick<VehicleInputs, 'trace' | 'scenario'>) => planVehicleCharges({
+        ...cars[index], ...overrides, sharedBanksRef: { current: balance },
+    });
+}
+
 export function planningRates(
     trips: readonly TripForecast[],
     timeZone: string,

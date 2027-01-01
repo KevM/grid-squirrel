@@ -278,10 +278,19 @@ it('offers priced windows across rates without treating chained stops as home', 
         car: { ...input.car, id: 'second' },
         trips: input.trips.map((t) => ({ ...t, vehicleJobId: 'second' })),
     };
-    const household = { inputs: [second, input], basis: 'v1', currencyCode: 'USD' };
+    const later = { ...input, car: { ...input.car, id: 'later' } };
+    const household = { inputs: [second, input, later], basis: 'v1', currencyCode: 'USD' };
     const baseline = buildTimeline(household, 'home', 'me', 'car')!;
     const request = { vehicleJobId: 'car', revision: baseline.revision, sessionKey: 'charge-0', token: '', edits: [] };
+    const planner = await import('./charge-planner');
+    const calls = vi.spyOn(planner, 'planVehicleCharges');
     const result = preview(household, 'home', 'me', request, +input.now);
+    const ids = calls.mock.calls.map(([params]) => params.car.id);
+    calls.mockRestore();
+    expect(ids.filter(id => id === 'second')).toHaveLength(1);
+    expect(ids).not.toContain('later');
+    expect(ids.filter(id => id === 'car').length).toBeGreaterThan(1);
+    expect(result.timeline).toEqual(baseline);
     expect(result.blockedReason).toBe('home_window_required');
     const windows = result.options.flatMap((o) => o.timeline?.sessions.map((s) => s.charge) ?? []);
     expect(windows.some((c) => c.periodName === 'Peak')).toBe(true);
