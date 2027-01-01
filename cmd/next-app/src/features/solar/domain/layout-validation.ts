@@ -1,27 +1,8 @@
-import { embeddedRules } from '@/lib/embedded-rules';
-import artifact from '@/lib/solar-limits.generated.json';
+import { layoutRules } from './layout-rules';
 import type {
   DetectedSolarLayoutDTO, DetectedSolarLayoutShortfall, DetectedSolarLayoutStatus, DetectedSolarPlane,
   LocationSource, ManualSolarFace, ManualSolarLayout, ManualSolarSystem,
 } from '../contracts/layout';
-
-interface ManualLimits {
-  systems(value: number): number;
-  faces(value: number): number;
-  labelLength(value: number): number;
-  month(value: number): number;
-  year(value: number): number;
-  inverter(value: number): number;
-  panels(value: number): number;
-  watts(value: number): number;
-  azimuth(value: number): number;
-  tilt(value: number): number;
-}
-
-let cachedLimits: ManualLimits | undefined;
-function manualLimits(): ManualLimits {
-  return cachedLimits ??= embeddedRules<ManualLimits>(artifact);
-}
 
 export const CURRENT_SOLAR_DETECTOR_VERSION = 2;
 
@@ -66,7 +47,7 @@ function cleanLabel(value: unknown): string | undefined {
   if (typeof value !== 'string') throw new SolarLayoutValidationError('Label must be a string.');
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  if (!manualLimits().labelLength(trimmed.length)) throw new SolarLayoutValidationError('Label must be 80 characters or fewer.');
+  if (!layoutRules().labelLength(trimmed.length)) throw new SolarLayoutValidationError('Label must be 80 characters or fewer.');
   return trimmed;
 }
 
@@ -293,7 +274,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new SolarLayoutValidationError('Manual solar layout must be an object.');
   }
-  const limits = manualLimits();
+  const limits = layoutRules();
   const systemsRaw = (input as Record<string, unknown>).systems;
   if (!Array.isArray(systemsRaw) || !limits.systems(systemsRaw.length)) {
     throw new SolarLayoutValidationError('Include between 1 and 10 solar systems.');

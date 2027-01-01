@@ -5,7 +5,7 @@
 #endif
 
 extension ManualSolarFace {
-    public var nameplateKw: Double { Double(panelCount) * panelWatts / 1000 }
+    public var nameplateKw: Double { ForecastLayoutRules.capacity(Double(panelCount), panelWatts) }
 
     public enum Field: Hashable, Sendable { case panelCount, panelWatts, azimuth, tilt }
 
@@ -70,9 +70,11 @@ extension ManualSolarLayout {
     /// Uses every configured system for the operational forecast. Install dates affect Solar Health's
     /// historical reference. The default geometry and inverter treatment match the web forecast.
     func forecastLayout(detected: DetectedSolarLayout?, manualSetAt: Date?) -> SolarLayout? {
-        let fallback = detected?.planes.max { $0.dcKwp < $1.dcKwp }
-        guard let planes = Self.planes(for: systems, azimuth: fallback?.azimuth ?? 180, tilt: fallback?.tilt ?? 20)
-        else { return nil }
+        let fallback = detected?.planes.max { ForecastLayoutRules.prefers($1.dcKwp, over: $0.dcKwp) }
+        guard let planes = Self.planes(
+            for: systems, azimuth: fallback?.azimuth ?? ForecastLayoutRules.defaultAzimuth,
+            tilt: fallback?.tilt ?? ForecastLayoutRules.defaultTilt
+        ) else { return nil }
         return SolarLayout(
             planes: planes, acClipKw: acClipKw(of: systems, fallback: nil),
             confidence: .high, detectedAt: manualSetAt, isManual: true)
@@ -92,8 +94,7 @@ extension ManualSolarLayout {
 
     /// Ratings add up only when every included system has one; a partial sum would clip too early.
     private func acClipKw(of systems: [ManualSolarSystem], fallback: Double?) -> Double? {
-        let ratings = systems.compactMap(\.inverterAcKw).filter { $0.isFinite && $0 > 0 }
-        guard !systems.isEmpty, ratings.count == systems.count else { return fallback }
-        return ratings.reduce(0, +)
+        guard !systems.isEmpty else { return fallback }
+        return systems.reduce(Optional(0.0)) { ForecastLayoutRules.adding($1.inverterAcKw, to: $0) } ?? fallback
     }
 }
