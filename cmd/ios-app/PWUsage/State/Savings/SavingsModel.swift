@@ -32,48 +32,8 @@ final class SavingsModel {
         SavingsScenarioDays, RatePeriodResolver, RatePeriodResolver, Int, Date, ComponentStarts
     ) -> SavingsReport
 
-    private struct FlowsSignature: Equatable, Sendable {
-        let dayCount: Int
-        let contentHash: UInt64
-
-        init(days: [EnergyFlowDay]) {
-            self.dayCount = days.count
-            var hash: UInt64 = 14_695_981_039_346_656_037
-            for day in days {
-                for byte in day.day.utf8 {
-                    hash = Self.fnvMix(hash, UInt64(byte))
-                }
-                hash = Self.mixSamples(hash, day.gridWh)
-                hash = Self.mixSamples(hash, day.solarWh)
-                hash = Self.mixSamples(hash, day.loadWh)
-                hash = Self.mixSamples(hash, day.batteryWh)
-            }
-            self.contentHash = hash
-        }
-
-        private static func mixSamples(_ hash: UInt64, _ samples: [Float?]) -> UInt64 {
-            var current = fnvMix(hash, UInt64(samples.count))
-            for sample in samples {
-                current = fnvMix(current, sample.map { UInt64($0.bitPattern) } ?? 0xFFFF_FFFF_0000_0000)
-            }
-            return current
-        }
-
-        private static func fnvMix(_ hash: UInt64, _ value: UInt64) -> UInt64 {
-            (hash ^ value) &* 1_099_511_628_211
-        }
-    }
-
-    private struct CacheKey: Equatable, Sendable {
-        let scope: SolarForecastSiteScope
-        let timelineFingerprint: String
-        let flowsSignature: FlowsSignature
-        let billingDay: Int
-        let siteLocalDate: String
-    }
-
     private(set) var state: SavingsState = .notReady(.noTimeline)
-    private var lastCacheKey: CacheKey?
+    private var lastCacheKey: SavingsCacheKey?
     private var refreshGeneration: UInt64 = 0
 
     private let store: SolarHistoryStore
@@ -153,10 +113,7 @@ final class SavingsModel {
         let now: Date
     }
 
-    private func computeInBackground(_ request: ComputeRequest) async -> (CacheKey, SavingsReport)? {
-        let siteZone = TimeZone(identifier: request.timeline.timezone) ?? .current
-        let timelineFingerprint = BillPricing.timelineFingerprint(request.timeline)
-        let siteLocalDate = SolarHistoryStore.dayString(request.now, timeZone: siteZone)
+    private func computeInBackground(_ request: ComputeRequest) async -> (SavingsCacheKey, SavingsReport)? {
         let existingCacheKey = lastCacheKey
         let hasReadyState = if case .ready = state { true } else { false }
         let battery = request.timeline.battery
@@ -164,12 +121,9 @@ final class SavingsModel {
         let computeFn = computeReport
 
         return await Task.detached(priority: .utility) {
-            let cacheKey = CacheKey(
-                scope: request.scope,
-                timelineFingerprint: timelineFingerprint,
-                flowsSignature: FlowsSignature(days: request.flowDays),
-                billingDay: request.billingDay,
-                siteLocalDate: siteLocalDate
+            let cacheKey = SavingsCacheKey(
+                scope: request.scope, timeline: request.timeline, days: request.flowDays,
+                billingDay: request.billingDay, now: request.now
             )
             if hasReadyState, cacheKey == existingCacheKey {
                 return nil
