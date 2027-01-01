@@ -84,7 +84,15 @@ a process and a Vercel function cold start are distinct measurements.
 The forecast bridge returns raw UTC history hours with the intervals in one call.
 Core excludes hours with gaps or overlaps. The Web bridge retains 0.1 Wh precision.
 
-The web build stages a Brotli copy for the routes in
+For a controlled preview, set `PWUSAGE_WASM_RAW=1` at build time to trace an
+uncompressed copy instead of Brotli on the same Core routes. This increases
+each traced copy from about 2.9 MB to 10.2 MB. Both CI size limits still apply.
+Confirm `source=raw`, check package sizes and compare request latency by function
+start type against a default deployment of the same commit. Local builds with
+the Swift output present report `disk` and bypass both experiments. Remove
+the flag and rebuild to restore Brotli. The Brotli bypass only applies to Brotli builds.
+
+By default the web build stages a Brotli copy for the routes in
 `scripts/core-wasm-routes.json` and checks their Next.js file traces. It keeps the raw module under `public/wasm` for CDN fallback. Local runs prefer the
 raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
 `source=brotli` and compare `page.completed` with the previous deployment.

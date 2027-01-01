@@ -146,7 +146,7 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
 
 interface WasmLoad {
     bytes: Uint8Array<ArrayBuffer>;
-    source: 'disk' | 'brotli' | 'fetch';
+    source: 'disk' | 'raw' | 'brotli' | 'fetch';
     compressedBytes?: number;
     decompressMs?: number;
 }
@@ -160,9 +160,16 @@ async function loadWasmBytes(): Promise<WasmLoad> {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
 
-    if (process.env.PWUSAGE_WASM_BROTLI !== 'off') {
+    const raw = process.env.PWUSAGE_CORE_BUNDLE === 'raw';
+    if (raw || process.env.PWUSAGE_WASM_BROTLI !== 'off') {
         let stage = 'read';
         try {
+            if (raw) {
+                const bytes = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm.raw'));
+                stage = 'verify';
+                verifyDigest(bytes);
+                return { bytes, source: 'raw' };
+            }
             const compressed = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm.br'));
             stage = 'decompress';
             const start = performance.now();
