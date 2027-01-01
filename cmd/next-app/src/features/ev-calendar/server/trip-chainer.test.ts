@@ -1,8 +1,9 @@
+import { tripKey } from '../domain/trip-key';
 import { describe, expect, it } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
 import { resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import type { CalendarTrip } from './calendar-trips';
-import { chainDailyTrips, METERS_PER_MILE, tripKey, type TripRouter } from './trip-chainer';
+import { chainDailyTrips, METERS_PER_MILE, type TripRouter } from './trip-chainer';
 import type { LatLng } from '../contracts/map';
 
 // Every place sits on one road east of home: `x` miles out, driven at 30 mph.

@@ -1,3 +1,4 @@
+import { tripKey } from '../domain/trip-key';
 import type { TransientMapStop, LatLng, LocatedPlace } from '../contracts/map';
 import { weatherArea } from './weather-area';
 import { isPaused } from '@/lib/emergency-controls';
@@ -6,12 +7,13 @@ import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLo
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { AppleMapsError, appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } from './apple-maps-client';
 import { attributeTrips, type CalendarCar, type CalendarTrip, type TripExclusionReason } from './calendar-trips';
-import { EvCalendarRepo, type CalendarSubscriptionForSync, type VehiclePruneCar } from './ev-calendar-repo';
+import { EvCalendarRepo, type CalendarSubscriptionForSync } from './ev-calendar-repo';
+import type { VehiclePruneCar } from '../domain/finished-drives';
 import type { TripForecast } from '../contracts/calendar';
 import { fetchIcs, IcsFetchError, type IcsFetchErrorCode } from './ics-fetch';
 import { parseIcs } from './ics-parse';
 import { expandEvents, forecastWindow, type ExpansionStats } from './ics-recurrence';
-import { chainDailyTrips, tripKey, type PlannedTrip, type TripRouter } from './trip-chainer';
+import { chainDailyTrips, type PlannedTrip, type TripRouter } from './trip-chainer';
 
 // One site's calendar sync: fetch every subscription (conditional) → parse → expand the 10-day
 // window → filter and attribute to cars → chain each car's day across all calendars → replace each
