@@ -40,9 +40,7 @@ extension DashboardCoordinator {
 
         let waitsForBill = await reconcileBillAfterToday(
             trigger: trigger, requestTime: requestTime,
-            billStartedDuringRefresh: scheduler.alreadyRequestedBill(since: start),
-            billNeedsRecovery: hasNewBillInputs(since: start),
-            generation: generation
+            since: start, generation: generation
         )
         await finishBillAndTariffSync(waitsForBill: waitsForBill, generation: generation)
     }
@@ -84,46 +82,6 @@ extension DashboardCoordinator {
         requestToday(mode: trigger == .userGesture ? .force : .automatic)
     }
 
-    private func hasNewBillInputs(since start: DashboardRefreshScheduler.Checkpoint) -> Bool {
-        guard scheduler.historyAdvanced(since: start), scheduler.billPredatesHistory,
-              !today.isUnavailable, let response = today.response else { return false }
-        if response.status == .changed { return true }
-        guard let todayThrough = todayEnergyDataThrough else { return false }
-        return todayThrough > (bill.response?.sources.energyDataThrough ?? .distantPast)
-    }
-
-    /// Reconciles the bill request against the today refresh that just ran. Returns false
-    /// when the caller must stop without waiting on the bill task.
-    private func reconcileBillAfterToday(
-        trigger: RefreshTrigger,
-        requestTime: Date,
-        billStartedDuringRefresh: Bool,
-        billNeedsRecovery: Bool,
-        generation: Int
-    ) async -> Bool {
-        // A pull waiting for the scheduled summary owns the bill check that
-        // follows it. Recalculating here could bill both sides of that import.
-        guard trigger != .scheduled || scheduler.manualRefreshCount == 0 else { return false }
-        if !billStartedDuringRefresh {
-            let billTrigger = billNeedsRecovery ? .automaticRecovery : trigger
-            launchBillTaskIfNeeded(trigger: billTrigger, requestTime: requestTime, generation: generation)
-        } else if scheduler.billPredatesHistory {
-            // Another caller attempted the bill while today was still importing
-            // history, so that bill is stale. Let it finish, then recalculate
-            // once, whichever waiting refresh gets here first.
-            _ = await scheduler.wait(for: .bill)
-            // Cancellation is deliberately not checked here: the waiter already
-            // committed to recalculating the stale bill, and abandoning it would
-            // leave the billed history stale for a full cadence window.
-            guard canStillReconcile(trigger: trigger, generation: generation),
-                  trigger != .scheduled || scheduler.manualRefreshCount == 0 else { return false }
-            if scheduler.billPredatesHistory {
-                launchBillTaskIfNeeded(trigger: .userGesture, requestTime: now(), generation: generation)
-            }
-        }
-        return true
-    }
-
     private func ensureTariffTimelineIfNeeded(generation: Int) {
         guard generation == siteGeneration, scheduler[.tariffs] == nil, canFetchTariffs, canRequestAccountData,
               activeTariffTimeline == nil || tariffsAwaitsFetch else { return }
@@ -144,68 +102,6 @@ extension DashboardCoordinator {
         // A cancelled caller (a refreshable view going away, a timer loop
         // stopping) must not start the next leg of the refresh.
         canStillReconcile(trigger: trigger, generation: generation) && !Task.isCancelled
-    }
-
-    /// Refreshes the bill estimate, subject to the trigger's cadence.
-    func refreshBill(trigger: RefreshTrigger) async {
-        guard canRequestAccountData else { return }
-        if trigger == .scheduled {
-            guard isForeground else { return }
-        }
-        let generation = siteGeneration
-        if trigger == .screenAppearance, scheduler[.bill] == nil {
-            await scheduler.waitForPendingToday()
-            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
-        }
-        let requestTime = now()
-
-        launchBillTaskIfNeeded(trigger: trigger, requestTime: requestTime, generation: generation)
-
-        _ = await scheduler.wait(for: .bill)
-    }
-
-    /// Refreshes the bill after its billing day or tariff inputs changed. A request
-    /// already running was computed from the old inputs, so it is dropped and a fresh one runs.
-    func refreshBillDiscardingRunning() async {
-        let generation = siteGeneration
-        if let running = scheduler[.bill] {
-            running.cancel()
-            await running.value
-        }
-        guard generation == siteGeneration, !Task.isCancelled else { return }
-        await refreshBill(trigger: .userGesture)
-    }
-
-    private func launchBillTaskIfNeeded(trigger: RefreshTrigger, requestTime: Date, generation: Int) {
-        guard scheduler[.bill] == nil else { return }
-        let cadence = cadenceNow()
-        let due: Bool
-        switch trigger {
-        case .userGesture, .automaticRecovery: due = true
-        case .screenAppearance:
-            due = billAwaitsFetch || bill.cadence.isDue(at: cadence, interval: .seconds(Self.billMinimumInterval))
-        case .scheduled:
-            due = billAwaitsFetch || bill.cadence.isDue(at: cadence, interval: .seconds(Self.billInterval))
-                || (energyDataIsAgingForForecast(at: requestTime)
-                    && bill.cadence.isDue(at: cadence, interval: .seconds(Self.billMinimumInterval)))
-        }
-        guard due else { return }
-        let siteID = selectedSiteID
-        scheduler.start(.bill) { [self] in await performBill(siteID: siteID, generation: generation) }
-    }
-
-    /// A forecast is available and measured energy is nearly too old for the comparison.
-    func energyDataIsAgingForForecast(at date: Date) -> Bool {
-        guard solar.consumerConnection == .ready,
-              let through = bill.response?.sources.energyDataThrough else { return false }
-        return date.timeIntervalSince(through) >= Self.forecastEnergyDataRefreshAge
-    }
-
-    /// Whether the bill response on hand was fetched inside the appearance floor.
-    func billIsFresh(at date: Date) -> Bool {
-        guard let lastSuccess = bill.lastSuccess else { return false }
-        let age = date.timeIntervalSince(lastSuccess)
-        return age >= 0 && age < Self.billMinimumInterval
     }
 
     typealias Endpoint = DashboardRefreshScheduler.Endpoint

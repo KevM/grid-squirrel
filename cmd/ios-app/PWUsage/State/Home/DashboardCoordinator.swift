@@ -18,16 +18,6 @@ final class DashboardCoordinator: ObservableObject {
 
     static let liveInterval: TimeInterval = 5 * 60
     static let summaryInterval: TimeInterval = 30 * 60
-    static let billInterval: TimeInterval = 30 * 60
-    /// Floor under appearance-driven bill refreshes, so opening the Load timing
-    /// screen twice in a row does not bill twice but still feels fresh.
-    static let billMinimumInterval: TimeInterval = 5 * 60
-    /// With Solcast set up, the bill is fetched early once its energy data is this
-    /// old, so Smart Shift's forecast comparison (which needs data under an hour
-    /// old, or 30 minutes without grid history) doesn't pause between the 30-minute
-    /// fetches or after the app returns.
-    static let forecastEnergyDataRefreshAge: TimeInterval = 20 * 60
-
     @Published var selectedSiteID: String
     @Published var today = DashboardEndpointState<SiteTodayState>()
     @Published var power = DashboardEndpointState<MobileLivePowerResponse>()
