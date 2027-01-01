@@ -1,12 +1,11 @@
+import { POWER_POLL_INTERVAL_MS, TODAY_REFRESH_INTERVAL_MS } from './domain/refresh-policy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DayRecordJson } from '@/lib/day-records';
 import type { Tariff } from '@/lib/db-types';
 import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
 import type { VisibilitySource } from '@/lib/use-visible-polling';
 import {
-    POWER_POLL_INTERVAL_MS,
     SiteStore,
-    TODAY_REFRESH_INTERVAL_MS,
     type SiteStoreDeps,
     type SiteStoreInitialData,
 } from './site-store';
