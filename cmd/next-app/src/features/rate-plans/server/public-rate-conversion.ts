@@ -8,7 +8,7 @@ import type {
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { type ConversionInputsRecord } from './tariff-selection';
 import { compileSeasonsToParsedTariff, TariffValidationError, validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
-import { type ResolvedPublicCandidatePlan } from './tariff-timeline-repo';
+import { type ResolvedPublicCandidatePlan } from './selection-candidates';
 import { isFixedRate, urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
 import { urdbStartDate } from '@/features/rate-plans/domain/urdb/match';
 import type { UrdbRate } from '@/lib/urdb/types';

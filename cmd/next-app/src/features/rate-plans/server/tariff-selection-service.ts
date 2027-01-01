@@ -1,24 +1,21 @@
+import { buildManualCandidateSnapshot, resolvePublicSelectionPlans, type PreparedPublicSelection } from './selection-candidates';
 import { validateTariffSelectionCommit, validateTariffSelectionRequest } from '../domain/selection-request';
 import type {
   PublicUtilityPlanDTO,
   PublicUtilityPlansResponse,
   TariffReviewPlanSnapshot,
-  TariffSeasonInput,
   TariffSelectionCommitResponse,
   TariffSelectionPreviewResponse,
   TariffSelectionScope,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import {
   buildTariffSelectionPreview,
   type CandidateRevision,
   type ConversionInputsRecord,
 } from './tariff-selection';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { compileSeasonsToParsedTariff, TariffValidationError, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffValidationError, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
 import {
-  type PreparedPublicSelection,
-  resolvePublicSelectionPlans,
   TariffNotFoundError,
   TariffTimelineRepo,
   UtilityChangedError,
@@ -70,28 +67,6 @@ function siteEligibilityFromContext(ctx: {
     return ctx.eligibility;
   }
   return deriveRatePlanEligibility(ctx.rateCountry ?? null);
-}
-
-function buildManualCandidateSnapshot(name: string, seasons: TariffSeasonInput[]): TariffReviewPlanSnapshot {
-  const parsed = compileSeasonsToParsedTariff(name, seasons);
-  return {
-    tariffId: null,
-    version: null,
-    periodId: null,
-    selectionId: null,
-    name,
-    utilityName: null,
-    source: 'manual',
-    choiceKind: 'owner',
-    urdbLabel: null,
-    revisionStart: null,
-    contentHash: tariffContentHash(parsed),
-    exportRateProvenance: 'manual',
-    holidaysUseWeekendSchedule: true,
-    seasons,
-    approximationNotes: [],
-    verification: null,
-  };
 }
 
 async function resolvePublicRateForSite(

@@ -27,6 +27,8 @@ Preserve the distinction between the selection that replaced a plan and the orig
 
 ## Reviewing a change
 
+The preview and [locked commit](server/commit-reviewed-selection.ts) share [candidate construction](server/selection-candidates.ts) and [snapshot reads](server/selection-snapshot.ts). Read the spans again under the site lock before accepting a review hash.
+
 [Request validation](domain/selection-request.ts) checks the candidate and requires explicit dates.
 [Season comparison](domain/season-comparison.ts) aligns before and after prices on the same
 [366-day calendar](domain/season-calendar.ts) used by validation and Tesla sync. [Rate precision](domain/rate-precision.ts)
