@@ -594,9 +594,11 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         }
     });
 
-    it('caps display titles at 60 characters in the schema', async () => {
+    it('rolls back the forecast deletion when a replacement title exceeds 60 characters', async () => {
         const { id } = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1' });
+        const [original] = await replace('s1', id, [planned('original')]);
         await expect(replace('s1', id, [planned('long', { displayTitle: 'x'.repeat(61) })])).rejects.toThrow();
+        expect(await repo.listTripForecasts('s1', undefined, new Date('2026-12-07T00:00:00Z'))).toEqual([original]);
     });
 
     it('ignores places by salted hash, from raw text or from a trip', async () => {

@@ -31,6 +31,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
 
+[Calendar transactions](server/calendar-transaction.ts) lock feeds in ID order. Replacement locks active feeds and rolls back stale forecasts. Edits and retention lock all feeds, including suspended ones.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
