@@ -277,24 +277,6 @@ public struct SeasonDraft: Identifiable, Equatable, Hashable, Sendable {
             && shape(weekendWindows) == shape(blank.weekendWindows)
     }
 
-    /// Uses another season's time periods and rates as a starting point (new identities, same values).
-    public mutating func copySchedule(from other: SeasonDraft) {
-        func fresh(_ windows: [DayPeriodDraft]) -> [DayPeriodDraft] {
-            windows.map {
-                DayPeriodDraft(
-                    touName: $0.touName,
-                    startSlot: $0.startSlot,
-                    endSlot: $0.endSlot,
-                    buyRateText: $0.buyRateText,
-                    sellRateText: $0.sellRateText
-                )
-            }
-        }
-        weekdayWindows = fresh(other.weekdayWindows)
-        weekendWindows = fresh(other.weekendWindows)
-        sameScheduleAsWeekdays = other.sameScheduleAsWeekdays
-    }
-
     /// The type a freshly added period starts with: whatever usually follows the one it splits off.
     /// After Peak that is Off-Peak; otherwise Peak first, then Mid-Peak.
     private static func nextPeriodType(after current: TariffPeriodName, in list: [DayPeriodDraft]) -> TariffPeriodName {
@@ -330,7 +312,7 @@ public struct SeasonDraft: Identifiable, Equatable, Hashable, Sendable {
         return result.sorted { $0.startSlot < $1.startSlot }
     }
 
-    private mutating func assignWindows(_ list: [DayPeriodDraft], isWeekday: Bool) {
+    mutating func assignWindows(_ list: [DayPeriodDraft], isWeekday: Bool) {
         if isWeekday {
             weekdayWindows = list
             if sameScheduleAsWeekdays { weekendWindows = list }

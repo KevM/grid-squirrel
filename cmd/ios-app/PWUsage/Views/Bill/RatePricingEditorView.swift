@@ -60,7 +60,7 @@ struct RatePricingEditorView: View {
     @ViewBuilder
     private var tierCardsSection: some View {
         if let season = currentSeason {
-            ForEach(activePeriodTypes(in: season), id: \.self) { periodName in
+            ForEach(season.activePeriodTypes, id: \.self) { periodName in
                 RateInputCard(
                     periodName: periodName,
                     currency: state.currency,
@@ -99,30 +99,20 @@ struct RatePricingEditorView: View {
         return state.draft.seasons[seasonIndex]
     }
 
-    private func activePeriodTypes(in season: SeasonDraft) -> [TariffPeriodName] {
-        let combined = season.weekdayWindows + (season.sameScheduleAsWeekdays ? [] : season.weekendWindows)
-        let present = Set(combined.map(\.touName))
-        return TariffPeriodName.allCases.filter { present.contains($0) }
-    }
-
     private func buyBinding(for periodName: TariffPeriodName, in season: SeasonDraft) -> Binding<String> {
-        let initial = sampleWindow(for: periodName, in: season)?.buyRateText ?? "0.00"
+        let initial = season.sampleWindow(for: periodName)?.buyRateText ?? "0.00"
         return Binding(
-            get: { sampleWindow(for: periodName, in: currentSeason ?? season)?.buyRateText ?? initial },
+            get: { (currentSeason ?? season).sampleWindow(for: periodName)?.buyRateText ?? initial },
             set: { state.updateRate(seasonIndex: seasonIndex, touName: periodName, buyRateText: $0) }
         )
     }
 
     private func sellBinding(for periodName: TariffPeriodName, in season: SeasonDraft) -> Binding<String> {
-        let initial = sampleWindow(for: periodName, in: season)?.sellRateText ?? "0.00"
+        let initial = season.sampleWindow(for: periodName)?.sellRateText ?? "0.00"
         return Binding(
-            get: { sampleWindow(for: periodName, in: currentSeason ?? season)?.sellRateText ?? initial },
+            get: { (currentSeason ?? season).sampleWindow(for: periodName)?.sellRateText ?? initial },
             set: { state.updateRate(seasonIndex: seasonIndex, touName: periodName, sellRateText: $0) }
         )
-    }
-
-    private func sampleWindow(for periodName: TariffPeriodName, in season: SeasonDraft) -> DayPeriodDraft? {
-        (season.weekdayWindows + season.weekendWindows).first { $0.touName == periodName }
     }
 }
 
