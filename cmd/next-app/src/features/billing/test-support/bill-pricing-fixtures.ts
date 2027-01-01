@@ -1,3 +1,4 @@
+import { aggregateUsageByTOU } from '../domain/usage-buckets';
 import { getCurrentCycleStart, getNextCycleStart } from '../domain/billing-cycle';
 import type { BillOutlookHistory } from '../domain/bill-outlook-history';
 import type { EnergyData, Tariff, TariffSchedule, TariffSeason, TariffSource } from '@/lib/db-types';
@@ -279,7 +280,7 @@ export function buildBillPricingFixture(def: BillPricingFixtureCaseDef): BillPri
         allRaw.push(...dayRaw);
 
         const daySchedule = scheduleForLocalDate(dayDef.day);
-        perDayUsage.push(EnergyRepo.aggregateUsageByTOU({
+        perDayUsage.push(aggregateUsageByTOU({
             siteId,
             start: cycleStart,
             priorAggregates: [],

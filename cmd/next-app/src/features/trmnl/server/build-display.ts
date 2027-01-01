@@ -1,4 +1,5 @@
-import { EnergyRepo, sumTodayRows } from '@/lib/energy-repo';
+import { aggregateUsageByTOU, buildTariffLookupMaps } from '@/features/billing/domain/usage-buckets';
+import { sumTodayRows } from '@/lib/today-totals';
 import { Schedule } from '@/lib/schedule';
 import { computeLoadTiming } from '@/features/load-planning/domain/load-timing';
 import { selectBatteryReading } from '@/features/trmnl/domain/battery-reading';
@@ -27,13 +28,13 @@ export function buildDisplay(site: SiteWithTariffs, componentConfig: TrmnlCompon
     // versions are already fetched above, so this aggregates in memory
     // instead of re-running the same queries via getUsageByTOU.
     const loadTimingCycle = componentConfig.showLoadTiming && billingAvailable
-        ? EnergyRepo.aggregateUsageByTOU({
+        ? aggregateUsageByTOU({
             siteId: site.id,
             start,
             priorAggregates,
             todayRaw,
             schedule,
-            ...EnergyRepo.buildTariffLookupMaps(site.tariffs, allTariffVersions, allScheduleVersions),
+            ...buildTariffLookupMaps(site.tariffs, allTariffVersions, allScheduleVersions),
         })
         : [];
 

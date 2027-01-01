@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { aggregateUsage } from './tou-aggregation';
 import { Schedule } from '@/lib/schedule';
 import { SiteWithTariffs, EnergyData, Tariff } from '@/lib/db-types';
-import { CycleAggregateRow } from '@/lib/energy-repo';
+import { CycleAggregateRow } from '@/features/billing/domain/usage-types';
 
 function makeTestTariff(): Tariff[] {
     return [

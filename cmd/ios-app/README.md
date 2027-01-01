@@ -577,6 +577,14 @@ the sheet when locked, signed out, and cold. Repeat on a Release/TestFlight buil
 production APNs. Simulator tests cover the contract and lifecycle with a fake
 ActivityKit, not system rendering or delivery.
 
+### Battery Saver command recovery
+
+`BatteryHoldModel` owns access checks, requests and session callbacks. `BatteryHoldState` checks the command against the current snapshot before and after access verification, invalidates it on success and reconciles interrupted commands from status reads. Recovery never resends a Tesla command.
+
+Each Live Activity owns a `BatteryHoldRegistrationQueue`. It serializes push-token updates and cancels superseded retries. Sign-out waits for the last queued request before removing the registration, subject to its existing timeout.
+
+`BatteryHoldReturnStore` keeps the existing account and hold digests, expiry and home time zone across session loss. The coordinator checks current access before consuming a marker. A mismatched status consumes it too, so an older response cannot restore a replaced hold.
+
 ### Trmnl editor
 
 `TrmnlScreenRotation` in PWUsageCore owns order, selection and device limits. The editor stages complete snapshots with `TrmnlScreenSaves`. Structural changes save immediately and settings edits wait for quiet. A device switch flushes its draft, including any undo made while a write was in progress.

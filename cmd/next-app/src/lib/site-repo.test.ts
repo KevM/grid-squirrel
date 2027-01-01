@@ -248,8 +248,8 @@ describe('SiteRepo getSite request-scoped cache', () => {
             expect(first?.id).toBe('site-1');
             expect(callCountAfterFirst).toBe(2);
 
-            // Invalidate persistent cache to prove request cache is what saves us
-            repo.invalidateCache('site-1');
+            // Another request evicts the shared entry. This request retains its own snapshot.
+            await withRequestContext(async () => repo.invalidateCache('site-1'));
 
             const second = await repo.getSite('site-1');
             expect(second?.id).toBe('site-1');

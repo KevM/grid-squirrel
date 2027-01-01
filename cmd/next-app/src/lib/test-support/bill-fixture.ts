@@ -1,4 +1,5 @@
-import { EnergyRepo, type CycleAggregateRow } from '../energy-repo';
+import { aggregateUsageByTOU } from '@/features/billing/domain/usage-buckets';
+import type { CycleAggregateRow } from '../energy-repo';
 import { aggregateUsage } from '@/features/trmnl/domain/tou-aggregation';
 import { Schedule } from '../schedule';
 import type { SiteWithTariffs, TariffSchedule } from '../db';
@@ -40,7 +41,7 @@ export function calculate(balances: number[], rates: (number | null)[] = [0.3, 0
     }] : [];
     const prior = options.today ? priorAggregates.slice(0, 1) : priorAggregates;
     const schedule = new Schedule(site.tariffs, site.timezone);
-    const usage = EnergyRepo.aggregateUsageByTOU({
+    const usage = aggregateUsageByTOU({
         siteId: site.id, start: new Date('2026-09-11T05:00:00Z'),
         priorAggregates: prior, todayRaw, schedule,
         tariffMap: new Map(historicalTariffs.map(t => [t.id, t])),

@@ -79,8 +79,6 @@ vi.mock('@/lib/energy-repo', () => ({
         getCycleAggregates = mocks.getCycleAggregates;
         getRawEnergyData = mocks.getRawEnergyData;
         getUsageByTOU = mocks.getUsageByTOU;
-        static buildTariffLookupMaps = () => ({ tariffMap: new Map(), scheduleMap: new Map() });
-        static aggregateUsageByTOU = () => [];
     },
     sumTodayRows: () => ({ homeKwh: 0, gridNetKwh: 0, solarKwh: 0 })
 }));

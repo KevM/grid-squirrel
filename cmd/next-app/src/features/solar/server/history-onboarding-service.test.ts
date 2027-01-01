@@ -1,14 +1,14 @@
+import { PARTIAL_RETRIES } from '../domain/onboarding-retry';
 import { describe, expect, it, vi } from 'vitest';
-import type { SiteHistoryOnboardingRow, SaveOnboardingProgressInput } from './history-onboarding-repo';
+import type { SiteHistoryOnboardingRow, SaveOnboardingProgressInput } from '@/lib/history-onboarding-repo';
 import {
-  PARTIAL_RETRIES,
   runOnboardingStepForSite,
   type OnboardingServiceDeps,
 } from './history-onboarding-service';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
-import type { SiteWithTariffs } from './db';
-import { TeslaRateLimitError } from './tesla-client';
-import { TeslaRefreshBackoffError } from './tesla-refresh-outcome';
+import type { SiteWithTariffs } from '@/lib/db';
+import { TeslaRateLimitError } from '@/lib/tesla-client';
+import { TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 import { evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
 
 function makeSite(overrides: Partial<SiteWithTariffs> = {}): SiteWithTariffs {
@@ -395,4 +395,17 @@ describe('history-onboarding-service', () => {
       expect(saved.finishReason).toBe('layout_found');
     });
   });
+});
+
+it('keeps the last assessed day ledger and lease identity on retry', async () => {
+  const { deps, savedCalls } = makeDeps();
+  const checkpoint = {
+    dayLedgerFirstDay: '2026-11-26', dayLedgerTypes: 'CC', daysWithData: 2,
+    checkpointRanAt: new Date('2026-11-28T12:00:00Z'), sortedCheckedDays: 2,
+  };
+  vi.mocked(deps.onboardingRepo!.claimLease).mockResolvedValueOnce(makeOnboarding(checkpoint));
+  vi.mocked(deps.ensureDataForRange!).mockResolvedValueOnce({ complete: false, totalWindows: 0 });
+  await runOnboardingStepForSite('site-1', { deps });
+  expect(savedCalls[0]).toMatchObject({ ...checkpoint, waitReason: 'busy', failures: 1 });
+  expect(deps.onboardingRepo!.saveProgress).toHaveBeenCalledWith('site-1', 'lock-1', savedCalls[0]);
 });

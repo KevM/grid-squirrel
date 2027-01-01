@@ -1,4 +1,4 @@
-import type { UsageData } from '@/lib/energy-repo';
+import type { UsageData } from '@/features/billing/domain/usage-types';
 import { wattsToKilowatts } from '@/lib/energy-utils';
 import { computeLoadTiming, type LoadTimingActivePeriod, type LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import { buildLoadTimingTimeline, mapLoadTimingTimeline, type LoadTimingTimelineSegment } from '@/features/load-planning/domain/load-timing-timeline';

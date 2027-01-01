@@ -161,9 +161,11 @@ export function TeslaSyncDialog({ client, currency, onClose, onTimeline, initial
           <h2 id="tesla-sync-title" ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-gray-900 outline-none dark:text-white">
             {TESLA_SYNC_TITLE}
           </h2>
-          <Button variant="outline" size="sm" onClick={onClose} disabled={sending}>
-            {state.phase === 'finished' ? 'Done' : 'Cancel'}
-          </Button>
+          {state.phase !== 'finished' && (
+            <Button variant="outline" size="sm" onClick={onClose} disabled={sending}>
+              Cancel
+            </Button>
+          )}
         </div>
 
         {state.phase === 'loading' && (

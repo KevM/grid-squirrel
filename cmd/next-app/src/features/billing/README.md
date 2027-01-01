@@ -7,6 +7,7 @@ Billing owns cycle dates, energy pricing, current bill reads and shared usage co
 | Question | Entry point |
 | --- | --- |
 | Which dates belong to a cycle? | [Cycle boundaries](domain/billing-cycle.ts) |
+| How are day summaries and raw readings combined? | [Usage buckets](domain/usage-buckets.ts) resolves stored schedule IDs, falls back to midday for untagged days and prices each rate bucket. |
 | How are imports and exports priced? | [Canonical pricing](domain/bill-pricing.ts) updates the supplied usage rows. [History](domain/bill-outlook-history.ts) prices cumulative windows independently. |
 | What does a mobile or planning caller read? | [Current billing](server/current-billing-service.ts) coordinates site, energy and tariff reads. [Revision checks](server/mobile-bill-revision.ts) support unchanged responses. The [mobile API contract](../../lib/mobile-dashboard-contract.ts) stays shared. |
 | What happens if rate attribution is incomplete? | [Availability](server/billing-availability.ts) handles missing attribution separately from other errors. Live readings can still show today's usage. |

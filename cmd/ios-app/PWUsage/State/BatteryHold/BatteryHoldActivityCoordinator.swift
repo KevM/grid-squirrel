@@ -16,6 +16,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
     @ObservationIgnored let api: any BatteryHoldActivityAPI
     @ObservationIgnored let apnsEnvironment: ApnsEnvironment?
     @ObservationIgnored let store: BatteryHoldActivityRegistrationStore
+    @ObservationIgnored let returns: BatteryHoldReturnStore
     @ObservationIgnored let now: () -> Date
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored let signOutTimeout: Duration
@@ -28,14 +29,11 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
     @ObservationIgnored var isReconciling = false
     @ObservationIgnored var reconcileRequested = false
 
-    static let retryDelays: [Duration] = [.seconds(2), .seconds(10), .seconds(30)]
-
+    @MainActor
     final class Tracked {
         let handle: any BatteryHoldActivityHandle
         var observers: [Task<Void, Never>] = []
-        var latestToken: Data?
-        /// The last registration queued; each waits for the one before it.
-        var registration: Task<Void, Never>?
+        let registrations = BatteryHoldRegistrationQueue()
         init(handle: any BatteryHoldActivityHandle) { self.handle = handle }
     }
 
@@ -53,6 +51,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
         self.api = api
         self.apnsEnvironment = apnsEnvironment
         self.store = store
+        returns = BatteryHoldReturnStore(defaults: store.defaults)
         self.now = now
         self.sleep = sleep
     }
@@ -68,7 +67,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
     /// other site, then reconciles the rest.
     func sitesAuthorized(_ sites: [MobileSite]) {
         sessionActive = true
-        rememberAccount()
+        returns.rememberAccount(api.activityAccount)
         siteNames = Dictionary(sites.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         reconcileInBackground()
     }
@@ -82,11 +81,11 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
 
     /// Unregisters while the session cookie still works, then clears every activity.
     func signOut() async {
-        rememberShownActivities()
+        returns.remember(host.activities(), authorized: Set(siteNames.keys), now: now())
         beginSessionChange()
         // A registration still in flight is removed after it lands, not before.
         let live = tracked.values.map {
-            ($0.handle.attributes.siteID, $0.handle.attributes.registrationID, $0.registration)
+            ($0.handle.attributes.siteID, $0.handle.attributes.registrationID, $0.registrations.pending)
         }
         let liveIDs = Set(live.map(\.1))
         let unique = live + store.entries.filter { !liveIDs.contains($0.registrationID) }
@@ -132,7 +131,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
 
     /// The session is already gone, so nothing can be unregistered; clear locally.
     func sessionInvalidated() async {
-        rememberShownActivities()
+        returns.remember(host.activities(), authorized: Set(siteNames.keys), now: now())
         beginSessionChange()
         await endEverything()
     }
@@ -157,6 +156,4 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
         store.clear()
         for handle in host.activities() { await handle.end(nil, immediately: true) }
     }
-
-    // MARK: Confirmed hold state
 }
