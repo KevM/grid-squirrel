@@ -124,6 +124,31 @@ describe('syncSiteCalendars', () => {
         expect((await getTransientMapStops('s1', null, deps)).stops[0].weatherLocation).toEqual(expected);
     });
 
+    it.each([
+        ['Store, 123 Main St, Beverly Hills, CA 90210-1234, USA', { latitude: 34.1, longitude: -118.41 }],
+        ['Park, Cedar Park, tx', { latitude: 30.51, longitude: -97.82 }],
+        ['Cedar Park, TX\r\nGEO:30.267;-97.743', { latitude: 30.27, longitude: -97.74 }],
+        ['Park, Unknown, TX', undefined],
+        ['Store, Cedar Park, TX 90210', undefined],
+        ['Store, ZZ 90210', undefined],
+        ['Store, CA 90210', { latitude: 34.1, longitude: -118.41 }],
+        ['Office 90210', undefined],
+        ['Paris, France', undefined],
+    ] as const)('resolves only explicit US areas as a transient fallback (%s)', async (location, expected) => {
+        const body = FAMILY_ICS.replace('LOCATION:Field', 'LOCATION:' + location);
+        const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(body));
+        deps.createRouter = () => ({ ...ROUTER, locate: async () => PLACES.Field });
+        await syncSiteCalendars('s1', deps);
+        const trip = saved.get('family')![0];
+        expect(trip).not.toHaveProperty('weatherLocation');
+        const active = { ...trip, endAt: trip.end.toInstant().toString() } as unknown as TripForecast;
+        deps.repo.listTripForecasts = async () => [active];
+        const [stop] = (await getTransientMapStops('s1', null, deps)).stops;
+        expect(stop.weatherLocation).toEqual(expected);
+        expect(stop).toMatchObject(PLACES.Field);
+        expect(stop).not.toHaveProperty('location');
+    });
+
     it('drops map pins at event end and rechecks unsubscribe during lookup', async () => {
         const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(FAMILY_ICS));
         await syncSiteCalendars('s1', deps);

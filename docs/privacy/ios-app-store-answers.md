@@ -11,6 +11,7 @@ signed build, live traffic, provider records, published policy or App Store Conn
 
 EV Calendars parses optional coordinates from the same subscribed feed as the event address.
 The member’s transient map response can include a separate point rounded to hundredths of a degree.
+For address-only events the server can supply an approximate U.S. ZIP area or city point from a local Census directory. This adds no external recipient or stored trip data.
 Only after opt-in does iOS request hourly forecasts from Apple Weather for those points.
 The app matches times locally and retains forecasts in memory. It sends no event text, event
 time, user ID or calendar ID with the request. No GPS access, tracking or advertising use.

@@ -21,8 +21,9 @@ struct DestinationWeatherSetting: View {
         Section {
             Toggle("Show destination weather", isOn: $enabled)
         } footer: {
-            Text("For trips with calendar coordinates, this device sends the approximate destination to "
-                + "Apple Weather. Event names, addresses, times and calendar IDs stay out of the request.")
+            Text("This device sends approximate trip destinations to Apple Weather. If your calendar has no "
+                + "coordinates, Grid Squirrel uses the U.S. ZIP code or city and state. Apple Weather doesn’t "
+                + "receive event names, addresses, times or calendar IDs.")
         }
     }
 }

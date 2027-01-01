@@ -133,7 +133,7 @@ public struct EvTransientMapStop: Codable, Equatable, Identifiable, Sendable {
     public let longitude: Double
     public let applePlaceId: String?
     public let applePlaceName: String?
-    /// Rounded calendar coordinates. Map coordinates above are never forecast inputs.
+    /// Rounded calendar or Census area coordinates. Map coordinates above are never forecast inputs.
     public let weatherLocation: EvLatLng?
 
     public var id: String { EvTripForecast.stableKey(eventUidHash: eventUidHash, vehicleJobId: vehicleJobId) }
