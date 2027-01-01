@@ -9,6 +9,7 @@ and the WebAuthn JSON for passkeys. Foundation only; no networking, UI or platfo
 - `AuthGate` and `AuthStatus` map a status response to where the owner goes next. The
   `X-Accounts-Sign-In` header, not the body's `reason`, says whether accounts are on.
 - `OneTimeCode` normalizes the typed six-digit code.
+- `AuthorizedHomes` resolves the displayed and saved home and reconciles membership notices.
 - `WebAuthnJSON` decodes the server's passkey options and encodes the responses the server verifies.
 
 **App side:** the networking client (`AccountsAPI`, implemented by `PWUsageAPI`) and `PresentationAnchor` live in the app, not here; the sign-in UI comes later.
