@@ -28,7 +28,6 @@ final class DashboardCoordinator: ObservableObject {
     /// old, or 30 minutes without grid history) doesn't pause between the 30-minute
     /// fetches or after the app returns.
     static let forecastEnergyDataRefreshAge: TimeInterval = 20 * 60
-    static let planningContextLifetime: TimeInterval = 24 * 60 * 60
 
     @Published var selectedSiteID: String
     @Published var today = DashboardEndpointState<SiteTodayState>()
@@ -86,7 +85,7 @@ final class DashboardCoordinator: ObservableObject {
     var canFetchTariffs: Bool { api is any MobileTariffDataAPI }
 
     let api: any MobileDashboardDataAPI
-    let planningAPI: (any MobileLoadPlanningDataAPI)?
+    let planningContexts: PlanningContextStore?
     let accountScopeID: String?
     let history: SolarHistoryStore
     let records: any SolarLayoutRecordSource
@@ -140,28 +139,8 @@ final class DashboardCoordinator: ObservableObject {
     /// The local history generation available when the latest bill request began.
     var latestBillHistoryGeneration = 0
     var historyGeneration = 0
-    var planningContextCache: [String: PlanningContextCacheEntry] = [:]
-    var planningContextTasks: [String: PlanningContextTask] = [:]
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
-
-    struct PlanningContextCacheEntry {
-        let response: MobileLoadPlanningContextResponse
-        let fetchedAt: Date
-    }
-
-    /// The result of a planning-context fetch, keeping the failure instead of
-    /// collapsing it. `try?` here previously discarded the error, which made a
-    /// rejected request indistinguishable from an unreachable one.
-    struct PlanningContextFetchResult {
-        let response: MobileLoadPlanningContextResponse?
-        let error: (any Error)?
-    }
-
-    struct PlanningContextTask {
-        let id: UUID
-        let task: Task<PlanningContextFetchResult, Never>
-    }
 
     init(
         siteID: String,
@@ -181,7 +160,7 @@ final class DashboardCoordinator: ObservableObject {
     ) {
         selectedSiteID = siteID
         self.api = api
-        self.planningAPI = planningAPI
+        planningContexts = planningAPI.map { PlanningContextStore(api: $0, now: now) }
         self.accountScopeID = accountScopeID
         self.now = now
         self.cadenceNow = cadenceNow
@@ -294,6 +273,7 @@ final class DashboardCoordinator: ObservableObject {
         tariffs.response = nil
         tariffs.isRestored = false
         requiresSignIn = true
+        planningContexts?.reset()
         solar.reset(scope: nil, connection: .notConnected)
         historySync?.cancel()
         savingsModel.reset()
