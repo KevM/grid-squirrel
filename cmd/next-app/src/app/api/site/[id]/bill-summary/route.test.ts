@@ -32,6 +32,7 @@ vi.mock('@/lib/energy-repo', async (importOriginal) => {
 
 import { GET } from './route';
 import { OpenMeteoClient } from '@/features/solar/server/open-meteo-client';
+import { OpenMeteoLedger } from '@/features/solar/server/open-meteo-ledger';
 import { SolarForecastRepo } from '@/features/solar/server/solar-forecast-repo';
 import type { Tariff, TariffSeason, TariffSchedule } from '@/lib/db';
 import { calculate } from '@/lib/test-support/bill-fixture';
@@ -202,7 +203,7 @@ describe('GET /api/site/[id]/bill-summary', () => {
 
     it('opens and revalidates the mobile outlook without registering forecast demand', async () => {
         const demand = vi.spyOn(SolarForecastRepo.prototype, 'touchForecastDemand').mockResolvedValue(undefined);
-        const budget = vi.spyOn(SolarForecastRepo.prototype, 'reserveOpenMeteoSlot').mockResolvedValue({ granted: false, reason: 'exhausted' });
+        const budget = vi.spyOn(OpenMeteoLedger.prototype, 'reserveOpenMeteoSlot').mockResolvedValue({ granted: false, reason: 'exhausted' });
         const weather = vi.spyOn(OpenMeteoClient.prototype, 'forecast').mockRejectedValue(new Error('Unexpected provider call'));
         try {
             outlookMock.mockResolvedValue({ usage: [], outlook: null });

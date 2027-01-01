@@ -10,6 +10,10 @@ Solar owns panel layout, generation forecasts, panel health, savings and payback
 | What will the site produce? | [Forecast service](server/solar-forecast-service.ts) serves Bill, Smart Shift, EV planning and Live. Use the read-only option to avoid demand writes and refreshes. |
 | How did the system perform? | [Analysis service](server/solar-analysis-service.ts) refreshes stored [snapshots](contracts/solar-analysis-contract.ts) in the background. [History reads](server/solar-analysis-history.ts) use the [archive](../../lib/history-archive/README.md). |
 
+## Forecast storage
+
+The [cache repository](server/solar-forecast-repo.ts) owns leases, demand and cache writes. [Cache rows](server/forecast-cache-row.ts) encode intervals. [Forecast history](server/forecast-history.ts) merges the [local-day groups](domain/forecast-cohorts.ts) used for correction. Keep UTC hour keys through daylight saving changes. The [Open-Meteo ledger](server/open-meteo-ledger.ts) enforces a shared request budget across sites.
+
 ## Boundaries
 
 Keep HTTP authorization in the site routes. Browser components consume the [layout](contracts/layout.ts), [forecast](contracts/forecast.ts) and snapshot types directly. Domain rules run without database access. Manual validation and forecast configuration share a single lazy [embedded Swift module](domain/layout-rules.ts). Core selects the layout, sets angle defaults, computes capacity and sums complete inverter ratings. These decisions do not load the server Wasm bundle. Forecast refreshes and historical weather analysis have different schedules and caches. The [snapshot lifecycle](../../../README.md#solar-analysis-snapshots) describes checkpoint and lease behavior.
