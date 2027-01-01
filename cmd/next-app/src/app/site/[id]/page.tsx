@@ -65,7 +65,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const { id } = await params;
     const query = await searchParams;
     const callbackPath = callbackPathWithQuery(`/site/${id}`, query);
-    const reason = await timePageStage('reauthMs', () => resolveReauthReason({ allowHomeRead: true }));
+    // Both checks share session validation. Site data still waits for both decisions.
+    const [reason, canRead] = await Promise.all([
+        timePageStage('reauthMs', () => resolveReauthReason({ allowHomeRead: true })),
+        timePageStage('membershipMs', () => verifySiteAccess(id, 'read')),
+    ]);
     if (reason) return <SignInRequired reason={reason} callbackPath={callbackPath} />;
 
     setLogContext({ siteId: id });
@@ -92,7 +96,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const siteService = new SiteService({
         siteRepo,
         siteAuthToken,
-        verifyAccess: siteId => verifySiteAccess(siteId, 'read'),
+        verifyAccess: async siteId => siteId === id && canRead,
     });
 
     const result = await timePageStage('siteDataMs', () => siteService.loadSitePageData(id, queryDate, { view: activeTab }));

@@ -512,7 +512,7 @@ describe('site page tabs', () => {
             const ms = expect.any(Number);
             expect(events).toHaveLength(2);
             expect(events[0]).toMatchObject({
-                tab: 'smart-shift', reauthMs: ms, siteDataMs: ms, dashboardMs: ms, connectionMs: ms,
+                tab: 'smart-shift', reauthMs: ms, membershipMs: ms, siteDataMs: ms, dashboardMs: ms, connectionMs: ms,
                 tabMs: ms, currentBillingMs: ms, smartShiftMs: ms, jobsMs: ms, evForecastMs: ms,
                 solarForecastMs: ms, patternMs: ms, memberMs: ms,
             });
@@ -662,6 +662,25 @@ describe('site page sign-in', () => {
             expect(loadMock).not.toHaveBeenCalled();
         },
     );
+
+    it('checks membership during the connection gate and waits for both before loading data', async () => {
+        let release!: (allowed: boolean) => void;
+        verifySiteAccessMock.mockReturnValueOnce(new Promise<boolean>(resolve => { release = resolve; }));
+        let connect!: () => void;
+        reauthMock.mockReturnValueOnce(new Promise<null>(resolve => { connect = () => resolve(null); }));
+        loadMock.mockResolvedValueOnce(readyResult('bill'));
+        const page = SitePage(pageProps({}));
+        try {
+            await vi.waitFor(() => expect(verifySiteAccessMock).toHaveBeenCalledWith('abc', 'read'));
+            expect(reauthMock).toHaveBeenCalledOnce();
+            expect(loadMock).not.toHaveBeenCalled();
+        } finally {
+            connect();
+            release(true);
+            await page;
+        }
+        expect(loadMock).toHaveBeenCalledOnce();
+    });
 
     it('renders Access denied for a signed-in viewer without site access', async () => {
         loadMock.mockResolvedValue({ status: 'unauthorized' });

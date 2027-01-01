@@ -8,24 +8,28 @@ import { memoizeInRequestContext } from './request-context';
 import { isSessionRevoked } from './session-revocation-repo';
 
 const SITE_AUTH_COOKIE = 'site_auth';
+const SESSION_CONTEXT_KEY = Symbol('pwusage.validatedSession');
 const RESOLVED_AUTH_CONTEXT_KEY = Symbol('pwusage.resolvedAuth');
 
-interface ResolvedAuth {
+interface ValidatedSession {
     userId: string;
     roles: string[];
-    siteIds: string[];
-    mappedIds: string[];
-    /**
-     * id + name rows from the same membership read that produced `siteIds`.
-     */
-    sites: SiteSummary[];
     /** The session_version this session was validated at (DB-checked tokens only). */
     sessionVersion?: number;
     sessionId?: string;
     originalIat?: number;
 }
 
-async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
+interface ResolvedAuth extends ValidatedSession {
+    siteIds: string[];
+    mappedIds: string[];
+    /**
+     * id + name rows from the same membership read that produced `siteIds`.
+     */
+    sites: SiteSummary[];
+}
+
+async function validateSession(): Promise<ValidatedSession | null> {
     const cookieStore = await cookies();
     const token = cookieStore.get(SITE_AUTH_COOKIE)?.value;
     if (!token) {
@@ -55,16 +59,28 @@ async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
     }
     if (!authState) return null;
 
-    const sites = await new SiteRepo().getSiteSummariesForUser(decoded.sub);
     return {
         userId: decoded.sub,
         roles: authState.roles,
-        siteIds: sites.map(s => s.id),
-        mappedIds: sites.filter(s => !s.readOnly).map(s => s.id),
-        sites: sites.map(({ id, name }) => ({ id, name })),
         sessionVersion: decoded.sv ?? 0,
         sessionId: decoded.sid,
         originalIat: decoded.orig_iat,
+    };
+}
+
+// The connection gate needs a validated identity, not a membership list.
+// Keep both caches request-scoped for Server Components and Route Handlers.
+const resolveSession = cache(() => memoizeInRequestContext(SESSION_CONTEXT_KEY, validateSession));
+
+async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
+    const session = await resolveSession();
+    if (!session) return null;
+    const sites = await new SiteRepo().getSiteSummariesForUser(session.userId);
+    return {
+        ...session,
+        siteIds: sites.map(s => s.id),
+        mappedIds: sites.filter(s => !s.readOnly).map(s => s.id),
+        sites: sites.map(({ id, name }) => ({ id, name })),
     };
 }
 
@@ -74,8 +90,7 @@ async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
  * session_version, roles, and site memberships always come from the DB so
  * revoked sessions and stale claims take effect immediately, not at token
  * expiry. Legacy tokens without `sv` are treated as session_version 0.
- * Tokens without `sub` (pre-PR-#86) cannot be DB-checked and keep the
- * historical token-claims behavior.
+ * Tokens without `sub` are rejected.
  *
  * Uses both `React.cache` (for Server Component renders) and `RequestContext`
  * (for Route Handlers, where `React.cache` does not memoize across calls).
@@ -105,7 +120,7 @@ export const hasValidSession = cache(async (): Promise<boolean> => {
 });
 
 export const getCurrentUser = cache(async (): Promise<{ id: string, email?: string } | null> => {
-    const auth = await resolveAuth();
+    const auth = await resolveSession();
     if (!auth || !auth.userId) return null;
     return { id: auth.userId };
 });
