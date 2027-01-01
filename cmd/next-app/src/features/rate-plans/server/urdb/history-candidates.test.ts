@@ -4,7 +4,7 @@ import { urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 import type { Tariff } from '@/lib/db-types';
 import type { UrdbRate } from '@/lib/urdb/types';
-import type { UrdbApi } from './estimate-job';
+import type { UrdbApi } from './memoised-api';
 import type { HistoryWindow } from './history-window';
 import y2023 from '@/lib/urdb/__fixtures__/we-energies-effective-2023-11-14.json';
 import y2024 from '@/lib/urdb/__fixtures__/we-energies-effective-2024-07-01.json';
