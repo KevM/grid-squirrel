@@ -12,3 +12,9 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 - `server/tariff-repo.ts` stores [append-only tariff versions](../../../../../DesignDecisions.md#2-append-only-tariff-versioning). Use `server/tariff-selection-service.ts` for preview and selection. The timeline repository owns the transaction, including the queue entry for any affected history.
 - AI-assisted imports use `server/tariff-ai-handoff-service.ts`. Both initial review and the locked commit use the same preview builder in `server/tariff-ai-preview.ts`. Pass spans into that builder so it never needs to start its own transaction.
 - `server/tariff-reattribution.ts` applies queued changes to history. Run `npm run test:hold:postgres` for the timeline and selection audit database tests.
+
+## Tesla sync
+
+Use `server/tesla-tariff-sync-service.ts` for preview and commit. The repository records attempts. The importer passes fresh site information to `server/settle-tesla-sync.ts`, which compares each outstanding attempt against its original payload.
+
+`domain/tesla-plan.ts` validates, adjusts and compares rates and builds the outbound payload. `server/tesla-tou-sync.ts` parses the stored tariff once, retaining the weekday-specific flag alongside the projected seasons. A weekday/weekend summary alone cannot establish a match.

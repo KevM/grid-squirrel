@@ -1,9 +1,7 @@
 import type { TeslaRateAdjustment, TeslaSyncProblem } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
-import type { Tariff } from './db-types';
-import { parseTariffContent } from './importer/tariff-parser';
-import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from './tesla-client';
-import { compileSeasonsToParsedTariff, decompileTariffToSeasons, tariffHasDaySpecificSchedules } from '@/features/rate-plans/domain/tariff-timeline';
+import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from '@/lib/tesla-client';
+import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 
 export interface TeslaPlanMatchOptions {
   pwusageCurrency?: string;
@@ -407,31 +405,4 @@ export function buildTeslaTariff(base: TariffV2, plan: TeslaPlanPayloadInput): T
     },
   };
   return copy;
-}
-
-/** The importer's parse of Tesla's stored `tariff_content_v2`, in the shape a saved plan has. */
-function tariffFromTeslaContent(content: TariffV2): Tariff {
-  const parsed = parseTariffContent(content, 'Site');
-  return {
-    id: 0,
-    site_id: '',
-    updated: new Date(0),
-    name: parsed.name,
-    seasons: parsed.seasons.map((season, seasonIndex) => ({
-      id: seasonIndex,
-      tariff_id: 0,
-      ...season,
-      schedules: season.schedules.map((schedule, i) => ({ id: i, season_id: seasonIndex, ...schedule })),
-    })),
-  };
-}
-
-/** PWUsage's season shape for Tesla's stored `tariff_content_v2`: the importer's parse, then the same decompile a saved plan uses. */
-export function seasonsFromTeslaContent(content: TariffV2): TariffSeasonInput[] {
-  return decompileTariffToSeasons(tariffFromTeslaContent(content));
-}
-
-/** True when Tesla's stored plan has rules for specific weekdays that the weekday/weekend shape hides. */
-export function teslaContentHasDaySpecificSchedules(content: TariffV2): boolean {
-  return tariffHasDaySpecificSchedules(tariffFromTeslaContent(content));
 }

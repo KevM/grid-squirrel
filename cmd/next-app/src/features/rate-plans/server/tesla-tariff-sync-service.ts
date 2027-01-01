@@ -1,22 +1,23 @@
+import { readTeslaPlan } from './tesla-tou-sync';
 import type { TeslaSyncPreview, TeslaSyncProblem, TeslaSyncResult } from '@/features/rate-plans/contracts/tariff-contract';
-import { isPaused } from './emergency-controls';
+import { isPaused } from '@/lib/emergency-controls';
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
-import { pool as defaultPool } from './db';
-import { Importer } from './importer';
-import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import { canonicalizeValue } from '@/features/rate-plans/server/tariff-selection';
+import { pool as defaultPool } from '@/lib/db';
+import { Importer } from '@/lib/importer';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
+import { canonicalizeValue } from './tariff-selection';
 import { siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   type ActiveActualPlan,
   TariffNotFoundError,
   TariffTimelineRepo,
   type SiteUtilityContextResult,
-} from '@/features/rate-plans/server/tariff-timeline-repo';
+} from './tariff-timeline-repo';
 import { TeslaTariffSyncRepo, type TeslaSyncFinalStatus } from './tesla-tariff-sync-repo';
-import { isTeslaConnectionRequired } from './tesla-refresh-outcome';
-import { createMemberCommandClient } from './tesla-client-factory';
-import { ioDelay, withIoDeadline } from './io-deadline';
+import { isTeslaConnectionRequired } from '@/lib/tesla-refresh-outcome';
+import { createMemberCommandClient } from '@/lib/tesla-client-factory';
+import { ioDelay, withIoDeadline } from '@/lib/io-deadline';
 import {
   isTeslaAuthError,
   TeslaAuthError,
@@ -24,15 +25,13 @@ import {
   type EnergySiteInfo,
   type TariffV2,
   type TeslaClient,
-} from './tesla-client';
+} from '@/lib/tesla-client';
 import {
   applyTeslaAdjustments,
   buildTeslaTariff,
-  seasonsFromTeslaContent,
-  teslaContentHasDaySpecificSchedules,
   teslaPlansMatch,
   validateForTesla,
-} from './tesla-tou-sync';
+} from '../domain/tesla-plan';
 
 /** Read-back: up to five reads, four seconds apart, and never past 20 s after the write started. */
 const READ_BACK_ATTEMPTS = 5;
@@ -138,7 +137,7 @@ interface PreparedSync {
   site: SiteUtilityContextResult;
   plan: ActiveActualPlan;
   content: TariffV2;
-  currentSeasons: TariffSeasonInput[];
+  current: ReturnType<typeof readTeslaPlan>;
   payload: TariffV2;
   fingerprint: string;
   currency: string;
@@ -161,11 +160,11 @@ async function readTeslaSite(client: TeslaClient, siteId: string): Promise<Energ
 }
 
 /** True when Tesla's `content` is the plan PWUsage holds. A day-specific plan on either side never matches. */
-function planMatchesTesla(plan: ActiveActualPlan, content: TariffV2, currency: string): boolean {
-  return teslaPlansMatch(plan.seasons, seasonsFromTeslaContent(content), {
+function planMatchesTesla(plan: ActiveActualPlan, content: PreparedSync['current'], currency: string): boolean {
+  return teslaPlansMatch(plan.seasons, content.seasons, {
     pwusageCurrency: currency,
     teslaCurrency: content.currency,
-    eitherDaySpecific: plan.daySpecific || teslaContentHasDaySpecificSchedules(content),
+    eitherDaySpecific: plan.daySpecific || content.daySpecific,
   });
 }
 
@@ -196,7 +195,7 @@ async function prepare(siteId: string, client: TeslaClient, d: ResolvedDeps): Pr
     site,
     plan,
     content,
-    currentSeasons: seasonsFromTeslaContent(content),
+    current: readTeslaPlan(content),
     payload,
     fingerprint,
     currency: (site.currency || 'USD').trim().toUpperCase(),
@@ -230,13 +229,13 @@ export async function previewTeslaSync(
   if (!client) throw new TeslaSyncUnavailableError('needs_reauth');
 
   const prep = await prepareForPreview(siteId, client, d);
-  if (planMatchesTesla(prep.plan, prep.content, prep.currency)) {
+  if (planMatchesTesla(prep.plan, prep.current, prep.currency)) {
     throw new TeslaSyncUnavailableError('no_difference');
   }
 
   return {
     fingerprint: prep.fingerprint,
-    current: { name: prep.content.name, seasons: prep.currentSeasons },
+    current: { name: prep.content.name, seasons: prep.current.seasons },
     proposed: {
       name: prep.plan.name,
       seasons: prep.plan.seasons,
@@ -409,7 +408,7 @@ async function readBackMatches(
     try {
       const info: EnergySiteInfo = await client.getEnergySiteInfo(siteId);
       const content = info.tariff_content_v2;
-      if (content && planMatchesTesla(prep.plan, content, prep.currency)) {
+      if (content && planMatchesTesla(prep.plan, readTeslaPlan(content), prep.currency)) {
         return true;
       }
     } catch {

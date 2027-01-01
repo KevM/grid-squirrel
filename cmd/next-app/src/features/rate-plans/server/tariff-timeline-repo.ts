@@ -59,8 +59,8 @@ import type {
   TariffVerificationSummary,
   TeslaSyncUnavailableDbReason,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import type { TeslaSyncAttempt } from '@/lib/tesla-tariff-sync-repo';
-import { TeslaTariffSyncRepo } from '@/lib/tesla-tariff-sync-repo';
+import type { TeslaSyncAttempt } from './tesla-tariff-sync-repo';
+import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 import {
   assertUsRatePlanEligibility,
   deriveRatePlanEligibility,
@@ -87,7 +87,7 @@ import {
   type SpanMutationPlan,
   type TariffPlanWriteInput,
 } from '@/features/rate-plans/domain/tariff-timeline';
-import { teslaPlansMatch } from '@/lib/tesla-tou-sync';
+import { teslaPlansMatch } from '../domain/tesla-plan';
 
 export { PublicPlansIneligibleError, UtilityChangedError };
 
