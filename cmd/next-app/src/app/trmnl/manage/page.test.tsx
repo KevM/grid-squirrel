@@ -56,3 +56,36 @@ it('offers recovery for an old QR after the protected read retries expire', asyn
         vi.useRealTimers();
     }
 });
+
+it('refreshes only the edited preview and preserves rotation order on save', async () => {
+    const previews = vi.fn<() => Promise<Response>>().mockImplementation(async () => Response.json({ markup: 'preview' }));
+    const save = vi.fn<(body: BodyInit | null | undefined) => Promise<Response>>().mockResolvedValue(Response.json({ success: true }));
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return save(init.body);
+        if (url === '/api/sites') return Response.json([{ id: 'a', name: 'Lake' }]);
+        if (url.startsWith('/api/trmnl/markup')) return previews();
+        return Response.json({ site_id: 'a', component_screens: [{ id: 'one' }, { id: 'two' }] });
+    });
+    vi.useFakeTimers();
+    try {
+        render(<Page />);
+        await act(async () => { await vi.runAllTimersAsync(); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+        expect(previews).toHaveBeenCalledTimes(2);
+        fireEvent.click(screen.getByRole('button', { name: 'Move Screen 1 down' }));
+        fireEvent.change(screen.getByLabelText('Preview size'), { target: { value: '1' } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+        expect(previews).toHaveBeenCalledTimes(2);
+        fireEvent.click(screen.getByLabelText('Grid'));
+        fireEvent.click(screen.getByLabelText('Solar'));
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+        expect(previews).toHaveBeenCalledTimes(3);
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Changes' })); });
+        expect(JSON.parse(String(save.mock.calls[0][0])).component_screens).toMatchObject([
+            { id: 'two', name: 'Screen 1', componentConfig: { showLiveGrid: true } },
+            { id: 'one', name: 'Screen 2', componentConfig: { showLiveGrid: false, showLiveSolar: false } },
+        ]);
+    } finally {
+        vi.useRealTimers();
+    }
+});

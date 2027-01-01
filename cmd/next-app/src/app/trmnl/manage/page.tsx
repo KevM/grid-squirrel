@@ -7,7 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { siteSettingsHref } from '@/lib/site-settings';
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
 import { ScreenCard } from '@/features/trmnl/components/ScreenCard';
-import { TrmnlLivePreview } from '@/features/trmnl/components/TrmnlLivePreview';
+import { PreviewSize, ScreenPreview } from '@/features/trmnl/components/ScreenPreview';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { ErrorPanel, LoadingPanel } from '@/components/ui/AsyncState';
 import { Button } from '@/components/ui/Button';
@@ -29,12 +29,6 @@ import {
     ManageAccessError,
     stripManageCredentialsFromUrl
 } from '@/features/trmnl/components/trmnl-manage-client';
-
-interface ScreenPreviewState {
-    html: string;
-    error: string;
-    loading: boolean;
-}
 
 interface DropIndicator {
     screenId: string;
@@ -62,7 +56,6 @@ function ManageContent() {
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
     const [reorderStatus, setReorderStatus] = useState('');
-    const [previewByScreen, setPreviewByScreen] = useState<Record<string, ScreenPreviewState>>({});
     const [previewScale, setPreviewScale] = useState<number>(0.5);
     const [draggingScreenId, setDraggingScreenId] = useState<string | null>(null);
     const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
@@ -166,76 +159,6 @@ function ManageContent() {
     }, [uuid, pluginSettingIdParam, launchController]);
 
     useEffect(() => {
-        if (!selectedSite) return;
-
-        let active = true;
-        const timer = setTimeout(async () => {
-            setPreviewByScreen((prev) => {
-                const loadingState: Record<string, ScreenPreviewState> = {};
-                for (const screen of componentScreens) {
-                    const existing = prev[screen.id];
-                    loadingState[screen.id] = {
-                        html: existing?.html ?? '',
-                        error: '',
-                        loading: true
-                    };
-                }
-                return loadingState;
-            });
-
-            const results = await Promise.all(componentScreens.map(async (screen) => {
-                try {
-                    const params = new URLSearchParams({
-                        site_id: selectedSite,
-                        component_config: JSON.stringify(screen.componentConfig)
-                    });
-                    const res = await fetch(`/api/trmnl/markup?${params.toString()}`, { credentials: 'include' });
-                    const data = await res.json();
-                    if (!res.ok) {
-                        return {
-                            id: screen.id,
-                            state: {
-                                html: '',
-                                error: typeof data?.error === 'string' ? data.error : 'Failed to load preview',
-                                loading: false
-                            } as ScreenPreviewState
-                        };
-                    }
-                    return {
-                        id: screen.id,
-                        state: {
-                            html: typeof data.markup === 'string' ? data.markup : '',
-                            error: typeof data.markup === 'string' ? '' : 'Preview response missing markup',
-                            loading: false
-                        } as ScreenPreviewState
-                    };
-                } catch (err) {
-                    return {
-                        id: screen.id,
-                        state: {
-                            html: '',
-                            error: (err as Error).message,
-                            loading: false
-                        } as ScreenPreviewState
-                    };
-                }
-            }));
-
-            if (!active) return;
-            const nextState: Record<string, ScreenPreviewState> = {};
-            for (const result of results) {
-                nextState[result.id] = result.state;
-            }
-            setPreviewByScreen(nextState);
-        }, 250);
-
-        return () => {
-            active = false;
-            clearTimeout(timer);
-        };
-    }, [selectedSite, componentScreens]);
-
-    useEffect(() => {
         const updateFormOffset = () => {
             if (typeof window !== 'undefined' && window.innerWidth < 1280) {
                 setFormOffsetPx(0);
@@ -259,11 +182,16 @@ function ManageContent() {
         };
 
         updateFormOffset();
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateFormOffset);
+        for (const element of [rightRailRef.current, formCardRef.current, ...Object.values(screenCardRefs.current)]) {
+            if (element) observer?.observe(element);
+        }
         window.addEventListener('resize', updateFormOffset);
         return () => {
+            observer?.disconnect();
             window.removeEventListener('resize', updateFormOffset);
         };
-    }, [editingScreen?.id, componentScreens, previewByScreen, previewScale]);
+    }, [editingScreen?.id, componentScreens, previewScale, loading]);
 
     const handleAddScreen = () => {
         if (componentScreens.length >= MAX_TRMNL_COMPONENT_SCREENS) return;
@@ -474,18 +402,7 @@ function ManageContent() {
                         action={(
                             <div className="flex flex-wrap items-center justify-end gap-2">
                                 <Label htmlFor="trmnl-preview-size" className="text-xs">Preview size</Label>
-                                <Select
-                                    id="trmnl-preview-size"
-                                    value={String(previewScale)}
-                                    onChange={(e) => setPreviewScale(Number.parseFloat(e.target.value))}
-                                    className="h-8 w-auto min-w-20 px-2 py-1 text-xs"
-                                >
-                                    <option value="0.25">25%</option>
-                                    <option value="0.33">33%</option>
-                                    <option value="0.5">50%</option>
-                                    <option value="0.75">75%</option>
-                                    <option value="1">100%</option>
-                                </Select>
+                                <PreviewSize id="trmnl-preview-size" scale={previewScale} onChange={setPreviewScale} />
                                 <Button
                                     type="button"
                                     onClick={handleAddScreen}
@@ -510,7 +427,6 @@ function ManageContent() {
 
                         <div className="space-y-4">
                             {componentScreens.map((screen, index) => {
-                                const preview = previewByScreen[screen.id] ?? { html: '', error: '', loading: false };
                                 const isEditing = editingScreen?.id === screen.id;
                                 const isDragging = draggingScreenId === screen.id;
                                 const isDropBefore = dropIndicator?.screenId === screen.id && dropIndicator.position === 'before' && !isDragging;
@@ -570,15 +486,7 @@ function ManageContent() {
                                                 setDropIndicator(null);
                                             }}
                                         >
-                                            <TrmnlLivePreview
-                                                previewHtml={preview.html}
-                                                previewError={preview.error}
-                                                previewLoading={preview.loading}
-                                                hasSource={Boolean(selectedSite)}
-                                                maxDisplayScale={1}
-                                                showScaleControls={false}
-                                                displayScaleOverride={previewScale}
-                                            />
+                                            <ScreenPreview siteId={selectedSite} componentConfig={screen.componentConfig} scale={previewScale} />
                                         </ScreenCard>
                                         {isDropAfter && (
                                             <div className="h-1.5 rounded bg-blue-500/80 mt-2 animate-pulse" />

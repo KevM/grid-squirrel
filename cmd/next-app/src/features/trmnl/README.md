@@ -15,3 +15,10 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 [Usage aggregation](domain/tou-aggregation.ts) groups bill periods for the display using Billing’s canonical pricing. [Bill labels](presentation/display-bill.ts) distinguish unavailable totals from zero. [Battery selection](domain/battery-reading.ts) checks both source and cache age, then tries the latest stored row and chart samples in order. Only current live power determines charging direction.
 
 The [markup route](../../app/api/trmnl/markup/route.ts) owns authorization, cached reads, response headers and background refresh scheduling.
+
+## Screen previews
+
+[ScreenPreview](components/ScreenPreview.tsx) loads saved settings immediately in Connections.
+Each editor card debounces its own configuration changes. Keep cards keyed by screen ID so
+moving a screen or changing zoom can reuse its preview. Switching homes clears the old image
+and cancels outstanding work. The markup endpoint remains the sole source of rendered HTML.
