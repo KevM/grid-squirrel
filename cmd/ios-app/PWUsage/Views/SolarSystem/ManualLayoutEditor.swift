@@ -5,48 +5,40 @@ import SwiftUI
 /// it edits a draft and hands the result to `onSave`, so a future historical entry can reuse it.
 /// With a detected layout, "Review" shows the entered and detected values side by side before saving.
 struct ManualLayoutEditor: View {
-    let detected: DetectedSolarLayout?
-    /// Whether a layout was entered before, which a Remove button then clears.
-    let hasEntered: Bool
+    @State private var model: ManualLayoutEditorModel
     /// Stores the layout, or clears it with nil. Returns whether it was stored.
     let onSave: (ManualSolarLayout?) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
-    @State private var draft: ManualSolarLayout
-    @State private var isSaving = false
-    @State private var didFailToSave = false
-    @State private var isReviewing = false
     @FocusState private var focus: ManualLayoutField?
 
     init(
         initial: ManualSolarLayout?, detected: DetectedSolarLayout?,
         onSave: @escaping (ManualSolarLayout?) async -> Bool
     ) {
-        self.detected = detected
-        hasEntered = initial != nil
         self.onSave = onSave
-        _draft = State(initialValue: initial ?? .starting(detected: detected))
+        _model = State(initialValue: ManualLayoutEditorModel(initial: initial, detected: detected))
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                ForEach($draft.systems) { $system in
+                ForEach($model.draft.systems) { $system in
                     ManualSystemSection(
-                        system: $system, number: number(of: system), detected: detected,
-                        canRemove: draft.systems.count > 1, focus: $focus) { remove(system) }
+                        system: $system, number: number(of: system), detected: model.detected,
+                        canRemove: model.draft.systems.count > 1, focus: $focus) { model.remove(system) }
                 }
                 Section {
-                    Button("Add Another System") { draft.systems.append(newSystem()) }
-                        .disabled(!draft.canAddSystem)
+                    Button("Add Another System") { model.addSystem() }
+                        .disabled(!model.draft.canAddSystem)
                 } footer: {
                     Text("A separate install, such as panels added later, with its own age and panels.")
                 }
-                if let issue = draft.normalized().serverLimitIssue {
+                if let issue = model.draft.normalized().serverLimitIssue {
                     Section { Text(issue).foregroundStyle(.red) }
                 }
-                if hasEntered { removeSection }
-                if didFailToSave {
+                if model.hasEntered { removeSection }
+                if model.didFailToSave {
                     Section { Text("Couldn’t save your panels. Try again.").foregroundStyle(.red) }
                 }
             }
@@ -65,52 +57,37 @@ struct ManualLayoutEditor: View {
                 }
             }
             .selectsNumbersOnFocus()
-            .navigationDestination(isPresented: $isReviewing) {
-                ManualLayoutReview(layout: draft, detected: detected, isSaving: isSaving) { await save(draft) }
+            .navigationDestination(isPresented: $model.isReviewing) {
+                ManualLayoutReview(
+                    layout: model.draft, detected: model.detected, isSaving: model.isSaving) { await submit() }
             }
-            .disabled(isSaving)
+            .disabled(model.isSaving)
+            .interactiveDismissDisabled(model.isSaving)
         }
     }
 
     @ViewBuilder private var primaryButton: some View {
-        if detected?.status == .detected {
-            Button("Review") { isReviewing = true }.disabled(!draft.canSave)
+        if model.needsReview {
+            Button("Review") { model.isReviewing = true }.disabled(!model.draft.canSave)
         } else {
-            Button("Save") { Task { await save(draft) } }.disabled(!draft.canSave)
+            Button("Save") { Task { await submit() } }.disabled(!model.draft.canSave)
         }
     }
 
     private var removeSection: some View {
         Section {
-            Button("Remove Entered Panels", role: .destructive) { Task { await save(nil) } }
+            Button("Remove Entered Panels", role: .destructive) { Task { await submit(removing: true) } }
         } footer: {
             Text("Goes back to the panels found from your production.")
         }
     }
 
     private func number(of system: ManualSolarSystem) -> Int {
-        (draft.systems.firstIndex { $0.id == system.id } ?? 0) + 1
+        (model.draft.systems.firstIndex { $0.id == system.id } ?? 0) + 1
     }
 
-    private func remove(_ system: ManualSolarSystem) {
-        draft.systems.removeAll { $0.id == system.id }
-    }
-
-    private func newSystem() -> ManualSolarSystem {
-        var system = ManualSolarSystem(label: nil, installDate: nil, inverterAcKw: nil, faces: [])
-        system.addFace(detected: nil)
-        return system
-    }
-
-    private func save(_ layout: ManualSolarLayout?) async {
-        isSaving = true
-        defer { isSaving = false }
-        if await onSave(layout) {
-            dismiss()
-        } else {
-            didFailToSave = true
-            isReviewing = false
-        }
+    private func submit(removing: Bool = false) async {
+        if await model.submit(removing: removing, save: onSave) { dismiss() }
     }
 }
 
