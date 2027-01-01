@@ -63,8 +63,7 @@ export interface EvCalendarForecastOptions {
         viewerRepo?: Pick<EvCalendarRepo, 'listSubscriptions'>;
         calendarRepo?: Pick<EvCalendarRepo, 'listSubscriptions' | 'listTripForecasts'>
             & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips' | 'vehicleUnavailability'>>;
-        socRepo?: Pick<VehicleSocRepo, 'latestBySite' | 'getDismissedChargeEndedAt'>
-            & Partial<Pick<VehicleSocRepo, 'latestConfirmedAnchorsBySite'>>;
+        socRepo?: Pick<VehicleSocRepo, 'forecastChargeState'>;
         syncCalendars?: (siteId: string, deps?: CalendarSyncDeps, options?: { force?: boolean }) => Promise<SiteCalendarSyncResult>;
         readBilling?: typeof readCurrentBilling;
         loadPattern?: typeof loadHouseholdPatternForSite;
@@ -130,10 +129,8 @@ export async function getEvCalendarForecastForSite(
         const emptyAnchors = new Map<string, VehicleSocSnapshot>();
         if (!carJobs.length) return { socByJob, confirmedAnchorsByJob: emptyAnchors, detectedCharge: null };
 
-        const [snapshotsByJob, confirmedAnchorsByJob, dismissedEndedAt, rows] = await Promise.all([
-            socRepo.latestBySite(siteId),
-            socRepo.latestConfirmedAnchorsBySite?.(siteId) ?? emptyAnchors,
-            includeChargeDetection ? socRepo.getDismissedChargeEndedAt(siteId) : null,
+        const [{ snapshotsByJob, confirmedAnchorsByJob, dismissedEndedAt }, rows] = await Promise.all([
+            socRepo.forecastChargeState(siteId, includeChargeDetection),
             recentEnergy,
         ]);
         for (const car of carJobs) {

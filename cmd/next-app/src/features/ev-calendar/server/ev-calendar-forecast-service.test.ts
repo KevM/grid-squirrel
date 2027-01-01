@@ -78,17 +78,20 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
                 pruneFinishedTrips,
             },
             socRepo: {
-                latestBySite: async () => new Map([
-                    ['car-1', {
-                        id: 1,
-                        vehicleJobId: 'car-1',
-                        socPct: 40,
-                        source: 'estimated_drift',
-                        confidence: 'estimated',
-                        recordedAt: '2026-12-07T08:00:00Z',
-                    }],
-                ]),
-                getDismissedChargeEndedAt: async () => null,
+                forecastChargeState: async () => ({
+                    snapshotsByJob: new Map([
+                        ['car-1', {
+                            id: 1,
+                            vehicleJobId: 'car-1',
+                            socPct: 40,
+                            source: 'estimated_drift',
+                            confidence: 'estimated',
+                            recordedAt: '2026-12-07T08:00:00Z',
+                        }],
+                    ]),
+                    confirmedAnchorsByJob: new Map(),
+                    dismissedEndedAt: null,
+                }),
             },
             syncCalendars,
             readBilling: async () => ({
@@ -168,7 +171,7 @@ describe('getEvCalendarForecastForSite', () => {
         const { options, pruneFinishedTrips } = scenario();
         const energy = vi.fn(async () => []);
         options.deps!.readRecentEnergy = energy;
-        const snapshots = vi.spyOn(options.deps!.socRepo!, 'latestBySite');
+        const snapshots = vi.spyOn(options.deps!.socRepo!, 'forecastChargeState');
         await getEvCalendarForecastForSite('site-1', options);
         expect(energy).toHaveBeenCalledTimes(1);
         expect(energy).toHaveBeenCalledBefore(pruneFinishedTrips);
@@ -483,21 +486,19 @@ describe('getEvCalendarForecastForSite', () => {
 
     it('skips all battery reads for a calendar household without cars', async () => {
         const { options } = scenario();
-        const latestBySite = vi.fn();
-        const latestConfirmedAnchorsBySite = vi.fn();
-        const getDismissedChargeEndedAt = vi.fn();
+        const forecastChargeState = vi.fn();
         const readRecentEnergy = vi.fn();
         const forecast = await getEvCalendarForecastForSite('site-1', {
             ...options, jobs: Promise.resolve([]), syncIfStale: false,
             deps: {
                 ...options.deps, readRecentEnergy,
-                socRepo: { latestBySite, latestConfirmedAnchorsBySite, getDismissedChargeEndedAt },
+                socRepo: { forecastChargeState },
             },
         });
         expect(forecast?.hasCalendars).toBe(true);
         expect(forecast?.vehicles).toEqual([]);
         expect(forecast?.detectedCharge).toBeNull();
-        for (const read of [latestBySite, latestConfirmedAnchorsBySite, getDismissedChargeEndedAt, readRecentEnergy]) {
+        for (const read of [forecastChargeState, readRecentEnergy]) {
             expect(read).not.toHaveBeenCalled();
         }
     });
@@ -645,7 +646,7 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         const pending = vi.spyOn(EvCalendarRepo.prototype, 'hasPendingDriving').mockResolvedValue(false);
         vi.spyOn(EvCalendarRepo.prototype, 'vehicleUnavailability').mockResolvedValue(new Map());
         vi.spyOn(EvCalendarRepo.prototype, 'pruneFinishedTrips').mockImplementation(pruneFinishedTrips);
-        vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(deps.socRepo!.latestBySite);
+        vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(async id => (await deps.socRepo!.forecastChargeState(id, false)).snapshotsByJob);
         vi.spyOn(VehicleSocRepo.prototype, 'latestConfirmedAnchorsBySite').mockResolvedValue(new Map());
         vi.spyOn(await import('@/features/billing/server/current-billing-service'), 'readCurrentBilling').mockImplementation(deps.readBilling!);
         vi.spyOn(await import('@/features/load-planning/server/household-pattern-service'), 'loadHouseholdPatternForSite').mockImplementation(deps.loadPattern!);
