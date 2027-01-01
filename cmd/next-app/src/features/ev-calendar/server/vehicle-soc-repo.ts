@@ -2,10 +2,10 @@ import {
     VEHICLE_SOC_CONFIDENCES, VEHICLE_SOC_SOURCES, type VehicleSocSource, type VehicleSocConfidence,
     type VehicleCurrentSoc, type VehicleSocSnapshot,
 } from '../contracts/vehicle';
-import { CROSSOVER_MI_PER_KWH } from '../domain/efficiency-units';
+import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 
 // State-of-charge snapshots per EV job. v1 writes manual and estimated anchors; v2 telemetry
 // (WiCAN Pro, Home Assistant, Shortcuts, Tesla vehicle API) writes measured ones through the same
@@ -36,9 +36,6 @@ interface RawSnapshotRow {
     recorded_at: Date;
 }
 
-const MS_PER_DAY = 86_400_000;
-const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
-
 const mapRow = (row: RawSnapshotRow): VehicleSocSnapshot => ({
     id: Number(row.id),
     vehicleJobId: row.vehicle_job_id,
@@ -50,76 +47,6 @@ const mapRow = (row: RawSnapshotRow): VehicleSocSnapshot => ({
     confidence: row.confidence,
     recordedAt: row.recorded_at.toISOString(),
 });
-
-/**
- * Pure current-SoC resolver: starts from the latest snapshot (or the car job's manual setting)
- * and applies any unrecorded prorated `dailyBaselineMiles` drift since `recordedAt`.
- */
-export function resolveVehicleCurrentSoc(
-    job: Pick<SiteLoadProfile, 'carSettings' | 'updatedAt' | 'createdAt'>,
-    latestSnapshot: VehicleSocSnapshot | null,
-    now: Date = new Date(),
-): VehicleCurrentSoc {
-    const settings = job.carSettings;
-    const capacityKwh = settings?.capacityKwh ?? 60;
-    const fallbackSoc = settings?.initialStateOfCharge ?? 20;
-    // Prefer `createdAt` when no `VehicleSocSnapshot` exists yet: edits to `initialStateOfCharge`
-    // write a `manual` snapshot, whereas unrelated job edits (name, target charge, tags) advance
-    // `updatedAt` and must not look like a newer current-charge measurement.
-    const fallbackRecordedAt = job.createdAt ?? job.updatedAt ?? now.toISOString();
-
-    if (!latestSnapshot) {
-        return {
-            socPct: fallbackSoc,
-            source: 'manual',
-            confidence: 'anchored',
-            recordedAt: fallbackRecordedAt,
-        };
-    }
-
-    if (!settings) {
-        return {
-            socPct: latestSnapshot.socPct,
-            source: latestSnapshot.source,
-            confidence: latestSnapshot.confidence,
-            recordedAt: latestSnapshot.recordedAt,
-        };
-    }
-
-    const driving = resolveCarDrivingSettings(settings);
-    const recordedMs = Date.parse(latestSnapshot.recordedAt);
-    const elapsedDays = Number.isFinite(recordedMs) && now.getTime() > recordedMs
-        ? (now.getTime() - recordedMs) / MS_PER_DAY
-        : 0;
-
-    const rawBase = latestSnapshot.unclampedSocPct ?? latestSnapshot.socPct;
-    if (
-        elapsedDays > 0
-        && driving.dailyBaselineMiles > 0
-        && capacityKwh > 0
-    ) {
-        const baselineBatteryKwh = (driving.dailyBaselineMiles * elapsedDays) / (driving.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH);
-        const dropPct = (baselineBatteryKwh / capacityKwh) * 100;
-        if (dropPct >= 0.1) {
-            const nextUnclamped = round(rawBase - dropPct, 2);
-            return {
-                socPct: Math.max(0, Math.min(100, round(nextUnclamped, 1))),
-                ...(nextUnclamped < 0 ? { unclampedSocPct: nextUnclamped } : {}),
-                source: latestSnapshot.confidence === 'measured' ? latestSnapshot.source : 'estimated_drift',
-                confidence: latestSnapshot.confidence === 'measured' ? 'measured' : 'estimated',
-                recordedAt: latestSnapshot.recordedAt,
-            };
-        }
-    }
-
-    return {
-        socPct: latestSnapshot.socPct,
-        ...(rawBase < 0 ? { unclampedSocPct: rawBase } : {}),
-        source: latestSnapshot.source,
-        confidence: latestSnapshot.confidence,
-        recordedAt: latestSnapshot.recordedAt,
-    };
-}
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 

@@ -3,7 +3,8 @@ import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '@/features
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { defaultCalendarSyncDeps, syncSiteCalendars } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
-import { resolveVehicleCurrentSoc, VehicleSocRepo } from './vehicle-soc-repo';
+import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';
+import { VehicleSocRepo } from './vehicle-soc-repo';
 
 function baselineDriftSettingsChanged(
     prev: SiteLoadProfile['carSettings'] | undefined,

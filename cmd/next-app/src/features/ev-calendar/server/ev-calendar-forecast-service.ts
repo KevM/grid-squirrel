@@ -17,7 +17,8 @@ import { defaultCalendarSyncDeps, syncSiteCalendars, type CalendarSyncDeps, type
 import { EvCalendarRepo } from './ev-calendar-repo';
 import type { CalendarSubscription, TripForecast } from '../contracts/calendar';
 import { detectCompletedEvCharge } from '../domain/ev-charge-detection';
-import { resolveVehicleCurrentSoc, VehicleSocRepo } from './vehicle-soc-repo';
+import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';
+import { VehicleSocRepo } from './vehicle-soc-repo';
 import type { VehicleCurrentSoc } from '../contracts/vehicle';
 
 const SYNC_COOLDOWN_MS = 5 * 60 * 1000;

@@ -1,7 +1,7 @@
 import type { ResolvedCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import type { TripSkipReason } from '../contracts/calendar';
 import type { VehicleSocSnapshot } from '../contracts/vehicle';
-import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
+import { baselineBatteryKwh } from './vehicle-soc';
 import { tripKey } from './trip-key';
 
 export interface VehiclePruneCar {
@@ -33,7 +33,6 @@ export interface FinishedDriveDeduction {
     recordedAt: Date;
 }
 
-const MS_PER_DAY = 86_400_000;
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
 // A completed event reappears in later feed windows, possibly reassigned to a
@@ -124,15 +123,7 @@ export function computeFinishedDriveDeductions(params: {
             countedTrips += 1;
         }
 
-        const elapsedDays = Math.max(0, (nowMs - anchorMs) / MS_PER_DAY);
-        const canDriftBaseline =
-            car.driving.dailyBaselineMiles > 0
-            && elapsedDays > 0;
-        const baselineBatteryKwh = canDriftBaseline
-            ? (car.driving.dailyBaselineMiles * elapsedDays) / (car.driving.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH)
-            : 0;
-
-        const totalBatteryKwh = tripBatteryKwh + baselineBatteryKwh;
+        const totalBatteryKwh = tripBatteryKwh + baselineBatteryKwh(car.driving, anchorMs, nowMs);
         const dropPct = car.capacityKwh > 0 ? (totalBatteryKwh / car.capacityKwh) * 100 : 0;
         if (countedTrips === 0 && !hadExcludedFinishedTrip && dropPct < 0.5) continue;
 

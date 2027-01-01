@@ -1,5 +1,5 @@
 import type { DetectedEvChargeCandidate, DetectedEvChargePrompt } from '../contracts/forecast';
-import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
+import { baselineBatteryKwh } from './vehicle-soc';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import { resolveCarDrivingSettings, snapCarCharge, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import type { VehicleCurrentSoc, VehicleSocSnapshot } from '../contracts/vehicle';
@@ -208,21 +208,10 @@ export function detectCompletedEvCharge(params: {
         const rawBaseSoc = rawSnapshot
             ? (rawSnapshot.unclampedSocPct ?? rawSnapshot.socPct)
             : (params.socByJob.get(car.id)?.socPct ?? settings.initialStateOfCharge);
-        let unclampedCurrentSoc = rawBaseSoc;
-        if (
-            rawSnapshot
-            && driving.dailyBaselineMiles > 0
-            && settings.capacityKwh > 0
-        ) {
-            const recordedMs = Date.parse(rawSnapshot.recordedAt);
-            const elapsedDays = Number.isFinite(recordedMs) && params.now.getTime() > recordedMs
-                ? (params.now.getTime() - recordedMs) / (24 * 60 * 60 * 1000)
-                : 0;
-            if (elapsedDays > 0) {
-                const baselineDropPct = (((driving.dailyBaselineMiles * elapsedDays) / (driving.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH)) / settings.capacityKwh) * 100;
-                unclampedCurrentSoc = rawBaseSoc - baselineDropPct;
-            }
-        }
+        const usedKwh = rawSnapshot
+            ? baselineBatteryKwh(driving, Date.parse(rawSnapshot.recordedAt), params.now.getTime())
+            : 0;
+        const unclampedCurrentSoc = rawBaseSoc - (settings.capacityKwh > 0 ? (usedKwh / settings.capacityKwh) * 100 : 0);
         const totalAddedWallKwh = addedWallByCar.get(car.id) ?? runsForPrompt[0].addedWallKwh;
         const addedBatteryKwh = totalAddedWallKwh * driving.chargingEfficiency;
         const deltaPct = settings.capacityKwh > 0 ? (addedBatteryKwh / settings.capacityKwh) * 100 : 0;

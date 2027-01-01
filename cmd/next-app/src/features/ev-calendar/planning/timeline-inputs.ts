@@ -9,7 +9,8 @@ import { planVehicleCharges } from './charge-planner';
 import { drivingAdjustments } from './driving-temperature';
 import { EvCalendarRepo } from '../server/ev-calendar-repo';
 import type { TripForecast } from '../contracts/calendar';
-import { resolveVehicleCurrentSoc, VehicleSocRepo } from '../server/vehicle-soc-repo';
+import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';
+import { VehicleSocRepo } from '../server/vehicle-soc-repo';
 
 export type VehicleInputs = Omit<Parameters<typeof planVehicleCharges>[0], 'sharedBanksRef'>;
 
