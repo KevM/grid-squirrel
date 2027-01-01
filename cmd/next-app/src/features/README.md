@@ -6,6 +6,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | --- | --- |
 | URL, authorization, cookies, request validation or HTTP status | [Pages and route handlers](../app) |
 | Site tabs, setup and home notices | [Dashboard](dashboard/README.md) |
+| Public uptime and administrator diagnostics | [Health](health/README.md) |
 | Global navigation, news and live readings | [Header](header/README.md) |
 | Shared site hydration, polling and header readings | [Site state](site-state/README.md) |
 | Live dashboard, today’s charts and period cards | [Live](live/README.md) |

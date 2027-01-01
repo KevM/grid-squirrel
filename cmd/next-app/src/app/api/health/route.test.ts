@@ -24,6 +24,7 @@ vi.mock('@/lib/observability', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/observability')>(), logEvent: log,
 }));
 
+import { healthResponse } from '@/features/health/contracts/health';
 import { GET } from './route';
 
 describe('/api/health', () => {
@@ -55,6 +56,9 @@ describe('/api/health', () => {
         const body = await response.json();
 
         expect(body).toEqual({ status: 'ok' });
+        const storage = mocks.query.mock.calls.map(([sql]) => String(sql)).filter(sql => /FROM "(Site|EnergyDayArchive)"/.test(sql));
+        expect(storage).toHaveLength(2);
+        expect(storage.every(sql => sql.includes('LIMIT 1') && !sql.includes('COUNT'))).toBe(true);
         expect(body.database).toBeUndefined();
         expect(body.schema).toBeUndefined();
         expect(body.env).toBeUndefined();
@@ -136,6 +140,7 @@ describe('/api/health', () => {
         expect(response.status).toBe(200);
         const body = await response.json();
 
+        expect(healthResponse.parse(body)).toEqual(body);
         expect(body.database.status).toBe('ok');
         expect(body.database.message).toContain('Connected. Server time:');
         expect(body.schema.status).toBe('ok');
