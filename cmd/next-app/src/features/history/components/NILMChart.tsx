@@ -12,10 +12,12 @@ import {
     ResponsiveContainer,
     ReferenceLine,
 } from 'recharts';
-import { buildSocCheckpoints } from '@/lib/soc-checkpoints';
 import { energyHex } from '@/lib/energy-colors';
 
 import type { HistoryPowerPoint } from '../domain/history-chart';
+
+import { chartRows, chartClock, hourTicks, batteryCheckpoints, powerSeries } from '../domain/power-chart';
+import { BatteryGlyph, CustomTick, TooltipContent } from './HistoryChartLabels';
 
 interface NILMChartProps {
     data: HistoryPowerPoint[];
@@ -24,204 +26,6 @@ interface NILMChartProps {
     displayMode?: 'SITE' | 'BROWSER';
     emptyMessage?: string;
 }
-
-// Helper to safely parse dates
-const parseDate = (val: string | Date | number) => {
-    if (typeof val === 'number') return new Date(val);
-    if (val instanceof Date) return val;
-    return new Date(String(val).replace(' ', 'T'));
-};
-
-interface CustomTickProps {
-    x?: number;
-    y?: number;
-    payload?: { value: number };
-    themeColors: { axis: string; text: string };
-}
-
-interface ThemeColors {
-    gridLines: string;
-    axis: string;
-    cursor: string;
-    text: string;
-    solar: string;
-    battery: string;
-    soc: string;
-    load: string;
-    gridTrace: string;
-}
-
-interface TooltipProps {
-    active?: boolean;
-    payload?: {
-        value: number | string;
-        payload: HistoryPowerPoint & {
-            batterySoc?: number | null;
-            batterySocInterpolated?: number | null;
-        };
-    }[];
-    label?: string | number;
-    isDarkMode?: boolean;
-    themeColors?: ThemeColors;
-}
-
-function BatteryGlyph({ level, color, stroke }: { level: number; color: string; stroke: string }) {
-    const clamped = Math.max(0, Math.min(100, level));
-    const fillWidth = (clamped / 100) * 14;
-    return (
-        <svg width="22" height="13" viewBox="0 0 22 13" aria-hidden="true">
-            <rect x="1" y="1.5" width="16" height="10" rx="1.8" fill="none" stroke={stroke} strokeWidth="1.4" />
-            <rect x="17.5" y="4" width="3" height="5" rx="1" fill={stroke} />
-            <rect x="2.5" y="3" width={fillWidth} height="7" rx="0.8" fill={color} />
-        </svg>
-    );
-}
-
-const TooltipContent = ({
-    active,
-    payload,
-    label,
-    isDarkMode = true,
-    themeColors,
-    siteTimezone,
-    displayMode,
-}: TooltipProps & { siteTimezone?: string; displayMode?: string }) => {
-    if (active && payload && payload.length) {
-        const time = Number(label);
-        const options: Intl.DateTimeFormatOptions = {
-            hour: '2-digit',
-            minute: '2-digit',
-            timeZone: (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined,
-        };
-        const dateOptions: Intl.DateTimeFormatOptions = {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            timeZone: (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined,
-        };
-        const timeStr = new Intl.DateTimeFormat([], options).format(time);
-        const dateStr = new Intl.DateTimeFormat([], dateOptions).format(time);
-
-        const colors = {
-            bg: isDarkMode ? 'rgba(17, 24, 39, 1)' : 'rgba(255, 255, 255, 1)',
-            border: isDarkMode ? '#374151' : '#e5e7eb',
-            text: isDarkMode ? '#f3f4f6' : '#111827',
-            subText: isDarkMode ? '#d1d5db' : '#374151',
-            dateText: isDarkMode ? '#9ca3af' : '#6b7280',
-            solar: themeColors ? themeColors.solar : energyHex('solar', isDarkMode),
-            battery: themeColors ? themeColors.battery : energyHex('battery', isDarkMode),
-            load: themeColors ? themeColors.load : energyHex('load', isDarkMode),
-            grid: themeColors ? themeColors.gridTrace : energyHex('grid', isDarkMode),
-        };
-
-        return (
-            <div
-                className="rounded-xl shadow-2xl z-50 min-w-[200px]"
-                style={{
-                    backgroundColor: colors.bg,
-                    border: `1px solid ${colors.border}`,
-                    padding: '12px',
-                    color: colors.text,
-                }}
-            >
-                <div className="flex justify-between items-start mb-3 border-b pb-2" style={{ borderColor: colors.border }}>
-                    <div>
-                        <p style={{ color: colors.subText, fontWeight: 500 }}>{timeStr}</p>
-                        <p style={{ color: colors.dateText, fontSize: '10px' }}>{dateStr}</p>
-                    </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 mb-1">
-                    <span style={{ color: colors.load }}>Home</span>
-                    <span style={{ color: colors.load, fontWeight: 'bold', fontSize: '14px' }}>{(Number(payload[0].value) / 1000).toFixed(2)} kW</span>
-                </div>
-                {payload[0].payload.solarWatts !== undefined && (
-                    <div className="flex items-center justify-between gap-4 mb-1">
-                        <span style={{ color: colors.solar }}>Solar</span>
-                        <span style={{ color: colors.solar, fontWeight: 'bold', fontSize: '14px' }}>{(Number(payload[0].payload.solarWatts) / 1000).toFixed(2)} kW</span>
-                    </div>
-                )}
-                {payload[0].payload.batteryWatts !== undefined && (
-                    <div className="flex items-center justify-between gap-4 mb-1">
-                        <span style={{ color: colors.battery }}>Battery</span>
-                        <span style={{ color: colors.battery, fontWeight: 'bold', fontSize: '14px' }}>{(Number(payload[0].payload.batteryWatts) / 1000).toFixed(2)} kW</span>
-                    </div>
-                )}
-                {payload[0].payload.gridWatts !== undefined && (
-                    <div className="flex items-center justify-between gap-4 mb-1">
-                        <span style={{ color: colors.grid }}>Grid</span>
-                        <span style={{ color: colors.grid, fontWeight: 'bold', fontSize: '14px' }}>{(Number(payload[0].payload.gridWatts) / 1000).toFixed(2)} kW</span>
-                    </div>
-                )}
-                {typeof payload[0].payload.batterySocInterpolated === 'number' && (
-                    <div className="flex items-center justify-between gap-4 mb-1">
-                        <span style={{ color: themeColors?.battery ?? colors.battery }}>Battery SoC</span>
-                        <span style={{ color: themeColors?.battery ?? colors.battery, fontWeight: 'bold', fontSize: '14px' }}>{payload[0].payload.batterySocInterpolated.toFixed(1)}%</span>
-                    </div>
-                )}
-            </div>
-        );
-    }
-    return null;
-};
-
-const CustomTick = ({
-    x,
-    y,
-    payload,
-    themeColors,
-    siteTimezone,
-    displayMode,
-}: CustomTickProps & { siteTimezone?: string; displayMode?: string }) => {
-    if (!payload || x === undefined || y === undefined) return null;
-    const time = payload.value;
-    const tz = (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined;
-
-    const fmt = new Intl.DateTimeFormat('en-US', {
-        hour: 'numeric',
-        minute: 'numeric',
-        hour12: false,
-        timeZone: tz,
-    });
-    const parts = fmt.formatToParts(time);
-    const p: Record<string, string> = {};
-    parts.forEach(part => { p[part.type] = part.value; });
-
-    const hour = parseInt(p.hour, 10);
-    const minute = parseInt(p.minute, 10);
-
-    const isWholeHour = minute === 0;
-    const isMajor = isWholeHour && (hour % 4 === 0);
-    const isMinor = isWholeHour && !isMajor;
-
-    const lineHeight = isMajor ? 10 : 5;
-    const lineOpacity = isMajor ? 0.6 : 0.2;
-
-    const label = isMajor
-        ? new Intl.DateTimeFormat([], { hour: 'numeric', timeZone: tz }).format(time).toLowerCase().replace(' ', '')
-        : null;
-
-    if (!isMajor && !isMinor) return null;
-
-    return (
-        <g transform={`translate(${x},${y})`}>
-            <line x1={0} y1={0} x2={0} y2={lineHeight} stroke={themeColors.axis} strokeOpacity={lineOpacity} />
-            {label && (
-                <text
-                    x={0}
-                    y={lineHeight + 12}
-                    textAnchor="middle"
-                    fill={themeColors.text}
-                    fontSize={10}
-                    fontWeight="normal"
-                >
-                    {label}
-                </text>
-            )}
-        </g>
-    );
-};
 
 export default function NILMChart({
     data,
@@ -271,145 +75,14 @@ export default function NILMChart({
         battery: energyHex('battery', isDarkMode),
         soc: isDarkMode ? '#86efac' : '#166534',
         load: energyHex('load', isDarkMode),
-        gridTrace: energyHex('grid', isDarkMode),
+        grid: energyHex('grid', isDarkMode),
     }), [isDarkMode]);
 
-    const getDisplayTime = React.useCallback((val: string | Date | number) => {
-        return parseDate(val);
-    }, []);
-
-    const formattedData = React.useMemo(() => {
-        const baseRows = data.map(d => {
-            const dt = getDisplayTime(d.timestamp);
-            return {
-                ...d,
-                time: dt.getTime(),
-                datetime: dt.toLocaleString(),
-                batterySocInterpolated: typeof d.batterySoc === 'number' ? d.batterySoc : null as number | null,
-            };
-        });
-
-        const knownIndexes: number[] = [];
-        for (let i = 0; i < baseRows.length; i++) {
-            if (typeof baseRows[i].batterySocInterpolated === 'number') knownIndexes.push(i);
-        }
-        if (knownIndexes.length === 0) return baseRows;
-
-        const firstKnown = knownIndexes[0];
-        const lastKnown = knownIndexes[knownIndexes.length - 1];
-
-        for (let i = 0; i < firstKnown; i++) {
-            baseRows[i].batterySocInterpolated = baseRows[firstKnown].batterySocInterpolated;
-        }
-        for (let i = lastKnown + 1; i < baseRows.length; i++) {
-            baseRows[i].batterySocInterpolated = baseRows[lastKnown].batterySocInterpolated;
-        }
-
-        for (let k = 0; k < knownIndexes.length - 1; k++) {
-            const leftIdx = knownIndexes[k];
-            const rightIdx = knownIndexes[k + 1];
-            const left = baseRows[leftIdx].batterySocInterpolated;
-            const right = baseRows[rightIdx].batterySocInterpolated;
-            if (left === null || right === null) continue;
-
-            const span = rightIdx - leftIdx;
-            if (span <= 1) continue;
-
-            for (let i = leftIdx + 1; i < rightIdx; i++) {
-                const t = (i - leftIdx) / span;
-                baseRows[i].batterySocInterpolated = left + (right - left) * t;
-            }
-        }
-
-        const windowRadius = 2;
-        for (let i = 0; i < baseRows.length; i++) {
-            let sum = 0;
-            let count = 0;
-            for (let j = i - windowRadius; j <= i + windowRadius; j++) {
-                if (j < 0 || j >= baseRows.length) continue;
-                const v = baseRows[j].batterySocInterpolated;
-                if (typeof v === 'number') {
-                    sum += v;
-                    count++;
-                }
-            }
-            baseRows[i].batterySocInterpolated = count > 0 ? sum / count : null;
-        }
-
-        return baseRows;
-    }, [data, getDisplayTime]);
-
-    const xAxisTicks = React.useMemo(() => {
-        if (!formattedData.length) return [];
-
-        const start = formattedData[0].time;
-        const end = formattedData[formattedData.length - 1].time;
-        const ticks = new Set<number>();
-
-        const tz = (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined;
-        const startDate = new Date(start);
-
-        const fmt = new Intl.DateTimeFormat('en-US', {
-            year: 'numeric', month: 'numeric', day: 'numeric',
-            hour: 'numeric', minute: 'numeric', second: 'numeric',
-            hour12: false, timeZone: tz,
-        });
-        const parts = fmt.formatToParts(startDate);
-        const p: Record<string, number> = {};
-        parts.forEach(part => { if (part.type !== 'literal') p[part.type] = parseInt(part.value, 10); });
-
-        let current = start;
-        const minuteOffset = (p.minute || 0) * 60 * 1000;
-        if (minuteOffset > 0) current += (3600 * 1000 - minuteOffset);
-
-        while (current <= end) {
-            ticks.add(current);
-            current += 3600 * 1000;
-        }
-
-        return Array.from(ticks).sort((a, b) => a - b);
-    }, [formattedData, displayMode, siteTimezone]);
-
-    const socCheckpoints = React.useMemo(() => {
-        if (formattedData.length === 0) return [];
-
-        const tz = (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined;
-        const hmFormatter = new Intl.DateTimeFormat('en-US', {
-            hour: 'numeric',
-            minute: 'numeric',
-            hour12: false,
-            timeZone: tz,
-        });
-
-        const samples = formattedData
-            .map((row) => {
-                if (typeof row.batterySocInterpolated !== 'number') return null;
-                const parts = hmFormatter.formatToParts(row.time);
-                const p: Record<string, string> = {};
-                parts.forEach((part) => { p[part.type] = part.value; });
-                const hour = parseInt(p.hour, 10);
-                const minute = parseInt(p.minute, 10);
-                return {
-                    time: row.time,
-                    soc: row.batterySocInterpolated,
-                    isAnchor: minute === 0 && hour % 4 === 0,
-                };
-            })
-            .filter((row): row is { time: number; soc: number; isAnchor: boolean } => row !== null);
-
-        if (samples.length === 0) return [];
-        const anchorTimestamps = samples.filter((s) => s.isAnchor).map((s) => s.time);
-        return buildSocCheckpoints({
-            samples: samples.map((s) => ({ timestamp: s.time, soc: s.soc })),
-            startTime: samples[0].time,
-            endTime: samples[samples.length - 1].time,
-            anchorTimestamps,
-            baseAnchorMs: 4 * 60 * 60 * 1000,
-            rapidAnchorMs: 2 * 60 * 60 * 1000,
-            deltaThreshold: 20,
-            rapidSegmentDeltaThreshold: 20,
-        });
-    }, [formattedData, displayMode, siteTimezone]);
+    const timeZone = displayMode === 'SITE' && siteTimezone ? siteTimezone : undefined;
+    const clock = React.useMemo(() => chartClock(timeZone), [timeZone]);
+    const formattedData = React.useMemo(() => chartRows(data), [data]);
+    const xAxisTicks = React.useMemo(() => hourTicks(formattedData, clock), [formattedData, clock]);
+    const socCheckpoints = React.useMemo(() => batteryCheckpoints(formattedData, clock), [formattedData, clock]);
 
     if (!data || data.length === 0) {
         return (
@@ -426,12 +99,7 @@ export default function NILMChart({
     return (
         <div className="w-full h-full">
             <div role="group" aria-label="Chart series" className="flex flex-wrap items-center gap-4 mb-4 text-xs font-medium select-none">
-                {([
-                    ['load', 'Home', themeColors.load],
-                    ['solar', 'Solar', themeColors.solar],
-                    ['battery', 'Battery', themeColors.battery],
-                    ['grid', 'Grid', themeColors.gridTrace],
-                ] as const).map(([series, label, color]) => (
+                {powerSeries.map(({ series, label }) => (
                     <button
                         tabIndex={0}
                         key={series}
@@ -448,8 +116,8 @@ export default function NILMChart({
                             aria-hidden="true"
                             className={`w-3 h-3 rounded-full ${visibleSeries[series] ? '' : 'ring-1 ring-offset-1 ring-offset-transparent'}`}
                             style={{
-                                backgroundColor: visibleSeries[series] ? color : 'transparent',
-                                borderColor: color,
+                                backgroundColor: visibleSeries[series] ? themeColors[series] : 'transparent',
+                                borderColor: themeColors[series],
                                 borderWidth: visibleSeries[series] ? 0 : 1,
                             }}
                         />
@@ -477,7 +145,7 @@ export default function NILMChart({
                             type="number"
                             domain={['dataMin', 'dataMax']}
                             ticks={xAxisTicks}
-                            tick={<CustomTick themeColors={themeColors} siteTimezone={siteTimezone} displayMode={displayMode} />}
+                            tick={<CustomTick themeColors={themeColors} clock={clock} />}
                             interval={0}
                             stroke={themeColors.axis}
                             height={40}
@@ -489,57 +157,23 @@ export default function NILMChart({
                         />
 
                         <Tooltip
-                            content={<TooltipContent isDarkMode={isDarkMode} themeColors={themeColors} siteTimezone={siteTimezone} displayMode={displayMode} />}
+                            content={<TooltipContent isDarkMode={isDarkMode} themeColors={themeColors} timeZone={timeZone} />}
                             cursor={{ stroke: themeColors.cursor, strokeWidth: 1, strokeDasharray: '3 3' }}
                             wrapperStyle={{ outline: 'none' }}
                         />
-                        <Line
-                            type="linear"
-                            dataKey="powerWatts"
-                            name="Home use (kW)"
-                            stroke={themeColors.load}
-                            dot={false}
-                            strokeWidth={2}
-                            animationDuration={500}
-                            hide={!visibleSeries.load}
-                            isAnimationActive={false}
-                        />
-
-                        <Line
-                            type="linear"
-                            dataKey="solarWatts"
-                            name="Solar (kW)"
-                            stroke={themeColors.solar}
-                            dot={false}
-                            strokeWidth={2}
-                            animationDuration={500}
-                            hide={!visibleSeries.solar}
-                            isAnimationActive={false}
-                        />
-
-                        <Line
-                            type="linear"
-                            dataKey="batteryWatts"
-                            name="Battery (kW)"
-                            stroke={themeColors.battery}
-                            dot={false}
-                            strokeWidth={2}
-                            animationDuration={500}
-                            hide={!visibleSeries.battery}
-                            isAnimationActive={false}
-                        />
-
-                        <Line
-                            type="linear"
-                            dataKey="gridWatts"
-                            name="Grid (kW)"
-                            stroke={themeColors.gridTrace}
-                            dot={false}
-                            strokeWidth={2}
-                            animationDuration={500}
-                            hide={!visibleSeries.grid}
-                            isAnimationActive={false}
-                        />
+                        {powerSeries.map(({ series, dataKey, name }) => (
+                            <Line
+                                key={series}
+                                type="linear"
+                                dataKey={dataKey}
+                                name={name}
+                                stroke={themeColors[series]}
+                                dot={false}
+                                strokeWidth={2}
+                                hide={!visibleSeries[series]}
+                                isAnimationActive={false}
+                            />
+                        ))}
                     </LineChart>
                 </ResponsiveContainer>
                 {isCompactSocView ? (
