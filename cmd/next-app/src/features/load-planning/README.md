@@ -13,3 +13,9 @@ Use `domain/load-timing.ts` for Live and TRMNL. A single schedule lookup feeds t
 Smart Shift and EV calendar both use [job rules](domain/jobs.ts), [efficiency conversions](domain/efficiency-units.ts), [planning contracts](contracts.ts) and [currency formatting](presentation/currency.ts). Keep these independent of either tab. The DTO names match the existing Smart Shift wire format.
 
 The [job repository](server/jobs-repo.ts) seeds and persists jobs and uses the [Wasm adapter](server/wasm.ts) for car estimates. The adapter also exposes the recommendation engine. Smart Shift owns recommendation orchestration and browser selection. EV calendar owns trip scheduling and invalidation after job edits.
+
+## Household patterns
+
+[Household pattern rules](domain/household-pattern.ts) join grid and home samples by local minute and convert a timestamped result into the planning input. Smart Shift, EV timeline and Bill Outlook use the same conversion. Bill Outlook supplies a fallback time for invalid timestamps.
+
+The [loader](server/household-pattern-service.ts) reads one 28-day window for both calculations. [Local caching](server/household-pattern-cache.ts) keeps only available results. [Closed-day writes](../../lib/energy-history/closed-day-cache.ts) invalidate the local entry and the cross-instance tag.

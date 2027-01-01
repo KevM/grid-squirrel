@@ -9,7 +9,7 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = siteMock; } }));
 vi.mock('@/lib/energy-repo', () => ({ EnergyRepo: class { getRawEnergyData = rawMock; } }));
 
 import { GET } from './route';
-import { clearHouseholdPatternCache } from '@/lib/household-pattern-cache';
+import { clearHouseholdPatternCache } from '@/features/load-planning/server/household-pattern-cache';
 
 function callContext(siteId: string, query = '') {
     const suffix = query ? `?${query}` : '';

@@ -1,17 +1,4 @@
-import type { LoadPlanningContext, LoadPlanningSlot } from '@/features/load-planning/domain/load-planning-context';
-import type { GridHistory, GridHistorySlot } from '@/features/load-planning/domain/load-planning-grid-history';
-
-export type HouseholdPatternSlot = LoadPlanningSlot & Omit<GridHistorySlot, 'localMinute'>;
-
-export interface HouseholdPattern extends Omit<LoadPlanningContext, 'slots'> {
-    gridHistory: Omit<GridHistory, 'slots'>;
-    slots: HouseholdPatternSlot[];
-}
-
-export interface CachedHouseholdPattern {
-    pattern: HouseholdPattern;
-    computedAt: string;
-}
+import type { CachedHouseholdPattern, HouseholdPattern } from '../domain/household-pattern';
 
 interface Entry extends CachedHouseholdPattern {
     key: string;
@@ -52,15 +39,6 @@ export async function getCachedHouseholdPatternEntry(
         cache.delete(siteId);
     }
     return { pattern: entry.pattern, computedAt: entry.computedAt };
-}
-
-export async function getCachedHouseholdPattern(
-    siteId: string,
-    historyEnd: Date,
-    load: () => Promise<HouseholdPattern>,
-): Promise<HouseholdPattern> {
-    const entry = await getCachedHouseholdPatternEntry(siteId, historyEnd, new Date(), load);
-    return entry.pattern;
 }
 
 /** Drops a site's entry after its closed-day history changes on this instance. */

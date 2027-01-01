@@ -1,46 +1,13 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { unstable_cache } from 'next/cache';
-import type { EnergyData } from './db-types';
-import { createEnergyRepo } from './energy-repo-factory';
-import {
-    getCachedHouseholdPatternEntry,
-    type CachedHouseholdPattern,
-    type HouseholdPattern,
-} from './household-pattern-cache';
-import { buildLoadPlanningContext } from '@/features/load-planning/domain/load-planning-context';
-import { buildGridHistory, GRID_HISTORY_DAYS } from '@/features/load-planning/domain/load-planning-grid-history';
-import { isNextCacheUnavailableError } from './next-cache-utils';
-import { householdPatternTag } from './energy-history/closed-day-cache';
-import type { SmartShiftPlanningContextDTO } from '@/features/load-planning/contracts';
+import { createEnergyRepo } from '@/lib/energy-repo-factory';
+import { getCachedHouseholdPatternEntry } from './household-pattern-cache';
+import { buildHouseholdPattern, type CachedHouseholdPattern, type HouseholdPattern } from '../domain/household-pattern';
+import { GRID_HISTORY_DAYS } from '../domain/load-planning-grid-history';
+import { isNextCacheUnavailableError } from '@/lib/next-cache-utils';
+import { householdPatternTag } from '@/lib/energy-history/closed-day-cache';
 
 const HOUSEHOLD_PATTERN_REVALIDATE_SECONDS = 60 * 60 * 26;
-
-/**
- * The 14-day home/battery pattern and the 28-day grid history share one
- * read: `buildLoadPlanningContext` ignores rows before its own window.
- */
-export function buildHouseholdPattern(
-    rows: EnergyData[],
-    timeZone: string,
-    asOf: Date,
-): HouseholdPattern {
-    const context = buildLoadPlanningContext(rows, timeZone, asOf);
-    const { slots: gridSlots, ...gridHistory } = buildGridHistory(rows, timeZone, asOf, GRID_HISTORY_DAYS);
-    const gridByMinute = new Map(gridSlots.map((slot) => [slot.localMinute, slot]));
-    return {
-        ...context,
-        gridHistory,
-        slots: context.slots.map((slot) => {
-            const grid = gridByMinute.get(slot.localMinute);
-            return {
-                ...slot,
-                gridNetExportKw: grid?.gridNetExportKw ?? null,
-                cautiousGridNetExportKw: grid?.cautiousGridNetExportKw ?? null,
-                solarKw: grid?.solarKw ?? null,
-            };
-        }),
-    };
-}
 
 async function computeHouseholdPatternDirect(
     siteId: string,
@@ -104,29 +71,4 @@ export async function loadHouseholdPatternForSite(
             historyEnd.toISOString(),
         ),
     );
-}
-
-/**
- * Map a `HouseholdPattern` into the Wasm `SmartShiftPlanningContextDTO`,
- * returning `null` whenever `pattern.availability !== 'available'`.
- */
-export function toPlanningContextDTO(
-    pattern: HouseholdPattern,
-    timeZone: string,
-    computedAtSec: number,
-): SmartShiftPlanningContextDTO | null {
-    if (pattern.availability !== 'available') {
-        return null;
-    }
-    return {
-        timeZone,
-        asOf: computedAtSec,
-        slots: pattern.slots.map((slot) => ({
-            localMinute: slot.localMinute,
-            homeKw: slot.homeKw,
-            batteryNetChargeKw: slot.batteryNetChargeKw,
-            gridNetExportKw: slot.gridNetExportKw,
-            cautiousGridNetExportKw: slot.cautiousGridNetExportKw,
-        })),
-    };
 }

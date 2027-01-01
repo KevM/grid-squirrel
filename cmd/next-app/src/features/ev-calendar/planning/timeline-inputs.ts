@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
-import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
+import { toPlanningContextDTO } from '@/features/load-planning/domain/household-pattern';
+import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
 import { SiteRepo } from '@/lib/site-repo';
 import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import type { SmartShiftLoadTimingDTO } from '@/features/load-planning/contracts';
@@ -68,8 +69,7 @@ export function planningRates(
         };
     }
 
-    const computedAtSec = Math.floor(Date.parse(patternEntry.computedAt) / 1000);
-    const planningContext = toPlanningContextDTO(patternEntry.pattern, timeZone, computedAtSec);
+    const planningContext = toPlanningContextDTO(patternEntry, timeZone);
     const forecastAgeMs = forecastResult.status === 'ready' ? now.getTime() - forecastResult.fetchedAtSec * 1000 : Infinity;
     const intervals = forecastResult.status === 'ready' && forecastAgeMs >= 0 && forecastAgeMs <= MAXIMUM_USABLE_AGE_MS
         ? forecastResult.intervals
