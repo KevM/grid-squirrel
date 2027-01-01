@@ -1,3 +1,4 @@
+import { billingSetup } from '../domain/billing-setup';
 import { readBillingAvailability } from './billing-availability';
 import type { UsageData } from '../domain/usage-types';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
@@ -24,7 +25,7 @@ type CurrentBillingResult =
 type CurrentBillingInternalResult =
     | { status: 'not-found' }
     | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
-    | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; tariffVersions: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
+    | { status: 'current'; setup: ReturnType<typeof billingSetup>; summary: MobileBillSummary; usage: UsageData[]; tariffVersions: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
 
 interface BillingOptions {
     includeOutlook?: boolean;
@@ -138,8 +139,15 @@ async function readCurrentBillingInternal(siteId: string, {
         currencyCode, latest, observedThrough: snapshot?.observedThrough, outlook,
         tariffReattribution, revision, includeOutlook, includeLoadTimingTimeline, loadTimingHorizonDays,
     });
-    return { status: 'current', summary, usage, revision, energyDataThrough: effectiveThrough,
+    return { status: 'current', setup: billingSetup(site), summary, usage, revision, energyDataThrough: effectiveThrough,
         tariffVersions: projection.selections };
+}
+
+// Setup and prices must describe the same site configuration.
+export async function readCurrentBillingWithSetup(siteId: string, options: BillingOptions) {
+    const result = await readCurrentBillingInternal(siteId, options);
+    if (result.status !== 'current') return result;
+    return { status: result.status, setup: result.setup, summary: result.summary } as const;
 }
 
 export async function readCurrentBilling(siteId: string, options: BillingOptions): Promise<CurrentBillingResult> {
