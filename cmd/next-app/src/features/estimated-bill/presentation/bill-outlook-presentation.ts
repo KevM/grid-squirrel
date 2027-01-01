@@ -1,8 +1,5 @@
-import type { BillOutlookPoint } from '@/features/billing/domain/bill-outlook-history';
 import type { BillOutlookViewModel } from '@/features/billing/contracts';
-import type { BillOutlookPeriodDTO } from '@/features/billing/contracts';
 import { formatTouName } from '@/lib/format-utils';
-import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 
 const SAVINGS_WINDOW_DAYS = 7;
 const MINIMUM_SAVINGS_AMOUNT = 0.25;
@@ -247,41 +244,4 @@ export function formatOutlookDateShort(
         timeZone,
         dateStyle: 'short',
     }).format(new Date(isoDate));
-}
-
-export function selectNearestOutlookPoint(
-    points: BillOutlookPoint[],
-    targetIso: string | null,
-): BillOutlookPoint | null {
-    if (!targetIso || points.length === 0) return null;
-    const targetMs = Date.parse(targetIso);
-    if (!Number.isFinite(targetMs)) return null;
-    let best = points[0];
-    let bestDiff = Math.abs(Date.parse(best.date) - targetMs);
-    for (let i = 1; i < points.length; i += 1) {
-        const diff = Math.abs(Date.parse(points[i].date) - targetMs);
-        if (diff < bestDiff) {
-            best = points[i];
-            bestDiff = diff;
-        }
-    }
-    return best;
-}
-
-export function getLaneSummary(
-    tariffName: string,
-    periodName: string,
-    totals: MobileBillPeriod[],
-    selectedPeriods: BillOutlookPeriodDTO[] | null,
-): string | null {
-    if (selectedPeriods) {
-        const match = selectedPeriods.find(
-            (item) => item.tariffName === tariffName && item.periodName === periodName,
-        );
-        return formatBalanceLabel(match?.netGridKwh ?? 0);
-    }
-    const total = totals.find(
-        (item) => item.tariffName === tariffName && item.periodName === periodName,
-    );
-    return total ? formatBalanceLabel(total.netGridKwh) : null;
 }
