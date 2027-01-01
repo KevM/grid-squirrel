@@ -1,9 +1,9 @@
-import { parsedOnSiteDay } from '../domain/calendar-refresh';
 import { tripKey } from '../domain/trip-key';
 import type { TransientMapStop, LatLng, LocatedPlace } from '../contracts/map';
 import { weatherArea } from './weather-area';
 import { isPaused } from '@/lib/emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
+import { parsedOnSiteDay } from '../domain/calendar-refresh';
 import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { AppleMapsError, appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } from './apple-maps-client';
