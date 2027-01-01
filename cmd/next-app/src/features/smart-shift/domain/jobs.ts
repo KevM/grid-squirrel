@@ -168,10 +168,8 @@ export function isValidCarChargingLevel(value: unknown): value is CarChargingLev
 export const DEFAULT_CHARGING_EFFICIENCY = metadata.efficiency;
 export const DEFAULT_COMFORT_FLOOR_PCT = metadata.floor;
 export const DEFAULT_DAILY_BASELINE_MILES = metadata.baseline;
-export const MAXIMUM_CALENDAR_TAGS = 10;
-export const MAXIMUM_CALENDAR_TAG_LENGTH = 32;
-/** Matches the tags the calendar parser extracts (`#ioniq5`, `#my_car-2`), lowercased. */
-export const CALENDAR_TAG_PATTERN = /^[a-z0-9_-]+$/;
+export const MAXIMUM_CALENDAR_TAGS = jobRules.tagLimit();
+export const MAXIMUM_CALENDAR_TAG_LENGTH = jobRules.tagLength();
 
 type CarDrivingFields = Pick<
     SmartShiftCarSettingsDTO,
@@ -204,8 +202,22 @@ export interface ResolvedCarDrivingSettings {
 /** Lowercases and strips a leading `#`; returns null when the result is not a usable tag. */
 export function normalizeCalendarTag(value: string): string | null {
     const tag = value.trim().replace(/^#/, '').toLowerCase();
-    if (tag.length === 0 || tag.length > MAXIMUM_CALENDAR_TAG_LENGTH || !CALENDAR_TAG_PATTERN.test(tag)) return null;
+    if (!tag.length || tag.length > MAXIMUM_CALENDAR_TAG_LENGTH) return null;
+    for (let i = 0; i < tag.length; i++) {
+        if (!jobRules.tagCharacter(tag.charCodeAt(i))) return null;
+    }
     return tag;
+}
+
+export function parseCalendarTags(entries: readonly unknown[]): { tags: string[] } | { error: string } {
+    const tags = new Set<string>();
+    for (const entry of entries) {
+        const tag = typeof entry === 'string' ? normalizeCalendarTag(entry) : null;
+        if (!tag) return { error: 'Calendar tags may use only letters, numbers, - and _.' };
+        tags.add(tag);
+        if (tags.size > MAXIMUM_CALENDAR_TAGS) return { error: `Use at most ${MAXIMUM_CALENDAR_TAGS} calendar tags.` };
+    }
+    return { tags: [...tags] };
 }
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -236,15 +248,9 @@ function validateCarDrivingFields(
         if (!Array.isArray(raw.calendarTags) || raw.calendarTags.length > MAXIMUM_CALENDAR_TAGS) {
             return { ok: false, error: `Calendar tags must be a list of at most ${MAXIMUM_CALENDAR_TAGS} tags.` };
         }
-        const tags: string[] = [];
-        for (const entry of raw.calendarTags) {
-            const tag = typeof entry === 'string' ? normalizeCalendarTag(entry) : null;
-            if (!tag) {
-                return { ok: false, error: 'Calendar tags may use only letters, numbers, - and _.' };
-            }
-            if (!tags.includes(tag)) tags.push(tag);
-        }
-        value.calendarTags = tags;
+        const parsed = parseCalendarTags(raw.calendarTags);
+        if ('error' in parsed) return { ok: false, error: parsed.error };
+        value.calendarTags = parsed.tags;
     }
     if (raw.isDefaultCalendarCar !== undefined) {
         if (typeof raw.isDefaultCalendarCar !== 'boolean') {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    parseCalendarTags,
     applyCarChargeQuickEdit,
     DEFAULT_CAR_DURATION_HOURS,
     DEFAULT_CAR_ENERGY_KWH,
@@ -222,4 +223,14 @@ describe('EV job driving settings (calendar forecast)', () => {
         expect(drivingWallKwh(34, { efficiencyMiPerKwh: 3.4, chargingEfficiency: 0.9 })).toBeCloseTo(11.111, 3);
         expect(drivingWallKwh(33, { efficiencyMiPerKwh: null, chargingEfficiency: 0.8 })).toBeCloseTo(12.5);
     });
+});
+
+it('normalizes and deduplicates tags before enforcing the editor limit', () => {
+    const tags = Array.from({ length: 10 }, (_, i) => 'car-' + i);
+    expect(parseCalendarTags(['#CAR-0', ...tags])).toEqual({ tags });
+    expect(parseCalendarTags([...tags, 'extra'])).toHaveProperty('error');
+    expect(parseCalendarTags(['a'.repeat(32)])).toEqual({ tags: ['a'.repeat(32)] });
+    for (const tag of ['a'.repeat(33), '🚙', '##car', 'car!', '']) {
+        expect(parseCalendarTags([tag])).toHaveProperty('error');
+    }
 });
