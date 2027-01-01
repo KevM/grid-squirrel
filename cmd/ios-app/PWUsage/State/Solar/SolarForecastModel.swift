@@ -78,13 +78,7 @@ final class SolarForecastModel {
 
     enum Purpose { case planning, forecastOnly }
 
-    struct PlanningInput {
-        let context: LoadTimingForecastEstimator.PlanningContext?
-        let unavailableReason: SolarForecastUnavailableReason?
-        let billSucceeded: Bool
-        let billSiteID: String?
-        let billTimeZone: String?
-    }
+    typealias PlanningInput = SolarForecastPlanningInput
 
     func refresh(
         purpose: Purpose, manual: Bool,
@@ -127,101 +121,7 @@ final class SolarForecastModel {
         await loadAutomatic(scope: scope, status: status, manual: manual, operation: operation, planning: planning)
     }
 
-    private func loadAutomatic(
-        scope: SolarForecastSiteScope, status: MobileSolarLayoutResponse?, manual: Bool,
-        operation: Int, planning: @MainActor () async -> PlanningInput
-    ) async {
-        connection = .notConnected
-        unavailableCause = nil
-        state = publication == nil ? .basic : .loadingWithBasic
-        guard let service = forecastService,
-              case .enabled(let location?, let layout?, _) = status else {
-            clearAutomaticPublication()
-            await loadPattern(operation: operation, planning: planning)
-            return
-        }
-        async let actuals = solarActuals(scope: scope, operation: operation)
-        let outcome = await planning()
-        guard isCurrent(operation) else { return }
-        householdPattern = outcome.context
-        guard let context = outcome.context, outcome.billSucceeded, outcome.billSiteID == scope.siteID,
-              outcome.billTimeZone == context.timeZone,
-              let timeZone = TimeZone(identifier: context.timeZone) else {
-            clearAutomaticPublication()
-            let failure: SolarForecastUnavailableReason = outcome.context == nil
-                ? .contextUnavailable : .siteMismatch
-            unavailableReason = outcome.unavailableReason ?? (outcome.billSucceeded ? failure : .billUnavailable)
-            state = .failedWithBasic
-            return
-        }
-        let hours = await actuals
-        guard isCurrent(operation), historyEnabled else { return }
-        let request = solarRequest(scope: scope, timeZone: timeZone, layout: layout, location: location, manual: manual)
-        let result = await service.publicationAttempt(for: request, actuals: hours)
-        guard isCurrent(operation), historyEnabled else { return }
-        guard let publication = result.publication else {
-            clearAutomaticPublication()
-            attempt = result
-            unavailableReason = .forecastNotUsable
-            unavailableCause = result.unavailableCause
-            state = .failedWithBasic
-            return
-        }
-        attempt = result
-        self.publication = publication
-        loadPlanningContext = context
-        unavailableReason = nil
-        state = .enhanced
-    }
-
     func isCurrent(_ operation: Int) -> Bool {
         operation == generation && !Task.isCancelled
-    }
-
-    private func loadPattern(operation: Int, planning: @MainActor () async -> PlanningInput) async {
-        connection = .notConnected
-        let outcome = await planning()
-        guard isCurrent(operation) else { return }
-        householdPattern = outcome.context
-    }
-
-    private func solarRequest(
-        scope: SolarForecastSiteScope,
-        timeZone: TimeZone,
-        layout: SolarLayout,
-        location: SolarHomeLocation,
-        manual: Bool
-    ) -> SolarForecastRequest {
-        let start = now()
-        let end = SiteTimeZone(timeZone).startOfDay(addingDays: 2, to: start)
-        return SolarForecastRequest(
-            scope: scope, siteTimeZone: timeZone, window: DateInterval(start: start, end: max(start, end)),
-            manual: manual, layout: layout, location: location, automaticOnly: true
-        )
-    }
-
-    func clearAutomaticPublication() {
-        unavailableReason = nil
-        unavailableCause = nil
-        attempt = nil
-        publication = nil
-        loadPlanningContext = nil
-        state = .basic
-    }
-
-    // MARK: Actuals
-
-    /// Measured hourly solar for correction, derived from local history. `nil` when disabled or failed,
-    /// which means the forecast is published uncorrected.
-    private func solarActuals(scope: SolarForecastSiteScope, operation: Int) async -> [MobileSolarActualsHour]? {
-        guard isCurrent(operation), historyEnabled else { return nil }
-        let isStale = (try? await history.isSynced(scope: scope, within: 86_400, now: now())) != true
-        guard isCurrent(operation) else { return nil }
-        if isStale {
-            _ = await historySync?.sync(scope: scope)
-        }
-        guard isCurrent(operation), historyEnabled else { return nil }
-        let hours = try? await history.hourlyActuals(scope: scope, now: now())
-        return hours?.isEmpty == true ? nil : hours
     }
 }
