@@ -576,3 +576,7 @@ long fixed hold; overdue text once updates stop; Dynamic Island layouts; taps op
 the sheet when locked, signed out, and cold. Repeat on a Release/TestFlight build for
 production APNs. Simulator tests cover the contract and lifecycle with a fake
 ActivityKit, not system rendering or delivery.
+
+### Battery Saver command recovery
+
+`BatteryHoldModel` owns access checks, requests and session callbacks. `BatteryHoldState` checks the command against the current snapshot before and after access verification, invalidates it on success and reconciles interrupted commands from status reads. Recovery never resends a Tesla command.

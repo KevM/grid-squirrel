@@ -83,12 +83,8 @@ final class BatteryHoldModel {
             let response = try await holdAPI.fetchBatteryHold(siteID: siteID).validating(siteID: siteID)
             guard generation == session.siteGeneration, session.canRequestAccountData, !Task.isCancelled else { return }
             state.confirm(response, asOf: departures, at: session.now())
-            confirmInterruptedCommand(using: response, siteID: siteID)
+            report(state.reconcile(response), siteID: siteID)
             session.reportBatteryHold(.refreshed(response), siteID: siteID)
-            // A DB read cannot tell whether the Tesla token has command permission.
-            if state.failure != .needsReauthentication && state.failure != .needsChoice {
-                state.failure = nil
-            }
         } catch {
             guard generation == session.siteGeneration, !Task.isCancelled else { return }
             state.isCurrent = false
@@ -110,16 +106,9 @@ final class BatteryHoldModel {
 
     // MARK: - Commands and recovery
 
-    private func matchesConfirmedHold(_ command: BatteryHoldCommand) -> Bool {
-        guard case .restore(let id) = command else { return true }
-        return state.response?.hold?.id == id
-    }
-
-    private func permits(_ command: BatteryHoldCommand) -> Bool {
-        guard let session else { return false }
-        if case .park(let choice) = command, !choice.isValid { return false }
-        return session.canRequestAccountData && !session.requiresTeslaReconnect && !Task.isCancelled
-            && matchesConfirmedHold(command) && state.statusIsCurrent(at: session.now())
+    private func permits(_ command: BatteryHoldCommand, in session: any BatteryHoldSession) -> Bool {
+        session.canRequestAccountData && !session.requiresTeslaReconnect && !Task.isCancelled
+            && state.permits(command, at: session.now())
     }
 
     func send(_ command: BatteryHoldCommand, onRefreshing: () -> Void = {}) async {
@@ -127,7 +116,7 @@ final class BatteryHoldModel {
             onRefreshing()
             return
         }
-        guard let session, permits(command), !state.isBusy,
+        guard let session, permits(command, in: session), !state.isBusy,
               let holdAPI else { return }
         if state.needsRecheck {
             // Another window going inactive can leave this one with nothing polling, so check now.
@@ -148,7 +137,7 @@ final class BatteryHoldModel {
         }
         do {
             try await session.verifyCommandAccess?(siteID)
-            guard generation == session.siteGeneration, permits(command) else { return }
+            guard generation == session.siteGeneration, permits(command, in: session) else { return }
             guard !state.needsRecheck else { return onRefreshing() }
             state.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
@@ -159,12 +148,7 @@ final class BatteryHoldModel {
                 reconcileInterruptedCommand()
                 return
             }
-            state.recovery = nil
-            state.requiresReserveChoice = false
-            // Once a command succeeds, the old snapshot is no longer authoritative.
-            // Reconcile from the DB while keeping duplicate commands disabled.
-            state.isCurrent = false
-            applyCommandResult(result, command: command, siteID: siteID, previousHoldID: previousHoldID)
+            report(state.accept(result, command: command, previousHoldID: previousHoldID), siteID: siteID)
             let departures = state.departures
             let response = try await holdAPI.fetchBatteryHold(siteID: siteID).validating(siteID: siteID)
             guard generation == session.siteGeneration, session.canRequestAccountData else { return }
@@ -173,6 +157,10 @@ final class BatteryHoldModel {
         } catch {
             handleCommandFailure(error, generation: generation)
         }
+    }
+
+    private func report(_ confirmation: BatteryHoldConfirmation?, siteID: String) {
+        if let confirmation { session?.reportBatteryHold(confirmation, siteID: siteID) }
     }
 
     private func handleCommandFailure(_ error: Error, generation: Int) {
@@ -197,67 +185,11 @@ final class BatteryHoldModel {
         }
     }
 
-    private func confirmInterruptedCommand(using response: BatteryHoldResponse, siteID: String) {
-        guard let recovery = state.recovery else { return }
-        state.recovery = nil
-        switch recovery {
-        case .started(let id):
-            if let hold = response.hold, hold.id == id, hold.status == .active {
-                state.requiresReserveChoice = false
-                session?.reportBatteryHold(.started(hold), siteID: siteID)
-            }
-        case .stopped(let id) where response.hold?.id != id:
-            session?.reportBatteryHold(.stopped(holdID: id), siteID: siteID)
-        default:
-            break
-        }
-    }
-
-    private func applyCommandResult(
-        _ result: BatteryHoldCommandResult,
-        command: BatteryHoldCommand,
-        siteID: String,
-        previousHoldID: Int?
-    ) {
-        if case .park = command {
-            state.response = .init(hold: result.hold, notice: state.response?.notice)
-            if let hold = result.hold { session?.reportBatteryHold(.started(hold), siteID: siteID) }
-        } else if case .restore = command {
-            state.response = .init(hold: nil, notice: state.response?.notice)
-            if result.status == .succeeded, let previousHoldID {
-                session?.reportBatteryHold(.stopped(holdID: previousHoldID), siteID: siteID)
-            }
-        }
-    }
-
     func handleError(_ error: any Error) {
-        if error as? PWUsageAPIError == .signInRequired {
-            session?.batteryHoldSignInRequired()
-            return
-        }
-        switch error as? PWUsageAPIError {
-        case .requestRejected(_, "needs_reauth"):
-            session?.batteryHoldRequiresReconnect(commandPermission: true)
-            state.failure = .needsReauthentication
-        case .requestRejected(_, "TESLA_CONNECTION_REQUIRED"):
-            session?.batteryHoldRequiresReconnect(commandPermission: false)
-            state.failure = .needsReauthentication
-        case .requestRejected(503, "battery_saver_starts_paused"):
-            state.failure = .startsPaused
-        case .requestRejected(_, "reserve_sync_pending"):
-            state.failure = .reserveSyncPending
-        case .requestRejected(_, "needs_choice"):
-            state.requiresReserveChoice = true
-            state.failure = .needsChoice
-        case .requestRejected(_, "no_soc"):
-            state.failure = .noStateOfCharge
-        case .requestRejected(_, "no_active_hold"):
-            state.isCurrent = false
-            state.failure = .noActiveHold
-        default:
-            // A failed command may have reached Tesla. Never blindly retry it.
-            state.isCurrent = false
-            state.failure = .unavailable
+        switch state.reject(error) {
+        case .signIn: session?.batteryHoldSignInRequired()
+        case .reconnect(let permission): session?.batteryHoldRequiresReconnect(commandPermission: permission)
+        case nil: break
         }
     }
 
