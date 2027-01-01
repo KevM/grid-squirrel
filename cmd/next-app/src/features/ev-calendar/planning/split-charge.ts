@@ -1,6 +1,7 @@
-import { maxContiguousHomeDurationSec, MIN_CHARGE_SECONDS } from './home-windows';
-import { batteryAtTime, earliestStartWithHeadroomSec, findFirstDeadline, type DayDemand } from './driving-demand';
-import { findBestWindow, scoreWindow, maxWallForHomeDuration as wallCapacity, type ScoredWindow } from './charge-windows';
+import { sizeCharge } from './charge-sizing';
+import { MIN_CHARGE_SECONDS } from './home-windows';
+import { type ConsumptionEvent, earliestStartWithHeadroomSec, findFirstDeadline, type DayDemand } from './driving-demand';
+import { findBestWindow, scoreWindow, type ScoredWindow } from './charge-windows';
 
 type Search = Parameters<typeof findBestWindow>[0];
 type WindowResult = NonNullable<ReturnType<typeof findBestWindow>>;
@@ -30,7 +31,7 @@ interface SplitSearch {
     chargingEfficiency: number;
     billingCycleEndSec: number;
     demands: readonly DayDemand[];
-    events: Parameters<typeof batteryAtTime>[0];
+    events: readonly ConsumptionEvent[];
     nowSec: number;
     currentBatteryKwh: number;
     floorKwh: number;
@@ -61,7 +62,6 @@ export function compareSplitCharge(input: SplitSearch) {
         bigAddBatteryKwh, bigWallKwh, bigWindow,
         capacityKwh, chargingEfficiency, billingCycleEndSec,
     } = input;
-    const maxWallForHomeDuration = (seconds: number) => wallCapacity(seconds, powerKw);
     let bestSplit: SplitCandidate | null = null;
     let avoidedMidWeekCandidate: SplitCandidate | null = null;
     let prevMinNeeded = -1;
@@ -149,116 +149,21 @@ export function compareSplitCharge(input: SplitSearch) {
             : Math.max(0, capacityKwh - Math.max(0, batteryAfterCover));
         if (minNeededForD2Small > maxAddForD2Small + 1e-6) continue;
 
-        let small2BatteryKwh = Math.min(
+        const desiredKwh = Math.min(
             maxAddForD2Small,
             Math.max(minNeededForD2Small, Math.max(0, targetKwh - Math.max(0, batteryAfterCover))),
         );
-        if (small2BatteryKwh <= 0.1) continue;
-        let small2WallKwh = small2BatteryKwh / chargingEfficiency;
-
-        const small2HeadroomCeiling = Math.min(
-            capacityKwh,
-            Math.max(targetKwh, Math.max(0, batteryAtD2Small ?? batteryAfterCover) + small2BatteryKwh),
-        );
-        let small2EarliestSec = earliestStartWithHeadroomSec(
-            events,
-            small2BaseEarliestSec,
-            currentBatteryKwh + small1BatteryKwh,
-            small2BatteryKwh,
-            small2HeadroomCeiling,
-        );
-        let maxFeasibleWallForSmall2 = maxWallForHomeDuration(
-            maxContiguousHomeDurationSec(small2EarliestSec, small2DeadlineSec, unavailable),
-        );
-        const minNeededWallForD2Small = minNeededForD2Small / chargingEfficiency;
-        if (small2WallKwh > maxFeasibleWallForSmall2) {
-            if (maxFeasibleWallForSmall2 < minNeededWallForD2Small - 1e-6) {
-                const minHeadroomCeilingSmall2 = Math.min(
-                    capacityKwh,
-                    Math.max(targetKwh, Math.max(0, batteryAtD2Small ?? batteryAfterCover) + minNeededForD2Small),
-                );
-                const minEarliestSmall2 = earliestStartWithHeadroomSec(
-                    events,
-                    small2BaseEarliestSec,
-                    currentBatteryKwh + small1BatteryKwh,
-                    minNeededForD2Small,
-                    minHeadroomCeilingSmall2,
-                );
-                if (minEarliestSmall2 < small2EarliestSec) {
-                    const retryMaxWallSmall2 = maxWallForHomeDuration(
-                        maxContiguousHomeDurationSec(minEarliestSmall2, small2DeadlineSec, unavailable),
-                    );
-                    if (retryMaxWallSmall2 >= minNeededWallForD2Small - 1e-6) {
-                        const headroomAtRetrySmall2 = Math.max(
-                            minNeededForD2Small,
-                            minHeadroomCeilingSmall2
-                                - batteryAtTime(events, currentBatteryKwh + small1BatteryKwh, minEarliestSmall2),
-                        );
-                        small2EarliestSec = minEarliestSmall2;
-                        maxFeasibleWallForSmall2 = Math.min(
-                            retryMaxWallSmall2,
-                            headroomAtRetrySmall2 / chargingEfficiency,
-                        );
-                    }
-                }
-            }
-            if (maxFeasibleWallForSmall2 >= minNeededWallForD2Small - 1e-6 && maxFeasibleWallForSmall2 > 0.1) {
-                small2WallKwh = maxFeasibleWallForSmall2;
-                small2BatteryKwh = small2WallKwh * chargingEfficiency;
-            } else {
-                continue;
-            }
-        }
-
-        let small2Window = findBestWindow({
-            earliestStartSec: small2EarliestSec,
-            deadlineSec: small2DeadlineSec,
-            wallKwh: small2WallKwh,
-            powerKw,
-            timeline,
-            initialBanks: small1Window.best.remainingBanks,
-            billingCycleEndSec: billingCycleEndSec,
-            awayIntervals: unavailable,
+        if (desiredKwh <= 0.1) continue;
+        const second = sizeCharge({
+            events, initialBatteryKwh: currentBatteryKwh + small1BatteryKwh,
+            batteryBeforeDeadline: batteryAtD2Small ?? batteryAfterCover,
+            capacityKwh, targetKwh, minimumKwh: minNeededForD2Small, desiredKwh, chargingEfficiency,
+            earliestStartSec: small2BaseEarliestSec, deadlineSec: small2DeadlineSec,
+            powerKw, timeline, initialBanks: small1Window.best.remainingBanks, billingCycleEndSec,
+            awayIntervals: unavailable, resize: { kind: 'recovery', batteryAfterCover },
         });
-        if (!small2Window) continue;
-
-        // Account for driving that completes after `coverIndex` but before Charge 2 starts so
-        // Charge 2 still reaches the target when its cheapest window is later (e.g. Sunday).
-        const batteryAtSmall2Start = batteryAtTime(
-            events,
-            currentBatteryKwh + small1BatteryKwh,
-            small2Window.best.startSec,
-        );
-        if (batteryAtSmall2Start < batteryAfterCover - 0.1) {
-            const desiredSmall2AtStart = Math.min(
-                capacityKwh - batteryAtSmall2Start,
-                Math.max(minNeededForD2Small, targetKwh - batteryAtSmall2Start),
-            );
-            const desiredSmall2WallAtStart = desiredSmall2AtStart / chargingEfficiency;
-            if (desiredSmall2WallAtStart > small2WallKwh + 0.1) {
-                const maxFeasibleAtStart = maxWallForHomeDuration(
-                    maxContiguousHomeDurationSec(small2Window.best.startSec, small2DeadlineSec, unavailable),
-                );
-                const resizedWall = Math.min(desiredSmall2WallAtStart, maxFeasibleAtStart);
-                if (resizedWall > small2WallKwh + 0.1) {
-                    const resizedWindow = findBestWindow({
-                        earliestStartSec: small2Window.best.startSec,
-                        deadlineSec: small2DeadlineSec,
-                        wallKwh: resizedWall,
-                        powerKw,
-                        timeline,
-                        initialBanks: small1Window.best.remainingBanks,
-                        billingCycleEndSec: billingCycleEndSec,
-                        awayIntervals: unavailable,
-                    });
-                    if (resizedWindow) {
-                        small2Window = resizedWindow;
-                        small2WallKwh = resizedWall;
-                        small2BatteryKwh = resizedWall * chargingEfficiency;
-                    }
-                }
-            }
-        }
+        if (!second) continue;
+        const { window: small2Window, batteryKwh: small2BatteryKwh, wallKwh: small2WallKwh } = second;
 
         // Compare for the same total energy: when Charge 2 adds more energy than `deltaWallKwh`
         // (e.g. replenishing the D1 trip to reach target), price that non-deferred extra energy in
