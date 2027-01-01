@@ -12,7 +12,8 @@ import {
 } from '@/lib/energy-history/day-attribution';
 import { Schedule } from '@/lib/schedule';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
-import { REATTRIBUTION_HISTORY_START, siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
+import { siteLocalDateString } from '@/lib/calendar-day';
+import { REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   enqueueReattributionOnClient,
   formatDateCol,

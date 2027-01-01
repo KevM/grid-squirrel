@@ -18,3 +18,5 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 Use `server/tesla-tariff-sync-service.ts` for preview and commit. The repository records attempts. The importer passes fresh site information to `server/settle-tesla-sync.ts`, which compares each outstanding attempt against its original payload.
 
 `domain/tesla-plan.ts` validates, adjusts and compares rates and builds the outbound payload. `server/tesla-tou-sync.ts` parses the stored tariff once, retaining the weekday-specific flag alongside the projected seasons. A weekday/weekend summary alone cannot establish a match.
+
+Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site-local labels shared with history sync. Keep tariff-specific validity rules in the timeline.

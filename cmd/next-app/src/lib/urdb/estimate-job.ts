@@ -18,7 +18,8 @@ import {
   loadExistingSpans,
   upsertUrdbEstimateSourceOnClient,
 } from '@/features/rate-plans/server/tariff-timeline-repo';
-import { addCalendarDays, compileSeasonsToParsedTariff, isProtectedSpan, siteLocalDateString, validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
+import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
+import { compileSeasonsToParsedTariff, isProtectedSpan, validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { buildDefaultTariff, parseTariffContent, tariffContentHash, type ParsedTariff } from '../importer/tariff-parser';
 import type { TariffV2 } from '../tesla-client';
 import { layoutTimeline } from '@/features/rate-plans/domain/tariff-estimates';

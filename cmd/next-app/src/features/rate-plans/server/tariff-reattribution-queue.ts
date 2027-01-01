@@ -3,7 +3,8 @@ import type { SiteTariffReattributionRow } from '@/lib/db-types';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { HAS_SAMPLES_SQL } from '@/lib/energy-history/day-sql';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays, REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
+import { addCalendarDays } from '@/lib/calendar-day';
+import { REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
 
 export interface EnqueueReattributionParams {
   siteId: string;

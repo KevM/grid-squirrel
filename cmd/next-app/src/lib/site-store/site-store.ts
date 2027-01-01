@@ -1,11 +1,11 @@
 import type { DayRecordJson } from '../day-records';
 import type { Tariff } from '../db-types';
+import { siteLocalDateString } from '@/lib/calendar-day';
 import {
-    formatYmdInTimeZone,
-    requestTodayRefresh,
-    type TodayHistoryStatus,
-    type TodayRefreshOutcome,
-    type TodayRefreshRequest,
+  requestTodayRefresh,
+  type TodayHistoryStatus,
+  type TodayRefreshOutcome,
+  type TodayRefreshRequest,
 } from '../data-sync-client';
 import type { MobileBillSummary, MobileLivePowerContract } from '../mobile-dashboard-contract';
 import { fetchSitePower, SiteLiveDataFetchError } from '../site-live-data-client';
@@ -229,7 +229,7 @@ export class SiteStore {
         const tz = this.state.site?.timezone;
         this.billSummaryTodayEtag = this.state.todayEtag;
         this.billSummaryPeriodKey = activePeriodKey(this.state.tariffs, tz, nowDate);
-        this.billSummarySiteDay = tz ? formatYmdInTimeZone(nowDate, tz) : null;
+        this.billSummarySiteDay = tz ? siteLocalDateString(nowDate, tz) : null;
         this.billSummaryBaselineSet = true;
     }
 
@@ -254,7 +254,7 @@ export class SiteStore {
         const tz = this.state.site?.timezone;
         const nowDate = new Date(nowMs);
         if (tz) {
-            const currentDay = formatYmdInTimeZone(nowDate, tz);
+            const currentDay = siteLocalDateString(nowDate, tz);
             if (this.billSummarySiteDay !== null && currentDay !== this.billSummarySiteDay) {
                 return true;
             }
@@ -347,7 +347,7 @@ export class SiteStore {
             void this.refreshPower();
         }
         const siteDay = this.state.site?.timezone
-            ? formatYmdInTimeZone(new Date(now), this.state.site.timezone)
+            ? siteLocalDateString(new Date(now), this.state.site.timezone)
             : null;
         const rolledOver = Boolean(
             this.state.today
@@ -446,7 +446,7 @@ export class SiteStore {
             const nowAtStart = new Date(this.deps.now());
             const tz = this.state.site?.timezone;
             const snapshotPeriod = activePeriodKey(this.state.tariffs, tz, nowAtStart);
-            const snapshotDay = tz ? formatYmdInTimeZone(nowAtStart, tz) : null;
+            const snapshotDay = tz ? siteLocalDateString(nowAtStart, tz) : null;
             try {
                 const res = await this.deps.fetch(`/api/site/${encodeURIComponent(this.state.siteId)}/bill-summary`, {
                     cache: 'no-store',

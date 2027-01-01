@@ -7,7 +7,8 @@ import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 import { priceBillUsage } from '../domain/bill-pricing';
 import { Schedule } from '@/lib/schedule';
 import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import { compileSeasonsToParsedTariff, siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
+import { siteLocalDateString } from '@/lib/calendar-day';
+import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 import {
     buildSiteTariffsTimelineResponse,
     pickActivePeriodForDate,

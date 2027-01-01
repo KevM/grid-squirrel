@@ -69,15 +69,14 @@ import {
   UtilityChangedError,
   validateSiteRateCountryInput,
 } from '@/features/rate-plans/domain/rate-plan-eligibility';
+import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import {
-  addCalendarDays,
   compileSeasonsToParsedTariff,
   computeSpanMutations,
   decompileTariffToSeasons,
   isProtectedSpan,
   MAX_EFFECTIVE_PERIODS_PER_SITE,
   MAX_PLAN_NAME_LENGTH,
-  siteLocalDateString,
   tariffHasDaySpecificSchedules,
   TariffValidationError,
   validateEffectiveDates,

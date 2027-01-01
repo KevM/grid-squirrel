@@ -37,7 +37,8 @@ import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-c
 import type { ExpandedRevision } from '@/lib/urdb/history-expand';
 import type { TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { siteLocalDateString, addCalendarDays, TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { siteLocalDateString, addCalendarDays } from '@/lib/calendar-day';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from '@/lib/urdb/estimate-job';
 import type { UrdbApi } from '@/lib/urdb/estimate-job';
 import type { UrdbRate } from '@/lib/urdb/types';

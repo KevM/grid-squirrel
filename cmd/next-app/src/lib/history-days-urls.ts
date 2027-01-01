@@ -1,4 +1,4 @@
-import { addDaysYmd } from './data-sync-client';
+import { addCalendarDays } from '@/lib/calendar-day';
 import { formatSiteDate } from './date-utils';
 
 /** Before any Powerwall history. */
@@ -23,12 +23,12 @@ export type HistoryDisplayMode = 'SITE' | 'BROWSER';
  * install day's first readings on the day before it, so that day is allowed too.
  */
 export function historyPickerMinDate(earliestDate: string, displayMode: HistoryDisplayMode): string {
-    return displayMode === 'BROWSER' ? addDaysYmd(earliestDate, -1) : earliestDate;
+    return displayMode === 'BROWSER' ? addCalendarDays(earliestDate, -1) : earliestDate;
 }
 
 function historyDaysRange(date: string, displayMode: HistoryDisplayMode): { from: string; to: string } {
     // A browser-local day can straddle two site-local days, so browser mode reads one either side.
-    return displayMode === 'BROWSER' ? { from: addDaysYmd(date, -1), to: addDaysYmd(date, 1) } : { from: date, to: date };
+    return displayMode === 'BROWSER' ? { from: addCalendarDays(date, -1), to: addCalendarDays(date, 1) } : { from: date, to: date };
 }
 
 /** The `/days` read behind one History date. Neighbour prefetches use the same URLs so they hit the browser cache. */
@@ -44,7 +44,7 @@ export function historyDaysUrl(siteId: string, date: string, displayMode: Histor
 export function neighbourHistoryDaysUrls(
     siteId: string, date: string, displayMode: HistoryDisplayMode, siteToday: string, earliestDate = HISTORY_EARLIEST_DATE,
 ): string[] {
-    return [addDaysYmd(date, -1), addDaysYmd(date, 1)]
+    return [addCalendarDays(date, -1), addCalendarDays(date, 1)]
         .filter(neighbour => neighbour >= earliestDate && historyDaysRange(neighbour, displayMode).to < siteToday)
         .map(neighbour => historyDaysUrl(siteId, neighbour, displayMode));
 }

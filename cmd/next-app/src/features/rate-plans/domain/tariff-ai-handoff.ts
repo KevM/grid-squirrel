@@ -5,9 +5,8 @@ import type {
   TariffSeasonInput,
   TimePeriodWindowInput,
 } from '@/features/rate-plans/contracts/tariff-contract';
+import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import {
-  addCalendarDays,
-  siteLocalDateString,
   TariffValidationError,
   validateTariffPlanInput,
   type TariffPlanWriteInput,

@@ -12,7 +12,7 @@ import type {
     SiteLiveSparklineScale,
     SiteLiveSparklineScales,
 } from '../site-live-data-client';
-import { formatYmdInTimeZone } from '../data-sync-client';
+import { siteLocalDateString } from '@/lib/calendar-day';
 import { sumTodayRows, type TodayTotals } from '../today-totals';
 
 /**
@@ -155,7 +155,7 @@ export interface LoadHeadroomInput {
  */
 export function deriveLoadHeadroom({ tariffs, timeZone, today, priorCycle, now }: LoadHeadroomInput): SiteLiveDataHeadroom | null {
     if (tariffs.length === 0 || !timeZone || !priorCycle) return null;
-    if (formatYmdInTimeZone(now, timeZone) !== priorCycle.throughDay) return null;
+    if (siteLocalDateString(now, timeZone) !== priorCycle.throughDay) return null;
     const schedule = new Schedule([...tariffs], timeZone);
     const active = schedule.getTariffPeriod(now);
     if (!active) return null;

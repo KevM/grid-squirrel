@@ -9,7 +9,8 @@ import {
 } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { siteLocalDateString, TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { siteLocalDateString } from '@/lib/calendar-day';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError, TariffTimelineRepo, UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { ratesEffectiveOn, UrdbUnavailableError } from '@/lib/urdb/client';
 import { urdbRateToSeasons } from '@/lib/urdb/convert';

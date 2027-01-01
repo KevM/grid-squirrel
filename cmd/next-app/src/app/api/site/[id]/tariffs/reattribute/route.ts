@@ -10,7 +10,8 @@ import {
   runSiteReattribution,
 } from '@/features/rate-plans/server/tariff-reattribution';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { TariffValidationError, siteLocalDateString, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
+import { siteLocalDateString } from '@/lib/calendar-day';
+import { TariffValidationError, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';

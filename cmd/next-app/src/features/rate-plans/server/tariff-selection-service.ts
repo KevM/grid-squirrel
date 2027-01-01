@@ -17,9 +17,9 @@ import {
   validateTariffSelectionCommit,
   validateTariffSelectionRequest,
 } from './tariff-selection';
+import { siteLocalDateString } from '@/lib/calendar-day';
 import {
   compileSeasonsToParsedTariff,
-  siteLocalDateString,
   TariffValidationError,
   validateEffectiveDates,
   validateTariffPlanInput,

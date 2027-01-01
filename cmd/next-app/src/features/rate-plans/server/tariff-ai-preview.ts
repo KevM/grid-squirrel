@@ -12,8 +12,8 @@ import {
   buildTariffSelectionPreview,
   type ExistingTimelineSpanInput,
 } from './tariff-selection';
+import { addCalendarDays } from '@/lib/calendar-day';
 import {
-  addCalendarDays,
   compileSeasonsToParsedTariff,
   MAX_PLAN_NAME_LENGTH,
   type TariffPlanWriteInput,
