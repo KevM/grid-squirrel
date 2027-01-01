@@ -4,24 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/lib/history-onboarding-repo';
+import { startOnboardingPoll, type SolarSystemResponse } from './onboarding-poller';
 import { siteSettingsHref } from '@/lib/site-settings';
-import type { SiteSolarLayoutRow } from '../contracts/layout';
 import {
   formatDaysCount,
   SolarSystemCompass,
-  type SolarSystemPresentation,
 } from '../presentation/solar-system-presentation';
 import { HomeLocationPicker } from './HomeLocationPicker';
 import { ManualSolarLayoutDialog } from './ManualSolarLayoutDialog';
 import { SolarDayStrip } from './SolarDayStrip';
-
-interface SolarSystemResponse {
-  onboarding: SiteHistoryOnboardingRow | null;
-  solarLayout: SiteSolarLayoutRow | null;
-  storedHistory?: StoredHistorySummary | null;
-  presentation: SolarSystemPresentation;
-}
 
 interface SolarSystemCardProps {
   siteId: string;
@@ -43,7 +34,6 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
     editRevision.current += 1;
     setData(updated as SolarSystemResponse);
   };
-  const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -76,91 +66,13 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
 
   // Drive foreground /step progress directly while this settings page is open and onboarding is active.
   useEffect(() => {
-    if (!shouldStep) {
-      if (stepTimerRef.current) {
-        clearTimeout(stepTimerRef.current);
-        stepTimerRef.current = null;
-      }
-      return;
-    }
-
-    let cancelled = false;
-    const clearTimer = () => {
-      if (stepTimerRef.current) {
-        clearTimeout(stepTimerRef.current);
-        stepTimerRef.current = null;
-      }
-    };
-
-    const scheduleNext = (delayMs: number) => {
-      clearTimer();
-      stepTimerRef.current = setTimeout(() => {
-        if (!cancelled) void stepOnce();
-      }, delayMs);
-    };
-
-    const stepOnce = async () => {
-      if (cancelled || document.visibilityState !== 'visible') return;
-      const revision = editRevision.current;
-      try {
-        const res = await fetch(`/api/site/${siteId}/onboarding/step`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-        if (cancelled) return;
-        const json = (await res.json()) as SolarSystemResponse & {
-          outcome?: string;
-          retryAfterSeconds?: number;
-        };
-        if (cancelled) return;
-        const superseded = revision !== editRevision.current;
-        if (!superseded && json.presentation) {
-          setData({
-            onboarding: json.onboarding,
-            solarLayout: json.solarLayout,
-            storedHistory: json.storedHistory,
-            presentation: json.presentation,
-          });
-        }
-        if (res.status === 529 || json.outcome === 'rate_limited') {
-          scheduleNext(Math.max(json.retryAfterSeconds ?? 60, 5) * 1000);
-          return;
-        }
-        if (json.outcome === 'leased') {
-          scheduleNext(3_000);
-          return;
-        }
-        if (json.outcome === 'waiting' && json.onboarding?.nextAttemptAt) {
-          const untilMs = new Date(json.onboarding.nextAttemptAt).getTime() - Date.now();
-          scheduleNext(Math.max(untilMs, 5_000));
-          return;
-        }
-        // Keep server backoff above, but don't let an obsolete final step
-        // stop polling if the edit left onboarding active.
-        if (superseded || json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
-          scheduleNext(200);
-        }
-      } catch {
-        if (!cancelled) scheduleNext(10_000);
-      }
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void stepOnce();
-      } else {
-        clearTimer();
-      }
-    };
-
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    scheduleNext(250);
-
-    return () => {
-      cancelled = true;
-      clearTimer();
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
+    if (!shouldStep) return;
+    return startOnboardingPoll({
+      siteId,
+      surface: 'settings',
+      revision: () => editRevision.current,
+      onStep: snapshot => setData(snapshot),
+    });
   }, [siteId, shouldStep]);
 
   const handleRestart = async () => {

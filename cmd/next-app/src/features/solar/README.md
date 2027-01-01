@@ -42,3 +42,5 @@ classifies a ledger once per checkpoint and evaluates the layout retained by sto
 and use the [retry policy](domain/onboarding-retry.ts) for partial or busy imports. Tesla throttling
 also records the provider deadline against the connection owner. The shared onboarding repository
 remains available to site setup and activity tracking.
+
+The [foreground poller](components/onboarding-poller.ts) owns step timing, visibility, cancellation and server backoff for both the site banner and settings. Settings edits supersede stale step results. The banner owns server-view refresh notifications.
