@@ -1,3 +1,4 @@
+import { calendarCars } from '../domain/calendar-cars';
 import type { SiteLoadProfile, UpdateJobInput } from '@/features/smart-shift/domain/jobs';
 import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
@@ -61,22 +62,11 @@ export async function syncEvCalendarAfterJobChange(params: {
             && baselineDriftSettingsChanged(previousJob.carSettings, updatedJob.carSettings)
         ) {
             if (typeof calendarRepo.pruneFinishedTrips === 'function') {
-                const allJobs = previousJobs
-                    ?? (await new SmartShiftJobsRepo().list(siteId).catch(() => [previousJob]))
-                        .map(job => (job.id === previousJob.id ? previousJob : job));
-                const pruneCars = allJobs
-                    .filter((job): job is SiteLoadProfile & { carSettings: NonNullable<SiteLoadProfile['carSettings']> } =>
-                        job.kind === 'car' && Boolean(job.carSettings))
-                    .map(job => {
-                        const effective = job.id === previousJob.id ? previousJob : job;
-                        return {
-                            jobId: effective.id,
-                            capacityKwh: effective.carSettings!.capacityKwh,
-                            initialStateOfCharge: effective.carSettings!.initialStateOfCharge,
-                            driving: resolveCarDrivingSettings(effective.carSettings!),
-                            createdAt: effective.createdAt ?? effective.updatedAt ?? null,
-                        };
-                    });
+                const allJobs = previousJobs ?? await new SmartShiftJobsRepo().list(siteId).catch(() => [previousJob]);
+                const pruneCars = calendarCars(
+                    allJobs.map(job => job.id === previousJob.id ? previousJob : job),
+                    'updatedAt',
+                );
                 if (pruneCars.length > 0) {
                     await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars).catch(() => undefined);
                 }

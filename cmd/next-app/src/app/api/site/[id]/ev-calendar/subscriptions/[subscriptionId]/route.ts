@@ -1,3 +1,4 @@
+import { calendarCars } from '@/features/ev-calendar/domain/calendar-cars';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
@@ -5,7 +6,6 @@ import { isCrossOriginRequest } from '@/lib/request-security';
 import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
 import { isCalendarColor } from '@/features/ev-calendar/contracts/calendar';
-import { resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 
 export const dynamic = 'force-dynamic';
@@ -87,15 +87,7 @@ export function DELETE(
         const repo = new EvCalendarRepo(undefined, undefined, user.id);
         const jobsRepo = new SmartShiftJobsRepo();
         const jobs = await jobsRepo.listOrSeed(siteId);
-        const pruneCars = jobs
-            .filter(j => j.kind === 'car' && j.carSettings)
-            .map(j => ({
-                jobId: j.id,
-                capacityKwh: j.carSettings!.capacityKwh,
-                initialStateOfCharge: j.carSettings!.initialStateOfCharge,
-                driving: resolveCarDrivingSettings(j.carSettings!),
-                createdAt: j.createdAt ?? null,
-            }));
+        const pruneCars = calendarCars(jobs, 'subscription');
         const deleted = await repo.deleteSubscription(siteId, subscriptionId, { now: new Date(), cars: pruneCars });
         if (!deleted) return json({ error: 'Calendar subscription not found.' }, 404);
 

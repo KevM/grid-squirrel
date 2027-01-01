@@ -35,6 +35,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Vehicle charge](domain/vehicle-soc.ts) calculates baseline driving from elapsed time for current charge, detection and completed drives. Each consumer applies its own rounding and reporting threshold.
 
+[Calendar cars](domain/calendar-cars.ts) adapts Smart Shift jobs for routing and finished trips. Choose the fallback for missing creation dates explicitly when adding a caller.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
