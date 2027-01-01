@@ -1,49 +1,31 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { computeForecastConfiguration } from './forecast-configuration';
+import { correctForecast, type ForecastCorrectionDeps } from './forecast-correction';
+import { forecastFreshness } from '../domain/forecast-freshness';
+import type { SolarForecastResult } from '../contracts/forecast';
 import { ForecastHistory } from './forecast-history';
 import { OpenMeteoLedger } from './open-meteo-ledger';
 import type { SolarForecastCacheRow } from './forecast-cache-row';
-import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from '@/lib/date-utils';
 import type { Site } from '@/lib/db-types';
 import { logEvent, errorFields } from '@/lib/observability';
 import { OpenMeteoClient, OpenMeteoClientError, openMeteoForecastWindow } from './open-meteo-client';
 import { SiteRepo } from '@/lib/site-repo';
-import { aggregateSolarActuals, SOLAR_ACTUALS_DAYS } from './solar-actuals';
+import { aggregateSolarActuals } from './solar-actuals';
 import { SolarForecastRepo } from './solar-forecast-repo';
 import { computeOpenMeteoForecastWasm, correctSolarForecastWasm } from './solar-forecast-wasm';
-import type { OpenMeteoWeatherDTO, SolarActualsHourDTO, SolarForecastIntervalDTO, SolarHomeLocationDTO } from '../contracts/forecast';
-import { roundCoord } from '../domain/layout-validation';
 import { SolarLayoutRepo } from './solar-layout-repo';
-import type { SiteSolarLayoutRow, SolarLayoutDTO } from '../contracts/layout';
-import { resolveAcClipKw, resolveEffectiveSolarLayout } from '../domain/effective-layout';
 
-export const OPEN_METEO_MODEL_VERSION = 'open-meteo-haydavies-1';
-export const REFRESH_THRESHOLD_MS = 3 * 3600 * 1000;
-export const MAXIMUM_USABLE_AGE_MS = 6 * 3600 * 1000;
+export { computeForecastConfiguration, OPEN_METEO_MODEL_VERSION, type SolarForecastConfiguration } from './forecast-configuration';
+export { hourlyTemperatureC } from './forecast-correction';
+export { REFRESH_THRESHOLD_MS, MAXIMUM_USABLE_AGE_MS } from '../domain/forecast-freshness';
+export type { SolarForecastResult } from '../contracts/forecast';
+
 export const OPEN_METEO_ATTRIBUTION = {
   label: 'Forecast by Open-Meteo.',
   url: 'https://open-meteo.com/',
 } as const;
 
 const DEFAULT_MAX_PER_HOUR = 60;
-
-export interface SolarForecastConfiguration {
-  location: SolarHomeLocationDTO;
-  layout: SolarLayoutDTO;
-  fingerprint: string;
-  cacheRevision: string;
-}
-
-export type SolarForecastResult =
-  | {
-      status: 'ready';
-      temperatureC?: Record<number, number>;
-      intervals: SolarForecastIntervalDTO[];
-      fetchedAtSec: number;
-      attribution: { label: string; url: string };
-    }
-  | {
-      status: 'none';
-    };
 
 export interface GetSolarForecastOptions {
   /** Read usable cached intervals without demand writes or refresh work. */
@@ -54,16 +36,12 @@ export interface GetSolarForecastOptions {
   deps?: SolarForecastServiceDeps;
 }
 
-export interface SolarForecastServiceDeps {
+export interface SolarForecastServiceDeps extends Partial<ForecastCorrectionDeps> {
   layoutRepo?: Pick<SolarLayoutRepo, 'getBySiteId'>;
   forecastRepo?: SolarForecastRepo;
-  history?: Pick<ForecastHistory, 'upsertHistoryCohorts' | 'readHistoryCohorts'>;
   ledger?: Pick<OpenMeteoLedger, 'reserveOpenMeteoSlot' | 'recordOpenMeteoDeferral' | 'isOpenMeteoDeferred'>;
   openMeteoClient?: OpenMeteoClient;
   siteRepo?: Pick<SiteRepo, 'getSitesByIds'>;
-  readActuals?: (params: { siteId: string; timeZone: string; now: Date }) => Promise<SolarActualsHourDTO[]>;
-  computeForecastWasm?: typeof computeOpenMeteoForecastWasm;
-  correctForecastWasm?: typeof correctSolarForecastWasm;
   maxPerHour?: number;
 }
 
@@ -73,87 +51,15 @@ const globalForInFlight = globalThis as unknown as {
 const inFlightRefreshes = globalForInFlight.__solarForecastInFlight ?? new Map<string, Promise<SolarForecastResult>>();
 globalForInFlight.__solarForecastInFlight = inFlightRefreshes;
 
-export function computeForecastConfiguration(
-  site: Pick<Site, 'id' | 'timezone'>,
-  solarLayoutRecord: SiteSolarLayoutRow | null,
-): SolarForecastConfiguration | null {
-  if (!solarLayoutRecord || solarLayoutRecord.latitude === null || solarLayoutRecord.longitude === null) {
-    return null;
-  }
-
-  const effective = resolveEffectiveSolarLayout(solarLayoutRecord);
-  if (!effective || effective.planes.length === 0 || effective.confidence === 'low') {
-    return null;
-  }
-
-  const latitude = roundCoord(solarLayoutRecord.latitude);
-  const longitude = roundCoord(solarLayoutRecord.longitude);
-  const acClipKw = resolveAcClipKw(solarLayoutRecord, effective.isManual);
-  const detectedDate = effective.isManual ? solarLayoutRecord.manualSetAt : solarLayoutRecord.detectedAt;
-  const detectedAtSec = detectedDate ? Math.floor(detectedDate.getTime() / 1000) : null;
-
-  const layout: SolarLayoutDTO = {
-    planes: effective.planes.map(plane => ({
-      azimuth: plane.azimuth,
-      tilt: plane.tilt,
-      dcKwp: plane.dcKwp,
-    })),
-    acClipKw,
-    confidence: effective.confidence === 'manual' ? 'high' : effective.confidence,
-    detectedAt: detectedAtSec,
-    isManual: effective.isManual,
-  };
-
-  const sortedPlanes = layout.planes
-    .map(p => `${p.azimuth},${p.tilt},${p.dcKwp}`)
-    .sort()
-    .join(';');
-
-  const fingerprintInput = [
-    'open-meteo',
-    OPEN_METEO_MODEL_VERSION,
-    latitude.toFixed(2),
-    longitude.toFixed(2),
-    sortedPlanes,
-    acClipKw !== null ? String(acClipKw) : 'none',
-    site.timezone,
-  ].join('|');
-
-  const fingerprint = createHash('sha256').update(fingerprintInput).digest('hex').slice(0, 32);
-  const cacheRevision = `${fingerprint}@${detectedAtSec !== null ? String(detectedAtSec) : 'none'}`;
-
-  return {
-    location: { latitude, longitude },
-    layout,
-    fingerprint,
-    cacheRevision,
-  };
+function cacheFreshness(cached: SolarForecastCacheRow, now: Date, endOfTomorrow: Date) {
+  if (!(cached.coverageStart <= now && cached.coverageEnd >= endOfTomorrow)) return 'expired';
+  return forecastFreshness(now.getTime() - cached.fetchedAt.getTime());
 }
 
 function isCacheUsable(
-  cached: SolarForecastCacheRow | null,
-  cacheRevision: string,
-  now: Date,
-  endOfTomorrow: Date,
-  maxAgeMs: number,
+  cached: SolarForecastCacheRow | null, cacheRevision: string, now: Date, endOfTomorrow: Date,
 ): cached is SolarForecastCacheRow {
-  if (!cached || cached.cacheRevision !== cacheRevision) return false;
-  const ageMs = now.getTime() - cached.fetchedAt.getTime();
-  if (ageMs < 0 || ageMs > maxAgeMs) return false;
-  return (
-    cached.coverageStart.getTime() <= now.getTime() &&
-    cached.coverageEnd.getTime() >= endOfTomorrow.getTime()
-  );
-}
-
-function isCacheFresh(cached: SolarForecastCacheRow, now: Date, endOfTomorrow: Date): boolean {
-  const ageMs = now.getTime() - cached.fetchedAt.getTime();
-  return (
-    ageMs >= 0 &&
-    ageMs < REFRESH_THRESHOLD_MS &&
-    cached.coverageStart.getTime() <= now.getTime() &&
-    cached.coverageEnd.getTime() >= endOfTomorrow.getTime()
-  );
+  return cached !== null && cached.cacheRevision === cacheRevision && cacheFreshness(cached, now, endOfTomorrow) !== 'expired';
 }
 
 async function touchDemandIfDue(
@@ -170,18 +76,6 @@ async function touchDemandIfDue(
       error: errorFields(error),
     });
   });
-}
-
-export function hourlyTemperatureC(weather: OpenMeteoWeatherDTO): Record<number, number> | undefined {
-  const { time, temperature_2m: values } = weather.hourly;
-  if (weather.hourly_units.temperature_2m !== '°C' || !Array.isArray(values)) return;
-  const hours: Record<number, number> = {};
-  time.forEach((second, i) => {
-    const value = values[i];
-    if (Number.isSafeInteger(second) && second % 3600 === 0 && typeof value === 'number'
-        && Number.isFinite(value) && value >= -90 && value <= 60) hours[second] = value;
-  });
-  return hours;
 }
 
 function toReadyResult(cached: SolarForecastCacheRow): SolarForecastResult {
@@ -223,8 +117,7 @@ export async function getSolarForecastForSite(
   // (SolarLayoutRepo), so a fresh row is valid for the current layout and the
   // layout itself need not be read or fingerprinted.
   const read = await deps.forecastRepo.getCacheWithDemand(site.id);
-  const cached = read?.cache ?? null;
-  if (read && isCacheFresh(read.cache, now, endOfTomorrow)) {
+  if (read && cacheFreshness(read.cache, now, endOfTomorrow) === 'fresh') {
     if (!options.readOnly) await touchDemandIfDue(deps, site.id, read.lastForecastRequestedAt, now);
     return toReadyResult(read.cache);
   }
@@ -237,29 +130,13 @@ export async function getSolarForecastForSite(
   }
   if (!options.readOnly) await touchDemandIfDue(deps, site.id, layoutRow?.lastForecastRequestedAt ?? null, now);
 
-  const isUsableStale = isCacheUsable(cached, config.cacheRevision, now, endOfTomorrow, MAXIMUM_USABLE_AGE_MS);
-  if (options.readOnly) return isUsableStale ? toReadyResult(cached) : { status: 'none' };
-  if (isUsableStale) {
-    if (options.scheduleBackground) {
-      options.scheduleBackground(async () => {
-        try {
-          await refreshSolarForecastForSite(site, now, options.deps);
-        } catch (error) {
-          logEvent('warn', 'solar-forecast.background-refresh-failed', {
-            siteId: site.id,
-            error: errorFields(error),
-          });
-        }
-      });
-    }
-    return toReadyResult(cached);
-  }
-
-  if (options.allowBlockingRefresh) {
+  const cached = read?.cache ?? null;
+  const usable = isCacheUsable(cached, config.cacheRevision, now, endOfTomorrow);
+  if (!options.readOnly && !usable && options.allowBlockingRefresh) {
     return refreshSolarForecastForSite(site, now, options.deps);
   }
 
-  if (options.scheduleBackground) {
+  if (!options.readOnly && options.scheduleBackground) {
     options.scheduleBackground(async () => {
       try {
         await refreshSolarForecastForSite(site, now, options.deps);
@@ -272,7 +149,7 @@ export async function getSolarForecastForSite(
     });
   }
 
-  return { status: 'none' };
+  return usable ? toReadyResult(cached) : { status: 'none' };
 }
 
 export async function refreshSolarForecastForSite(
@@ -299,7 +176,7 @@ export async function refreshSolarForecastForSite(
     if (!leased) {
       const { end: endOfTomorrow } = openMeteoForecastWindow(now, site.timezone);
       const cached = await deps.forecastRepo.getCache(site.id);
-      if (isCacheUsable(cached, config.cacheRevision, now, endOfTomorrow, MAXIMUM_USABLE_AGE_MS)) {
+      if (isCacheUsable(cached, config.cacheRevision, now, endOfTomorrow)) {
         return toReadyResult(cached);
       }
       return { status: 'none' };
@@ -332,67 +209,8 @@ export async function refreshSolarForecastForSite(
         return { status: 'none' };
       }
 
-      const todayMidnight = getSiteMidnight(now, site.timezone);
-      const { start: windowStart, end: windowEnd } = openMeteoForecastWindow(now, site.timezone);
-      const windowStartSec = windowStart.getTime() / 1000;
-      const windowEndSec = windowEnd.getTime() / 1000;
-
-      const { intervals: rawIntervals, rawHours } = await deps.computeForecastWasm({
-        weather,
-        layout: config.layout,
-        location: config.location,
-        windowStartSec,
-        windowEndSec,
-        timeZone: site.timezone,
-        retainingAdjacentDays: true,
-      });
-
-      if (rawIntervals.length === 0) {
-        return { status: 'none' };
-      }
-
-      const fetchedAtSec = now.getTime() / 1000;
-      await deps.history.upsertHistoryCohorts(
-        site.id,
-        config.fingerprint,
-        fetchedAtSec,
-        site.timezone,
-        rawHours,
-      );
-
-      const fromLocalDay = formatSiteDate(
-        addDaysInSiteTimezone(todayMidnight, -SOLAR_ACTUALS_DAYS, site.timezone),
-        site.timezone,
-      );
-      const [actuals, cohorts] = await Promise.all([
-        deps.readActuals({ siteId: site.id, timeZone: site.timezone, now }),
-        deps.history.readHistoryCohorts(site.id, config.fingerprint, fromLocalDay, fetchedAtSec),
-      ]);
-
-      const corrected = await deps.correctForecastWasm({
-        intervals: rawIntervals,
-        fetchedAtSec,
-        nowSec: fetchedAtSec,
-        timeZone: site.timezone,
-        acClipKw: config.layout.acClipKw,
-        sameDayPastForecast: cohorts.sameDayPastForecast,
-        dayAheadPastForecast: cohorts.dayAheadPastForecast,
-        laterDaysPastForecast: cohorts.laterDaysPastForecast,
-        actuals,
-      });
-
-      const coverageStartSec = rawIntervals.reduce(
-        (min, item) => Math.min(min, item.periodStart),
-        rawIntervals[0].periodStart,
-      );
-      const coverageEndSec = rawIntervals.reduce(
-        (max, item) => Math.max(max, item.periodEnd),
-        rawIntervals[0].periodEnd,
-      );
-      const maxActualHourSec = actuals.reduce<number | null>(
-        (max, item) => (max === null || item.hourStartSec > max ? item.hourStartSec : max),
-        null,
-      );
+      const correction = await correctForecast(site, config, weather, now, deps);
+      if (!correction) return { status: 'none' };
 
       // Conditional on the layout row still being the one this refresh read, so
       // a layout write (which deletes the cache) is never overwritten by a
@@ -404,19 +222,7 @@ export async function refreshSolarForecastForSite(
         fingerprint: config.fingerprint,
         cacheRevision: config.cacheRevision,
         fetchedAt: now,
-        coverageStart: new Date(coverageStartSec * 1000),
-        coverageEnd: new Date(coverageEndSec * 1000),
-        acClipKw: config.layout.acClipKw ?? null,
-        rawIntervals,
-        correctedIntervals: corrected.intervals,
-        correctionSummary: {
-          temperatureC: hourlyTemperatureC(weather),
-          sameDay: corrected.sameDay,
-          dayAhead: corrected.dayAhead,
-          laterDays: corrected.laterDays,
-        },
-        correctedAt: now,
-        actualsThrough: maxActualHourSec !== null ? new Date((maxActualHourSec + 3600) * 1000) : null,
+        ...correction,
       });
 
       if (!saved) {

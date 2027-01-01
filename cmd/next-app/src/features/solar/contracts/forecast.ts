@@ -79,3 +79,15 @@ export interface SolarForecastCorrectOutput {
     laterDays: SolarForecastCorrectionDTO;
     intervals: SolarForecastIntervalDTO[];
 }
+
+export type SolarForecastResult =
+  | {
+      status: 'ready';
+      temperatureC?: Record<number, number>;
+      intervals: SolarForecastIntervalDTO[];
+      fetchedAtSec: number;
+      attribution: { label: string; url: string };
+    }
+  | {
+      status: 'none';
+    };

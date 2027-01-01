@@ -1,3 +1,4 @@
+import { usableForPlanning } from '@/features/solar/domain/forecast-freshness';
 import type { SiteWithTariffs } from '@/lib/db-types';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { type CachedHouseholdPattern, toPlanningContextDTO } from '@/features/load-planning/domain/household-pattern';
@@ -10,7 +11,6 @@ import { evaluateSmartShiftWasm } from '@/features/load-planning/server/wasm';
 import type { SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from '@/features/load-planning/contracts';
 import {
     getSolarForecastForSite,
-    MAXIMUM_USABLE_AGE_MS,
     OPEN_METEO_ATTRIBUTION,
     type SolarForecastResult,
 } from '@/features/solar/server/solar-forecast-service';
@@ -171,10 +171,7 @@ export async function evaluateSmartShiftForSite(
 
     const contextDto = toPlanningContextDTO(patternEntry, site.timezone);
 
-    const forecastAgeMs =
-        forecastResult.status === 'ready' ? now.getTime() - forecastResult.fetchedAtSec * 1000 : Infinity;
-    const forecastAvailable =
-        forecastResult.status === 'ready' && forecastAgeMs >= 0 && forecastAgeMs <= MAXIMUM_USABLE_AGE_MS;
+    const forecastAvailable = usableForPlanning(forecastResult, now);
 
     const wasmOutput = await evaluateWasm({
         nowSec,

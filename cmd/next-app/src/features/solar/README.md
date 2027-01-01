@@ -12,6 +12,8 @@ Solar owns panel layout, generation forecasts, panel health, savings and payback
 
 ## Forecast storage
 
+[Configuration](server/forecast-configuration.ts) fingerprints the layout. [Forecast correction](server/forecast-correction.ts) records raw history and applies actuals before the service conditionally saves the result. The cache, Smart Shift and EV planning share [forecast freshness](domain/forecast-freshness.ts). Refresh at three hours and allow a matching forecast through six hours.
+
 The [cache repository](server/solar-forecast-repo.ts) owns leases, demand and cache writes. [Cache rows](server/forecast-cache-row.ts) encode intervals. [Forecast history](server/forecast-history.ts) merges the [local-day groups](domain/forecast-cohorts.ts) used for correction. Keep UTC hour keys through daylight saving changes. The [Open-Meteo ledger](server/open-meteo-ledger.ts) enforces a shared request budget across sites.
 
 ## Boundaries
