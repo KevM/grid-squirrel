@@ -54,8 +54,8 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `HISTORY_BACKFILL_SITE_IDS`: optional comma-separated site ids to restrict the backfill to (default: all sites).
 - `HISTORY_BACKFILL_MAX_DB_MB`: the backfill pauses while the database is larger than this (default: `220`).
 - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`: Apple Push Notification service token-auth key (10-character Key ID, Team ID, and the full `.p8` PEM; `\n` escapes accepted) for battery hold Live Activity updates. `APNS_BUNDLE_ID` is optional (default `fm.rodeo.pwusage`). Set the base ID only. Sandbox pushes append `.debug` to match the development app. Without them the delivery cron does nothing. Production APNs is used only when `VERCEL_ENV=production`; Preview deployments send sandbox pushes only. Setup steps: [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
-- `EV_TIMELINE_ENABLED=1` enables the internal [Smart Shift timeline baseline](src/lib/ev-calendar/README.md#timeline-baseline). It defaults to off and leaves the existing forecast available.
-- `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY`: Apple Maps Server API key (10-character Team ID and Key ID, and the full `.p8` PEM; `\n` escapes accepted) for calendar trip geocoding and driving distances. Without them calendar sync records `maps_unavailable` and makes no Maps calls. See [`src/lib/ev-calendar/README.md`](src/lib/ev-calendar/README.md).
+- `EV_TIMELINE_ENABLED=1` enables the internal [Smart Shift timeline baseline](src/features/ev-calendar/README.md#timeline-baseline). It defaults to off and leaves the existing forecast available.
+- `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY`: Apple Maps Server API key (10-character Team ID and Key ID, and the full `.p8` PEM; `\n` escapes accepted) for calendar trip geocoding and driving distances. Without them calendar sync records `maps_unavailable` and makes no Maps calls. See [`src/features/ev-calendar/README.md`](src/features/ev-calendar/README.md).
 
 ### Deployment & CI (GitHub Actions Secrets)
 These variables are set as Secrets in your GitHub repository for automated deployments, backups, and migrations:
@@ -752,7 +752,7 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 
 ## Preview and local database maintenance
 
-Run `npm run db:dev -- preview` or `npm run db:dev -- local` to inspect pending migrations.
+The labelled Preview workflow applies migrations from `main` before deployment. Run `npm run db:dev -- preview` or `npm run db:dev -- local` to inspect pending migrations.
 See [target setup, apply and optional reset](../../docs/dev-database-copy.md#update-preview-or-local-dev)
 before writing. Run `npm run test:dev-maintenance` to rehearse against disposable PostgreSQL.
 
@@ -794,7 +794,7 @@ that sort before the new tip, and run fresh checks against the new merge commit.
 
 Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.
 
-- **Calendar retention** (`/api/cron/calendar-retention`): every minute when trips have ended, return times have expired or legacy processed hashes remain. See [calendar retention](src/lib/ev-calendar/README.md#retention).
+- **Calendar retention** (`/api/cron/calendar-retention`): every minute when trips have ended, return times have expired or legacy processed hashes remain. See [calendar retention](src/features/ev-calendar/README.md#retention).
 - **User Status Check** (`/api/cron/check-users`): daily at 08:21 UTC, every run. Verifies Tesla Fleet API credentials for all users to ensure tokens are valid and active. Updates `last_checked_at` and `auth_status`. Accounts that are inactive or must reconnect Tesla are counted (`inactive`, `awaitingReconnect`) but not checked, since only a new login changes them. On a Dev-marked database only Preview with `SITE_MEMBERSHIP_ENABLED=true` checks connected accounts for Tesla membership changes. It skips status sweeps and dead-member and orphan cleanup. Beta uses a Dev-only schedule override on `check-users-trigger` (`21 */2 * * *` UTC). Each connected account with any shared home is checked every two hours, others once per UTC day. Tesla, email and passkey sign-ins check immediately regardless of schedule. Preview email and passkey sign-ins give Tesla lookups three seconds total and skip rate-limit retries. A failed product lookup leaves existing memberships in place for the next check. Recheck that override after cron reprovisioning.
 - Energy history is compact day records written straight from Tesla (`CompactHistoryStore.writeDay`); there is no raw table or retention cron.
 - **Battery Saver** (`/api/cron/restore-reserve`): every 5 minutes, called when a hold is active, a Live Activity needs work or a [reserve verification](../../docs/battery-hold-monitor-operations.md#verify-the-reported-reserve) is due. Checks each hold, then sends Live Activity updates (a no-op until the `APNS_*` variables are set). See [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).

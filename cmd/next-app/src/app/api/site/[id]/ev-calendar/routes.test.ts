@@ -58,8 +58,8 @@ vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: getCurrentUserMock,
 }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: isCrossOriginMock }));
-vi.mock('@/lib/ev-calendar/ev-calendar-repo', async () => {
-    const actual = await vi.importActual<typeof import('@/lib/ev-calendar/ev-calendar-repo')>('@/lib/ev-calendar/ev-calendar-repo');
+vi.mock('@/features/ev-calendar/server/ev-calendar-repo', async () => {
+    const actual = await vi.importActual<typeof import('@/features/ev-calendar/server/ev-calendar-repo')>('@/features/ev-calendar/server/ev-calendar-repo');
     return {
         ...actual,
         EvCalendarRepo: class {
@@ -78,19 +78,19 @@ vi.mock('@/lib/ev-calendar/ev-calendar-repo', async () => {
         },
     };
 });
-vi.mock('@/lib/ev-calendar/calendar-sync-service', async () => {
-    const actual = await vi.importActual<typeof import('@/lib/ev-calendar/calendar-sync-service')>('@/lib/ev-calendar/calendar-sync-service');
+vi.mock('@/features/ev-calendar/server/calendar-sync-service', async () => {
+    const actual = await vi.importActual<typeof import('@/features/ev-calendar/server/calendar-sync-service')>('@/features/ev-calendar/server/calendar-sync-service');
     return {
         ...actual,
         syncSiteCalendars: syncSiteCalendarsMock,
         getTransientMapStops: getTransientMapStopsMock,
     };
 });
-vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
+vi.mock('@/features/ev-calendar/server/ev-calendar-forecast-service', () => ({
     getEvCalendarForecastForSite: getForecastMock,
 }));
-vi.mock('@/lib/ev-calendar/vehicle-soc-repo', async () => {
-    const actual = await vi.importActual<typeof import('@/lib/ev-calendar/vehicle-soc-repo')>('@/lib/ev-calendar/vehicle-soc-repo');
+vi.mock('@/features/ev-calendar/server/vehicle-soc-repo', async () => {
+    const actual = await vi.importActual<typeof import('@/features/ev-calendar/server/vehicle-soc-repo')>('@/features/ev-calendar/server/vehicle-soc-repo');
     return {
         ...actual,
         VehicleSocRepo: class {
@@ -451,7 +451,7 @@ vi.mock('@/lib/observability', async importOriginal => ({
     logEvent: outcomeLog,
 }));
 const timeline = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/ev-calendar/timeline-service', () => ({ getTimeline: timeline }));
+vi.mock('@/features/ev-calendar/planning/timeline-service', () => ({ getTimeline: timeline }));
 import { POST as postTimeline } from './timeline/route';
 
 describe('read-only timeline', () => {
@@ -471,7 +471,7 @@ describe('read-only timeline', () => {
     });
 
     it('emits one allowlisted terminal outcome even on stale inputs, sensitive errors and serialization failure', async () => {
-        const { Conflict } = await import('@/lib/ev-calendar/timeline-alternatives');
+        const { Conflict } = await import('@/features/ev-calendar/planning/timeline-alternatives');
         const canary = 'Private visit, 123 Main St, 43.751,-87.713';
         const baseline = { vehicleJobId: 'private-car', edits: [] };
         const preview = { ...baseline, token: '123.' + 'b'.repeat(64), revision: 'a'.repeat(64), sessionKey: 'charge-0' };
@@ -517,7 +517,7 @@ describe('read-only timeline', () => {
     });
 
     it('bounds previews, checks member scope and reports stale constraints', async () => {
-        const { Conflict } = await import('@/lib/ev-calendar/timeline-alternatives');
+        const { Conflict } = await import('@/features/ev-calendar/planning/timeline-alternatives');
         const body = { vehicleJobId: 'car', token: '123.' + 'b'.repeat(64), revision: 'a'.repeat(64),
             sessionKey: 'charge-0', edits: [{ kind: 'skip', sessionKey: 'charge-1' }] };
         expect((await request({ ...body, edits: [...body.edits, ...body.edits] })).status).toBe(400);

@@ -1,0 +1,287 @@
+# Calendar-driven EV trips (`src/features/ev-calendar`)
+
+Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, rolling charge planner, MapKit JS presentation helpers, and API routes). Design:
+[`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
+
+The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
+
+Routed trips and maps are independent of charge plans. Missing driving efficiency uses the crossover estimate (3.3 mi/kWh) for calculations only, including saved routes and baseline miles. The job stays unset until the owner supplies a value. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
+Energy is recalculated from distance using the current or estimated efficiency, preserving the estimated
+return share. Restoring an
+excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
+
+Suspending a home membership pauses that member’s feeds and excludes their trips from shared
+planning, return times and energy deductions. With the [Home readers](../../../README.md#unmapped-home-reads) enabled, the feed owner also needs current Home access. The subscription remains in place. Ended trips
+still expire on schedule. Restoring access makes unexpired trips available again.
+
+The planner includes an opaque `availabilityRevision` on vehicle plans with charging windows.
+It tracks changes in driving energy due to temperature, absences, known returns, charger settings, the timeline flag and the immutable tariff
+versions in effect over the planning horizon. Live export balances and changes of time-of-use
+period within one schedule leave it unchanged. A reminder can therefore
+fall back to the forecast when a moved time needs rechecking, without sharing event details.
+
+## Feature boundaries
+
+- [Forecast contracts](contracts/forecast.ts) contain vehicle plans and daily totals. Bill and Smart Shift consume these without importing the sync service. [Trip data](contracts/calendar.ts) and [transient map stops](contracts/map.ts) stay separate. The full subscription URL belongs only to the server's sync record.
+- [Server code](server) fetches and parses feeds, manages storage and performs sync. [Forecast orchestration](server/ev-calendar-forecast-service.ts) selects the viewer’s data and prepares the response.
+- [Planning](planning) uses household demand to schedule charging. Its server inputs include billing, solar forecasts and vehicle state. Keep the viewer’s calendar labels separate from private demands.
+- [Domain rules](domain), [presentation](presentation) and [components](components) cover charge detection, units, forecast formatting, settings, maps and the Smart Shift forecast card.
+
+## Charge planning
+
+[planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
+
+| Decision | Owner |
+| --- | --- |
+| Which trips affect the battery and which dates can the viewer see? | [Driving demand](planning/driving-demand.ts) builds separate planning blocks and visible daily totals. It orders consumption events once per plan for battery and headroom queries. |
+| When is the car at home with a known price? | [Availability](planning/availability.ts) combines absences with tariff gaps. The reminder revision uses stable inputs even while an absence is in progress. |
+| How much export credit is available? | [Export banks](planning/export-banks.ts) projects each rate period using the solar and household inputs. |
+| Which session is cheapest? | [Charge windows](planning/charge-windows.ts) prices each candidate against its own copy of the banks. Only the chosen plan updates the shared balance. |
+| What happens after skipping or moving a charge? | [Scenario replay](planning/replay-scenario.ts) keeps fixed sessions and rechecks later windows using unrounded battery gains. |
+
+Run `npm test -- --run src/features/ev-calendar/planning` for scheduling, timeline and boundary tests.
+
+## Pipeline
+
+`calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
+injected dependencies:
+
+1. **Fetch** (`ics-fetch.ts`): `webcal://` → `https://`, HTTPS only, no embedded credentials, every
+   resolved address must be public (checked in the socket `lookup` hook, so DNS rebinding cannot
+   slip a private address in), at most 3 redirects (each re-checked), 8 s, 2 MB after
+   decompression. Conditional GET with `ETag` / `Last-Modified`.
+2. **Parse** (`ics-parse.ts`): top-level VEVENTs only (VALARM ignored), at most 5,000 events.
+3. **Expand** (`ics-recurrence.ts`): yesterday through today + 10 days in the site zone. Supports
+   `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (with ordinals for
+   monthly/yearly), `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` (how Outlook writes "first Tuesday"),
+   `WKST`, plus `RDATE`, `EXDATE` and `RECURRENCE-ID` overrides. Yearly `BYDAY`/`BYMONTHDAY` without
+   `BYMONTH` cover every month. Anything else (`HOURLY`, `BYYEARDAY`, year-relative ordinals like
+   `FREQ=YEARLY;BYDAY=20MO`, …) is counted as unsupported, not guessed, unless its `UNTIL` is
+   before the window.
+   Rules without `COUNT` jump straight to the window; each rule stops after 1,000 periods and the
+   calendar after 2,000 instances. Zoned and floating times keep their wall clock across DST; a
+   UTC (`Z`) `DTSTART` repeats at the same UTC time. Instances in a spring-forward gap are skipped
+   and not counted toward `COUNT` (RFC 5545). A rule with an impossible `UNTIL` date, or a series
+   with a `RANGE=THISANDFUTURE` override, counts as unsupported. TZIDs may be IANA, vendor-prefixed (`/mozilla.org/…/America/New_York`) or
+   common Windows names; unknown ones use the site zone.
+4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual
+   locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
+   events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
+   pick every matching car. Each subscription stores its display color and the distinct configured
+   car tags matched on eligible driving events in the last successful sync. No event-to-tag mapping
+   or unknown tags are retained. A null list means no scan yet, an empty one means no matches.
+   Unchanged feeds and failed syncs preserve the last result. Events with tags that match no car are skipped.
+   Parse rich-text notes with `htmlparser2` so inline formatting preserves word boundaries
+   and comments, attributes and styles cannot supply car tags. Skip subtrees marked
+   `hidden` or styled with inline `display: none`. Numeric references such as
+   `Room #204` count as tags only when configured on a car.
+   Untagged events go to the car marked `isDefaultCalendarCar` (or the
+   only EV job) unless the calendar is tagged-only. Starter cars are explicit defaults. Adding a
+   second car preserves a legacy implicit default unless the owner chose otherwise. With multiple
+   cars and no default, the forecast's optional `calendarSummary` prompts the owner to choose one.
+   The web shows this summary across all cars, counting unfinished, included, routable trips. iOS
+   counts each calendar’s trips itself and shows only `calendarAdvice`, the part that asks the owner to act.
+   Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
+   line decides when present (falling back to all-declined otherwise).
+5. **Chain** (`trip-chainer.ts`): per car and site-local day, across the member’s calendars,
+   Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
+   A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
+   `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
+   `(miles / efficiencyMiPerKwh) / chargingEfficiency`.
+   Maps lookups run up to 6 at a time across all days, and Home → stop legs go out as one batched
+   `/v1/etas` call; `map-stops` shares one in-flight load per site and geocodes concurrently too.
+6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
+   prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
+   latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
+   the rolling 10-day forecast. Only previously stored trips contribute to the estimate.
+   After a home move, a finished trip cannot contribute its old energy or return time.
+   A fresh route from the same sync can still supply its energy. This avoids
+   retaining processed identifiers. Replanning uses completed stops from the current feed transiently
+   to route remaining legs for that car and day. An in-progress trip that started before the car's
+   last drift estimate must still be in the live forecast. This prevents double counting an extended
+   appointment but can omit a newly discovered trip already in progress. During a return drive,
+   pruning keeps one return time per car and subscription without any stop details. Planning
+   uses the latest return from active members only. The car's load profile stores the next cleanup
+   deadline. The sweep deletes expired returns and advances the deadline to the next arrival.
+   Old deadlines without a known subscription cannot constrain planning. Reads hide ended
+   trips immediately. Physical cleanup runs on sync, forecast reconciliation, unsubscribe or the [scheduled sweep](#retention). Sync replaces future trips and records each fetch if
+   `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
+7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
+   Export cushion estimates split each half hour at solar, rate and billing boundaries. Historical grid flow fills uncovered time.
+   Daily trip counts and energy include the viewer’s trips and other members’ visible future departures, grouped for other members by the home-local departure date.
+   Coverage labels use the same departure dates and reserve ongoing shared demand immediately.
+   When starting below the comfort floor, days without driving before the recovery deadline
+   do not impose earlier deadlines on a replacement schedule. With daily mileage, keep today's
+   deadline if feasible. Otherwise allow recovery overnight until the earlier of 8 AM and
+   tomorrow’s first driving need. If Level 1 charging restores the floor by 8 AM and
+   tomorrow has only usual mileage, the same session can continue past 8 AM just long
+   enough to cover those miles within the target. Keep its original start and never
+   extend through an absence or tariff gap. Count only priced time for recovery and split charges.
+   A replacement that meets each deadline may move surplus charging to a later day.
+   If both options fall short, preserve the recovery energy before the first trip.
+   Charging and aggregate energy calculations still use all active household trips. The planner
+   walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
+   finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares a full pre-`D1`
+   charge against an urgent split (minimum for `D1` plus a 5% margin before departure, followed by a
+   cheaper post-trip top-up to target when the same total energy saves at least `$0.50` and no
+   cheaper pre-`D1` window fits the full charge), then repeats the home-window search through day 10.
+   When filling several home windows backwards, skip gaps in the tariff and carry the
+   unmet energy back to earlier priced hours. A continuous rate change still permits one session.
+   Savings compare the cheapest fully priced home window with the latest fully priced one before departure.
+   Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
+   export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
+   stop and stop planning beyond that unknown charge. If charging after an earlier session
+   leaves the car short, also try scheduling from now using the original export banks. Use that
+   schedule only if it preserves earlier departures and adds more energy before the long drive.
+   On either charging level, if the available hours cannot cover the drive and comfort floor, flag a stop
+   even when the trip would fit a full battery.
+   When this is the first session, the service
+   returns it as `stopCharge` with `charge1: null` and `exceeds_capacity` so older apps still warn.
+   A second window requiring a stop leads `additionalCharges` with `charge2: null`, keeping legacy
+   details from showing dependent windows on their own. The service detects recent home EV-scale loads
+   for 1-tap confirmation, and produces headless-safe DTOs + Bill Outlook totals (per-charge/day totals
+   only; per-trip distances appear only on trip routes paired with MapKit / MapKit JS via transient
+   in-memory `map-stops`).
+8. **Hooks** (`job-sync-hook.ts`, `efficiency-units.ts`, `forecast-presentation.ts`): Smart Shift job
+   updates record manual SoC anchors and force calendar re-syncs (`{ force: true }`) when driving
+   settings change.
+
+Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar, and account
+deletion removing a user's calendars from a shared site) lock the site's
+calendar rows so they serialize with replacement. Member edits invalidate only that member’s
+calendars. The privacy migration removes calendars and trips without a current member owner and drops ignored places whose owner cannot be established. Personal trip rows, ignored places, map stops and calendar settings stay with the
+connecting member. The subscriptions endpoint also returns a read-only household summary.
+Other members see only future departures, vehicle names and estimated energy. Shared charging
+plans still account for all vehicles’ energy requirements. Car settings live on Smart Shift jobs; after changing a
+car's efficiency or tags, sync with `{ force: true }`.
+
+The first sync of each site-local day ignores the validators (the window moved); later syncs that
+day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are
+re-read for that member. Each member’s routes are calculated separately to keep addresses private.
+Overlapping trips for the same car across members can overestimate energy because each route starts
+from home. If a calendar read earlier today fails, the member’s previous forecast is kept and
+the next run retries; if one not read today fails, the others are planned without it and its stale
+trips are cleared.
+
+Changing or clearing the home coordinates marks existing trips with `home_changed`
+in the same transaction. With a car configured, `hasStaleTripEstimates` hides guidance
+while any active, non-excluded trip still has that mark, even if its destination was
+unresolved or over the driving limit. Each feed clears its own warning by replacing or
+removing those trips. Skipping a trip or editing a car can force a reparse without
+invalidating distances. The household flag reveals no owner or event details.
+
+## Temperature and driving energy
+
+The server requests hourly 2 m air temperature in Celsius with the existing Open-Meteo
+solar request. It uses the same home coordinates, UTC window (four forecast days), site
+refresh lease and cache timestamp. The optional `temperatureC` map lives in the solar
+cache's JSON summary. Each key is a UTC hour start in epoch seconds. A missing solar
+setup, an old cache without temperature, a failed read, a future timestamp or data older
+than six hours leaves the baseline intact. A missing or invalid hour affects only that leg.
+No calendar fields or destination coordinates go to the provider.
+
+`driving-temperature.ts` applies the [efficiency curve](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md#temperature-adjustment)
+to the saved wall energy at planning time. One snapshot covers every car and preview pass.
+A confirmed reading during an event leaves only the return portion. Completion still uses
+saved baseline energy, so changing forecasts never rewrite settled battery deductions.
+The optional `temperatureAdjusted` flag explains a 5% or greater increase on a visible
+trip in iOS and beside the vehicle estimate on web. Anonymous demand has no trip flag.
+
+## Retention
+
+The calendar-retention trigger checks every minute, including while calendar fetching is paused.
+It calls the authenticated route only when work is due. No owner session, feed fetch or routing
+request is needed. Each pass starts up to 50 homes within 40 seconds. After a failed transaction the sweep defers that home’s
+expired trips for 15 minutes. If the retry marker fails, the home stays due and cleanup continues for other homes. Physical deletion can lag the end time by the polling interval,
+backlog or outages. Reads filter by end time independently.
+
+The same locked transaction consumes the cached drive into the vehicle estimate, preserves an
+active return boundary, deletes ended rows (including excluded or unrouted stops) and advances
+the calendar revision to reject older plans. Future legs remain intact. A failed global cleanup counts toward the cron failure total without cancelling the other cleanup. The sweep separately clears
+elapsed return boundaries and up to 1,000 obsolete processed hashes per pass, even without a
+subscription. The shared-home migration deletes ignored places without an identifiable member owner.
+The route reports aggregate counts only. Check for HTTP 503 and remaining due work after retries.
+
+## Privacy and Apple Maps terms
+
+- The `.ics` URL is a bearer secret: AES-GCM encrypted via `encryptSecret` in `../token-crypto.ts`
+  with its row id as AAD. Only `listSubscriptionsForSync` decrypts it; responses show `urlHost`.
+  Never log it. Key rotation re-encrypts it (`calendar-secret-backfill.ts`, run by
+  `scripts/encrypt-tesla-tokens.ts`; see `Authentication.md`).
+- Use calendar `GEO` or structured `geo:` coordinates first for `weatherLocation`. When missing, `weather-area.ts` looks up a U.S. ZIP area or city and state locally in the [2025 Census Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html). Rebuild the public index with `npx tsx scripts/build-weather-areas.ts` and `bsdtar`. Only the public index is cached on the server. Round them to hundredths of a degree before passing them through member-scoped transient stops. Keep them out of planned trips, storage and logs. Never use Maps results as a weather fallback.
+- **Apple Attachment 6:** never persist geocoded coordinates, place payloads, addresses or route
+  geometry. Optional `applePlaceId` and `applePlaceName` travel only with transient map stops.
+  The label comes from Apple’s name or the first available address line, never the calendar title.
+  `apple-maps-client.ts` and its `TripRouter` keep them in memory for one sync. Stored
+  trips hold only a hashed UID (`eventUidHash`), a title of at most 60 characters with tags removed,
+  distance, kWh, and a per-site salted location hash (for "ignore this place").
+- Deleting a subscription removes its trips; deleting a car job removes its trips and charge
+  snapshots; deleting an account removes the calendars that user subscribed, even on a shared site
+  that stays (`account-deletion-repo.ts`).
+
+## Apple Maps
+
+`APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY` (`.p8` PEM). The client signs an
+ES256 auth token (`../es256-jwt.ts`, shared with APNs), exchanges it at `/v1/token`, then calls
+`/v1/geocode` (biased to the home with `searchLocation`) and `/v1/etas` (driving, 10 destinations
+per call). A 401 refreshes the access token once; 429 surfaces as `maps_rate_limited`.
+
+## Charge snapshots
+
+`vehicle-soc-repo.ts` stores `VehicleSocSnapshot` rows (manual, estimated or measured). Phase 2's
+estimated charge reads `latest()`; v2 telemetry webhooks write `confidence: 'measured'` rows to the
+same table.
+
+## Timeline baseline
+
+See the [release checks](../../../../../docs/operations/smart-shift-timeline-release.md)
+and [outcome monitoring and rollback](../../../../../docs/operations/observability.md#smart-shift-event-timeline-806).
+The route owns terminal outcome logging. The planner and projection must stay read-only.
+
+With `EV_TIMELINE_ENABLED=1`, a signed-in site member can POST
+`{"vehicleJobId":"car-a","edits":[]}` as JSON to
+`/api/site/[id]/ev-calendar/timeline`. To preview a session, send the vehicle ID, baseline revision, its
+`previewToken` as `token`, focused `sessionKey` and up to 12 unique session edits.
+A skip supplies kind and session key. A move also supplies a server-issued gap key.
+The response includes the current scenario and alternatives. Refresh on 409.
+The signed token pins the calculation time for at most five minutes.
+The response is private and uncached. Disabled or unknown vehicles return 404.
+Unreconciled driving or unavailable inputs return 503. Baseline projection invariant
+failures return 500 and log `projection_failed`. Keep the timeline shell and offer Retry.
+Preview can report `home_window_required` without disclosing any private absence times.
+
+- `timeline-inputs.ts` loads saved inputs without seeding jobs, pruning trips,
+  syncing calendars or requesting solar updates. Both forecast paths plan all
+  cars in order with one fresh household export cushion per pass.
+- `timeline-projection.ts` reconciles the selected car’s unrounded battery energy
+  against the planner. It credits overnight charging as time elapses and counts
+  usual driving once. Shared driving contributes anonymous demand. Only the
+  viewer’s trips carry trip IDs. Unknown levels after depletion or a required
+  charging stop are null.
+- `timeline-service.ts` returns v1 points, keyed sessions, local day totals and
+  stop warnings. `anchorAt` identifies the battery reading. `reasonTripId` is
+  present only when a visible charge window has a single later trip at its
+  deadline beyond the three displayed dates. `coverageEnd` is the last local date in the response. Check
+  level availability separately. Treat keys as local to the revision and refresh
+  by `validUntil` (at most five minutes after `asOf`). The endpoint logs outcomes,
+  counts and timings without logging trip payloads or raw errors.
+
+The [shared fixture](../../../../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/ev-timeline.json)
+pins the wire format for both apps. The headless forecast and saved snapshots
+continue to use their existing contracts.
+
+## Tests
+
+Unit and fixture tests sit beside each module (`npm test -- --run src/features/ev-calendar`). The storage
+test, `ev-calendar-postgres.test.ts`, runs in the isolated PostgreSQL harness:
+`npm run test:hold:postgres`.
+
+To try a real calendar against Apple Maps without writing anything, run
+`npx tsx scripts/ev-calendar-dry-run.ts --site <siteId>` with `EV_CALENDAR_ICS_URL` and the
+`APPLE_MAPS_*` keys set (see the script header for flags). It prints each trip's title, miles and
+kWh, never the URL or event locations.
+
+The planner passes already computed driving demand to Core through `charge-window-rules.ts`.
+Core prices the overlap with each tariff, expires the export cushion at the cycle boundary,
+compares candidates and projects battery headroom. TypeScript owns the calendar, availability,
+bank keys and household ordering. Regenerate with the [Web build instructions](../../../README.md#shared-smart-shift-rules).

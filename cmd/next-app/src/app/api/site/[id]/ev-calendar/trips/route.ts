@@ -2,7 +2,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { EvCalendarRepo } from '@/lib/ev-calendar/ev-calendar-repo';
+import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
 
 export const dynamic = 'force-dynamic';
 

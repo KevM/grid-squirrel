@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCron } from '@/lib/cron-auth';
-import { runCalendarRetention } from '@/lib/ev-calendar/calendar-retention';
+import { runCalendarRetention } from '@/features/ev-calendar/server/calendar-retention';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { logEvent, observeRoute } from '@/lib/observability';
 

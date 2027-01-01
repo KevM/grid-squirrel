@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { defaultCalendarSyncDeps, getTransientMapStops } from '@/lib/ev-calendar/calendar-sync-service';
+import { defaultCalendarSyncDeps, getTransientMapStops } from '@/features/ev-calendar/server/calendar-sync-service';
 
 export const dynamic = 'force-dynamic';
 

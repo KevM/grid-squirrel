@@ -14,9 +14,9 @@ import {
     type SmartShiftChoiceID,
     type SmartShiftScreenPresentation,
 } from '@/features/smart-shift/presentation/build-presentation';
-import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import type { SmartShiftViewModel } from '../view-model';
-import { EvCalendarForecastCard } from './EvCalendarForecastCard';
+import { EvCalendarForecastCard } from '@/features/ev-calendar/components/EvCalendarForecastCard';
 import { JobSelectorBar } from './JobSelectorBar';
 import { ManageJobsDialog } from './ManageJobsDialog';
 import { SmartShiftBankChart } from './SmartShiftBankChart';

@@ -6,7 +6,7 @@ import { BillOutlookLanesCard } from './BillOutlookLanesCard';
 import { BillPlannedEvCallout } from './BillPlannedEvCallout';
 import { BillSavingsCallout } from './BillSavingsCallout';
 import { H2 } from '@/components/ui/Typography';
-import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import {
     buildBillSavingsPresentation,
     formatCycleSubtitle,

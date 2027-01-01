@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { expect, it, vi } from 'vitest';
 import { isPaused } from '@/lib/emergency-controls';
-import { getTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
+import { getTransientMapStops, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
 import { POST as mcp } from './mcp/route';
 import { POST as register } from './oauth/register/route';
 import { POST as token } from './oauth/token/route';

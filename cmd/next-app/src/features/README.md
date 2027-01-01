@@ -8,7 +8,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Panel layout, forecasts, health, savings and payback | [Solar](solar/README.md) |
 | Cycle dates, pricing, current bills and the Estimated Bill tab | [Billing](billing/README.md) |
 | Job editing, timing recommendations and the Smart Shift tab | [Smart Shift](smart-shift/README.md) |
-| Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](../lib/ev-calendar/README.md) |
+| Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](ev-calendar/README.md) |
 | Day records, sample encoding and tariff attribution | [Energy history](../lib/energy-history/README.md) |
 | History access, opt-in and activity | [Full history](../lib/full-history/README.md) |
 | Archive objects, backfill and rollups | [History archive](../lib/history-archive/README.md) |

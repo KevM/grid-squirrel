@@ -25,7 +25,7 @@ vi.mock('@/features/smart-shift/server/jobs-repo', () => ({
         update = mocks.update;
     },
 }));
-vi.mock('@/lib/ev-calendar/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: vi.fn() }));
+vi.mock('@/features/ev-calendar/server/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: vi.fn() }));
 vi.mock('@/features/smart-shift/presentation/build-presentation', () => ({ buildSmartShiftPresentation: vi.fn(() => ({})) }));
 vi.mock('@/features/smart-shift/server/evaluate', () => ({ evaluateSmartShiftForSite: mocks.evaluate }));
 

@@ -11,15 +11,18 @@ class Refusal extends Error {}
 
 export function options(args) {
     const [target, mode = 'status', confirmation] = args;
-    requireSafe(['local', 'preview'].includes(target) && ['status', 'apply', 'reset'].includes(mode)
+    requireSafe(['local', 'preview'].includes(target) && (['status', 'apply', 'reset'].includes(mode)
+        || (target === 'preview' && mode === 'deploy'))
         && (mode === 'reset' ? args.length === 3 && confirmation === '--erase-' + target : args.length <= 2),
     'Use local or preview, then status, apply, or reset --erase-<target>.');
     return { target, mode };
 }
 
-function connection(target) {
+function connection(target, mode) {
     const local = target === 'local';
     const url = new URL(local ? process.env.LOCAL_DATABASE_URL : process.env.DEV_DATABASE_URL);
+    // CI may share the runtime pooler URL. Use its session endpoint for maintenance.
+    if (mode === 'deploy' && url.hostname.endsWith('.pooler.supabase.com') && url.port === '6543') url.port = '5432';
     validateEndpoint(target, url);
     requireSafe(url.username && url.password && url.pathname.length > 1, 'Expected explicit database and credentials.');
     return resolveDatabaseConnection(url.href, {});
@@ -139,13 +142,18 @@ export async function maintain(db, argv, files = inventory()) {
             // Never enable a previously disabled callback or start one on local.
             if (versions.length) {
                 const after = await activeJobs(db);
+                const unchanged = job => before.some(old => old.jobid === job.jobid
+                    && old.revision === job.revision && old.location === job.location);
+                if (mode === 'deploy') {
+                    requireSafe(before.length === after.length && after.every(unchanged),
+                        'Active cron changes require manual schedule review. See docs/dev-database-copy.md.');
+                }
                 const restore = 'restore-reserve-trigger';
                 const preserveRestore = target === 'preview' && before.some(job => job.label === restore);
                 requireSafe(!preserveRestore || after.some(job => job.label === restore),
                     'Migration would stop Battery Saver restoration. Coordinate the schedule change separately.');
                 for (const job of after) {
-                    if (before.some(old => old.jobid === job.jobid && old.revision === job.revision
-                        && old.location === job.location)) continue;
+                    if (unchanged(job)) continue;
                     if (preserveRestore && job.label === restore) {
                         restoreRescheduled = true;
                         continue;
@@ -167,7 +175,7 @@ export async function maintain(db, argv, files = inventory()) {
 async function main() {
     const argv = process.argv.slice(2);
     const args = options(argv);
-    const db = new pg.Client({ ...connection(args.target), connectionTimeoutMillis: 10000 });
+    const db = new pg.Client({ ...connection(args.target, args.mode), connectionTimeoutMillis: 10000 });
     try {
         await db.connect();
         const { versions, paused, restoreRescheduled } = await maintain(db, argv);

@@ -23,6 +23,7 @@ jobs:
     if: (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
     uses: ./.github/workflows/ci.yml
     secrets:
+      DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
