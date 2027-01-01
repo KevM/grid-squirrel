@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readCurrentBilling } from './current-billing-service';
+import { readCurrentBilling, readCurrentBillingWithSetup } from './current-billing-service';
 
 const { readUsage, projection } = vi.hoisted(() => ({ readUsage: vi.fn(), projection: vi.fn() }));
 vi.mock('@/lib/site-repo', () => ({
@@ -49,6 +49,12 @@ describe('current bill usage for EV planning', () => {
             await result;
         }
         expect(readUsage).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns setup alongside the bill without adding it to the public summary', async () => {
+        const result = await readCurrentBillingWithSetup('home', { cycleUsage });
+        expect(result).toMatchObject({ status: 'current', setup: { hasTariff: false, billingDayConfirmed: false } });
+        if (result.status === 'current') expect(result.summary).not.toHaveProperty('setup');
     });
 
     it('shares the snapshot, caps the watermark and keeps the EV horizon beyond month end', async () => {
