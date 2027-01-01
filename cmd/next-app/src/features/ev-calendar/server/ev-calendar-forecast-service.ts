@@ -1,3 +1,4 @@
+import { calendarCars } from '../domain/calendar-cars';
 import type { EvCalendarForecastDTO, EvCalendarBillSummaryDTO, VehicleChargePlanDTO, DetectedEvChargePrompt } from '../contracts/forecast';
 import { Temporal } from '@js-temporal/polyfill';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
@@ -6,7 +7,7 @@ import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
 import { SiteRepo } from '@/lib/site-repo';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import {
     getSolarForecastForSite,
@@ -315,13 +316,7 @@ export async function getEvCalendarForecastForSite(
         if (typeof calendarRepo.pruneFinishedTrips === 'function') {
             // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
             // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
-            const pruneCars = carJobs.map(j => ({
-                jobId: j.id,
-                capacityKwh: j.carSettings!.capacityKwh,
-                initialStateOfCharge: j.carSettings!.initialStateOfCharge,
-                driving: resolveCarDrivingSettings(j.carSettings!),
-                createdAt: j.createdAt ?? null,
-            }));
+            const pruneCars = calendarCars(carJobs, 'subscription');
             await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
         }
     }

@@ -1,3 +1,4 @@
+import { calendarCars } from '@/features/ev-calendar/domain/calendar-cars';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
@@ -5,7 +6,7 @@ import { isCrossOriginRequest } from '@/lib/request-security';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
 import { VehicleSocRepo, VehicleSocValidationError } from '@/features/ev-calendar/server/vehicle-soc-repo';
-import { resolveCarDrivingSettings, snapCarCharge } from '@/features/smart-shift/domain/jobs';
+import { snapCarCharge } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 
 export const dynamic = 'force-dynamic';
@@ -94,15 +95,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                     resolveProposal: async () => {
                         const jobsBefore = await jobsRepo.listOrSeed(siteId);
                         lastJobs = jobsBefore;
-                        const pruneCars = jobsBefore
-                            .filter(j => j.kind === 'car' && j.carSettings)
-                            .map(j => ({
-                                jobId: j.id,
-                                capacityKwh: j.carSettings!.capacityKwh,
-                                initialStateOfCharge: j.carSettings!.initialStateOfCharge,
-                                driving: resolveCarDrivingSettings(j.carSettings!),
-                                createdAt: j.createdAt ?? null,
-                            }));
+                        const pruneCars = calendarCars(jobsBefore, 'subscription');
                         if (pruneCars.length > 0 && typeof calendarRepo.pruneFinishedTrips === 'function') {
                             await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
                         }

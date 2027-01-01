@@ -1,6 +1,6 @@
 import { pool } from '@/lib/db';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
-import { calendarCars } from './calendar-sync-service';
+import { calendarCars } from '../domain/calendar-cars';
 import { EvCalendarRepo } from './ev-calendar-repo';
 
 // Independent of calendar sync, membership activity and provider availability.
@@ -25,7 +25,7 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
         checked++;
         try {
             deleted += await repo.pruneFinishedTrips(site_id, now, async client =>
-                calendarCars(await jobs.list(site_id, client)).pruneCars);
+                calendarCars(await jobs.list(site_id, client), 'updatedAt'));
         } catch {
             failed++;
             // An unavailable retry marker leaves this home due on the next pass.

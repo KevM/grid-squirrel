@@ -3,12 +3,12 @@ import type { TransientMapStop, LatLng, LocatedPlace } from '../contracts/map';
 import { weatherArea } from './weather-area';
 import { isPaused } from '@/lib/emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
-import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { AppleMapsError, appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } from './apple-maps-client';
-import { attributeTrips, type CalendarCar, type CalendarTrip, type TripExclusionReason } from './calendar-trips';
+import { attributeTrips, type CalendarTrip, type TripExclusionReason } from './calendar-trips';
 import { EvCalendarRepo, type CalendarSubscriptionForSync } from './ev-calendar-repo';
-import type { VehiclePruneCar } from '../domain/finished-drives';
+import { calendarCars } from '../domain/calendar-cars';
 import type { TripForecast } from '../contracts/calendar';
 import { fetchIcs, IcsFetchError, type IcsFetchErrorCode } from './ics-fetch';
 import { parseIcs } from './ics-parse';
@@ -107,24 +107,6 @@ export function defaultCalendarSyncDeps(memberId?: string): CalendarSyncDeps {
     };
 }
 
-/** The site's EV jobs with resolved driving settings and battery metadata. */
-export function calendarCars(jobs: readonly SiteLoadProfile[]): {
-    cars: CalendarCar[];
-    drivingByJob: Map<string, ResolvedCarDrivingSettings>;
-    pruneCars: VehiclePruneCar[];
-} {
-    const carJobs = jobs.filter(job => job.kind === 'car' && job.carSettings);
-    const cars = carJobs.map(job => ({ jobId: job.id, driving: resolveCarDrivingSettings(job.carSettings!) }));
-    const pruneCars = carJobs.map(job => ({
-        jobId: job.id,
-        capacityKwh: job.carSettings!.capacityKwh,
-        initialStateOfCharge: job.carSettings!.initialStateOfCharge,
-        driving: resolveCarDrivingSettings(job.carSettings!),
-        createdAt: job.createdAt ?? job.updatedAt ?? null,
-    }));
-    return { cars, drivingByJob: new Map(cars.map(car => [car.jobId, car.driving])), pruneCars };
-}
-
 type Fetched =
     | { kind: 'body'; body: string; etag: string | null; lastModified: string | null }
     | { kind: 'not_modified' }
@@ -207,8 +189,9 @@ async function runSyncSiteCalendars(
         deps.repo.getSiteContext(siteId),
         deps.listJobs(siteId),
     ]);
-    const { cars, drivingByJob, pruneCars } = calendarCars(jobs);
-    const pruneCachedFinished = () => deps.repo.pruneFinishedTrips?.(siteId, fetchedAt, pruneCars);
+    const cars = calendarCars(jobs, 'updatedAt');
+    const drivingByJob = new Map(cars.map(car => [car.jobId, car.driving]));
+    const pruneCachedFinished = () => deps.repo.pruneFinishedTrips?.(siteId, fetchedAt, cars);
     if (!context?.home || cars.length === 0) {
         await pruneCachedFinished();
         return recordAll(!context?.home ? 'no_home_location' : 'no_cars');
@@ -362,7 +345,7 @@ async function runSyncSiteCalendars(
                 };
             }),
             ...cleared.map(subscription => ({ subscriptionId: subscription.id, trips: null })),
-        ], { now: new Date(deps.now().epochMilliseconds), cars: pruneCars });
+        ], { now: new Date(deps.now().epochMilliseconds), cars });
     }
     // Exclusions kept changing under the sync; leave validators so the next run re-plans.
     if (stored === null) return recordEach('conflict');
@@ -464,7 +447,7 @@ async function loadTransientMapStops(
     ]);
     if (!context?.home) return { home: null, stops: [] };
     if (subscriptions.length === 0) return { home: context.home, stops: [] };
-    const { cars } = calendarCars(jobs);
+    const cars = calendarCars(jobs, 'updatedAt');
     if (cars.length === 0) return { home: context.home, stops: [] };
     const router = deps.createRouter(context.home);
     if (!router) return { home: context.home, stops: [] };
