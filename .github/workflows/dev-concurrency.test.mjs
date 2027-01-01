@@ -56,9 +56,10 @@ test('the required PR check rejects cancelled, failed or unexpectedly skipped re
     ok(!preview.includes("'skipped'"));
 });
 
+const freshnessScript = job('verify-db-result').split('          script: |\n')[1].split('\n      - name:')[0];
+const check = new Function('context', 'github', 'core', 'return (async () => {' + freshnessScript + '})()');
+
 test('the required check rejects stale reruns and retargeted stacks', async () => {
-    const script = job('verify-db-result').split('          script: |\n')[1].split('\n      - name:')[0];
-    const check = new Function('context', 'github', 'core', 'return (async () => {' + script + '})()');
     const tested = { number: 1, head: { sha: 'child' }, base: { ref: 'parent', sha: 'original' } };
     for (const [head, ref, sha, expected, parent = 'original', second = 'child'] of [
         ['child', 'parent', 'advanced', true, 'advanced'],
@@ -83,9 +84,55 @@ test('the required check rejects stale reruns and retargeted stacks', async () =
     }
 });
 
+test('only a proven forward move of direct main with unchanged migration inputs is safe', async () => {
+    const tested = { number: 1, head: { sha: 'child' }, base: { ref: 'main', sha: 'original' } };
+    const file = filename => ({ status: 'modified', filename });
+    async function passes(overrides = {}, { first = 'original', state = 'open', head = 'child', ref = 'main' } = {}) {
+        let passed = true;
+        const comparison = {
+            status: 'ahead', base_commit: { sha: 'original' }, merge_base_commit: { sha: 'original' },
+            commits: [{ sha: 'advanced' }], files: [file('cmd/next-app/src/lib/holidays.ts')],
+            ...overrides,
+        };
+        await check({ repo: { owner: 'org', repo: 'repo' }, sha: 'merge', payload: { pull_request: tested } }, { rest: {
+            repos: {
+                getCommit: async () => ({ data: { parents: [{ sha: first }, tested.head] } }),
+                compareCommitsWithBasehead: async ({ basehead }) => {
+                    ok(basehead === 'original...advanced');
+                    return { data: comparison };
+                },
+            },
+            pulls: {
+                get: async () => ({ data: { ...tested, state, head: { sha: head }, base: { ref, sha: 'advanced' } } }),
+                list: async () => ({ data: [] }),
+            },
+            git: { getRef: async () => ({ data: { object: { sha: 'advanced' } } }) },
+        } }, { setFailed() { passed = false; } });
+        return passed;
+    }
+    ok(await passes());
+    for (const change of [{ first: 'unknown' }, { state: 'closed' }, { head: 'new' }, { ref: 'other' }]) {
+        ok(!await passes({}, change));
+    }
+    // Exercise every DB filter glob so adding a verifier input also updates the gate.
+    const filters = job('check-db-changes').split('            migrations:\n')[1];
+    const inputs = [...filters.matchAll(/- '([^']+)'/g)].map(match => match[1].replace(/\*+/g, 'fixture'));
+    for (const path of [
+        ...inputs, 'cmd/next-app/scripts/home-rollout-readiness.sql', '.github/workflows/pr.yml',
+        'cmd/next-app/package-lock.json', 'docs/database-backups.md',
+    ]) {
+        ok(!await passes({ files: [file('README.md'), file(path)] }), path);
+        ok(!await passes({ files: [{ status: 'renamed', previous_filename: path, filename: 'elsewhere' }] }), path);
+    }
+    for (const evidence of [
+        { status: 'diverged' }, { status: 'behind' }, { merge_base_commit: { sha: 'other' } },
+        { too_large: true }, { base_commit: null }, { commits: [{ sha: 'other' }] }, { files: undefined }, { files: [] },
+        { files: Array(300).fill(file('README.md')) }, { files: [{}] },
+        { files: [{ status: 'renamed', filename: 'elsewhere' }] },
+    ]) ok(!await passes(evidence));
+});
+
 test('stacked checks require the current open PR and both live parents at every layer', async () => {
-    const script = job('verify-db-result').split('          script: |\n')[1].split('\n      - name:')[0];
-    const check = new Function('context', 'github', 'core', 'return (async () => {' + script + '})()');
     const repo = { full_name: 'org/repo' };
     const branch = ref => ({ ref, sha: ref + '-tip', repo });
     const pr = (number, head, base) => ({
