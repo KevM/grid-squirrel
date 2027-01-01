@@ -29,3 +29,5 @@ Run `npm test -- --run src/features/billing src/features/estimated-bill 'src/app
 [Bill navigation](presentation/bill-navigation.ts) supplies the dashboard and Usage with the same site-local links, inclusive labels and currency fallback. Find the previous cycle from the instant before the current start so a short February cannot skip January.
 
 [Site billing](server/load-site-billing.ts) resolves the selected cycle after site authorization and recovery. All tabs use its date window. Only Estimated Bill reads the revision, usage and active tariff. Keep the revision before usage so an intervening write still triggers a refresh.
+
+After the site page checks the history revision, [EnergyRepo](../../lib/energy-repo.ts) reads history alongside historical tariff names and schedules. Pricing waits for both.

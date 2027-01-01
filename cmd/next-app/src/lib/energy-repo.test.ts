@@ -312,6 +312,28 @@ describe('EnergyRepo.getUsageByTOU range clamping', () => {
 
 describe('EnergyRepo.getBillOutlook', () => {
     afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+    it('starts history while historical tariff names are still pending', async () => {
+        vi.spyOn(SiteRepo.prototype, 'getSite').mockResolvedValue({
+            id: 'site-1', timezone: 'UTC', tariffs: [],
+        } as never);
+        let release!: () => void;
+        const waiting = new Promise<void>(resolve => { release = resolve; });
+        vi.spyOn(TariffRepo.prototype, 'getTariffsForSite').mockImplementation(async () => {
+            await waiting;
+            return [];
+        });
+        vi.spyOn(TariffRepo.prototype, 'getSchedulesForSite').mockResolvedValue([]);
+        const repo = new EnergyRepo(unusedReader);
+        const history = vi.spyOn(repo, 'getCycleAggregatesAndCoverage').mockResolvedValue({ aggregates: [], coverage: [] });
+        const result = repo.getBillOutlook('site-1', new Date('2020-01-01'), new Date('2020-01-02'));
+        try {
+            await vi.waitFor(() => expect(history).toHaveBeenCalledTimes(1));
+        } finally {
+            release();
+            await result;
+        }
+    });
+
     it('matches sample billing and outlook when today crosses a rate boundary', async () => {
         vi.useFakeTimers({ toFake: ['Date'] });
         const start = new Date('2026-11-01T00:00:00Z');
