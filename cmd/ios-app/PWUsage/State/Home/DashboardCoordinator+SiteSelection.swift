@@ -9,7 +9,7 @@ extension DashboardCoordinator {
         cancelInFlightRequests()
         historySync?.cancel()
         refreshSettled = false
-        batteryHold = BatteryHoldState()
+        batteryHoldModel.reset()
         focusedEvVehicleJobID = nil
         livePowerNeedsConnection = false
         requiresTeslaReconnect = false

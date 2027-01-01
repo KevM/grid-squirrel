@@ -53,7 +53,8 @@ final class DashboardCoordinator: ObservableObject {
     /// is on screen, so the root view's alert and loading overlay are not left
     /// stranded underneath a sheet that is still up.
     @Published var presentedSheet: DashboardSheet?
-    @Published var batteryHold = BatteryHoldState()
+    private(set) lazy var batteryHoldModel = BatteryHoldModel(api: api, session: self)
+    var batteryHold: BatteryHoldState { batteryHoldModel.state }
     /// Told about confirmed hold state only; it can never change the hold.
     var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
@@ -198,7 +199,7 @@ final class DashboardCoordinator: ObservableObject {
             sceneIsActive = false
             if isForeground { leftForegroundAt = now() }
             isForeground = false
-            batteryHold.leave()
+            batteryHoldModel.state.leave()
             stopTimer()
             if let currentPower = power.response {
                 siteStore?.storePower(currentPower, at: power.lastSuccess ?? now())
@@ -239,7 +240,7 @@ final class DashboardCoordinator: ObservableObject {
         siteGeneration += 1
         cancelInFlightRequests()
         refreshSettled = false
-        batteryHold = BatteryHoldState()
+        batteryHoldModel.reset()
         evCalendar.signOut()
         launchSiteCheckHasFailed = false
         focusedEvVehicleJobID = nil

@@ -270,7 +270,7 @@ struct LoadTimingView: View {
             await evCalendar.refreshTripsIfNeeded(force: true)
             await evCalendar.refreshMapStopsIfNeeded(force: true)
         }
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         await profileStore.refresh()
     }
 
@@ -319,13 +319,7 @@ struct LoadTimingView: View {
         guard coordinator.isForeground else { return }
         let hasActiveHold = coordinator.batteryHold.response?.hold != nil
         guard isSelected || hasActiveHold else { return }
-        var force = !hasActiveHold
-        while !Task.isCancelled {
-            await coordinator.refreshBatteryHold(force: force)
-            force = false
-            guard coordinator.batteryHold.response?.hold != nil else { return }
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
-        }
+        await coordinator.batteryHoldModel.poll(siteID: site.id, surface: .smartShift)
     }
 
     func selectJob(_ id: String) {
