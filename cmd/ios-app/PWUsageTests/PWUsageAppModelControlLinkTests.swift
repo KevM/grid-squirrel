@@ -5,6 +5,35 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("A Home link supersedes a control waiting on sign-in")
+    func homeOverridesControl() async throws {
+        let api = ApplicationAPISpy(sites: [], sitesError: PWUsageAPIError.signInRequired)
+        let model = try makeModel(api: api)
+        await model.openBatteryHold(siteID: "site-2")
+        await model.openNavigationURL(DashboardLink.url)
+        api.sitesError = nil
+        api.sites = [Self.site("site-1"), Self.site("site-2")]
+        await model.reloadSitesAfterSignIn()
+        #expect(model.pendingNavigation == nil)
+        #expect(model.selectedTab == .home)
+        #expect(model.coordinator?.isBatteryHoldSheetPresented == false)
+    }
+
+    @Test("A newer Smart Shift link survives dismissal of the old control alert")
+    func shiftOverridesControl() async throws {
+        let api = ApplicationAPISpy(sites: [], sitesError: PWUsageAPIError.signInRequired)
+        let model = try makeModel(api: api)
+        await model.openBatteryHold(siteID: "site-2")
+        await model.openSmartShift(.init(siteID: "site-1", jobID: "car"))
+        model.cancelBatteryHoldNavigation()
+        api.sitesError = nil
+        api.sites = [Self.site("site-1"), Self.site("site-2")]
+        await model.reloadSitesAfterSignIn()
+        #expect(model.selectedSiteID == "site-1")
+        #expect(model.coordinator?.focusedEvVehicleJobID == "car")
+        #expect(model.coordinator?.isBatteryHoldSheetPresented == false)
+    }
+
     @Test("Warm launcher reports failed site validation and keeps a retryable request")
     func warmControlSiteLoadingRetry() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")])

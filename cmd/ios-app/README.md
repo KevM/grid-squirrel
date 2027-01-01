@@ -439,7 +439,7 @@ runs in the foreground app and queues the requested site until the UI is ready.
 The app reloads the authorized site list before presenting the sheet. Sign-in and
 connection retries retain the request; a removed site or malformed link shows a
 message instead of opening another site's controls. Explicit sign-out discards a
-pending request. Valid external launches reset the dashboard navigation and its
+pending request. Only the latest Home, Smart Shift or Battery Saver destination can survive a delayed site lookup. Valid external launches reset the dashboard navigation and its
 other sheets before opening Battery Saver; the normal toolbar retains navigation.
 The existing sheet refreshes hold status and controls all writes.
 
