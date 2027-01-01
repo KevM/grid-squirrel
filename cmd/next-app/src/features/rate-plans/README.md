@@ -24,3 +24,8 @@ Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site
 ## Utility estimates
 
 [Conversion and matching](domain/urdb) translate utility rates into tariff seasons and compare revisions. [Estimate jobs](server/urdb/estimate-job.ts) coordinate history reads and writes. [History candidates](server/urdb/history-candidates.ts) and [expansion](server/urdb/history-expand.ts) serve selection previews. The [URDB client](../../lib/urdb/client.ts), provider types, utility aliases and recorded fixtures stay shared.
+
+[History input rules](domain/urdb/history-periods.ts) validate dates and fixed comparisons before
+any provider requests. The [history service](server/urdb/history-service.ts) loads the same eligible
+utility and site-local history window for previews and saves. Expand actual rates before comparison
+rates under one deadline. The timeline repository still owns the locked, append-only write.
