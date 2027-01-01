@@ -209,13 +209,10 @@ async function runSyncSiteCalendars(
             });
         }
 
-        // A completed stop can still be the origin of the next leg. Use the feed
-        // transiently only for car-days with remaining stops, then discard ended rows.
-        const dayKey = (trip: CalendarTrip) => `${trip.vehicleJobId}\0${trip.localDate}`;
-        const remainingDays = new Set(trips.filter(t => t.end.epochMilliseconds > fetchedAt.getTime()).map(dayKey));
         let planned: PlannedTrip[];
         try {
-            planned = await chainDailyTrips(trips.filter(t => remainingDays.has(dayKey(t))), {
+            planned = await chainDailyTrips(trips, {
+                remainingAfterMs: now.epochMilliseconds,
                 home: context.home,
                 router,
                 maxRoundTripMiles: trip => limits.get(trip.subscriptionId)!,
@@ -230,20 +227,22 @@ async function runSyncSiteCalendars(
             return recordEach(status);
         }
 
+        // Completed stops informed the route but must never be stored again.
+        const upcoming = Map.groupBy(
+            planned.filter(trip => trip.end.epochMilliseconds > now.epochMilliseconds),
+            trip => trip.subscriptionId,
+        );
         stored = await deps.repo.replaceSiteTripForecasts(siteId, basis, [
-            ...expanded.map(({ subscription, result }) => {
-                return {
-                    subscriptionId: subscription.id,
-                    trips: planned.filter(trip => trip.subscriptionId === subscription.id
-                        && trip.end.epochMilliseconds > fetchedAt.getTime()),
-                    // Stored with the trips, so a later edit's invalidation is never overwritten.
-                    fetch: {
-                        status: 'ok' as const, fetchedAt, parsedAt: fetchedAt,
-                        etag: result.etag, lastModified: result.lastModified,
-                        matchedTags: matchedTags.get(subscription.id),
-                    },
-                };
-            }),
+            ...expanded.map(({ subscription, result }) => ({
+                subscriptionId: subscription.id,
+                trips: upcoming.get(subscription.id) ?? [],
+                // Store validators atomically with trips so edits cannot be overwritten.
+                fetch: {
+                    status: 'ok' as const, fetchedAt, parsedAt: fetchedAt,
+                    etag: result.etag, lastModified: result.lastModified,
+                    matchedTags: matchedTags.get(subscription.id),
+                },
+            })),
             ...cleared.map(({ subscription }) => ({ subscriptionId: subscription.id, trips: null })),
         ], { now: new Date(deps.now().epochMilliseconds), cars });
     }

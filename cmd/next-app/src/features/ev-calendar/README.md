@@ -104,7 +104,8 @@ injected dependencies. Read the active calendar revision before loading settings
    Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
    line decides when present (falling back to all-declined otherwise).
 5. **Chain** (`trip-chainer.ts`): per car and site-local day, across the member’s calendars,
-   Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
+   Skip finished days before geocoding. Earlier stops on an active day still inform the route,
+   then sync groups only upcoming stops by subscription for storage. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
    `(miles / efficiencyMiPerKwh) / chargingEfficiency`.

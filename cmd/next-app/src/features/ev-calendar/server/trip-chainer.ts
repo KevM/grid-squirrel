@@ -62,6 +62,8 @@ export interface PlannedTrip {
 }
 
 export interface ChainOptions {
+    /** Keep earlier stops as routing origins only on days with a remaining trip. */
+    remainingAfterMs?: number;
     home: LatLng;
     router: TripRouter;
     /** Home round-trip limit; a function when trips come from calendars with different limits. */
@@ -109,22 +111,18 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
     };
 }
 
-/** Plans every car's day; returns one PlannedTrip per input trip, sorted by car, then start. */
+/** Returns each trip on retained days, sorted by car, then start. */
 export async function chainDailyTrips(trips: readonly CalendarTrip[], options: ChainOptions): Promise<PlannedTrip[]> {
     const limitMiles = (trip: CalendarTrip) =>
         (typeof options.maxRoundTripMiles === 'number' ? options.maxRoundTripMiles : options.maxRoundTripMiles(trip));
     const leg = async (from: LatLng, to: LatLng) => (sameSpot(from, to) ? ZERO_LEG : options.router.leg(from, to));
-    const groups = new Map<string, CalendarTrip[]>();
-    for (const trip of trips) {
-        const key = `${trip.vehicleJobId}\0${trip.localDate}`;
-        const list = groups.get(key) ?? [];
-        list.push(trip);
-        groups.set(key, list);
-    }
+    const groups = Map.groupBy(trips, trip => `${trip.vehicleJobId}\0${trip.localDate}`);
+    const cutoff = options.remainingAfterMs;
 
     const sortedGroups: CalendarTrip[][] = [];
     const activeTrips: CalendarTrip[] = [];
     for (const dayTrips of groups.values()) {
+        if (cutoff !== undefined && !dayTrips.some(trip => trip.end.epochMilliseconds > cutoff)) continue;
         dayTrips.sort((a, b) => Temporal.ZonedDateTime.compare(a.start, b.start));
         sortedGroups.push(dayTrips);
         for (const trip of dayTrips) {
