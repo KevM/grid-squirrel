@@ -20,6 +20,8 @@ For site announcements, Home Admin notices, invitations and service updates, sta
 
 ## Architecture patterns
 
+Follow [web feature ownership](src/features/README.md) for feature modules, including their colocated components, services and repositories. The paths below describe existing shared and unmigrated code.
+
 - **Repository pattern**: data access in `src/lib/*-repo.ts` (for example `EnergyRepo`).
 - **Service pattern**: business logic in `src/lib/*-service.ts` (for example `SiteService`).
 - **Authorization**: see [`Authentication.md`](../../Authentication.md) for the route-level rules.
@@ -73,7 +75,7 @@ npm run build
 ## Conventions
 
 - **Files**: kebab-case.
-- **Components**: functional components in `src/components`.
+- **Components**: functional components in their feature or shared `src/components`.
 - **Scripts**: standalone maintenance scripts in `scripts/`, run with
   `npx tsx scripts/script-name.ts`. They must load `.env` explicitly (for example with `dotenv`) at
   the very start so CLI runs get real configuration.
@@ -203,7 +205,7 @@ record's segment timeline.
   - Calendar EV trips (Apple Maps Server API, optional): `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`,
     `APPLE_MAPS_PRIVATE_KEY` (the `.p8` PEM). Unset means calendar sync records `maps_unavailable`.
     Never persist Maps results (Apple Attachment 6); see
-    [`src/lib/ev-calendar/README.md`](src/lib/ev-calendar/README.md).
+    [`src/features/ev-calendar/README.md`](src/features/ev-calendar/README.md).
 
 ## Authentication quick reference
 
@@ -223,7 +225,7 @@ record's segment timeline.
   needed.
 - **Energy history resolution**: Tesla history is 5-minute samples and is easiest to retrieve by
   day; requests for less than a day behave oddly.
-- **Markup** (`/api/trmnl/markup`, `src/lib/trmnl-renderer.ts`):
+- **Markup** (`/api/trmnl/markup`, `src/features/trmnl/presentation/renderer.ts`):
   - Prefer [TRMNL Framework v2](https://trmnl.com/framework/docs/) markup/classes/utilities for
     layout, spacing, typography and tables. Avoid custom inline layout/typography CSS when a
     Framework v2 primitive exists; use custom inline styles only when there is no primitive. Keep

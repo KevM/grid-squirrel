@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { brotliDecompress } from 'node:zlib';
 import { WASI } from 'node:wasi';
+import { Temporal } from '@js-temporal/polyfill';
 import { logEvent } from './observability';
 
 export type PWUsageCoreJsonExport =
@@ -72,9 +75,7 @@ export interface WasmSiteTimeZone {
     transitions: WasmTimeZoneTransition[];
 }
 
-const SIX_HOURS_SECONDS = 6 * 3600;
 const DAY_SECONDS = 86_400;
-const formatterCache = new Map<string, Intl.DateTimeFormat>();
 const transitionCache = new Map<string, WasmSiteTimeZone>();
 
 let coreInstance: Promise<PWUsageCoreExports> | undefined;
@@ -99,6 +100,15 @@ function buildWasmFetchUrls(): string[] {
     return urls;
 }
 
+const decompress = promisify(brotliDecompress);
+
+function verifyDigest(bytes: Uint8Array): void {
+    const expected = process.env.PWUSAGE_CORE_WASM_SHA256?.trim().toLowerCase();
+    if (expected && createHash('sha256').update(bytes).digest('hex') !== expected) {
+        throw new Error('Wasm SHA-256 mismatch');
+    }
+}
+
 async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     const urls = buildWasmFetchUrls();
     if (urls.length === 0) {
@@ -106,8 +116,6 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     }
     const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
     const errors: string[] = [];
-
-    const expectedSha256 = process.env.PWUSAGE_CORE_WASM_SHA256?.trim().toLowerCase();
 
     for (const url of urls) {
         try {
@@ -124,13 +132,7 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
                     errors.push(`${url} -> invalid Wasm header`);
                     continue;
                 }
-                if (expectedSha256) {
-                    const actualSha256 = createHash('sha256').update(bytes).digest('hex');
-                    if (actualSha256 !== expectedSha256) {
-                        errors.push(`${url} -> Wasm SHA-256 mismatch`);
-                        continue;
-                    }
-                }
+                verifyDigest(bytes);
                 return bytes;
             }
             errors.push(`${url} -> HTTP ${response.status}`);
@@ -142,23 +144,43 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     throw new Error(`Failed to fetch pwusage-core.wasm: ${errors.join('; ')}`);
 }
 
-async function loadWasmBytes(): Promise<{ bytes: Uint8Array<ArrayBuffer>; source: 'disk' | 'fetch' }> {
-    const file = join(process.cwd(), 'wasm/pwusage-core.wasm');
+interface WasmLoad {
+    bytes: Uint8Array<ArrayBuffer>;
+    source: 'disk' | 'brotli' | 'fetch';
+    compressedBytes?: number;
+    decompressMs?: number;
+}
+
+async function loadWasmBytes(): Promise<WasmLoad> {
+    // Prefer freshly compiled Swift output in development and integration tests.
     try {
-        const bytes = await readFile(file);
-        return { bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), source: 'disk' };
+        const bytes = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm'));
+        return { bytes, source: 'disk' };
     } catch (error: unknown) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw error;
-        }
-        // Excluded from Vercel serverless function bundles via outputFileTracingExcludes; fetch from CDN.
-        return { bytes: await fetchWasmBytes(), source: 'fetch' };
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
+
+    if (process.env.PWUSAGE_WASM_BROTLI !== 'off') {
+        let stage = 'read';
+        try {
+            const compressed = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm.br'));
+            stage = 'decompress';
+            const start = performance.now();
+            const bytes = await decompress(compressed, { chunkSize: 1024 * 1024 });
+            const decompressMs = performance.now() - start;
+            stage = 'verify';
+            verifyDigest(bytes);
+            return { bytes, source: 'brotli', compressedBytes: compressed.length, decompressMs };
+        } catch {
+            logEvent('warn', 'bill-pricing.wasm.bundle-fallback', { stage });
+        }
+    }
+    return { bytes: await fetchWasmBytes(), source: 'fetch' };
 }
 
 async function initializeCore(): Promise<PWUsageCoreExports> {
     const start = performance.now();
-    const { bytes, source } = await loadWasmBytes();
+    const { bytes, ...load } = await loadWasmBytes();
     const readMs = performance.now() - start;
     const compiled = await WebAssembly.compile(bytes);
     const compileMs = performance.now() - start - readMs;
@@ -167,7 +189,7 @@ async function initializeCore(): Promise<PWUsageCoreExports> {
     wasi.initialize(instance);
     logEvent('info', 'bill-pricing.wasm.initialized', {
         bytes: bytes.length,
-        source,
+        ...load,
         readMs,
         compileMs,
         instantiateMs: performance.now() - start - readMs - compileMs,
@@ -252,61 +274,6 @@ export async function callPWUsageCoreJson<TRequest, TResponse>(
     }
 }
 
-function getDateTimeFormatter(timeZone: string): Intl.DateTimeFormat {
-    let formatter = formatterCache.get(timeZone);
-    if (!formatter) {
-        formatter = new Intl.DateTimeFormat('en-US', {
-            timeZone,
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hourCycle: 'h23',
-        });
-        formatterCache.set(timeZone, formatter);
-    }
-    return formatter;
-}
-
-function utcOffsetSecondsAt(formatter: Intl.DateTimeFormat, epochSeconds: number): number {
-    const parts = formatter.formatToParts(new Date(epochSeconds * 1000));
-    let year = 0;
-    let month = 0;
-    let day = 0;
-    let hour = 0;
-    let minute = 0;
-    let second = 0;
-    for (const part of parts) {
-        const numeric = Number(part.value);
-        switch (part.type) {
-            case 'year':
-                year = numeric;
-                break;
-            case 'month':
-                month = numeric;
-                break;
-            case 'day':
-                day = numeric;
-                break;
-            case 'hour':
-                hour = numeric;
-                break;
-            case 'minute':
-                minute = numeric;
-                break;
-            case 'second':
-                second = numeric;
-                break;
-            default:
-                break;
-        }
-    }
-    const localAsUtcSeconds = Math.floor(Date.UTC(year, month - 1, day, hour, minute, second) / 1000);
-    return localAsUtcSeconds - epochSeconds;
-}
-
 /**
  * Resolve every DST offset transition for an IANA time zone over `[startEpochSec, endEpochSec]`
  * (padded by 16 days before and 4 days after) using V8's built-in IANA TZDB, so Swift Wasm
@@ -317,7 +284,6 @@ export function buildSiteTimeZone(
     startEpochSec: number,
     endEpochSec: number,
 ): WasmSiteTimeZone {
-    const formatter = getDateTimeFormatter(timeZone);
     const scanStart = Math.floor(Math.min(startEpochSec, endEpochSec)) - 16 * DAY_SECONDS;
     const scanEnd = Math.ceil(Math.max(startEpochSec, endEpochSec)) + 4 * DAY_SECONDS;
     const startYear = new Date(scanStart * 1000).getUTCFullYear();
@@ -328,28 +294,22 @@ export function buildSiteTimeZone(
 
     const rangeStart = Math.floor(Date.UTC(startYear, 0, 1) / 1000) - DAY_SECONDS;
     const rangeEnd = Math.floor(Date.UTC(endYear + 1, 0, 1) / 1000) + DAY_SECONDS;
-    const initialOffsetSeconds = utcOffsetSecondsAt(formatter, rangeStart);
+    // Walk transitions instead of formatting every six hours of a 30-year Payback projection.
+    const zoned = (seconds: number) => Temporal.Instant.fromEpochMilliseconds(seconds * 1000).toZonedDateTimeISO(timeZone);
+    let cursor = zoned(rangeStart);
+    const initialOffsetSeconds = cursor.offsetNanoseconds / 1e9;
     const transitions: WasmTimeZoneTransition[] = [];
-
-    let previousEpoch = rangeStart;
-    let previousOffset = initialOffsetSeconds;
-    for (let cursor = rangeStart + SIX_HOURS_SECONDS; cursor <= rangeEnd; cursor += SIX_HOURS_SECONDS) {
-        const currentOffset = utcOffsetSecondsAt(formatter, cursor);
-        if (currentOffset !== previousOffset) {
-            let low = previousEpoch;
-            let high = cursor;
-            while (low + 1 < high) {
-                const mid = Math.floor((low + high) / 2);
-                if (utcOffsetSecondsAt(formatter, mid) === previousOffset) {
-                    low = mid;
-                } else {
-                    high = mid;
-                }
-            }
-            transitions.push({ atEpochSeconds: high, offsetSeconds: currentOffset });
-            previousOffset = currentOffset;
+    while (cursor.epochMilliseconds < rangeEnd * 1000) {
+        const next = cursor.getTimeZoneTransition('next');
+        if (!next) {
+            // The polyfill looks ahead at most three years for future dates.
+            // Resume inside that window so a later rule change is still visible.
+            cursor = zoned(cursor.epochMilliseconds / 1000 + 2 * 365 * DAY_SECONDS);
+            continue;
         }
-        previousEpoch = cursor;
+        if (next.epochMilliseconds > rangeEnd * 1000) break;
+        transitions.push({ atEpochSeconds: next.epochMilliseconds / 1000, offsetSeconds: next.offsetNanoseconds / 1e9 });
+        cursor = next;
     }
 
     const result: WasmSiteTimeZone = { identifier: timeZone, initialOffsetSeconds, transitions };

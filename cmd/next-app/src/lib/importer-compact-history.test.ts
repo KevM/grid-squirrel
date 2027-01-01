@@ -5,7 +5,7 @@ const {coverage,rawQuery}=vi.hoisted(()=>({coverage:vi.fn(),rawQuery:vi.fn<(...a
 vi.mock('./db',()=>({pool:{query:rawQuery,connect:async()=>({query:rawQuery,release:vi.fn()})}}));
 vi.mock('./site-repo',()=>({SiteRepo:class {async getSite(){return {id:'site',timezone:'UTC',installed:new Date('2026-01-01'),tariffs:[]};}}}));
 vi.mock('./import-lock',()=>({withImportLock:async<T>(_repo:unknown,_options:unknown,callback:()=>Promise<T>)=>({status:'acquired',value:await callback()})}));
-vi.mock('./prototypes/compact-history-store',()=>({CompactHistoryStore:class {readScalarSnapshot=coverage;async readSnapshot(){throw new Error('Unexpected chart payload');}}}));
+vi.mock('./energy-history/compact-history-store',()=>({CompactHistoryStore:class {readScalarSnapshot=coverage;async readSnapshot(){throw new Error('Unexpected chart payload');}}}));
 afterEach(()=>{vi.restoreAllMocks();coverage.mockClear();rawQuery.mockClear();});
 it('recognizes complete archived coverage without planning a paid Tesla backfill',async()=>{
     const start=new Date('2026-01-01'),end=new Date('2026-01-02');

@@ -10,7 +10,7 @@ import { createTeslaClientForUser } from '@/lib/tesla-client-factory';
 import { NoSupportedProducts } from '@/components/NoSupportedProducts';
 import { SiteRepo } from '@/lib/site-repo';
 import type { SiteWithTariffs } from '@/lib/db-types';
-import { deriveActiveTariffLabel } from '@/lib/site-store/derive';
+import { deriveActiveTariffLabel } from '@/features/site-state/domain/derive';
 import { NoPowerwallYet } from '@/components/no-powerwall-yet';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';

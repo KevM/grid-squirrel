@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Where each component's savings clock starts: a site-local midnight, or nil when unknown.
 public struct ComponentStarts: Equatable, Sendable {
@@ -6,17 +10,16 @@ public struct ComponentStarts: Equatable, Sendable {
     public let powerwall: Date?
 
     /// Builds starts from owner-entered YYYY-MM-DD days. A nil or unparseable day stays nil.
-    public static func make(solarDay: String?, powerwallDay: String?, timeZone: TimeZone) -> ComponentStarts {
+    public static func make(solarDay: String?, powerwallDay: String?, timeZone: SiteZone) -> ComponentStarts {
         ComponentStarts(
             solar: solarDay.flatMap { siteMidnight($0, in: timeZone) },
             powerwall: powerwallDay.flatMap { siteMidnight($0, in: timeZone) }
         )
     }
 
-    private static func siteMidnight(_ ymd: String, in timeZone: TimeZone) -> Date? {
+    private static func siteMidnight(_ ymd: String, in timeZone: SiteZone) -> Date? {
         guard let noon = RatePlanCalendarDays.parseYMD(ymd, in: timeZone) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = SiteCalendar(siteZone: timeZone)
         return calendar.startOfDay(for: noon)
     }
 }

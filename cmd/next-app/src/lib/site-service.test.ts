@@ -7,7 +7,7 @@ import { FleetProduct, TeslaClient } from './tesla-client';
 import { SiteRepo } from './site-repo';
 import { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { TrmnlService } from './trmnl-service';
+import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import { UserRepo } from './user-repo';
 import * as authJwt from './auth-jwt';
 import * as observability from './observability';

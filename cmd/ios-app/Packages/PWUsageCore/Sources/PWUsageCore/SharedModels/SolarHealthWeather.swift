@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public struct SolarHealthWeather: Codable, Equatable, Sendable {
     public var rainDays: Set<String>

@@ -74,7 +74,7 @@ extension DashboardView {
             day: day,
             live: isCurrent ? power.live : nil,
             liveAt: isCurrent ? power.sources.liveStatusAt : nil,
-            solarForecast: coordinator.solarForecastPublication?.intervals ?? []
+            solarForecast: coordinator.solar.publication?.intervals ?? []
         )
     }
 

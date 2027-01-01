@@ -3,9 +3,9 @@ import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { parseSystemCostsInput } from '@/lib/system-costs';
-import { jsonWithETag } from '@/lib/tariff-etag';
-import { TariffValidationError } from '@/lib/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
+import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
 

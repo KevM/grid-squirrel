@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { createActivityTestDatabase, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { sharedHome } from './shared-home';
 
 const query = vi.hoisted(() => vi.fn());

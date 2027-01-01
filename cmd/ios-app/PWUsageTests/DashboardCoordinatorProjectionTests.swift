@@ -53,6 +53,28 @@ struct DashboardCoordinatorProjectionTests {
         #expect(api.billSiteIDs.count >= 2)
     }
 
+    @Test("An unchanged reply received after local midnight drops the old validator and day together")
+    func unchangedAcrossMidnight() throws {
+        let zone = try #require(TimeZone(identifier: "America/Chicago"))
+        let midnight = try #require(ISO8601DateFormatter().date(from: "2026-02-02T06:00:00Z"))
+        let before = midnight.addingTimeInterval(-1)
+        let day = Self.makeDay(
+            dayStart: midnight.addingTimeInterval(-86400), timeZone: zone, solarSlotWh: 100, filledSlots: 6
+        )
+        let prior = SiteTodayState(timeZone: zone, localDate: day.day, status: .current,
+                                   day: day, etag: "yesterday", checkedAt: before)
+        let refresh = TodayHistoryRefresh()
+        #expect(refresh.request(mode: .force, previous: prior, at: before).knownEtag == "yesterday")
+        let reply = SiteTodayRefreshResponse(
+            timeZone: zone, status: .current, unchanged: true, day: nil, etag: "yesterday"
+        )
+        let update = TodayHistoryUpdate(response: reply, previous: prior, bill: nil, at: midnight)
+        #expect(update.state.localDate == "2026-02-02")
+        #expect(update.state.day == nil)
+        #expect(update.snapshot.etag == nil)
+        #expect(refresh.request(mode: .checkOnly, previous: update.state, at: midnight) == .checkOnly)
+    }
+
     @Test("ETag resets when local date rolls over to the next site-local day")
     func etagResetsAtLocalMidnight() async {
         let clock = DashboardTestClock()

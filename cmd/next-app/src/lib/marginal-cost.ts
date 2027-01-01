@@ -1,3 +1,5 @@
+import { embeddedRules } from './embedded-rules';
+import artifact from './marginal-cost.generated.json';
 import type { UsageData } from './energy-repo';
 import { wattsToKilowatts } from './energy-utils';
 
@@ -9,7 +11,13 @@ export interface MarginalCostResult {
     basis: MarginalCostBasis;
 }
 
-const DEFAULT_EPSILON_KWH = 0.1;
+const pricing = embeddedRules<{
+    neutralKwh(): number;
+    basis(balance: number, epsilon: number): 0 | 1 | 2;
+    rate(basis: number, buy: number, sell: number): number;
+}>(artifact);
+const bases = ['neutral', 'buy', 'sell'] as const;
+const DEFAULT_EPSILON_KWH = pricing.neutralKwh();
 
 export function computeMarginalCost(
     usage: UsageData,
@@ -21,11 +29,6 @@ export function computeMarginalCost(
     const buyRate = usage.buyRate ?? 0;
     const sellRate = usage.sellRate ?? 0;
 
-    if (Math.abs(cycleNetExportKwh) < epsilonKwh) {
-        return { cycleNetExportKwh, marginalCost: buyRate, basis: 'neutral' };
-    }
-    if (cycleNetExportKwh > 0) {
-        return { cycleNetExportKwh, marginalCost: sellRate, basis: 'sell' };
-    }
-    return { cycleNetExportKwh, marginalCost: buyRate, basis: 'buy' };
+    const code = pricing.basis(cycleNetExportKwh, epsilonKwh);
+    return { cycleNetExportKwh, marginalCost: pricing.rate(code, buyRate, sellRate), basis: bases[code] };
 }

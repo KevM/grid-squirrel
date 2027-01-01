@@ -148,7 +148,7 @@ import PWUsageCore
                 if mode == .normal {
                     let midday = Calendar.current.date(bySettingHour: 13, minute: 30, second: 0, of: .now) ?? .now
                     coordinator.todayFlowDay = DemoFixtures.todayFlowDay(asOf: midday)
-                    coordinator.solarForecastPublication = await DashboardPreviewForecast.publication()
+                    coordinator.solar.publication = await DashboardPreviewForecast.publication()
                     coordinator.usualDailyUseKwh = DashboardPreviewForecast.usualDailyUseKwh
                 }
             }

@@ -61,7 +61,7 @@ vi.mock('@/lib/io-deadline', () => ({
   withIoDeadline: async (_ms: number, fn: () => Promise<unknown>) => fn(),
 }));
 
-vi.mock('@/lib/tariff-reattribution', () => ({
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   REATTRIBUTION_AFTER_MAX_TIME_MS: 6000,
   enqueueTariffReattribution: enqueueMock,
   runSiteReattribution: runSiteMock,
@@ -71,8 +71,8 @@ vi.mock('@/lib/db', () => ({
   pool: { query: poolQueryMock, connect: poolConnectMock },
 }));
 
-vi.mock('@/lib/tariff-timeline-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
   return {
     ...actual,
     TariffTimelineRepo: class {
@@ -87,8 +87,8 @@ vi.mock('@/lib/tariff-timeline-repo', async (importOriginal) => {
 import { GET, POST } from './route';
 import { DELETE, PATCH } from './[periodId]/route';
 import { POST as REATTRIBUTE_POST } from './reattribute/route';
-import { TariffNotFoundError } from '@/lib/tariff-timeline-repo';
-import { TariffValidationError } from '@/lib/tariff-timeline';
+import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const timelineStub = {
   version: 2 as const,
@@ -436,7 +436,7 @@ describe('tariff timeline API routes', () => {
   });
 
   it('enforces selection protection across legacy POST /tariffs, PATCH /tariffs/[id], and DELETE /tariffs/[id]', async () => {
-    const actualMod = await vi.importActual<typeof import('@/lib/tariff-timeline-repo')>('@/lib/tariff-timeline-repo');
+    const actualMod = await vi.importActual<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>('@/features/rate-plans/server/tariff-timeline-repo');
     const actualRepo = new actualMod.TariffTimelineRepo();
     const queries: string[] = [];
     let existingPeriods: Array<{

@@ -18,14 +18,14 @@ extension DashboardCoordinator {
     }
 
     func restoreCachedReadings() {
-        restoreSolarAnalysis()
-        restoreEvPlan()
+        solarAnalysis.restore(scope: solarScope)
+        evCalendar.restorePlan()
         if let meta = siteStore?.metadata(siteID: selectedSiteID) {
             billingDay = meta.billingDay
         }
         if let storedToday = siteStore?.today(siteID: selectedSiteID) {
             let zone = TimeZone(identifier: storedToday.timeZoneIdentifier) ?? .gmt
-            today.response = SiteTodayState(
+            let summary = SiteTodayState(
                 timeZone: zone,
                 localDate: storedToday.localDate,
                 status: storedToday.status,
@@ -33,29 +33,22 @@ extension DashboardCoordinator {
                 etag: storedToday.etag,
                 checkedAt: storedToday.checkedAt
             )
-            today.lastSuccess = storedToday.savedAt
-            today.isRestored = true
+            today.restore(summary, savedAt: storedToday.savedAt)
             if let day = storedToday.day, let flowDay = EnergyFlowDay(record: day) {
                 todayFlowDay = flowDay
             }
         }
         if let storedPower = siteStore?.power(siteID: selectedSiteID),
            storedPower.response.siteID == selectedSiteID {
-            power.response = storedPower.response
-            power.lastSuccess = storedPower.savedAt
-            power.isRestored = true
+            power.restore(storedPower.response, savedAt: storedPower.savedAt)
         }
         if let storedBill = siteStore?.bill(siteID: selectedSiteID),
            storedBill.response.site.id == selectedSiteID {
-            bill.response = storedBill.response
-            bill.lastSuccess = storedBill.savedAt
-            bill.isRestored = true
+            bill.restore(storedBill.response, savedAt: storedBill.savedAt)
         }
         if let storedTariffs = siteStore?.tariffs(siteID: selectedSiteID),
            storedTariffs.timeline.siteId == selectedSiteID {
-            tariffs.response = storedTariffs.timeline
-            tariffs.lastSuccess = storedTariffs.savedAt
-            tariffs.isRestored = true
+            tariffs.restore(storedTariffs.timeline, savedAt: storedTariffs.savedAt)
             savingsTimeline = storedTariffs.timeline
         }
         // Attempts stay nil: every launch/site switch still refreshes immediately.

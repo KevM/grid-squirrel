@@ -17,14 +17,14 @@ function PanelLoading() {
  * forms. The server renders only the selected tab, so each chunk loads only
  * when its tab is shown.
  */
-export const LazyHistoryTab = dynamic(() => import('./HistoryTab'), { loading: PanelLoading });
+export const LazyHistoryTab = dynamic(() => import('@/features/history/components/HistoryTab'), { loading: PanelLoading });
 
 export const LazySettingsView = dynamic(
-    () => import('./SettingsView').then(module => module.SettingsView),
+    () => import('@/features/settings/components/SettingsView').then(module => module.SettingsView),
     { loading: PanelLoading }
 );
 
 export const LazySmartShiftView = dynamic(
-    () => import('./smart-shift/SmartShiftView').then(module => module.SmartShiftView),
+    () => import('@/features/smart-shift/components/SmartShiftView').then(module => module.SmartShiftView),
     { loading: PanelLoading }
 );

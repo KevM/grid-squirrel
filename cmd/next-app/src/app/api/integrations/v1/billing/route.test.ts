@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { IncompleteTariffAttributionError } from '@/lib/billing-availability';
+import { IncompleteTariffAttributionError } from '@/lib/energy-history/incomplete-tariff-attribution';
 import type { Tariff } from '@/lib/db';
-import type { MobileLoadTimingWithTimeline } from '@/lib/mobile-bill-summary';
+import type { MobileLoadTimingWithTimeline } from '@/features/billing/domain/mobile-bill-summary';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 
 const mocks = vi.hoisted(() => ({
@@ -23,7 +23,7 @@ vi.mock('@/lib/energy-repo-factory', () => ({
     createEnergyRepo: () => ({ getLatestTimestamp: mocks.latest, getUsageByTOU: mocks.usage }),
 }));
 vi.mock('@/lib/mobile-history-revision', () => ({ readMobileHistoryRevision: mocks.history }));
-vi.mock('@/lib/tariff-reattribution', () => ({ getSiteReattributionStatus: async () => null }));
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({ getSiteReattributionStatus: async () => null }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: mocks.refresh }));
 vi.mock('@/lib/grant-rate-limit', async (importOriginal) => {
     const { grantRateLimitRejection: actualRejection } = await importOriginal<typeof import('@/lib/grant-rate-limit')>();

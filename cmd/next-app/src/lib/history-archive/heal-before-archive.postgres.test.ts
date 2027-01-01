@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { addDaysInSiteTimezone, parseSiteLocalDateToMidnight } from '../date-utils';
-import { CompactHistoryStore } from '../prototypes/compact-history-store';
+import { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { MemoryObjectStore } from './memory-object-store';
 import type { ArchiveCandidate } from './archive-month';
 import type { TeslaClient } from '../tesla-client';

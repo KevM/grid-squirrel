@@ -1,17 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { expect, it, vi } from 'vitest';
-import { activityTestSocket, createDeliveryTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { activityTestSocket, createDeliveryTestDatabase, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { controls, type Control } from './emergency-control-types';
 import { changeControl, isPaused, readControls } from './emergency-controls';
-import { BatteryHoldRepo } from './battery-hold-repo';
-import { parkBattery, restoreBattery, type ParkDeps } from './battery-hold-service';
-import { verifyBatteryReserves } from './battery-reserve-verification';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import { parkBattery, restoreBattery, type ParkDeps } from '@/features/battery-saver/server/battery-hold-service';
+import { verifyBatteryReserves } from '@/features/battery-saver/server/battery-reserve-verification';
 
 const local = vi.hoisted(() => ({ db: undefined as unknown as Pool, client: vi.fn() }));
 vi.mock('./db', () => ({ pool: { query: (...args: unknown[]) => Reflect.apply(local.db.query, local.db, args) } }));
 vi.mock('./observability', () => ({ logEvent: vi.fn() }));
-vi.mock('./battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
+vi.mock('@/features/battery-saver/server/battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => false }));
 vi.mock('./tesla-client-factory', () => ({ createTeslaClientForSite: local.client }));
 

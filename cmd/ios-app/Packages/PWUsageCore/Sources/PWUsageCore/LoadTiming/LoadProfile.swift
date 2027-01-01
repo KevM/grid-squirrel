@@ -95,7 +95,7 @@ public struct CarLoadSettings: Codable, Equatable, Sendable {
         } ?? true
         let validCharging = chargingEfficiency.map { $0.isFinite && (0.5 ... 1.0).contains($0) } ?? true
         let validTags = calendarTags.map {
-            $0.count <= 10 && $0.allSatisfy(CarDrivingUnits.isNormalizedTag)
+            $0.count <= JobRules.tagLimit && $0.allSatisfy(CarDrivingUnits.isNormalizedTag)
         } ?? true
         let validFloor = comfortFloorPct.map {
             $0.isFinite && (0.0 ... 90.0).contains($0) && $0.truncatingRemainder(dividingBy: 5.0) == 0

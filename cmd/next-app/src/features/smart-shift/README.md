@@ -1,0 +1,22 @@
+# Smart Shift
+
+Smart Shift owns the recommendation for when to run one. The [site page](../../app/site/%5Bid%5D/page.tsx) verifies site access, reads the browser's job selection and supplies the member lookup and background scheduler.
+
+## Entry points
+
+| Caller | Import | Responsibility |
+| --- | --- | --- |
+| Site page | [loadSmartShiftTab](server/load-smart-shift-tab.ts) | Assemble the recommendation, presentation and optional calendar forecast |
+| Smart Shift API and job update handlers | [evaluateSmartShiftForSite](server/evaluate.ts) and [buildSmartShiftPresentation](presentation/build-presentation.ts) | Evaluate and format a recommendation without loading the whole tab |
+| Job handlers and calendar services | [SmartShiftJobsRepo](../load-planning/server/jobs-repo.ts) | Persist settings and seed jobs |
+| Browser and server | [jobs](../load-planning/domain/jobs.ts) and [job selection](domain/job-pick.ts) | Validate settings and interpret the per-browser selection |
+| Billing, household patterns and EV planning | [Contracts](../load-planning/contracts.ts) | Import planning types without loading the [Wasm adapter](../load-planning/server/wasm.ts) |
+| Site tab shell | [SmartShiftView](components/SmartShiftView.tsx) | Render the [view model](view-model.ts) and handle client updates |
+
+## Why the loader exists
+
+A recommendation and an EV forecast need the same billing, household pattern, weather and job data. The loader starts each read once and passes both consumers the same promises and timestamp. A failed weather read logs `site.forecast.failed` and supplies the same baseline to both. A failed calendar forecast leaves the recommendation available. Stale calendar sync runs in the background.
+
+The [page tests](../../app/site/%5Bid%5D/page.test.ts) check these request boundaries. Tests next to the evaluator exercise the calculation through Wasm. The [calendar module](../ev-calendar/README.md) owns trip processing and the charging plan. It can read jobs without calling the tab loader. [Generated job rules](../../../README.md#shared-smart-shift-rules) stay shared because both planners use them.
+
+ESLint rejects direct imports of server modules, the database pool, PostgreSQL and Node built-ins from the feature's browser-facing files. Keep HTTP and database concerns out of those files even when adding a new helper.

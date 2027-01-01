@@ -2,8 +2,8 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
-import { createSiteTeslaClient, parkBattery, restoreBattery } from '@/lib/battery-hold-service';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import { createSiteTeslaClient, parkBattery, restoreBattery } from '@/features/battery-saver/server/battery-hold-service';
 import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
 import { observeRoute } from '@/lib/observability';

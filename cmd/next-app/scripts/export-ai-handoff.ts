@@ -1,8 +1,8 @@
 import './bootstrap-env';
 import { writeFileSync } from 'node:fs';
 import { pool } from '../src/lib/db';
-import { buildRatePlanAiHandoffMarkdown } from '../src/lib/tariff-ai-handoff';
-import { TariffTimelineRepo } from '../src/lib/tariff-timeline-repo';
+import { buildRatePlanAiHandoffMarkdown } from '../src/features/rate-plans/domain/tariff-ai-handoff';
+import { TariffTimelineRepo } from '../src/features/rate-plans/server/tariff-timeline-repo';
 
 let poolInitialized = false;
 

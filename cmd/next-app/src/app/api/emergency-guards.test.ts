@@ -1,7 +1,8 @@
+import { getTransientMapStops } from '@/features/ev-calendar/server/transient-map-stops';
 import { NextRequest } from 'next/server';
 import { expect, it, vi } from 'vitest';
 import { isPaused } from '@/lib/emergency-controls';
-import { getTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
+import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
 import { POST as mcp } from './mcp/route';
 import { POST as register } from './oauth/register/route';
 import { POST as token } from './oauth/token/route';
@@ -35,7 +36,7 @@ it('blocks only the selected integration before processing credentials or payloa
 it('pauses forced calendar sync and transient map reads', async () => {
     query.mockResolvedValue({ rows: [{ calendars_paused: true }] });
     expect(await syncSiteCalendars('site', undefined, { force: true })).toEqual({ status: 'paused', subscriptions: [] });
-    expect(await getTransientMapStops('site', null)).toEqual({ home: null, stops: [] });
+    expect(await getTransientMapStops('site', null, defaultCalendarSyncDeps('viewer'))).toEqual({ home: null, stops: [] });
 });
 
 it('fails closed for missing or unreadable settings and sees recovery immediately', async () => {

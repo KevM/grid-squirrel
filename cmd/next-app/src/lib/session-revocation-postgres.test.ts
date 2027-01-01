@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { createActivityTestDatabase, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { isSessionRevoked, revokeSession } from './session-revocation-repo';
 
 const query = vi.hoisted(() => vi.fn());

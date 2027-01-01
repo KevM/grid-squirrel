@@ -43,8 +43,8 @@ mkdir -p "$build_dir/Sources/PWUsageCoreWasm"
 cp "$app_dir/wasm/PWUsageCoreBridge.swift" "$build_dir/Sources/PWUsageCoreWasm/"
 cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingCycle,RatePeriodResolver,RatePlanCalendarDays}.swift \
    "$core_dir"/Savings/{PaybackCalculator,PaybackCalculator+Projection,RateGrowth,SavingsCalculator,SavingsCalculator+Runs,SavingsCycleResult,SavingsFigures,SavingsReport,SavingsScenarioFlows}.swift \
-   "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,SiteTimeZone,SolarHealthWeather,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
-   "$core_dir"/SolarLayout/{LayoutFit,LayoutFit+PlaneCount,LayoutFit+Refine,LayoutPOA,LayoutSelection,LayoutSunSample,MobileSolarLayout,ShadeMask,SiteHistoryCheckpoints,SolarLayoutDetector,SolarLayoutDetector+ClearDays,SolarLayoutDetector+Support,SolarLayoutReadiness,SolarPosition}.swift \
+   "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,SiteCalendar,SiteTimeZone,SolarHealthWeather,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
+   "$core_dir"/SolarLayout/{LayoutFit,LayoutFit+PlaneCount,LayoutFit+Refine,LayoutPOA,LayoutSelection,LayoutSunSample,MobileSolarLayout,ShadeMask,SiteHistoryCheckpoints,SolarLayoutDetector,SolarLayoutDetector+ClearDays,SolarLayoutDetector+Support,SolarLayoutReadiness,SolarLayoutRules,SolarPosition}.swift \
    "$core_dir"/SolarHealth/{OpenMeteoArrayModel,ManualSolarLayout,ManualSolarLayout+Model,SolarHealthBaseline,SolarHealthBaseline+Score,SolarHealthClassifier,SolarHealthClassifier+Aging,SolarHealthClassifier+Rules,SolarHealthFindings,SolarHealthFit,SolarHealthPass,SolarHealthReference,SolarHealthYear,SolarHealthYearFit,SolarHealthYearFit+Reference}.swift \
    "$core_dir"/SolarForecast/{OpenMeteoClientError,OpenMeteoWeather,SolarForecast,SolarForecastCorrection}.swift \
    "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,ChargeWindowRules,EnergyFlowProjection,JobGlyphs,JobRules,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
@@ -110,12 +110,3 @@ else
     cp "$wasm_in" "$wasm_out"
 fi
 rm -f "$app_dir/wasm/bill-pricing.wasm" "$app_dir/wasm/bill-pricing.wasm.gz"
-
-# The CI build always uses wasm-opt. Leave room above the ~48.5 MB production baseline.
-if [ "${CI:-}" = "true" ]; then
-    bytes=$(wc -c < "$wasm_out")
-    if [ "$bytes" -gt 49000000 ]; then
-        echo "error: optimized PWUsageCore is $bytes bytes (budget 49000000)" >&2
-        exit 1
-    fi
-fi

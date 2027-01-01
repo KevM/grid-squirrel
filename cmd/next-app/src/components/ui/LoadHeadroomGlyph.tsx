@@ -1,5 +1,5 @@
 import { formatTouName } from '@/lib/format-utils';
-import type { SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
+import type { SiteLiveDataHeadroom } from '@/features/site-state/contracts/live-header';
 import { LOAD_GLYPH_ICONS, LOAD_GLYPH_TONES } from './load-glyph-icons';
 
 export interface LoadHeadroomGlyphProps {
@@ -25,7 +25,7 @@ export function LoadHeadroomGlyph({ headroom }: LoadHeadroomGlyphProps) {
     return (
         <span
             title={summary}
-            className={`inline-flex shrink-0 items-center rounded-full px-2 py-1 ${tone}`}
+            className={`inline-flex shrink-0 items-center rounded-full px-1 @min-[15rem]/live:px-2 py-1 ${tone}`}
         >
             <Icon />
             <span className="sr-only">{summary}</span>

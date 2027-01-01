@@ -29,8 +29,8 @@ vi.mock('@/lib/urdb/client', async importOriginal => ({
   utilityNames: mocks.utilityNames,
   ratesEffectiveOn: mocks.ratesEffectiveOn,
 }));
-vi.mock('@/lib/tariff-timeline-repo', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/lib/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
   return {
     ...actual,
     TariffTimelineRepo: class {
@@ -41,8 +41,8 @@ vi.mock('@/lib/tariff-timeline-repo', async importOriginal => {
     },
   };
 });
-vi.mock('@/lib/urdb/estimate-job', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/urdb/estimate-job')>(),
+vi.mock('@/features/rate-plans/server/urdb/estimate-job', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/urdb/estimate-job')>(),
   monthlyUsage: async () => 600,
 }));
 
@@ -230,7 +230,7 @@ describe('utility and plan routes', () => {
   it('does not expose POST /utility/plans and legacy utility mutations preserve explicit owner selections', async () => {
     expect('POST' in plansRoute).toBe(false);
 
-    const actualMod = await vi.importActual<typeof import('@/lib/tariff-timeline-repo')>('@/lib/tariff-timeline-repo');
+    const actualMod = await vi.importActual<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>('@/features/rate-plans/server/tariff-timeline-repo');
     const actualRepo = new actualMod.TariffTimelineRepo();
     const clientQueries: string[] = [];
     const protectedPublicRow = {

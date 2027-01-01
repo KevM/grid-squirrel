@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { loadAuthorizedSiteStoreData } from '@/lib/site-store/load-site-store-initial';
-import { SiteStoreProvider } from '@/lib/site-store/use-site-store';
+import { loadAuthorizedSiteStoreData } from '@/features/site-state/server/load-site-store-initial';
+import { SiteStoreProvider } from '@/features/site-state/components/use-site-store';
 
 /**
  * Shared shell for every `/site/[id]` view (Bill, Smart Shift, History,

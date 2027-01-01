@@ -22,8 +22,8 @@ struct SmartShiftWarmupTests {
             siteID: site.id, api: EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast()),
             accountScopeID: "account", timerInterval: nil
         )
-        coordinator.evChargeNotificationScheduler = nil
-        coordinator.evPlanStore = EvPlanFixtures.makeStore()
+        coordinator.evCalendar.reminders.scheduler = nil
+        coordinator.evCalendar.store = EvPlanFixtures.makeStore()
         model.selectTab(.smartShift)
         @ViewBuilder func screen(selected: Bool) -> some View {
             if staysSelected {
@@ -66,15 +66,15 @@ struct SmartShiftWarmupTests {
             siteID: "site-1", api: api, accountScopeID: "account",
             now: { EvPlanFixtures.date("2026-12-10T02:00:00Z") }, timerInterval: nil
         )
-        coordinator.evChargeNotificationScheduler = nil
-        coordinator.evPlanStore = EvPlanFixtures.makeStore()
-        coordinator.restoreEvPlan()
+        coordinator.evCalendar.reminders.scheduler = nil
+        coordinator.evCalendar.store = EvPlanFixtures.makeStore()
+        coordinator.evCalendar.restorePlan()
 
-        let first = Task { await coordinator.refreshEvCalendarForecast() }
+        let first = Task { await coordinator.evCalendar.refreshForecast() }
         try await eventually { api.forecastIsPending }
         #expect(api.fetchCount == 1)
 
-        let second = Task { await coordinator.refreshEvCalendarForecast() }
+        let second = Task { await coordinator.evCalendar.refreshForecast() }
         try await staysTrue(for: .milliseconds(60)) { api.fetchCount == 1 }
 
         api.releaseForecast()
@@ -84,7 +84,7 @@ struct SmartShiftWarmupTests {
         #expect(firstAnswered)
         #expect(secondAnswered)
         #expect(api.fetchCount == 1)
-        #expect(coordinator.evForecastState == .loaded(api.forecast))
+        #expect(coordinator.evCalendar.forecast.state == .loaded(api.forecast))
     }
 
     @Test("Cancelling the first caller still publishes the EV forecast for a joining caller")
@@ -95,15 +95,15 @@ struct SmartShiftWarmupTests {
             siteID: "site-1", api: api, accountScopeID: "account",
             now: { EvPlanFixtures.date("2026-12-10T02:00:00Z") }, timerInterval: nil
         )
-        coordinator.evChargeNotificationScheduler = nil
-        coordinator.evPlanStore = EvPlanFixtures.makeStore()
-        coordinator.restoreEvPlan()
+        coordinator.evCalendar.reminders.scheduler = nil
+        coordinator.evCalendar.store = EvPlanFixtures.makeStore()
+        coordinator.evCalendar.restorePlan()
 
-        let first = Task { await coordinator.refreshEvCalendarForecast() }
+        let first = Task { await coordinator.evCalendar.refreshForecast() }
         try await eventually { api.forecastIsPending }
 
         first.cancel()
-        let second = Task { await coordinator.refreshEvCalendarForecast() }
+        let second = Task { await coordinator.evCalendar.refreshForecast() }
         try await staysTrue(for: .milliseconds(60)) { api.fetchCount == 1 }
 
         api.releaseForecast()
@@ -113,7 +113,7 @@ struct SmartShiftWarmupTests {
         #expect(!firstAnswered)
         #expect(secondAnswered)
         #expect(api.fetchCount == 1)
-        #expect(coordinator.evForecastState == .loaded(api.forecast))
+        #expect(coordinator.evCalendar.forecast.state == .loaded(api.forecast))
     }
 
     @Test("Signing in warms Smart Shift jobs and EV forecast in the background")
@@ -131,8 +131,8 @@ struct SmartShiftWarmupTests {
                     siteID: siteID, api: evAPI, accountScopeID: accountScopeID,
                     now: { EvPlanFixtures.date("2026-12-10T02:00:00Z") }, timerInterval: nil
                 )
-                coordinator.evChargeNotificationScheduler = nil
-                coordinator.evPlanStore = EvPlanFixtures.makeStore()
+                coordinator.evCalendar.reminders.scheduler = nil
+                coordinator.evCalendar.store = EvPlanFixtures.makeStore()
                 return coordinator
             }
         )

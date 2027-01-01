@@ -63,8 +63,8 @@ struct DemoSessionTests {
         #expect(coordinator.bill.response?.site.name == "Sample home")
         #expect(coordinator.today.response?.day != nil)
         #expect(coordinator.bill.response?.loadTiming?.nextCheaper?.name == "Off-peak")
-        #expect(coordinator.forecastConnectionForConsumers == .ready)
-        #expect(coordinator.solarForecastState == .enhanced)
+        #expect(coordinator.solar.consumerConnection == .ready)
+        #expect(coordinator.solar.state == .enhanced)
     }
 
     @Test("Smart Shift has the demo's cars, trips and stops, and keeps them out of the real app's plans and reminders")
@@ -72,17 +72,17 @@ struct DemoSessionTests {
         let model = DemoSession.makeModel(suiteName: suiteName)
         defer { DemoSession.tearDown(suiteName: suiteName) }
         let coordinator = try #require(model.coordinator)
-        #expect(coordinator.evChargeNotificationScheduler == nil)
+        #expect(coordinator.evCalendar.reminders.scheduler == nil)
         coordinator.scenePhaseChanged(isActive: true)
         coordinator.authenticationRestored()
-        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
-        await coordinator.refreshEvTripsAndMapStopsIfNeeded()
-        #expect(coordinator.loadedEvForecast?.vehicles.map(\.vehicleName) == ["Family SUV", "Commuter"])
-        #expect(coordinator.evTrips.count == 10)
-        #expect(coordinator.evMapStops?.stops.count == 10)
+        await coordinator.evCalendar.refreshForecast(bypassCooldown: true)
+        await coordinator.evCalendar.refreshTripsAndMapStopsIfNeeded()
+        #expect(coordinator.evCalendar.forecast.live?.vehicles.map(\.vehicleName) == ["Family SUV", "Commuter"])
+        #expect(coordinator.evCalendar.trips.count == 10)
+        #expect(coordinator.evCalendar.mapStops?.stops.count == 10)
         let scope = SolarForecastSiteScope(
             accountScopeID: DemoSession.accountScopeID, siteID: DemoFixtures.site.id)
-        #expect(coordinator.evPlanStore.snapshot(for: scope) != nil)
+        #expect(coordinator.evCalendar.store.snapshot(for: scope) != nil)
         #expect(EvPlanStore.shared.snapshot(for: scope) == nil)
     }
 

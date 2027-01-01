@@ -1,7 +1,7 @@
 import { SAMPLE_INTERVAL_MS } from '../tesla-sample-timing';
 import { formatSiteDate, getSiteMidnight } from '../date-utils';
 import type { DailyCoverageStat } from '../energy-repo';
-import { DAY_GAP_HEAL_DAYS, type EmptyDayState } from '../prototypes/day-attribution';
+import { DAY_GAP_HEAL_DAYS, type EmptyDayState } from '../energy-history/day-attribution';
 
 export interface DateWindow {
     start: Date;

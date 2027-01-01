@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildTodayForecast } from './today-chart-forecast';
-import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 
 const todayStart = new Date('2026-06-01T00:00:00Z');
 const dayEnd = new Date('2026-06-02T00:00:00Z');

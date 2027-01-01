@@ -30,13 +30,13 @@ vi.mock('@/lib/observability', () => ({
   errorFields: () => ({}),
 }));
 
-vi.mock('@/lib/tesla-tariff-sync-service', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/tesla-tariff-sync-service')>(),
+vi.mock('@/features/rate-plans/server/tesla-tariff-sync-service', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/tesla-tariff-sync-service')>(),
   commitTeslaSync: mocks.commitTeslaSync,
 }));
 
 import { POST } from './route';
-import type { TeslaSyncOutcome } from '@/lib/tesla-tariff-sync-service';
+import type { TeslaSyncOutcome } from '@/features/rate-plans/contracts/tariff-contract';
 
 const context = { params: Promise.resolve({ id: 'site-1' }) };
 

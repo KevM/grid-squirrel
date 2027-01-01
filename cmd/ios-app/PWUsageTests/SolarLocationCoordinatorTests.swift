@@ -32,7 +32,7 @@ struct SolarLocationCoordinatorTests {
             confirmedSiteID: "site-a", provider: StubHomeLocationProvider(.failure(HomeLocationError.denied))
         )
         #expect(result == .denied)
-        #expect(harness.coordinator.solarForecastState == .basic)
+        #expect(harness.coordinator.solar.state == .basic)
         #expect(SolarLocationShareResult.denied.offersOpenSettings)
         #expect(SolarLocationShareResult.restricted.offersOpenSettings)
         #expect(!SolarLocationShareResult.unavailable.offersOpenSettings)
@@ -61,7 +61,7 @@ struct SolarLocationCoordinatorTests {
             confirmedSiteID: "site-a", provider: StubHomeLocationProvider(.success(Self.home))
         )
         #expect(result == .shared)
-        #expect(harness.coordinator.solarLayoutStatus == .enabled(location: Self.home, layout: nil, reason: .pending))
+        #expect(harness.coordinator.solar.layoutStatus == .enabled(location: Self.home, layout: nil, reason: .pending))
     }
 
     @Test("A shared location starts no on-device detection; the server's layout shows on the next lookup")
@@ -76,9 +76,9 @@ struct SolarLocationCoordinatorTests {
         )
         #expect(result == .shared)
         try await staysTrue {
-            harness.coordinator.solarLayoutStatus == .enabled(location: Self.home, layout: nil, reason: .pending)
+            harness.coordinator.solar.layoutStatus == .enabled(location: Self.home, layout: nil, reason: .pending)
         }
-        #expect(harness.coordinator.solarForecastState == .basic)
+        #expect(harness.coordinator.solar.state == .basic)
     }
 
     @Test("A layout the server finds later reaches the dashboard when the setup changes")
@@ -88,27 +88,27 @@ struct SolarLocationCoordinatorTests {
         await harness.setupAPI.setNext(
             try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, withLayout: false))
         await harness.coordinator.loadTimingDetailAppeared()
-        #expect(harness.coordinator.solarForecastState == .basic)
+        #expect(harness.coordinator.solar.state == .basic)
 
         await harness.setupAPI.setNext(try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, manual: false))
         try await harness.solarSetup.refresh(scope: scope)
         harness.coordinator.solarSetupChanged(scope: scope)
 
-        try await eventually { harness.coordinator.solarForecastSource == .openMeteo }
+        try await eventually { harness.coordinator.solar.source == .openMeteo }
     }
 
     @Test("Refining an estimated location keeps the forecast, then stops offering refinement")
     func refineEstimated() async throws {
         let harness = await AutomaticForecastHarness()
         await harness.coordinator.loadTimingDetailAppeared()
-        #expect(harness.coordinator.solarForecastSource == .openMeteo)
+        #expect(harness.coordinator.solar.source == .openMeteo)
         await harness.setupAPI.setWriteNext(
             try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, manual: false))
         let result = await harness.coordinator.shareHomeLocation(
             confirmedSiteID: "site-a", provider: StubHomeLocationProvider(.success(Self.home))
         )
         #expect(result == .shared)
-        #expect(harness.coordinator.solarForecastSource == .openMeteo)
-        #expect(SolarLocationInvitation.kind(status: harness.coordinator.solarLayoutStatus) == nil)
+        #expect(harness.coordinator.solar.source == .openMeteo)
+        #expect(SolarLocationInvitation.kind(status: harness.coordinator.solar.layoutStatus) == nil)
     }
 }

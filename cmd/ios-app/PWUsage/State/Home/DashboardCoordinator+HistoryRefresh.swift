@@ -2,16 +2,34 @@ import Foundation
 import PWUsageCore
 
 extension DashboardCoordinator {
-    func performToday(siteID: String, generation: Int, mode: SiteTodayRefreshRequest.Mode) async {
-        defer {
-            if generation == siteGeneration {
-                todayTask = nil
-                todayTaskImportsHistory = false
-            }
+    func startTodayTaskIfNeeded(
+        trigger: RefreshTrigger, revalidatingHistory: Bool,
+        since start: DashboardRefreshScheduler.Checkpoint
+    ) {
+        guard scheduler.needsToday(since: start, forceImport: trigger == .userGesture,
+                                   historyChanged: today.response?.status == .changed) else { return }
+        let interval = historyRefresh.interval(
+            status: today.response?.status, through: todayEnergyDataThrough,
+            revalidating: revalidatingHistory, at: now()
+        )
+        guard trigger.skipsCadence || todayAwaitsFetch
+            || today.cadence.isDue(at: cadenceNow(), interval: interval) else { return }
+        refreshSettled = false
+        requestToday(mode: trigger == .userGesture ? .force : .automatic)
+    }
+
+    @discardableResult
+    func requestToday(mode: SiteTodayRefreshRequest.Mode) -> Task<Void, Never> {
+        let siteID = selectedSiteID
+        let generation = siteGeneration
+        return scheduler.start(.today, importingHistory: mode == .force) { [self] in
+            await performToday(siteID: siteID, generation: generation, mode: mode)
         }
-        todayRequestsSent += 1
+    }
+
+    private func performToday(siteID: String, generation: Int, mode: SiteTodayRefreshRequest.Mode) async {
         do {
-            let request = SiteTodayRefreshRequest(mode: mode, knownEtag: reusableTodayEtag(at: now()))
+            let request = historyRefresh.request(mode: mode, previous: today.response, at: now())
             let response = try await api.refreshToday(siteID: siteID, request: request)
             guard canPublishToday(generation: generation) else { return }
             await publishToday(response, siteID: siteID, generation: generation)
@@ -30,33 +48,20 @@ extension DashboardCoordinator {
         }
     }
 
-    private func reusableTodayEtag(at date: Date) -> String? {
-        guard let existing = today.response, let etag = existing.etag, !etag.isEmpty else { return nil }
-        let currentLocalDate = SiteTimeZone(existing.timeZone).localDayString(for: date)
-        guard existing.localDate == currentLocalDate else { return nil }
-        return etag
-    }
-
     private func canPublishToday(generation: Int) -> Bool {
         generation == siteGeneration && canRequestAccountData && !Task.isCancelled
     }
 
     private func checkPendingHistory(siteID: String, generation: Int) async {
-        for delay in pendingHistoryCheckDelays {
-            guard isForeground else { return }
-            do {
-                // Give the active writer time to finish, then make a read-only check.
-                try await Task.sleep(for: delay)
-                guard isForeground, canPublishToday(generation: generation) else { return }
-                let request = SiteTodayRefreshRequest.checkOnly(knownEtag: reusableTodayEtag(at: now()))
-                let response = try await api.refreshToday(siteID: siteID, request: request)
-                guard isForeground, canPublishToday(generation: generation) else { return }
-                await publishToday(response, siteID: siteID, generation: generation)
-                guard response.status == .pending else { return }
-            } catch {
-                handlePendingCheckFailure(error, generation: generation)
-                return
-            }
+        do {
+            try await historyRefresh.checkPending(
+                siteID: siteID, api: api,
+                canContinue: { isForeground && canPublishToday(generation: generation) },
+                current: { (today.response, now()) },
+                publish: { await publishToday($0, siteID: siteID, generation: generation) }
+            )
+        } catch {
+            handlePendingCheckFailure(error, generation: generation)
         }
     }
 
@@ -77,47 +82,21 @@ extension DashboardCoordinator {
         generation: Int
     ) async {
         let successTime = now()
-        let expectedLocalDate = SiteTimeZone(response.timeZone).localDayString(for: successTime)
-        let previous = today.response
-        let resolvedDay: SiteDayRecord? = response.unchanged
-            ? (previous?.localDate == expectedLocalDate ? previous?.day : nil)
-            : response.day
-        let resolvedEtag = response.unchanged ? (response.etag ?? previous?.etag) : response.etag
-        let localDate = resolvedDay?.day ?? expectedLocalDate
-
-        if historyDidAdvance(in: response, day: resolvedDay, etag: resolvedEtag, previous: previous) {
-            historyGeneration += 1
-        }
-
-        let isFirstToday = previous == nil || today.isRestored
-        today.response = SiteTodayState(
-            timeZone: response.timeZone,
-            localDate: localDate,
-            status: response.status,
-            day: resolvedDay,
-            etag: resolvedEtag,
-            checkedAt: successTime
+        let update = TodayHistoryUpdate(
+            response: response, previous: today.response, bill: bill.response, at: successTime
         )
+        if update.advancesHistory { scheduler.historyAdvanced() }
+        let isFirstToday = today.response == nil || today.isRestored
+        today.response = update.state
         today.lastSuccess = successTime
         today.isRestored = false
         today.isUnavailable = false
         today.freshReadingWait = nil
         teslaConnectionRestored()
 
-        siteStore?.storeToday(
-            SiteStoreSnapshot.TodayRecord(
-                timeZoneIdentifier: response.timeZone.identifier,
-                localDate: localDate,
-                status: response.status,
-                day: resolvedDay,
-                etag: resolvedEtag,
-                savedAt: successTime,
-                checkedAt: successTime
-            ),
-            for: siteID
-        )
+        siteStore?.storeToday(update.snapshot, for: siteID)
 
-        if !response.unchanged, let day = resolvedDay, day.status != .missing {
+        if !response.unchanged, let day = update.state.day, day.status != .missing {
             if let flowDay = EnergyFlowDay(record: day) {
                 todayFlowDay = flowDay
             }
@@ -135,29 +114,10 @@ extension DashboardCoordinator {
         guard let scope = solarScope else { return true }
         let merged = (try? await history.merge(day: day, timeZone: timeZone, scope: scope)) != nil
         guard canPublishToday(generation: generation) else { return false }
-        if merged, !usesServerSolarAnalysis {
+        if merged, !solarAnalysis.usesServer {
             await refreshSavings()
             guard canPublishToday(generation: generation) else { return false }
         }
         return true
-    }
-
-    private func historyDidAdvance(
-        in response: SiteTodayRefreshResponse,
-        day: SiteDayRecord?,
-        etag: String?,
-        previous: SiteTodayState?
-    ) -> Bool {
-        if response.status == .changed { return true }
-        let through = day.flatMap { TodayEnergySummary(day: $0).energyDataThrough }
-        if let through,
-           let billResponse = bill.response,
-           through > (billResponse.sources.energyDataThrough ?? .distantPast) {
-            return true
-        }
-        guard let previous else { return false }
-        let previousThrough = previous.day.flatMap { TodayEnergySummary(day: $0).energyDataThrough }
-        if !response.unchanged, previousThrough != through { return true }
-        return !response.unchanged && etag != nil && previous.etag != nil && etag != previous.etag
     }
 }

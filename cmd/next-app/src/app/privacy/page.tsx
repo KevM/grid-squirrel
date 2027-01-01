@@ -1,4 +1,4 @@
-import { CALENDAR_SHARING_NOTICE } from '@/lib/ev-calendar/sharing-notice';
+import { CALENDAR_SHARING_NOTICE } from '@/features/ev-calendar/presentation/sharing-notice';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';

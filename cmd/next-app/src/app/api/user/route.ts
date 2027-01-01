@@ -1,7 +1,7 @@
 import { forgetPasskey } from '@/lib/accounts/passkey-preference';
-import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
+import { ACCOUNT_DELETE_CONFIRMATION, deletionReceipt, isSafeDeletionSelection } from '@/features/account-deletion/contracts/deletion';
 import { NextRequest, NextResponse } from 'next/server';
-import { deleteAccount } from '@/lib/account-deletion-service';
+import { deleteAccount } from '@/features/account-deletion/server/account-deletion-service';
 import { getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
@@ -30,7 +30,7 @@ async function handleDELETE(request: NextRequest): Promise<NextResponse> {
     } catch {
         return jsonError('Invalid request body', 400);
     }
-    if ((body as { confirm?: unknown } | null)?.confirm !== 'DELETE') {
+    if ((body as { confirm?: unknown } | null)?.confirm !== ACCOUNT_DELETE_CONFIRMATION) {
         return jsonError('Type DELETE to confirm.', 400);
     }
 
@@ -61,9 +61,7 @@ async function handleDELETE(request: NextRequest): Promise<NextResponse> {
         );
     }
 
-    const response = NextResponse.json({
-        ok: true, primary: 'removed', archive: result.sitesDeleted > 0 ? 'pending' : 'not_needed',
-    }, { headers: NO_STORE });
+    const response = NextResponse.json(deletionReceipt(result.sitesDeleted), { headers: NO_STORE });
     forgetPasskey(response, request);
     response.cookies.set('site_auth', '', {
         httpOnly: true,

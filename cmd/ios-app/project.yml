@@ -38,6 +38,8 @@ targets:
     platform: iOS
     sources:
       - path: PWUsage
+        excludes:
+          - Features/EvCalendar/README.md
       - path: Shared
     info:
       path: PWUsage/Info.plist

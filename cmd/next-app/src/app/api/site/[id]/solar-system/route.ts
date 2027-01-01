@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
-import { SolarLayoutRepo } from '@/lib/solar-layout-repo';
-import { composeSolarSystemBody, readSolarSystemRows, solarSystemEtag } from '@/lib/solar-system-body';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import { composeSolarSystemBody, readSolarSystemRows, solarSystemEtag } from '@/features/solar/server/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CHARGING_ICON, DISCHARGING_ICON } from '@/lib/trmnl/icons';
+import { CHARGING_ICON, DISCHARGING_ICON } from '@/features/trmnl/presentation/icons';
 
 const mocks = vi.hoisted(() => {
     return {
@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => {
     };
 });
 
-vi.mock('@/lib/full-history/site-activity', () => ({ countActivityDay: mocks.countActivity }));
+vi.mock('@/features/full-history/server/site-activity', () => ({ countActivityDay: mocks.countActivity }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('next/server', async (importOriginal) => {
     const actual = await importOriginal<typeof import('next/server')>();
@@ -43,13 +43,13 @@ vi.mock('@/lib/observability', async importOriginal => ({
 vi.mock('qrcode', () => ({ default: { toDataURL: mocks.toDataURL } }));
 
 vi.mock('@/lib/today-refresh', () => ({ refreshLiveStatus: mocks.refreshLive, refreshTodayData: mocks.refreshToday }));
-vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: mocks.getSolarForecast }));
+vi.mock('@/features/solar/server/solar-forecast-service', () => ({ getSolarForecastForSite: mocks.getSolarForecast }));
 
 vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: mocks.verifySiteAccess
 }));
 
-vi.mock('@/lib/trmnl-installation-repo', () => ({
+vi.mock('@/features/trmnl/server/trmnl-installation-repo', () => ({
     TrmnlInstallationRepo: class {
         findByUuidWithSite = mocks.findByUuidWithSite;
         updateCarouselIndex = mocks.updateCarouselIndex;
@@ -64,7 +64,7 @@ vi.mock('@/lib/site-repo', () => ({
     }
 }));
 
-vi.mock('@/lib/tariff-repo', () => ({
+vi.mock('@/features/rate-plans/server/tariff-repo', () => ({
     TariffRepo: class {
         getTariffsForSite = mocks.getTariffsForSite;
         getSchedulesForSite = mocks.getSchedulesForSite;
@@ -304,7 +304,7 @@ describe('/api/trmnl/markup', () => {
     });
 
     it('renders live and chart sections while clearly withholding an incompletely priced bill',async()=>{
-        const {IncompleteTariffAttributionError}=await import('@/lib/billing-availability');
+        const {IncompleteTariffAttributionError}=await import('@/lib/energy-history/incomplete-tariff-attribution');
         mocks.getCycleAggregates.mockRejectedValueOnce(new IncompleteTariffAttributionError());
         const response=await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1&component_config='+encodeURIComponent(JSON.stringify({showEstimatedBill:true,showEnergyChart:true}))));
         expect(response.status).toBe(200);

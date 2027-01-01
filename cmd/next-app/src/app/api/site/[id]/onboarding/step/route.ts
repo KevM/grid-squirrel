@@ -4,7 +4,7 @@ import { runOnboardingStepForSite } from '@/lib/history-onboarding-service';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
-import { loadSolarSystemBody } from '@/lib/solar-system-body';
+import { loadSolarSystemBody } from '@/features/solar/server/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;

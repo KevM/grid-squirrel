@@ -3,7 +3,7 @@ import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { commitTeslaSync } from '@/lib/tesla-tariff-sync-service';
+import { commitTeslaSync } from '@/features/rate-plans/server/tesla-tariff-sync-service';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;

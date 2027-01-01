@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension SolarHealthClassifier {
     // MARK: - Shading & Shading Growth
@@ -305,12 +309,8 @@ extension SolarHealthClassifier {
     }
 
     private static func daysBetween(_ start: String, _ end: String) -> Int {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = .gmt
-        formatter.dateFormat = "yyyy-MM-dd"
-        guard let startDate = formatter.date(from: start),
-              let endDate = formatter.date(from: end) else { return 0 }
+        guard let startDate = RatePlanCalendarDays.parseYMD(start, in: .gmt),
+              let endDate = RatePlanCalendarDays.parseYMD(end, in: .gmt) else { return 0 }
         return Int((endDate.timeIntervalSince(startDate) / 86_400).rounded())
     }
 

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
-import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
+import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 
 const local = vi.hoisted(() => ({ pool: undefined as unknown as Pool }));
 vi.mock('./db', () => ({
@@ -12,8 +12,9 @@ vi.mock('./db', () => ({
 }));
 
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
-import { CURRENT_SOLAR_DETECTOR_VERSION, SolarLayoutRepo, type SolarSetupUpload } from './solar-layout-repo';
-import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from './solar-layout-wasm';
+import { CURRENT_SOLAR_DETECTOR_VERSION, type SolarSetupUpload } from '@/features/solar/domain/layout-validation';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from '@/features/solar/contracts/layout';
 
 describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration (isolated PostgreSQL)', () => {
   let pool: Pool;

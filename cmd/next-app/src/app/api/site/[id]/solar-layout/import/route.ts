@@ -5,12 +5,9 @@ import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
-import {
-  SolarLayoutRepo,
-  SolarLayoutValidationError,
-  validateSolarSetupUpload,
-} from '@/lib/solar-layout-repo';
-import { loadSolarSystemBody, solarSystemEtag } from '@/lib/solar-system-body';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import { SolarLayoutValidationError, validateSolarSetupUpload } from '@/features/solar/domain/layout-validation';
+import { loadSolarSystemBody, solarSystemEtag } from '@/features/solar/server/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 

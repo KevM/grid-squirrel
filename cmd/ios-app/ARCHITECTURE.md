@@ -3,6 +3,8 @@
 ## Folder contract
 - `App/` — App entry point, commands, application API, root view, and `PWUsageAppModel`.
 - `Navigation/` — Tab definitions and `AppTabView`.
+- [`Features/EvCalendar/`](PWUsage/Features/EvCalendar/README.md) — EV Calendar state, screens,
+  storage, notifications and integration. Simulator tests mirror it in `PWUsageTests/EvCalendar/`.
 - `Views/<Feature>/` — Feature screens, sheets, and feature-specific views.
 - `Views/Shared/` — Cross-feature primitives (`CardContainer`, `SectionTheme`, `View+PortableModifiers`, `Clipboard`, `AvailabilityBanner`, `EmptyCard`, `LoadingCard`, `EmptyStateScreen`).
 - `State/<Feature>/` — Feature coordinators/stores/actors.
@@ -67,7 +69,10 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 ## Ownership
 - A file belongs to the feature whose screen or lifecycle consumes it.
 - Cross-target code lives in `Shared`.
-- `State` holds app coordinators, stores, and actors.
+- Keep EV Calendar implementation in its feature folder. Home owns site selection, access checks
+  and location saves. It supplies the current session to `EvCalendarModel`. Smart Shift and Bill
+  compose their own screens from the feature's observable state.
+- Other features keep their coordinators, stores and actors in `State`.
 - A declaration belongs in one place; access-level changes are only to promote `private`/`fileprivate` to `internal` for cross-file extensions.
 
 ## Dynamic entry points (retained)

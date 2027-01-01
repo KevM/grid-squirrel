@@ -54,15 +54,16 @@ final class PWUsageAppModel: ObservableObject {
     /// Created on first use by `passkeyService(api:)`.
     var passkeys: PasskeyService?
     let userDefaults: UserDefaults
-    /// The Jobs store for each site this session opened. Sign-out ends each so late replies can't save again.
-    /// Not published: views reach a store through `loadProfileStore(siteID:)` during body.
-    var jobsStores: [String: LoadProfileStore] = [:]
+    let jobsStores: SiteJobStores
     let siteStore: SiteStore?
     /// Replaced on each external route (widget, Battery Saver control) so every
     /// tab rebuilds its stack, dropping old paths and tab-local modals.
     @Published var externalNavigationID: UUID?
-    @Published var pendingBatteryHoldSiteID: String?
-    @Published var pendingSmartShiftRoute: SmartShiftLinkTarget?
+    @Published var pendingNavigation: PendingNavigation?
+    var pendingBatteryHoldSiteID: String? {
+        guard case .batteryHold(let id) = pendingNavigation else { return nil }
+        return id
+    }
     @Published var batteryHoldNavigationMessage: String?
     let controlSiteStore: BatteryHoldControlSiteStore?
     let liveActivities: BatteryHoldActivityCoordinator?
@@ -146,6 +147,7 @@ final class PWUsageAppModel: ObservableObject {
         self.controlSiteStore = controlSiteStore
         self.liveActivities = liveActivities
         self.api = api
+        jobsStores = SiteJobStores(transport: api, defaults: userDefaults)
         self.accountsAPI = accountsAPI
         apiOrigin = configuration.apiOrigin
         self.userDefaults = userDefaults

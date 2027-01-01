@@ -61,7 +61,7 @@ const returningMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { isReturningSetup = returningMock; } }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
-vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: currentSessionMock, getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/home-admin-request', () => ({
     readHomeAdminRequest: readHomeAdminRequestMock,
@@ -70,18 +70,18 @@ vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
-vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
-vi.mock('@/lib/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
-vi.mock('@/lib/smart-shift-jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
-vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
-vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
+vi.mock('@/features/billing/server/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
+vi.mock('@/features/load-planning/server/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
+vi.mock('@/features/load-planning/server/jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
+vi.mock('@/features/solar/server/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
+vi.mock('@/features/smart-shift/server/evaluate', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
 vi.mock('@/lib/observability', async importOriginal => ({
     ...(await importOriginal<typeof import('@/lib/observability')>()),
     logEvent: logEventMock,
 }));
-vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
-vi.mock('@/lib/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
-vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
+vi.mock('@/features/full-history/server/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
+vi.mock('@/features/billing/server/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
+vi.mock('@/features/ev-calendar/server/ev-calendar-forecast-service', () => ({
     getEvCalendarForecastForSite: getEvForecastMock,
     EV_FORECAST_BILLING_OPTIONS: { includeOutlook: false, includeLoadTimingTimeline: true, loadTimingHorizonDays: 11, refreshStale: false },
 }));
@@ -92,17 +92,17 @@ vi.mock('@/components/site/SiteTabPanels', () => ({
     LazySmartShiftView: function LazySmartShiftView() { return null; },
 }));
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
-vi.mock('@/components/site/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
+vi.mock('@/features/solar/components/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
 vi.mock('@/components/site/HomeAdminRequestCard', () => ({ HomeAdminRequestCard: function HomeAdminRequestCard() { return null; } }));
-vi.mock('@/components/site/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
-vi.mock('@/components/BillSummary', () => ({ BillSummary: () => null }));
-vi.mock('@/components/BillDateNav', () => ({ BillDateNav: () => null }));
-vi.mock('@/components/DataSyncer', () => ({ DataSyncer: () => null }));
+vi.mock('@/features/estimated-bill/components/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
+vi.mock('@/features/billing/components/BillSummary', () => ({ BillSummary: () => null }));
+vi.mock('@/features/billing/components/BillDateNav', () => ({ BillDateNav: () => null }));
+vi.mock('@/features/history/components/DataSyncer', () => ({ DataSyncer: () => null }));
 vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SignInRequired } from '@/components/auth/SignInRequired';
-import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
+import { smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 import SitePage, { maxDuration } from './page';
 
 function readyResult(view: string) {
@@ -255,6 +255,24 @@ describe('site page tabs', () => {
         await expect(getEvForecastMock.mock.calls[0][1].solarForecast).resolves.toEqual({ status: 'none' });
     });
 
+    it('keeps the current bill outlook when the optional EV forecast fails', async () => {
+        getEvForecastMock.mockRejectedValueOnce(new Error('calendar unavailable'));
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            outlook: { points: [], observedThrough: '2026-11-19T00:00:00Z', complete: true, tariffTimeline: [] },
+        });
+        const tree = await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        const panel = findTabs(tree as ReactNode)?.props.children as ReactElement<{
+            outlookModel: unknown;
+            plannedEvForecast: unknown;
+        }>;
+        expect(panel.props.outlookModel).toEqual({ siteId: 's1' });
+        expect(panel.props.plannedEvForecast).toBeNull();
+        expect(getEvForecastMock).toHaveBeenCalledWith('s1', expect.objectContaining({
+            memberId: 'u1', syncIfStale: false, includeChargeDetection: false,
+        }));
+    });
+
     it('current cycle with outlook loads BillOutlookViewModel without double-reading usage', async () => {
         const forecastIntervals = [{ periodStart: 1000, periodEnd: 4600, powerKw: 2.5 }];
         const forecastAttribution = { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' };
@@ -390,6 +408,9 @@ describe('site page tabs', () => {
     it('the Settings overview skips section-specific reads', async () => {
         const { panelName, panelProps } = await render('settings');
         expect(panelName).toBe('LazySettingsView');
+        expect(panelProps).toMatchObject({ site: { id: 's1', timezone: 'UTC' } });
+        expect(panelProps).not.toHaveProperty('site.tariffs');
+        expect(panelProps).not.toHaveProperty('site.installed');
         expect(panelProps).toMatchObject({ section: null });
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings', settingsSection: null });
         expect(memberEmailsMock).not.toHaveBeenCalled();
@@ -459,6 +480,9 @@ describe('site page tabs', () => {
         const smartShiftOpts = evaluateSmartShiftMock.mock.calls[0][1];
         const evOpts = getEvForecastMock.mock.calls[0][1];
         expect(smartShiftOpts.billing).toBeInstanceOf(Promise);
+        expect(evOpts.memberId).toBe('u1');
+        expect(evOpts.now).toBe(smartShiftOpts.now);
+        expect(evOpts.scheduleBackground).toBe(smartShiftOpts.scheduleBackground);
         expect(evOpts.billing).toBe(smartShiftOpts.billing);
         expect(evOpts.householdPattern).toBe(smartShiftOpts.householdPattern);
         expect(evOpts.solarForecast).toBe(smartShiftOpts.solarForecast);

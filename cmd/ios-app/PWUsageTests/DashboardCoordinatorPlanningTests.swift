@@ -37,12 +37,12 @@ extension DashboardCoordinatorTests {
         )
 
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
         clock.advance(minutes: 1)
         await coordinator.loadTimingDetailAppeared()
 
         #expect(api.billSiteIDs == ["site-1"], "The floor suppresses the second request.")
-        #expect(coordinator.householdPattern != nil,
+        #expect(coordinator.solar.householdPattern != nil,
                 "A bill fetched inside the floor is fresh, so the household pattern must not be dropped.")
     }
 
@@ -58,7 +58,7 @@ extension DashboardCoordinatorTests {
 
         api.contextError = PWUsageAPIError.requestRejected(statusCode: 404, message: nil)
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
         #expect(api.contextSiteIDs == ["site-1"])
 
         api.contextError = nil
@@ -66,7 +66,7 @@ extension DashboardCoordinatorTests {
 
         #expect(api.contextSiteIDs == ["site-1", "site-1"],
                 "A pull must re-fetch the household profile instead of failing forever.")
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
         #expect(api.todayRequests.map(\.mode) == [.automatic, .force],
                 "The scene's poll, then the pull's history import.")
     }
@@ -104,7 +104,7 @@ extension DashboardCoordinatorTests {
         )
         api.contextError = URLError(.notConnectedToInternet)
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
         #expect(api.contextSiteIDs == ["site-1"])
 
         api.contextError = nil
@@ -112,7 +112,7 @@ extension DashboardCoordinatorTests {
 
         #expect(api.contextSiteIDs == ["site-1"],
                 "Only a manual refresh may re-fetch the household profile.")
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     /// The cache self-heals: an entry the device clock has carried past the
@@ -131,7 +131,7 @@ extension DashboardCoordinatorTests {
         )
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
         let fetchesAfterFirstLoad = api.contextSiteIDs.count
 
         // Age past the context's own 24h bound and let a valid response arrive.
@@ -139,14 +139,14 @@ extension DashboardCoordinatorTests {
         api.contextAsOf = clock.now
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
         #expect(api.contextSiteIDs.count > fetchesAfterFirstLoad)
     }
 
     /// The same fall-through, reached through *re-validation* rather than the
     /// entry's own 24h lifetime. `sourceAge` is `requestTime - asOf`, so an entry
     /// cached at the exact `maximumAge` edge is the only one that can be inside
-    /// `planningContextLifetime` and still fail re-validation a moment later: every
+    /// the 24-hour cache lifetime and still fail re-validation a moment later: every
     /// other entry is either comfortably inside `maximumAge` or has already tripped
     /// the lifetime guard first. This is where the audit's "re-rejects the same bad
     /// entry on every read rather than refetching" claim has to be true or false.
@@ -162,7 +162,7 @@ extension DashboardCoordinatorTests {
         )
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
         let fetchesAfterFirstLoad = api.contextSiteIDs.count
 
         // One minute on: the entry is a minute inside its lifetime, but its own
@@ -171,8 +171,8 @@ extension DashboardCoordinatorTests {
         api.contextAsOf = clock.now
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.solarForecastUnavailableReason == nil)
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.unavailableReason == nil)
+        #expect(coordinator.solar.householdPattern != nil)
         #expect(api.contextSiteIDs.count > fetchesAfterFirstLoad,
                 "A cached entry that fails re-validation must still be refetched.")
     }

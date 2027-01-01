@@ -135,6 +135,22 @@ struct PWUsageAppModelTests {
         }
     }
 
+    @Test("A Jobs store for a removed home rejects edits while retained homes keep their stores")
+    func removedHomeEndsJobsStore() async throws {
+        let api = ApplicationAPISpy(sites: [])
+        let stores = SiteJobStores(transport: api, defaults: makeDefaults())
+        let removed = stores.store(for: "removed")
+        let kept = stores.store(for: "kept")
+        stores.retainSites(["kept"])
+        #expect(stores.store(for: "kept") === kept)
+        #expect(stores.store(for: "removed") !== removed)
+        await removed.refreshIfStale()
+        #expect(api.jobsSiteIDs.isEmpty)
+        await #expect(throws: CancellationError.self) {
+            try await removed.addProfile(NewProfile(name: "Pool", kind: .custom, energyKwh: 4, durationHours: 2))
+        }
+    }
+
     @Test("Returning to a home reuses its Jobs store, so a write still in flight shows when it lands")
     func returningToSiteReusesJobsStore() async throws {
         let model = try makeModel(api: ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")]))

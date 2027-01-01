@@ -156,11 +156,19 @@ public enum SolarLayoutDetector {
 
     /// The layout the forecast may use: only detected with high or medium confidence (mirrors `toMobileSolarLayout`).
     public static func forecastLayout(_ result: DetectedSolarLayout, detectedAt: Date) -> SolarLayout? {
-        guard result.status == .detected,
-              let confidence = result.confidence.flatMap(SolarLayoutConfidence.init(rawValue:)),
-              confidence == .high || confidence == .medium else {
-            return nil
-        }
+        forecastLayout(result, detectedAt: detectedAt, manual: nil)
+    }
+
+    static func forecastLayout(
+        _ result: DetectedSolarLayout?, detectedAt: Date?, manual: SolarLayout?
+    ) -> SolarLayout? {
+        let confidence = result?.confidence.flatMap(SolarLayoutConfidence.init(rawValue:))
+        let source = ForecastLayoutRules.source(
+            manual: manual != nil, detected: result?.status == .detected,
+            high: confidence == .high, medium: confidence == .medium
+        )
+        if source == .manual { return manual }
+        guard source == .detected, let result, let confidence, let detectedAt else { return nil }
         return SolarLayout(
             planes: result.planes.map { SolarLayoutPlane(azimuth: $0.azimuth, tilt: $0.tilt, dcKwp: $0.dcKwp) },
             acClipKw: result.acClipKw, confidence: confidence, detectedAt: detectedAt)
