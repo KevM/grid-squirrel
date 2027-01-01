@@ -1,3 +1,5 @@
+import { calendarRequest, energyHistory, soeHistory } from './tesla-calendar-history';
+export type { EnergyHistoryEntry, SoeHistoryEntry } from './tesla-calendar-history';
 import { TeslaRefreshError } from './tesla-refresh-outcome';
 import { IoDeadlineError, withIoDeadline, ioSignal, checkIoDeadline, abortable, ioDelay } from './io-deadline';
 import {
@@ -282,30 +284,6 @@ export function isTeslaAuthError(error: unknown): boolean {
     return error instanceof TeslaRefreshError && error.outcome === 'credential_rejected';
 }
 
-/**
- * The `time_series` of a calendar_history answer. An empty result counts as a
- * stored fact ("Tesla has no data for this day"), so only the shapes Tesla uses
- * for that are empty: `time_series: []`, and for a day with no data (observed
- * 2026-10-25) an energy answer with an empty `serial_number` and no
- * `time_series`, or an SOE `response` of "". Anything else is malformed and
- * throws, like a failed request, so it is retried instead of recorded.
- */
-function calendarTimeSeries<T>(result: unknown, kind: 'energy' | 'soe'): T[] {
-    const response = (result as { response?: unknown } | null)?.response;
-    if (response !== null && typeof response === 'object') {
-        const body = response as { time_series?: unknown; serial_number?: unknown };
-        if (Array.isArray(body.time_series)) return body.time_series as T[];
-        if (kind === 'energy' && !('time_series' in body) && body.serial_number === '') return [];
-    } else if (kind === 'soe' && response === '') {
-        return [];
-    }
-    // The body is logged, never put in the message: isTeslaAuthError matches message substrings
-    // (e.g. `invalid_grant`), and a terminal error revokes the owner (DesignDecisions.md).
-    const message = `Malformed Tesla ${kind === 'energy' ? 'energy' : 'SOE'} history response`;
-    console.warn(`[TeslaClient] ${message}:`, JSON.stringify(result).substring(0, 200));
-    throw new Error(message);
-}
-
 export class TeslaClient {
     private baseUrl: string;
     private config: TeslaClientConfig;
@@ -531,53 +509,24 @@ export class TeslaClient {
         return result.response;
     }
 
-    async getEnergyHistory(siteId: string, start: Date, end: Date, period: string = "day", timeZone: string): Promise<EnergyHistoryEntry[]> {
-        const s = formatDateWithTimezone(start, timeZone);
-        const e = formatDateWithTimezone(end, timeZone);
-        const query = new URLSearchParams({
-            kind: 'energy',
-            start_date: s,
-            end_date: e,
-            period: period,
-            time_zone: timeZone
-        });
-
-        console.log(`[TeslaClient] Fetching ${siteId} history: kind=energy, period=${period}, time_zone=${timeZone}`);
-        console.log(`[TeslaClient] Params: start_date=${s}, end_date=${e}`);
-
-        const teslaStart = Date.now();
-        const result = await this.fetch<unknown>(this.sitePath(siteId, `calendar_history?${query.toString()}`));
-        console.log(`[TeslaClient] History fetch duration: ${Date.now() - teslaStart}ms`);
-
-        return calendarTimeSeries<EnergyHistoryEntry>(result, 'energy');
+    private async calendarHistory(kind: 'energy' | 'soe', siteId: string, start: Date, end: Date, period: string, timeZone: string) {
+        const { path, from, until } = calendarRequest(kind, start, end, period, timeZone);
+        if (kind === 'energy') {
+            console.log(`[TeslaClient] Fetching ${siteId} history: kind=energy, period=${period}, time_zone=${timeZone}`);
+            console.log(`[TeslaClient] Params: start_date=${from}, end_date=${until}`);
+        }
+        const started = Date.now();
+        const result = await this.fetch<unknown>(this.sitePath(siteId, path));
+        if (kind === 'energy') console.log(`[TeslaClient] History fetch duration: ${Date.now() - started}ms`);
+        return result;
     }
 
-    async getSoeHistory(siteId: string, start: Date, end: Date, period: string = "day", timeZone: string): Promise<SoeHistoryEntry[]> {
-        const s = formatDateWithTimezone(start, timeZone);
-        const e = formatDateWithTimezone(end, timeZone);
-        const query = new URLSearchParams({
-            kind: 'soe',
-            start_date: s,
-            end_date: e,
-            period,
-            time_zone: timeZone
-        });
+    async getEnergyHistory(siteId: string, start: Date, end: Date, period = 'day', timeZone: string) {
+        return energyHistory(await this.calendarHistory('energy', siteId, start, end, period, timeZone));
+    }
 
-        const result = await this.fetch<unknown>(this.sitePath(siteId, `calendar_history?${query.toString()}`));
-        const rows = calendarTimeSeries<RawSoeHistoryEntry>(result, 'soe');
-
-        return rows
-            .map((row) => {
-                const normalizedSoc = typeof row.percentage_charged === 'number'
-                    ? row.percentage_charged
-                    : row.soe;
-
-                return {
-                    timestamp: row.timestamp,
-                    percentage_charged: normalizedSoc
-                };
-            })
-            .filter((row): row is SoeHistoryEntry => typeof row.timestamp === 'string' && typeof row.percentage_charged === 'number');
+    async getSoeHistory(siteId: string, start: Date, end: Date, period = 'day', timeZone: string) {
+        return soeHistory(await this.calendarHistory('soe', siteId, start, end, period, timeZone));
     }
 
     async getLiveStatus(siteId: string): Promise<EnergySiteLiveStatus> {
@@ -694,90 +643,4 @@ export interface EnergySiteLiveStatus {
     island_status: string;
     storm_mode_active: boolean;
     timestamp: string;
-}
-
-export interface EnergyHistoryEntry {
-    timestamp: string;
-    solar_energy_exported: number;
-    generator_energy_exported: number;
-    grid_energy_imported: number;
-    grid_services_energy_imported: number;
-    grid_services_energy_exported: number;
-    grid_energy_exported_from_solar: number;
-    grid_energy_exported_from_generator: number;
-    grid_energy_exported_from_battery: number;
-    battery_energy_exported: number;
-    battery_energy_imported_from_grid: number;
-    battery_energy_imported_from_solar: number;
-    battery_energy_imported_from_generator: number;
-    consumer_energy_imported_from_grid: number;
-    consumer_energy_imported_from_solar: number;
-    consumer_energy_imported_from_battery: number;
-    consumer_energy_imported_from_generator: number;
-    total_home_usage: number;
-    total_solar_generation: number;
-    total_battery_charge: number;
-    total_battery_discharge: number;
-    total_grid_energy_exported: number;
-}
-
-export interface SoeHistoryEntry {
-    timestamp: string;
-    percentage_charged: number;
-}
-
-interface RawSoeHistoryEntry {
-    timestamp?: string;
-    percentage_charged?: number;
-    soe?: number;
-}
-
-function formatDateWithTimezone(date: Date, timeZone: string): string {
-    const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-        timeZoneName: 'shortOffset'
-    }).formatToParts(date);
-
-    const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value ?? '';
-    const year = get('year');
-    const month = get('month');
-    const day = get('day');
-    const hour = get('hour');
-    const minute = get('minute');
-    const second = get('second');
-    const tzName = get('timeZoneName'); // e.g. GMT-05 or GMT-05:00
-
-    let offsetMinutes = 0;
-    const match = tzName.match(/GMT([+-]?)(\d{1,2})(?::?(\d{2}))?/i);
-    if (match) {
-        const sign = match[1] === '-' ? -1 : 1;
-        const hrs = Number(match[2]);
-        const mins = match[3] ? Number(match[3]) : 0;
-        offsetMinutes = sign * (hrs * 60 + mins);
-    } else {
-        // Fallback to local offset in the target timezone via toLocaleString
-        const localMs = date.getTime();
-        const loc = new Date(date.toLocaleString('en-US', { timeZone })).getTime();
-        // offsetMinutes should be (SiteTime - UTC) / 60000.
-        // e.g. 00:00 Wall - 07:00 UTC = -420 mins (-7h).
-        offsetMinutes = Math.round((loc - localMs) / (60 * 1000));
-    }
-
-    const offH = Math.floor(Math.abs(offsetMinutes) / 60)
-        .toString()
-        .padStart(2, '0');
-    const offM = Math.abs(offsetMinutes % 60)
-        .toString()
-        .padStart(2, '0');
-    const sign = offsetMinutes >= 0 ? '+' : '-';
-    const offset = `${sign}${offH}:${offM}`;
-
-    return `${year}-${month}-${day}T${hour}:${minute}:${second}${offset}`;
 }
