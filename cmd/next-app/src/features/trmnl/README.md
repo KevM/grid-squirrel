@@ -15,3 +15,19 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 [Usage aggregation](domain/tou-aggregation.ts) groups bill periods for the display using Billing’s canonical pricing. [Bill labels](presentation/display-bill.ts) distinguish unavailable totals from zero. [Battery selection](domain/battery-reading.ts) checks both source and cache age, then tries the latest stored row and chart samples in order. Only current live power determines charging direction.
 
 The [markup route](../../app/api/trmnl/markup/route.ts) owns authorization, cached reads, response headers and background refresh scheduling.
+
+## Screen previews
+
+[ScreenPreview](components/ScreenPreview.tsx) loads saved settings immediately in Connections.
+Each editor card debounces its own configuration changes. Keep cards keyed by screen ID so
+moving a screen or changing zoom can reuse its preview. Switching homes clears the old image
+and cancels outstanding work. The markup endpoint remains the sole source of rendered HTML.
+
+## Managing a display
+
+The manage route passes the display identifiers to [ManageDisplay](components/ManageDisplay.tsx).
+It owns launch, recovery and loading. Mount a fresh editor when the display UUID changes.
+[ScreenEditor](components/ScreenEditor.tsx) owns unsaved changes and selection. The editor and
+[manage client](components/trmnl-manage-client.ts) use the same [rotation rules](domain/screen-order.ts)
+for pointer drops, keyboard moves and saved labels. Only show save confirmation for the submitted
+home and screen list.

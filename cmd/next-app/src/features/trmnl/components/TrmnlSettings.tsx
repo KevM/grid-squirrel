@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { TrmnlLivePreview } from '@/features/trmnl/components/TrmnlLivePreview';
+import { useState } from 'react';
+import { PreviewSize, ScreenPreview } from '@/features/trmnl/components/ScreenPreview';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/Card';
-import { Select, Label } from '@/components/ui/Form';
+import { Label } from '@/components/ui/Form';
 import { Button } from '@/components/ui/Button';
 import type { TrmnlDevice } from '../contracts/devices';
 import { TRMNL_ADD_PLUGIN_URL } from '@/features/trmnl/domain/trmnl-plugin-url';
@@ -17,51 +17,7 @@ export function TrmnlSettings({ siteId, devices }: {
     siteId: string;
     devices: TrmnlDevice[];
 }) {
-    const [previewHtml, setPreviewHtml] = useState('');
-    const [previewError, setPreviewError] = useState('');
-    const [previewLoading, setPreviewLoading] = useState(true);
     const [previewScale, setPreviewScale] = useState<number>(0.5);
-
-    useEffect(() => {
-        let active = true;
-
-        const fetchPreview = async () => {
-            setPreviewLoading(true);
-            setPreviewError('');
-            setPreviewHtml('');
-
-            try {
-                const res = await fetch(`/api/trmnl/markup?site_id=${siteId}`, {
-                    credentials: 'include'
-                });
-                const data = await res.json();
-                if (!active) return;
-
-                if (!res.ok) {
-                    const message = typeof data?.error === 'string' ? data.error : 'Failed to load preview';
-                    setPreviewError(message);
-                    return;
-                }
-
-                if (typeof data.markup === 'string' && data.markup.length > 0) {
-                    setPreviewHtml(data.markup);
-                } else {
-                    setPreviewError('Preview response missing markup');
-                }
-            } catch (err) {
-                if (!active) return;
-                setPreviewError((err as Error).message);
-            } finally {
-                if (active) setPreviewLoading(false);
-            }
-        };
-
-        fetchPreview();
-
-        return () => {
-            active = false;
-        };
-    }, [siteId]);
 
     return (
         <Card>
@@ -69,21 +25,7 @@ export function TrmnlSettings({ siteId, devices }: {
                 action={
                     <div className="flex items-center gap-3 bg-white dark:bg-slate-900">
                         <Label htmlFor="trmnl-card-preview-size" className="whitespace-nowrap">Preview size</Label>
-                        <div className="w-24">
-                            <Select
-                                id="trmnl-card-preview-size"
-                                value={String(previewScale)}
-                                onChange={(e) => setPreviewScale(Number.parseFloat(e.target.value))}
-                                className="h-8 py-1 text-xs m-0"
-                                style={{ width: '100%' }}
-                            >
-                                <option value="0.25">25%</option>
-                                <option value="0.33">33%</option>
-                                <option value="0.5">50%</option>
-                                <option value="0.75">75%</option>
-                                <option value="1">100%</option>
-                            </Select>
-                        </div>
+                        <PreviewSize id="trmnl-card-preview-size" scale={previewScale} onChange={setPreviewScale} />
                     </div>
                 }
             >
@@ -96,15 +38,7 @@ export function TrmnlSettings({ siteId, devices }: {
 
             <CardContent>
                 <div className="mb-8">
-                    <TrmnlLivePreview
-                        previewHtml={previewHtml}
-                        previewError={previewError}
-                        previewLoading={previewLoading}
-                        hasSource={true}
-                        maxDisplayScale={1}
-                        showScaleControls={false}
-                        displayScaleOverride={previewScale}
-                    />
+                    <ScreenPreview siteId={siteId} scale={previewScale} />
                 </div>
 
                 {devices.length > 0 ? (
