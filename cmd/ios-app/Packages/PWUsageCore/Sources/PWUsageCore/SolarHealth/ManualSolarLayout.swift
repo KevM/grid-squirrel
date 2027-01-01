@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The solar installation as the owner describes it. A site holds any number of systems and each
 /// system any number of faces: entered faces are known, not fitted, so the detector's three-plane

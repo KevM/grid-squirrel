@@ -2,7 +2,7 @@ import { deepStrictEqual, ok } from 'node:assert/strict';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import routes from './core-wasm-routes.json' with { type: 'json' };
 
-// A broad trace glob can silently add ~16 MB to every site function.
+// A broad trace glob can silently add the Core bundle to every site function.
 if (existsSync('wasm/pwusage-core.wasm')) {
     const root = '.next/server/app';
     const suffix = '.js.nft.json';

@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension ManualSolarFace {
     public var nameplateKw: Double { Double(panelCount) * panelWatts / 1000 }

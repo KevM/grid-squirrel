@@ -92,6 +92,13 @@ describe('buildSiteTimeZone', () => {
         });
     });
 
+    it('keeps the projected summer and winter offsets through the Payback horizon', () => {
+        const year = 2056;
+        const zone = buildSiteTimeZone('America/Denver', Date.UTC(2026, 0) / 1000, Date.UTC(year, 11) / 1000);
+        const offsets = zone.transitions.filter(t => new Date(t.atEpochSeconds * 1000).getUTCFullYear() === year);
+        expect(offsets.map(t => t.offsetSeconds)).toEqual([-6 * 3600, -7 * 3600]);
+    });
+
     it('handles Southern Hemisphere half-hour DST zones and UTC', () => {
         const start = Date.parse('2026-02-01T00:00:00Z') / 1000;
         const end = Date.parse('2026-11-01T00:00:00Z') / 1000;

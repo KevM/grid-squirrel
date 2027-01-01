@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// One billing cycle's `[start, end)` instants.
 public struct SavingsCycle: Codable, Equatable, Sendable {

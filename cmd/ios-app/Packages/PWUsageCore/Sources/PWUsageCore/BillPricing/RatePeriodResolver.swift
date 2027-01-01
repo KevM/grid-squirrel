@@ -47,47 +47,51 @@ public struct RatePeriodResolver: Sendable {
 
     private let periods: [TariffPeriodDTO]
     private let holidayDates: Set<String>
-    private let calendar: Calendar
+    private let calendar: SiteCalendar
 
     public var earliestEffectiveFrom: String? { periods.map(\.effectiveFrom).min() }
 
-    public var siteTimeZone: TimeZone {
+    public var siteTimeZone: SiteZone {
         calendar.timeZone
     }
 
-    public init?(timeline: SiteTariffsTimelineResponse) {
-        self.init(
-            periods: timeline.periods,
-            timezone: timeline.timezone,
-            holidayDates: timeline.holidayDates
-        )
-    }
+    #if !os(WASI)
+        public init?(timeline: SiteTariffsTimelineResponse) {
+            self.init(
+                periods: timeline.periods,
+                timezone: timeline.timezone,
+                holidayDates: timeline.holidayDates
+            )
+        }
 
-    public init?(periods: [TariffPeriodDTO], timeZone: TimeZone, holidayDates: [String]? = nil) {
+    #endif
+
+    public init?(periods: [TariffPeriodDTO], timeZone: SiteZone, holidayDates: [String]? = nil) {
         self.periods = periods
         self.holidayDates = Set(holidayDates ?? [])
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = SiteCalendar(siteZone: timeZone)
         self.calendar = calendar
     }
 
-    public init?(referenceOf timeline: SiteTariffsTimelineResponse) {
-        guard !timeline.referencePeriods.isEmpty else { return nil }
-        self.init(
-            periods: timeline.referencePeriods,
-            timezone: timeline.timezone,
-            holidayDates: timeline.holidayDates
-        )
-    }
+    #if !os(WASI)
+        public init?(referenceOf timeline: SiteTariffsTimelineResponse) {
+            guard !timeline.referencePeriods.isEmpty else { return nil }
+            self.init(
+                periods: timeline.referencePeriods,
+                timezone: timeline.timezone,
+                holidayDates: timeline.holidayDates
+            )
+        }
 
-    private init?(periods: [TariffPeriodDTO], timezone: String, holidayDates: [String]?) {
-        guard let timeZone = TimeZone(identifier: timezone) else { return nil }
-        self.periods = periods
-        self.holidayDates = Set(holidayDates ?? [])
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        self.calendar = calendar
-    }
+        private init?(periods: [TariffPeriodDTO], timezone: String, holidayDates: [String]?) {
+            guard let timeZone = TimeZone(identifier: timezone) else { return nil }
+            self.periods = periods
+            self.holidayDates = Set(holidayDates ?? [])
+            let calendar = SiteCalendar(siteZone: timeZone)
+            self.calendar = calendar
+        }
+
+    #endif
 
     public func period(at instant: Date, strict: Bool = false) -> ResolvedRatePeriod {
         matchedPeriod(at: instant, strict: strict).resolved
