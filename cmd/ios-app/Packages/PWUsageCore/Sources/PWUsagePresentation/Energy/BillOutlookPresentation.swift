@@ -12,7 +12,7 @@ enum BillOutlookPresentation {
     static func balance(_ netGridKwh: Double) -> String {
         if abs(netGridKwh) < 0.05 { return "Even" }
         let label = netGridKwh < 0 ? "Export cushion" : "Import gap"
-        return "\(label) · \(DashboardPresentation.energy(abs(netGridKwh)))"
+        return "\(label) · \(EnergyText.energy(abs(netGridKwh)))"
     }
 
     static func daysLeft(now: Date, end: Date, timeZone: String) -> Int? {

@@ -18,8 +18,7 @@ The app binds the form to `SystemCostsModel` in `PWUsage/State/Solar`.
 
 - `PWUsage/State/Home/DashboardCoordinator+SolarAnalysis.swift`: refreshes the authenticated
   server snapshot used by Bill and Solar System. `SavingsModel.swift` computes from local demo fixtures.
-- `PWUsage/Models/Savings/SavingsHistoryCoverage.swift`: ties older-history state to labels and copy.
-- `PWUsage/Views/Shared/SavingsPresentation.swift`, `PaybackPresentation.swift` and the Bill and
-  Solar System views.
+- `Sources/PWUsagePresentation/Savings/` owns history coverage, savings and payback wording
+  for the Bill and Solar System views, tested under `Tests/PWUsageCoreTests/Presentation/Savings/`.
 
 **Tests:** `Tests/PWUsageCoreTests/Savings/`.

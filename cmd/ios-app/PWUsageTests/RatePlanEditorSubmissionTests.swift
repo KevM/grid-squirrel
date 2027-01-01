@@ -7,7 +7,7 @@ import Testing
 @Suite("Rate plan editor submission")
 struct RatePlanEditorSubmissionTests {
     @Test func reviewCannotFallThroughToCreate() async throws {
-        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanReviewModelTests.preview())
+        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanResponseFixture.preview())
         let state = RatePlanEditorState(
             mode: .add, timeZone: .gmt, currency: "USD",
             onCreate: { _ in Issue.record("Unexpected direct write") },

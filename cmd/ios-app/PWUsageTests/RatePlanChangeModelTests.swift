@@ -15,7 +15,7 @@ struct RatePlanChangeModelTests {
 
     @Test("Public plans load for the chosen start date, and only once both dates are chosen")
     func plansNeedDates() async throws {
-        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanReviewModelTests.preview())
+        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanResponseFixture.preview())
         var requestedDates: [String] = []
         let model = RatePlanChangeModel(kind: .publicPlan, timeZone: Self.utc, selection: spy.actions) { date in
             requestedDates.append(date)
@@ -41,7 +41,7 @@ struct RatePlanChangeModelTests {
 
     @Test("A new end date discards the review but keeps the plans; a new start date reloads them")
     func dateChangeInvalidates() async throws {
-        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanReviewModelTests.preview())
+        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanResponseFixture.preview())
         let model = RatePlanChangeModel(kind: .publicPlan, timeZone: Self.utc, selection: spy.actions) { _ in
             Self.plansResponse
         }
@@ -59,7 +59,7 @@ struct RatePlanChangeModelTests {
 
     @Test("Restoring reviews the override's saved Tesla originals for explicit dates")
     func restoration() throws {
-        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanReviewModelTests.preview())
+        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanResponseFixture.preview())
         let model = RatePlanChangeModel(
             kind: .restoreTesla(selectionID: 12, planName: "My override"), timeZone: Self.utc, selection: spy.actions
         )
@@ -73,7 +73,7 @@ struct RatePlanChangeModelTests {
 
     @Test("Outside the US, public plans explain why they're unavailable")
     func ineligible() async throws {
-        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanReviewModelTests.preview())
+        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanResponseFixture.preview())
         let model = RatePlanChangeModel(kind: .publicPlan, timeZone: Self.utc, selection: spy.actions) { _ in
             throw RatePlanSelectionError.publicPlansUnavailable(.outsideUS)
         }

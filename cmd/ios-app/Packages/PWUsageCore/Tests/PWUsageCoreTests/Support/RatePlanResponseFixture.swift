@@ -1,4 +1,22 @@
+import Foundation
+import PWUsageCore
+
 enum RatePlanResponseFixture {
+    static func preview(
+        hash: String = "hash-1",
+        canRestore: Bool = true,
+        fromHistoryStart: Bool = false
+    ) throws -> TariffSelectionPreviewResponse {
+        let json = RatePlanResponseFixture.previewJSON
+            .replacingOccurrences(of: "\"hash-1\"", with: "\"\(hash)\"")
+            .replacingOccurrences(of: "\"canApplyRestoration\": true", with: "\"canApplyRestoration\": \(canRestore)")
+            .replacingOccurrences(
+                of: "\"recalculatesFromHistoryStart\": false",
+                with: "\"recalculatesFromHistoryStart\": \(fromHistoryStart)"
+            )
+        return try MobileContractDecoder.make().decode(TariffSelectionPreviewResponse.self, from: Data(json.utf8))
+    }
+
     private static let snapshotFields = """
     "utilityName": null, "choiceKind": "automatic", "urdbLabel": null, "revisionStart": null,
     "contentHash": "c", "holidaysUseWeekendSchedule": true, "seasons": [], "approximationNotes": [],

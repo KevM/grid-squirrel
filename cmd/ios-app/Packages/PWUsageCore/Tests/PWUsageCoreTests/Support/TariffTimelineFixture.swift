@@ -1,8 +1,30 @@
 import Foundation
+import PWUsageCore
 
 /// A v2 site tariff timeline (site "a", Chicago, USD) shared by the core decoding tests and the
 /// app's tariff tests (`project.yml` compiles this file into `PWUsageTests` too).
 enum TariffTimelineFixture {
+    static func timeline(
+        country: SiteRateCountryDTO?,
+        utility: String? = "We Energies",
+        periods: [TariffPeriodDTO] = []
+    ) -> SiteTariffsTimelineResponse {
+        SiteTariffsTimelineResponse(
+            version: 2, siteId: "site-1", timezone: "America/Chicago", currency: "USD", periods: periods,
+            reattribution: nil,
+            teslaSync: TeslaSyncDTO(
+                latestTariffId: nil, latestTariffName: nil, latestUpdatedAt: nil,
+                activeManualUpdatedAt: nil, differsFromActiveManual: false,
+                syncAvailable: false, syncUnavailableReason: nil, lastSync: nil
+            ),
+            estimates: SiteRateEstimatesDTO(
+                status: .ready, utilityName: utility, teslaPlanOutOfDate: false, newerPlanName: nil,
+                newerPlanStart: nil, newestRevisionStart: nil, mayBeOutdated: false
+            ),
+            rateCountry: country
+        )
+    }
+
     static let json = #"{"version":2,"siteId":"a","timezone":"America/Chicago","currency":"USD","periods":["#
         + #"{"periodId":2,"tariffId":20,"name":"Residential","version":2,"source":"manual","#
         + #""effectiveFrom":"2026-01-01","effectiveTo":null,"isCurrentToday":true,"#

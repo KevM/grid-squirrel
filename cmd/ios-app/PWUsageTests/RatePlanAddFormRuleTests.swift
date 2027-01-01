@@ -1,5 +1,6 @@
 import Foundation
 @testable import PWUsage
+import PWUsageCore
 import Testing
 
 struct RatePlanAddFormRuleTests {
@@ -17,5 +18,12 @@ struct RatePlanAddFormRuleTests {
 
     @Test func staysClosedWithoutTheRequest() {
         #expect(!RatePlanAddFormRule.shouldOpen(startsAddingPlan: false, timelineLoaded: true, alreadyOpened: false))
+    }
+
+    @Test("A site outside the US opens manual entry even with a utility")
+    func manualEntry() {
+        let canada = SiteRateCountryDTO(countryCode: "CA", source: .owner, updatedAt: nil, eligibility: .outsideUS)
+        let timeline = TariffTimelineFixture.timeline(country: canada)
+        #expect(TariffSheetModal.changePlan(for: timeline) == .editor(.add))
     }
 }

@@ -1,31 +1,10 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Rate plan source, chooser, verification and review copy")
 struct RatePlanReviewPresentationTests {
-    private static func timeline(
-        country: SiteRateCountryDTO?,
-        utility: String? = "We Energies",
-        periods: [TariffPeriodDTO] = []
-    ) -> SiteTariffsTimelineResponse {
-        SiteTariffsTimelineResponse(
-            version: 2, siteId: "site-1", timezone: "America/Chicago", currency: "USD", periods: periods,
-            reattribution: nil,
-            teslaSync: TeslaSyncDTO(
-                latestTariffId: nil, latestTariffName: nil, latestUpdatedAt: nil,
-                activeManualUpdatedAt: nil, differsFromActiveManual: false,
-                syncAvailable: false, syncUnavailableReason: nil, lastSync: nil
-            ),
-            estimates: SiteRateEstimatesDTO(
-                status: .ready, utilityName: utility, teslaPlanOutOfDate: false, newerPlanName: nil,
-                newerPlanStart: nil, newestRevisionStart: nil, mayBeOutdated: false
-            ),
-            rateCountry: country
-        )
-    }
-
     private static let unitedStates = SiteRateCountryDTO(
         countryCode: "US", source: .owner, updatedAt: nil, eligibility: .unitedStates
     )
@@ -59,31 +38,32 @@ struct RatePlanReviewPresentationTests {
     @Test("Restore appears only for an owner's override on a server that supports it")
     func restoreAvailability() {
         let override = Self.period(source: .estimated, choice: .owner)
-        let withOverride = Self.timeline(country: Self.unitedStates, periods: [override])
+        let withOverride = TariffTimelineFixture.timeline(country: Self.unitedStates, periods: [override])
         #expect(RatePlanSourcePresentation.canRestoreTesla(override, in: withOverride))
         let automatic = Self.period(source: .estimated, choice: .automatic)
-        let automaticTimeline = Self.timeline(country: Self.unitedStates, periods: [automatic])
+        let automaticTimeline = TariffTimelineFixture.timeline(country: Self.unitedStates, periods: [automatic])
         #expect(!RatePlanSourcePresentation.canRestoreTesla(automatic, in: automaticTimeline))
         let tesla = Self.period(source: .tesla, choice: .owner)
-        let teslaTimeline = Self.timeline(country: Self.unitedStates, periods: [tesla])
+        let teslaTimeline = TariffTimelineFixture.timeline(country: Self.unitedStates, periods: [tesla])
         #expect(!RatePlanSourcePresentation.canRestoreTesla(tesla, in: teslaTimeline))
-        let olderServer = Self.timeline(country: nil, periods: [override])
+        let olderServer = TariffTimelineFixture.timeline(country: nil, periods: [override])
         #expect(!RatePlanSourcePresentation.canRestoreTesla(override, in: olderServer))
     }
 
     @Test("Public plans are offered only for a US site with a utility")
     func publicPlansOffered() {
-        #expect(RatePlanSourcePresentation.offersPublicPlans(Self.timeline(country: Self.unitedStates)))
-        #expect(!RatePlanSourcePresentation.offersPublicPlans(Self.timeline(country: Self.unitedStates, utility: nil)))
+        let withUtility = TariffTimelineFixture.timeline(country: Self.unitedStates)
+        let withoutUtility = TariffTimelineFixture.timeline(country: Self.unitedStates, utility: nil)
+        #expect(RatePlanSourcePresentation.offersPublicPlans(withUtility))
+        #expect(!RatePlanSourcePresentation.offersPublicPlans(withoutUtility))
         let canada = SiteRateCountryDTO(countryCode: "CA", source: .owner, updatedAt: nil, eligibility: .outsideUS)
-        #expect(!RatePlanSourcePresentation.offersPublicPlans(Self.timeline(country: canada)))
-        #expect(TariffSheetModal.changePlan(for: Self.timeline(country: canada)) == .editor(.add))
+        #expect(!RatePlanSourcePresentation.offersPublicPlans(TariffTimelineFixture.timeline(country: canada)))
     }
 
     @MainActor
     @Test("Dates without a saved Tesla plan keep their current plan")
     func unavailableRestoreKeepsPlan() throws {
-        let replaced = try #require(RatePlanReviewModelTests.preview().affectedIntervals.first)
+        let replaced = try #require(RatePlanResponseFixture.preview().affectedIntervals.first)
         #expect(RatePlanReviewPresentation.keepsPlanLine(replaced) == nil)
         let json = RatePlanResponseFixture.previewJSON.replacingOccurrences(
             of: "\"kind\": \"replace\"", with: "\"kind\": \"restore_unavailable\""
@@ -101,7 +81,7 @@ struct RatePlanReviewPresentationTests {
     @MainActor
     @Test("A gap names the plan its bills borrow today")
     func borrowedPlanNote() throws {
-        let replaced = try #require(RatePlanReviewModelTests.preview().affectedIntervals.first)
+        let replaced = try #require(RatePlanResponseFixture.preview().affectedIntervals.first)
         #expect(RatePlanReviewPresentation.fallbackNote(replaced) == nil)
         let json = RatePlanResponseFixture.previewJSON
             .replacingOccurrences(
@@ -121,10 +101,10 @@ struct RatePlanReviewPresentationTests {
     @Test("Review copy names the dates, recalculation and Powerwall effect")
     func reviewCopy() throws {
         #expect(RatePlanReviewPresentation.rangeLabel(from: "2025-03-01", to: nil).hasSuffix("ongoing"))
-        let preview = try RatePlanReviewModelTests.preview()
+        let preview = try RatePlanResponseFixture.preview()
         #expect(RatePlanReviewPresentation.recalculationNote(preview)
             == "Bills and savings estimates from Mar 1, 2025 will be recalculated in the background.")
-        let fromStart = try RatePlanReviewModelTests.preview(fromHistoryStart: true)
+        let fromStart = try RatePlanResponseFixture.preview(fromHistoryStart: true)
         #expect(RatePlanReviewPresentation.recalculationNote(fromStart)
             == "All past bills and savings estimates will be recalculated in the background.")
         #expect(RatePlanReviewPresentation.powerwallWarning.contains("Your Powerwall will continue using"))

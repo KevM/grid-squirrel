@@ -9,10 +9,10 @@ enum RateInputError: Error, Equatable, Sendable {
 }
 
 enum RateFormatting {
-    static func formatRate(_ value: Double, currency: String) -> String {
+    static func formatRate(_ value: Double, currency: String, locale: Locale = .current) -> String {
         guard value.isFinite else { return "—" }
         return value.formatted(
-            .currency(code: currency)
+            .currency(code: currency).locale(locale)
                 .precision(.fractionLength(2 ... 5))
         )
     }

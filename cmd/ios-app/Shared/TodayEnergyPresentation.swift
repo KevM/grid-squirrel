@@ -2,7 +2,7 @@ import PWUsageCore
 import SwiftUI
 
 enum TodayEnergyPresentation {
-    static func energy(_ kWh: Double) -> String { String(format: "%.1f kWh", kWh) }
+    static func energy(_ kWh: Double) -> String { EnergyText.energy(kWh) }
     static func signedEnergy(_ kWh: Double) -> String {
         let direction = kWh > 0 ? "↓ " : (kWh < 0 ? "↑ " : "")
         return direction + energy(abs(kWh))

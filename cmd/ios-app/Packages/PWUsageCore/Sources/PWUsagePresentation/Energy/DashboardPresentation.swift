@@ -161,7 +161,7 @@ enum DashboardPresentation {
     }
 
     static func energy(_ kWh: Double) -> String {
-        TodayEnergyPresentation.energy(kWh)
+        EnergyText.energy(kWh)
     }
 
     static func currency(_ amount: Double?, code: String, locale: Locale = .current) -> String {

@@ -32,9 +32,12 @@ let package = Package(
                 "SolarLayout/README.md"
             ]
         ),
+        // App-owned Foundation code, compiled directly into PWUsage by XcodeGen.
+        // No second library product or UI framework dependency is needed to test it.
+        .target(name: "PWUsagePresentation", dependencies: ["PWUsageCore"]),
         .testTarget(
             name: "PWUsageCoreTests",
-            dependencies: ["PWUsageCore"],
+            dependencies: ["PWUsageCore", "PWUsagePresentation"],
             resources: [
                 .copy("Fixtures")
             ]

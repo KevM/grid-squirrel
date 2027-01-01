@@ -57,8 +57,8 @@ enum DayEnergyPresentation {
 
     /// "Today: Solar 18.2 kWh, Home 24.6 kWh"
     static func accessibilitySummary(totals: DayEnergyTotals, dayLabel: String = "Today") -> String {
-        "\(dayLabel): Solar \(TodayEnergyPresentation.energy(totals.solarWh / 1000)), "
-            + "Home \(TodayEnergyPresentation.energy(totals.loadWh / 1000))"
+        "\(dayLabel): Solar \(EnergyText.energy(totals.solarWh / 1000)), "
+            + "Home \(EnergyText.energy(totals.loadWh / 1000))"
     }
 
     /// The badge over a future day's chart: "Forecast", or "Less certain forecast" on the days Smart Shift
@@ -69,8 +69,8 @@ enum DayEnergyPresentation {
 
     /// "Tuesday: expected solar 9.4 kWh, usual use 28.0 kWh"; a future day has no readings to summarise.
     static func accessibilitySummary(expected: DayChartExpectedTotals, weekday: String) -> String {
-        var summary = "\(weekday): expected solar \(TodayEnergyPresentation.energy(expected.solarKwh))"
-        if let useKwh = expected.useKwh { summary += ", usual use \(TodayEnergyPresentation.energy(useKwh))" }
+        var summary = "\(weekday): expected solar \(EnergyText.energy(expected.solarKwh))"
+        if let useKwh = expected.useKwh { summary += ", usual use \(EnergyText.energy(useKwh))" }
         return summary
     }
 

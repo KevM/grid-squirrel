@@ -38,9 +38,16 @@ Read the `README.md` in a folder before adding to it; the domain READMEs below s
 in `Packages/PWUsageCore/Sources/PWUsageCore/<Domain>/`, with tests in
 `Packages/PWUsageCore/Tests/PWUsageCoreTests/<Domain>/`. Its tests run on a Mac in seconds.
 
+**Portable presentation** lives under `Packages/PWUsageCore/Sources/PWUsagePresentation/`.
+The app compiles those files directly. A separate SwiftPM target runs the same code on macOS
+without linking the app or adding presentation dependencies to the core library. Use this for
+Foundation-only copy, formatting and display decisions. Only `SharedText/` is also in the widget.
+Put tests under `Tests/PWUsageCoreTests/Presentation/` and import `PWUsagePresentation` with
+`@testable`. Keep UI and session integration assertions in the simulator suite.
+
 **The app keeps** what needs the app:
 
-- views, presentation and user-facing copy;
+- views, framework-specific presentation and accessibility modifiers;
 - `@MainActor` and observable state, coordinators and stores;
 - persistence that needs the app (app-group containers, file protection) and API transport;
 - anything that imports UIKit, SwiftUI, ActivityKit, WidgetKit or another platform framework;
