@@ -45,6 +45,55 @@ struct DashboardCoordinatorDayFlowsTests {
         return try MobileContractDecoder.make().decode(MobileBillResponse.self, from: Data(json.utf8))
     }
 
+    @Test("Swiping to an adjacent day reuses the page cached by the first request")
+    func cachesAdjacentDays() async throws {
+        let fixture = Fixture()
+        let yesterday = Self.midnight.addingTimeInterval(-86400)
+        fixture.api.historyResponse = SiteDaysResponse(timeZone: .gmt, days: [
+            Self.day("2027-01-14", start: yesterday), Self.day("2027-01-15", start: Self.midnight)
+        ])
+        let first = await fixture.coordinator.flowDay(for: yesterday, timeZone: .gmt)
+        #expect(first?.day == "2027-01-14")
+        fixture.coordinator.sessionVerified = false
+        let cached = await fixture.coordinator.flowDay(for: Self.midnight.addingTimeInterval(3600), timeZone: .gmt)
+        #expect(cached?.day == "2027-01-15")
+        #expect(fixture.api.historyFetches.count == 1)
+    }
+
+    @Test("Losing access during a chart request prevents both display and caching")
+    func revokedDuringRead() async throws {
+        let fixture = Fixture()
+        fixture.api.holdHistory = true
+        fixture.api.historyResponse = SiteDaysResponse(
+            timeZone: .gmt, days: [Self.day("2027-01-15", start: Self.midnight)]
+        )
+        let request = Task { await fixture.coordinator.flowDay(for: Self.midnight, timeZone: .gmt) }
+        try await eventually { !fixture.api.historyFetches.isEmpty }
+        fixture.coordinator.sessionVerified = false
+        fixture.api.resumeHistory()
+        let result = await request.value
+        #expect(result == nil)
+        let cached = await fixture.coordinator.flowDay(for: Self.midnight, timeZone: .gmt)
+        #expect(cached == nil)
+        #expect(fixture.api.historyFetches.count == 1)
+    }
+
+    @Test("A delayed preview cannot publish yesterday after site midnight")
+    func delayedPreview() async throws {
+        let fixture = Fixture()
+        fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
+        fixture.api.holdHistory = true
+        fixture.api.historyResponse = SiteDaysResponse(
+            timeZone: .gmt, days: [Self.day("2027-01-15", start: Self.midnight)]
+        )
+        let request = Task { await fixture.coordinator.refreshTodayFlowDay() }
+        try await eventually { !fixture.api.historyFetches.isEmpty }
+        fixture.api.clock.set(Self.midnight.addingTimeInterval(86400))
+        fixture.api.resumeHistory()
+        await request.value
+        #expect(fixture.coordinator.todayFlowDay == nil)
+    }
+
     @Test("Publishes today's stored day")
     func publishesToday() async throws {
         let fixture = Fixture()
