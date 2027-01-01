@@ -12,10 +12,14 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: h.verifyAccess }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
+vi.mock('@/lib/site-refresh-repo', () => ({
+    SiteRefreshRepo: class {
+        getLiveRefreshState = h.getLiveRefreshState;
+    },
+}));
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
         getSite = h.getSite;
-        getLiveRefreshState = h.getLiveRefreshState;
     },
 }));
 vi.mock('@/lib/history-day-reads', () => ({ readEnergyHistoryDays: h.readDays }));
