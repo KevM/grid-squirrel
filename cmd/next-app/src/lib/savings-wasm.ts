@@ -1,7 +1,7 @@
 import { formatSiteDate } from './date-utils';
 import { flowSlots } from './energy-flow-slots';
 import type { EnergyHistoryDay } from './prototypes/compact-history-store';
-import { callPWUsageCoreJson } from './pwusage-core-wasm';
+import { buildSiteTimeZone, callPWUsageCoreJson } from './pwusage-core-wasm';
 import type { SiteTariffsTimelineResponse } from './tariff-contract';
 
 interface SavingsFigures {
@@ -92,8 +92,26 @@ export function makeSavingsWasmInput(
     };
 }
 
+// Include the preceding billing anchor, owner-entered installation dates and
+// the full PaybackCalculator.horizonYears projection, even on a cache hit.
+function savingsZone(timeline: SiteTariffsTimelineResponse, first: number, now: number, project = false) {
+    const costs = timeline.systemCosts;
+    let start = Math.min(first, now);
+    for (const day of [costs?.siteInstalled, costs?.solar?.installDate, costs?.powerwall?.installDate]) {
+        if (!day) continue;
+        const seconds = Date.parse(day) / 1000;
+        if (Number.isFinite(seconds)) start = Math.min(start, seconds);
+    }
+    const years = project && (costs?.solar || costs?.powerwall) ? 30 : 0;
+    const day = 86400;
+    return buildSiteTimeZone(timeline.timezone, start - 370 * day, now + (years * 366 + 62) * day);
+}
+
 export function evaluateSavingsWasm(input: ReturnType<typeof makeSavingsWasmInput>) {
-    return callPWUsageCoreJson<typeof input, SavingsWasmResult>('savings_evaluate', input);
+    const first = input.days.reduce((min, day) => Math.min(min, day.dayStart), input.now);
+    const siteTimeZone = savingsZone(input.timeline, first, input.now, true);
+    const request = { ...input, siteTimeZone };
+    return callPWUsageCoreJson<typeof request, SavingsWasmResult>('savings_evaluate', request);
 }
 
 /** A billing cycle in epoch seconds, `[start, end)`. */
@@ -128,18 +146,27 @@ export const INITIAL_BATTERY_CARRY: SavingsBatteryCarry = {};
 export function savingsCyclesWasm(input: {
     timeline: SiteTariffsTimelineResponse; billingDay: number; now: number; firstDayStart: number;
 }) {
-    return callPWUsageCoreJson<typeof input, { cycles: SavingsCycle[] }>('savings_cycles', input);
+    const first = input.firstDayStart;
+    const siteTimeZone = savingsZone(input.timeline, first, input.now);
+    const request = { ...input, siteTimeZone };
+    return callPWUsageCoreJson<typeof request, { cycles: SavingsCycle[] }>('savings_cycles', request);
 }
 
 export function priceSavingsRunWasm(input: {
     days: FlowDayInput[]; cycles: SavingsCycle[]; carry: SavingsBatteryCarry; timeline: SiteTariffsTimelineResponse; now: number;
 }) {
-    return callPWUsageCoreJson<typeof input, { cycles: SavingsPricedCycle[] }>('savings_price_run', input);
+    const first = input.cycles[0]?.start ?? input.days[0]?.dayStart ?? input.now;
+    const siteTimeZone = savingsZone(input.timeline, first, input.now);
+    const request = { ...input, siteTimeZone };
+    return callPWUsageCoreJson<typeof request, { cycles: SavingsPricedCycle[] }>('savings_price_run', request);
 }
 
 export function finishSavingsWasm(input: {
     cycles: SavingsCycleResult[]; firstStoredDay: number; batteryStartDay: string | null;
     timeline: SiteTariffsTimelineResponse; billingDay: number; now: number; measuredAgingPercentPerYear?: number;
 }) {
-    return callPWUsageCoreJson<typeof input, SavingsWasmResult>('savings_finish', input);
+    const first = input.firstStoredDay;
+    const siteTimeZone = savingsZone(input.timeline, first, input.now, true);
+    const request = { ...input, siteTimeZone };
+    return callPWUsageCoreJson<typeof request, SavingsWasmResult>('savings_finish', request);
 }

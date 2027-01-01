@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public struct SavingsScenarioDays: Equatable, Sendable {
     let recorded: [EnergyFlowDay]

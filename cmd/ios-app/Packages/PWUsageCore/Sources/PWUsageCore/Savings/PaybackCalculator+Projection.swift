@@ -1,4 +1,9 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+    import WASILibc
+#else
+    import Foundation
+#endif
 
 /// Forward projection for payback: each future billing cycle's savings, grown with rates and aging.
 extension PaybackContext {

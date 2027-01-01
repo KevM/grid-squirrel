@@ -1,6 +1,6 @@
 import { parseSiteLocalDateToMidnight } from './date-utils';
 import type { EnergyHistoryDay } from './prototypes/compact-history-store';
-import { callPWUsageCoreJson } from './pwusage-core-wasm';
+import { buildSiteTimeZone, callPWUsageCoreJson } from './pwusage-core-wasm';
 import type { FlowDayInput } from './savings-wasm';
 import type { SiteSolarLayoutRow } from './solar-layout-repo';
 
@@ -170,14 +170,30 @@ export function makeSolarHealthFinishWasmInput(
     };
 }
 
+function solarZone(timeZone: string, timestamps: number[], anchor: number) {
+    let start = anchor;
+    let end = anchor;
+    for (const timestamp of timestamps) {
+        start = Math.min(start, timestamp);
+        end = Math.max(end, timestamp);
+    }
+    return buildSiteTimeZone(timeZone, start, end);
+}
+
 export function evaluateSolarHealthWasm(input: ReturnType<typeof makeSolarHealthWasmInput>) {
-    return callPWUsageCoreJson<typeof input, SolarHealthWasmResult>('solar_health_evaluate', input);
+    const siteTimeZone = solarZone(input.timeZone, input.timestamps, input.now);
+    const request = { ...input, siteTimeZone };
+    return callPWUsageCoreJson<typeof request, SolarHealthWasmResult>('solar_health_evaluate', request);
 }
 
 export function evaluateSolarHealthYearWasm(input: ReturnType<typeof makeSolarHealthYearWasmInput>) {
-    return callPWUsageCoreJson<typeof input, SolarHealthYearOutput>('solar_health_evaluate_year', input);
+    const siteTimeZone = solarZone(input.timeZone, input.timestamps, Date.UTC(input.year, 0, 1) / 1000);
+    const request = { ...input, siteTimeZone };
+    return callPWUsageCoreJson<typeof request, SolarHealthYearOutput>('solar_health_evaluate_year', request);
 }
 
 export function finishSolarHealthWasm(input: ReturnType<typeof makeSolarHealthFinishWasmInput>) {
-    return callPWUsageCoreJson<typeof input, SolarHealthWasmResult>('solar_health_finish', input);
+    const siteTimeZone = buildSiteTimeZone(input.timeZone, input.now, input.now);
+    const request = { ...input, siteTimeZone };
+    return callPWUsageCoreJson<typeof request, SolarHealthWasmResult>('solar_health_finish', request);
 }
