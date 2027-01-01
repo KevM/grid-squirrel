@@ -234,6 +234,7 @@ A site's bill start day defaults to 1 on the server, so a stored 1 cannot say wh
 ## Tariff sheet
 
 `TariffTimelineRepository` in `PWUsage/State/Home` pairs saved rate plans with their ETags.
+Edits preserve the full receipt, validate the returned home and compare pricing inputs before the dashboard reprices a bill.
 A read that overlaps a successful edit cannot replace that edit. `TariffSession` checks the
 original home and access before and after requests. The dashboard publishes the result to
 Savings and the widget and refreshes the bill when its pricing inputs change.
