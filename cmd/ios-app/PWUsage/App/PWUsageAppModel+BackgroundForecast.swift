@@ -30,31 +30,8 @@ extension PWUsageAppModel {
         do {
             guard await backgroundSessionAllows(siteID, using: backgroundAPI, isCurrent: isCurrent),
                   isCurrent() else { return false }
-            let isEnabled = try? await solarHistory.isEnabled(scope: scope)
-            guard isCurrent() else { return false }
-            let isSynced = (try? await solarHistory.isSynced(scope: scope, within: 86_400, now: now)) == true
-            guard isCurrent(), let record = try await solarSetup.record(scope: scope), isCurrent(),
-                  case .enabled(let location?, let layout?, _) = record.response(historyEnabled: true) else {
-                return false
-            }
-            // Recheck a saved denial because it may predate removal of the beta gate.
-            if !isSynced || isEnabled == false {
-                let syncResult = try? await solarHistory.sync(scope: scope, api: backgroundAPI, now: now)
-                guard isCurrent(), case .synced = syncResult else { return false }
-            }
-            let context = try await backgroundAPI.fetchLoadPlanningContext(siteID: siteID)
-                .validating(siteID: siteID, now: now)
-            guard isCurrent() else { return false }
-            let hours = (try? await solarHistory.hourlyActuals(scope: scope, now: now)) ?? []
-            guard isCurrent(), let zone = TimeZone(identifier: context.site.timezone) else { return false }
-            let end = SiteTimeZone(zone).startOfDay(addingDays: 2, to: now)
-            guard end > now else { return false }
-            let request = SolarForecastRequest(
-                scope: scope, siteTimeZone: zone, window: DateInterval(start: now, end: end),
-                manual: false, layout: layout, location: location, automaticOnly: true
-            )
-            let publication = await service.publication(for: request, actuals: hours)
-            return isCurrent() && publication != nil
+            let refresh = BackgroundForecastLoader(api: backgroundAPI, history: solarHistory, records: solarSetup)
+            return try await refresh.load(scope: scope, service: service, now: now, isCurrent: isCurrent)
         } catch {
             return false
         }
