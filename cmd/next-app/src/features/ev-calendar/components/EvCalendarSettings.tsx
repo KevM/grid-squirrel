@@ -1,5 +1,6 @@
 'use client';
 
+import { syncCalendar } from './forecast-client';
 import { CALENDAR_SHARING_NOTICE } from '../presentation/sharing-notice';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -182,15 +183,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
         setError(null);
         setStatusMessage(null);
         try {
-            const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/sync`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ force: true }),
-            });
-            if (!res.ok) throw new Error('Could not sync calendars.');
-            const { forecast } = await res.json() as {
-                forecast: { subscriptions: CalendarSubscription[]; calendarSummary?: string };
-            };
+            const { forecast } = await syncCalendar(siteId, 'Could not sync calendars.');
             setSubscriptions(forecast.subscriptions);
             setStatusMessage(forecast.calendarSummary ?? 'Check the sync status for each calendar.');
         } catch (err) {
