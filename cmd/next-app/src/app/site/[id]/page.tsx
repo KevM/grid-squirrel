@@ -1,3 +1,4 @@
+import { reportCorePrewarm } from './core-prewarm';
 import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPanels';
 import type { Metadata } from 'next';
 import { HomeAdminRequestCard } from '@/features/dashboard/components/HomeAdminRequestCard';
@@ -62,6 +63,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     params: Promise<{ id: string }>;
     searchParams: Promise<{ date?: string; view?: string; section?: string; billPricing?: string }>;
 }) {
+    reportCorePrewarm();
     const { id } = await params;
     const query = await searchParams;
     const callbackPath = callbackPathWithQuery(`/site/${id}`, query);

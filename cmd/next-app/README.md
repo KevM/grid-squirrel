@@ -98,6 +98,15 @@ raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
 the failed stage before a CDN retry. Set `PWUSAGE_WASM_BROTLI=off` and redeploy
 to bypass decompression if cold requests regress.
 
+For a separate site-page experiment, set `PWUSAGE_WASM_EARLY=1` at runtime.
+The site page starts Core without waiting when its server module loads. This may
+happen on the first request, including History, Settings or signed-out visits.
+It does not guarantee work before traffic arrives. Other routes keep their normal
+startup. Check `data.prewarmStatus` on `site.wasm.prewarm` for pending, ready or failed.
+Age and elapsed time refer to the original attempt. Initialization outside a
+request can appear only in runtime logs. Compare page time and platform TTFB by
+tab and function start type. Unset the flag and redeploy to restore lazy startup.
+
 The server passes IANA transitions to Core for Savings and Solar Health, including
 the 30-year Payback projection. Keep the Wasm target on FoundationEssentials.
 Importing full Foundation can pull in the entire ICU data archive. CI checks
