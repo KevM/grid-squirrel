@@ -10,7 +10,7 @@ vi.mock('@/lib/history-archive/bucket-guard', () => ({ isDevDatabase: async () =
 vi.mock('@/lib/observability', () => ({
   observeRoute: (_: string, handler: unknown) => handler, logEvent: mocks.log, flushLogEvents: vi.fn(),
 }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { verifyAllUserStatuses = vi.fn() } }));
+vi.mock('@/lib/user-verification', () => ({ UserVerification: class { verifyAllUserStatuses = vi.fn() } }));
 vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => false }));
 vi.mock('@/lib/site-membership-daily', () => ({ reconcileDueMemberships: vi.fn() }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
