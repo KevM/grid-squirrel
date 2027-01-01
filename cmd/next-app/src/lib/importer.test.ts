@@ -131,6 +131,7 @@ describe('Importer Sync Logic', () => {
             getImportStatus: vi.fn().mockResolvedValue({ isImporting: false, lastImportAt: 0 })
         };
         (importer as unknown as { siteRepo: unknown }).siteRepo = mockRepo;
+        (importer as unknown as { refreshRepo: unknown }).refreshRepo = mockRepo;
         
         // Mock EnergyRepo
         const energyRepoMock = {
@@ -456,6 +457,7 @@ describe('Importer.refetchDays', () => {
             getImportStatus: vi.fn(),
         };
         (importer as unknown as { siteRepo: unknown }).siteRepo = mockRepo;
+        (importer as unknown as { refreshRepo: unknown }).refreshRepo = mockRepo;
     });
 
     it('re-imports exactly the given days, even if coverage says they are complete, under the normal (non-forced) lock', async () => {

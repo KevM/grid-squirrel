@@ -1,3 +1,4 @@
+import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { SiteWithTariffs, TariffSeason, TariffSchedule } from '../db';
 import { Schedule } from '../schedule';
 import { TeslaClient, EnergyHistoryEntry, EnergySiteInfo, SoeHistoryEntry, isTeslaAuthError, TeslaRateLimitError } from '../tesla-client';
@@ -112,6 +113,7 @@ export interface EnsureDataResult {
 
 export class Importer {
     private client: TeslaClient;
+    private readonly refreshRepo = new SiteRefreshRepo();
     private siteRepo: SiteRepo;
     private userRepo: UserRepo;
     private tariffRepo: TariffRepo;
@@ -244,7 +246,7 @@ export class Importer {
             if (!site) throw new Error(`Site ${siteId} not found in database`);
 
             const lockResult = await withImportLock(
-                this.siteRepo,
+                this.refreshRepo,
                 {
                     siteId,
                     lockDurationMs: 90000, // 90 seconds (resumable chunked requests)

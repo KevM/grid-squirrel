@@ -1,3 +1,4 @@
+import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { isTeslaConnectionRequired, requiresTeslaReconnect } from './tesla-refresh-outcome';
 import { withIoDeadline, ioSignal, checkIoDeadline } from './io-deadline';
 import { Importer } from './importer';
@@ -152,8 +153,8 @@ async function refreshTodayDataWithinDeadline(siteId: string, options: RefreshTo
 
     // Cached site. The latest stored sample decides the latch
     // and whether yesterday's tail (after the last pre-midnight refresh) is missing.
-    const siteRepo = new SiteRepo();
-    const site = await siteRepo.getSite(siteId);
+    const refreshRepo = new SiteRefreshRepo();
+    const site = await new SiteRepo().getSite(siteId);
     if (!site) return { status: 'no-new-rows' };
     const latest = await createEnergyRepo(site.timezone).getLatestEnergyData(siteId);
     checkIoDeadline();
@@ -167,7 +168,7 @@ async function refreshTodayDataWithinDeadline(siteId: string, options: RefreshTo
     }
 
     const lockResult = await withImportLock<RefreshTodayResult>(
-        siteRepo,
+        refreshRepo,
         {
             siteId,
             lockDurationMs: 60000,
@@ -199,7 +200,7 @@ async function refreshTodayDataWithinDeadline(siteId: string, options: RefreshTo
     );
 
     if (lockResult.status === 'not-acquired') {
-        const status = await siteRepo.getImportStatus(siteId);
+        const status = await refreshRepo.getImportStatus(siteId);
         if (status.isImporting) {
             return { status: 'in-flight' };
         }
@@ -213,13 +214,13 @@ export async function refreshLiveStatus(
     siteId: string,
     options: RefreshLiveStatusOptions = {}
 ): Promise<RefreshLiveStatusResult> {
-    const siteRepo = new SiteRepo();
+    const refreshRepo = new SiteRefreshRepo();
     // The stored reading, kept for a transient failure (e.g. a refresh backoff)
     // so routes degrade to it instead of failing.
     let fallback: Pick<RefreshLiveStatusResult, 'liveStatus' | 'fetchedAt'> = {};
 
     try {
-        const site = await siteRepo.getLiveRefreshState(siteId);
+        const site = await refreshRepo.getLiveRefreshState(siteId);
         if (!site) {
             return { status: 'site-not-found' };
         }
@@ -281,7 +282,7 @@ export async function refreshLiveStatus(
             // force callers skip it — they explicitly want a fresh fetch.
             const claimMs = Date.now();
             if (options.force !== true) {
-                const claimed = await siteRepo.claimLiveRefresh(siteId, claimMs, minIntervalMs);
+                const claimed = await refreshRepo.claimLiveRefresh(siteId, claimMs, minIntervalMs);
                 if (!claimed) {
                     if (cachedStatus && useCached) {
                         return cached();
@@ -296,14 +297,14 @@ export async function refreshLiveStatus(
                 const refreshedAt = Date.now();
                 state.lastLiveRefreshAt = refreshedAt;
 
-                await siteRepo.updateLiveStatusCache(siteId, liveStatus, refreshedAt);
+                await refreshRepo.updateLiveStatusCache(siteId, liveStatus, refreshedAt);
 
                 return { status: 'refreshed', liveStatus, fetchedAt: refreshedAt };
             } catch (fetchError) {
                 // Give the claim back so the next caller can retry immediately
                 // instead of waiting out minIntervalMs on a failure.
                 if (options.force !== true) {
-                    await siteRepo.releaseLiveRefreshClaim(siteId, claimMs, fetchedAt ?? null);
+                    await refreshRepo.releaseLiveRefreshClaim(siteId, claimMs, fetchedAt ?? null);
                 }
                 throw fetchError;
             }

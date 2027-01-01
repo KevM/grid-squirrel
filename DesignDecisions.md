@@ -19,13 +19,13 @@ run concurrently, "claim" the work with an atomic conditional `UPDATE` on a
 `Site` column and treat `rowCount` as the verdict. Two live examples:
 `acquireImportLock` (used by `refreshTodayData`) and `claimLiveRefresh` /
 `releaseLiveRefreshClaim` (used by `refreshLiveStatus`), all in
-`src/lib/site-repo.ts` + `src/lib/today-refresh.ts`.
+`src/lib/site-refresh-repo.ts` + `src/lib/today-refresh.ts`.
 
 **Why it exists:** The app runs on Vercel serverless. In-process throttles
 (`globalThis.__todayRefreshState`, in-memory maps) do **not** span instances, so
 two concurrent requests — e.g. a TRMNL markup poll and a web live-page load — hit
 a cold/expired cache and each make the same billable Tesla call. The atomic
-conditional `UPDATE ... WHERE last_live_refresh_at IS NULL OR <= now - interval`
+conditional `UPDATE ... WHERE last_live_claim_at IS NULL OR <= now - interval`
 lets exactly one instance win; losers return `cached`/`throttled`, which is what
 they wanted anyway.
 
