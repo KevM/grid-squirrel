@@ -28,6 +28,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 - [Planning](planning) uses household demand to schedule charging. Its server inputs include billing, solar forecasts and vehicle state. Keep the viewer’s calendar labels separate from private demands.
 - [Domain rules](domain), [presentation](presentation) and [components](components) cover charge detection, units, forecast formatting, settings, maps and the Smart Shift forecast card.
 
+[The forecast card](components/EvCalendarForecastCard.tsx) owns charge confirmation and coordinates pending actions. [Upcoming trips](components/UpcomingTrips.tsx) owns the selected day and transient map state for one site and car. Cancel reads when that selection changes and keep the list available if map loading fails. The [forecast client](components/forecast-client.ts) shares forced refreshes with calendar settings.
+
 [Finished drives](domain/finished-drives.ts) groups trips by vehicle and applies driving deductions from the latest battery reading. Routing, sync and deductions use the same [trip identity](domain/trip-key.ts) so a shared event stays distinct for each car.
 
 [Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.

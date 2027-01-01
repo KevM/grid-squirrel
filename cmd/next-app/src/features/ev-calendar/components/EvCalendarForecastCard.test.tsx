@@ -200,6 +200,36 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         expect(screen.getByText(/3.3 mi/)).toBeTruthy();
     });
 
+    it('clears the previous car immediately and cancels its pending map request', async () => {
+        const date = '2030-01-01';
+        const trips = ['car-1', 'car-2'].map((vehicleJobId, index) => ({
+            id: index + 1, vehicleJobId, date, displayTitle: 'Drive ' + vehicleJobId, startAt: date + 'T12:00:00Z',
+        }));
+        const signals: AbortSignal[] = [];
+        let finishFirst!: (response: Response) => void;
+        const firstMap = new Promise<Response>(resolve => { finishFirst = resolve; });
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+            if (url.endsWith('/trips')) return Response.json({ trips, home: null });
+            signals.push(init.signal!);
+            if (signals.length === 1) return firstMap;
+            return Response.json({ stops: [{ vehicleJobId: 'car-2', date, title: 'Current stop' }] });
+        }));
+        const props = {
+            siteId: 's1', onEditEfficiency: vi.fn(), onForecastUpdated: vi.fn(),
+            forecast: makeForecast({ vehicles: [], detectedCharge: null }),
+        };
+        const view = render(<EvCalendarForecastCard {...props} selectedJobId="car-1" />);
+        expect(await screen.findByText('Drive car-1')).toBeTruthy();
+        expect(signals[0].aborted).toBe(false);
+        view.rerender(<EvCalendarForecastCard {...props} selectedJobId="car-2" />);
+        expect(screen.queryByText('Drive car-1')).toBeNull();
+        expect(signals[0].aborted).toBe(true);
+        finishFirst(Response.json({ stops: [{ vehicleJobId: 'car-1', date, title: 'Previous stop' }] }));
+        expect(await screen.findByText('Current stop')).toBeTruthy();
+        expect(screen.queryByText('Previous stop')).toBeNull();
+        expect(screen.getByText('Drive car-2')).toBeTruthy();
+    });
+
     it.each(['invalid JSON', '{}'])('keeps trips after a malformed map response (%s)', async payload => {
         vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/trips')
             ? Response.json({ trips: [{ vehicleJobId: 'car-1', date: '2030-01-01', id: 1,

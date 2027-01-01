@@ -3,12 +3,12 @@
 import { CROSSOVER_MI_PER_KWH, formatEfficiency } from '@/features/load-planning/domain/efficiency-units';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { confirmCharge, dismissCharge, syncCalendar } from './forecast-client';
+import { UpcomingTrips } from './UpcomingTrips';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
-import type { TransientMapStop, LatLng } from '../contracts/map';
 import type { EvCalendarForecastDTO } from '../contracts/forecast';
-import type { TripForecast } from '../contracts/calendar';
 import {
     formatCharge1Summary,
     needsSeparateStopWarning,
@@ -16,7 +16,6 @@ import {
     formatDetectedChargeBanner,
 } from '../presentation/forecast-presentation';
 import { siteSettingsHref } from '@/lib/site-settings';
-import { EvTripsMapKitView } from './EvTripsMapKitView';
 
 interface EvCalendarForecastCardProps {
     siteId: string;
@@ -80,197 +79,60 @@ function CurrentEvCalendarForecastCard({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [detectedCarOverride, setDetectedCarOverride] = useState<{ endedAt: string; carId: string } | null>(null);
-    const [tripsOpen, setTripsOpen] = useState(true);
-    const [trips, setTrips] = useState<TripForecast[] | null>(null);
-    const [requestedDate, setRequestedDate] = useState<string | null>(null);
-    const [selectedDate, setSelectedDate] = useState<string | null>(null);
-    const [mapHome, setMapHome] = useState<LatLng | null>(null);
-    const [mapStops, setMapStops] = useState<TransientMapStop[]>([]);
-    const [mapReady, setMapReady] = useState(false);
-    const [ignoringTripId, setIgnoringTripId] = useState<number | null>(null);
-    const [ignoreLabel, setIgnoreLabel] = useState('');
 
     const detectedCarId =
         forecast.detectedCharge && detectedCarOverride?.endedAt === forecast.detectedCharge.chargeEndedAt
             ? detectedCarOverride.carId
             : (forecast.detectedCharge?.vehicleJobId ?? selectedJobId);
 
-    const fetchTripsAndStops = useCallback(async (preferredDate: string | null, isCancelled?: () => boolean) => {
-        const tripsRes = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/trips`, {
-            cache: 'no-store',
-        });
-        if (isCancelled?.()) return;
-        if (!tripsRes.ok) throw new Error('Could not load upcoming trips.');
-        const tripsData = (await tripsRes.json()) as { trips: TripForecast[]; home: LatLng | null };
-        if (isCancelled?.()) return;
-        const carTrips = tripsData.trips.filter(t => t.vehicleJobId === selectedJobId);
-        const dates = Array.from(new Set(carTrips.map(t => t.date))).sort();
-        const firstRouted = carTrips.find(t => !t.excluded && !t.skipReason && t.distanceMiles != null);
-        const activeDate = preferredDate && dates.includes(preferredDate) ? preferredDate : (firstRouted?.date ?? dates[0] ?? null);
+    const activeCandidate = forecast.detectedCharge?.candidates.find(c => c.vehicleJobId === detectedCarId)
+        ?? forecast.detectedCharge?.candidates[0];
 
-        setError(previous => previous === 'Could not load upcoming trips.' ? null : previous);
-        setTrips(carTrips);
-        setSelectedDate(activeDate);
-        setMapReady(false);
-        setMapStops([]);
-        setMapHome(tripsData.home);
-        if (!activeDate) return;
-
-        // Map data is optional. A failed request or malformed response must leave the list intact.
-        try {
-            const response = await fetch(
-                `/api/site/${encodeURIComponent(siteId)}/ev-calendar/map-stops?date=${encodeURIComponent(activeDate)}`,
-                { cache: 'no-store' },
-            );
-            if (!response.ok || isCancelled?.()) return;
-            const data = (await response.json()) as { home: LatLng | null; stops: TransientMapStop[] };
-            if (isCancelled?.()) return;
-            const stops = data.stops.filter(stop => stop.vehicleJobId === selectedJobId && stop.date === activeDate);
-            setMapHome(data.home);
-            setMapStops(stops);
-        } catch {
-            // The previous map was cleared before this request.
-        }
-    }, [siteId, selectedJobId]);
-
-    useEffect(() => {
-        if (!tripsOpen || !forecast.hasCalendars) return;
-        let cancelled = false;
-        void Promise.resolve().then(() => fetchTripsAndStops(requestedDate, () => cancelled)).catch(() => {
-            if (!cancelled) {
-                setTrips(null);
-                setMapStops([]);
-                setSelectedDate(null);
-                setError('Could not load upcoming trips.');
-            }
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [tripsOpen, forecast.hasCalendars, selectedJobId, forecast.generatedAt, fetchTripsAndStops, requestedDate]);
-
-    const handleSyncNow = async () => {
+    async function runAction(message: string, action: () => Promise<void>) {
         setBusy(true);
         setError(null);
         try {
-            const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/sync`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ force: true }),
-            });
-            if (!res.ok) throw new Error('Could not refresh calendar trips.');
-            const data = (await res.json()) as { forecast: EvCalendarForecastDTO };
-            onForecastUpdated(data.forecast);
+            await action();
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not refresh calendar trips.');
+            setError(err instanceof Error ? err.message : message);
         } finally {
             setBusy(false);
         }
-    };
+    }
 
-    const handleConfirmDetectedCharge = async () => {
+    function handleSyncNow() {
+        const message = 'Could not refresh calendar trips.';
+        return runAction(message, async () => {
+            const data = await syncCalendar(siteId, message);
+            onForecastUpdated(data.forecast);
+        });
+    }
+
+    async function handleConfirmDetectedCharge() {
         const prompt = forecast.detectedCharge;
-        if (!prompt) return;
-        const candidate = prompt.candidates.find(c => c.vehicleJobId === detectedCarId) ?? prompt.candidates[0];
-        if (!candidate) return;
+        if (!prompt || !activeCandidate) return;
+        const { vehicleJobId, estimatedSocPct } = activeCandidate;
         onConfirmingCharge?.(true);
-        setBusy(true);
-        setError(null);
         try {
-            const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/soc`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    action: 'confirm_charge',
-                    vehicleJobId: candidate.vehicleJobId,
-                    socPct: candidate.estimatedSocPct,
-                    chargeEndedAt: prompt.chargeEndedAt,
-                }),
+            await runAction('Could not update battery charge.', async () => {
+                const data = await confirmCharge(siteId, vehicleJobId, estimatedSocPct, prompt.chargeEndedAt);
+                // A superseded detection returns 200 without a committed snapshot.
+                const confirmed = data.snapshot?.vehicleJobId === vehicleJobId;
+                onForecastUpdated(data.forecast, data.jobs, confirmed ? vehicleJobId : undefined);
             });
-            if (!res.ok) throw new Error('Could not update battery charge.');
-            const data = (await res.json()) as {
-                forecast: EvCalendarForecastDTO;
-                jobs: SiteLoadProfile[];
-                snapshot: { vehicleJobId: string } | null;
-            };
-            // A superseded detection also returns 200, with no committed snapshot.
-            const confirmed = data.snapshot?.vehicleJobId === candidate.vehicleJobId;
-            onForecastUpdated(data.forecast, data.jobs, confirmed ? candidate.vehicleJobId : undefined);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not update battery charge.');
         } finally {
             onConfirmingCharge?.(false);
-            setBusy(false);
         }
-    };
+    }
 
-    const handleDismissDetectedCharge = async () => {
+    function handleDismissDetectedCharge() {
         const prompt = forecast.detectedCharge;
         if (!prompt) return;
-        setBusy(true);
-        setError(null);
-        try {
-            const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/soc`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'dismiss_charge', chargeEndedAt: prompt.chargeEndedAt }),
-            });
-            if (!res.ok) throw new Error('Could not dismiss charge prompt.');
-            const data = (await res.json()) as { forecast: EvCalendarForecastDTO };
+        return runAction('Could not dismiss charge prompt.', async () => {
+            const data = await dismissCharge(siteId, prompt.chargeEndedAt);
             onForecastUpdated(data.forecast);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not dismiss charge prompt.');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleToggleExcludeTrip = async (trip: TripForecast) => {
-        setBusy(true);
-        setError(null);
-        try {
-            const res = await fetch(
-                `/api/site/${encodeURIComponent(siteId)}/ev-calendar/trips/${trip.id}`,
-                {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ excluded: !trip.excluded }),
-                },
-            );
-            if (!res.ok) throw new Error('Could not update trip.');
-            const data = (await res.json()) as { trips: TripForecast[]; forecast: EvCalendarForecastDTO };
-            setTrips(data.trips.filter(t => t.vehicleJobId === selectedJobId));
-            onForecastUpdated(data.forecast);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not update trip.');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleIgnoreTripLocation = async (tripId: number) => {
-        const trimmed = ignoreLabel.trim();
-        if (!trimmed) return;
-        setBusy(true);
-        setError(null);
-        try {
-            const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/ignored-locations`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tripId, label: trimmed }),
-            });
-            if (!res.ok) throw new Error('Could not ignore location.');
-            const data = (await res.json()) as { trips: TripForecast[]; forecast: EvCalendarForecastDTO };
-            setIgnoringTripId(null);
-            setIgnoreLabel('');
-            setTrips(data.trips.filter(t => t.vehicleJobId === selectedJobId));
-            onForecastUpdated(data.forecast);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not ignore location.');
-        } finally {
-            setBusy(false);
-        }
-    };
+        });
+    }
 
     if (!forecast.hasCalendars && !forecast.detectedCharge) {
         return (
@@ -290,11 +152,6 @@ function CurrentEvCalendarForecastCard({
             </SectionCard>
         );
     }
-
-    const activeCandidate = forecast.detectedCharge?.candidates.find(c => c.vehicleJobId === detectedCarId)
-        ?? forecast.detectedCharge?.candidates[0];
-    const tripDates = trips ? Array.from(new Set(trips.map(t => t.date))).sort() : [];
-    const dayTrips = trips && selectedDate ? trips.filter(t => t.date === selectedDate) : (trips ?? []);
 
     return (
         <SectionCard>
@@ -447,131 +304,17 @@ function CurrentEvCalendarForecastCard({
                             </div>
                         )}
 
-                        <details
-                            open={tripsOpen}
-                            onToggle={e => setTripsOpen((e.currentTarget as HTMLDetailsElement).open)}
-                            className="rounded-xl border border-slate-200 dark:border-slate-800"
-                        >
-                            <summary
-                                tabIndex={0}
-                                className="cursor-pointer px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100"
-                            >
-                                Upcoming Trips{trips ? ` (${trips.length})` : null}
-                            </summary>
-                            <div className="space-y-3 border-t border-slate-200 p-3 dark:border-slate-800">
-                                {tripDates.length > 0 ? (
-                                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Trip days">
-                                        {tripDates.map(date => (
-                                            <Button
-                                                key={date}
-                                                type="button"
-                                                size="sm"
-                                                variant={selectedDate === date ? 'primary' : 'outline'}
-                                                aria-pressed={selectedDate === date}
-                                                onClick={() => {
-                                                    if (selectedDate === date && (!requestedDate || requestedDate === date)) return;
-                                                    setMapReady(false);
-                                                    setMapStops([]);
-                                                    setRequestedDate(date);
-                                                }}
-                                            >
-                                                {date}
-                                            </Button>
-                                        ))}
-                                    </div>
-                                ) : null}
-
-                                {selectedDate ? (
-                                    <div className={mapStops.length ? 'grid grid-cols-1 gap-4 lg:grid-cols-2' : undefined}>
-                                        {mapStops.length > 0 && <EvTripsMapKitView
-                                            siteId={siteId}
-                                            selectedDate={selectedDate}
-                                            home={mapHome}
-                                            stops={mapStops}
-                                            onMapStatusChange={setMapReady}
-                                        />}
-                                        <ul className="space-y-2" aria-label="Planned trips">
-                                            {dayTrips.map(trip => (
-                                                <li
-                                                    key={trip.id}
-                                                    className="rounded-lg border border-slate-200 p-2.5 text-xs dark:border-slate-700"
-                                                >
-                                                    <div className="flex flex-wrap items-start justify-between gap-2">
-                                                        <div className="space-y-0.5">
-                                                            <div className={`font-medium ${trip.excluded ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>
-                                                                {trip.displayTitle}
-                                                            </div>
-                                                            <div className="text-slate-600 dark:text-slate-300">
-                                                                {new Date(trip.startAt).toLocaleTimeString([], {
-                                                                    timeZone: forecast.timeZone,
-                                                                    hour: 'numeric',
-                                                                    minute: '2-digit',
-                                                                })}
-                                                                {trip.chainedFromPrevious ? ' · Chained' : ''}
-                                                                {trip.skipReason === 'over_driving_limit' ? ' · Skipped · over driving limit' : ''}
-                                                                {trip.skipReason === 'location_not_found' ? ' · Skipped · location not found' : ''}
-                                                                {mapReady && mapStops.some(stop => stop.eventUidHash === trip.eventUidHash) && !trip.excluded && !trip.skipReason && trip.distanceMiles !== null ? (
-                                                                    <> · about {Math.round(trip.distanceMiles)} mi{trip.estimatedWallKwh !== null ? ` · about ${Math.round(trip.estimatedWallKwh)} kWh` : ''}</>
-                                                                ) : null}
-                                                            </div>
-                                                        </div>
-                                                        <div className="flex flex-wrap gap-1.5">
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                variant="outline"
-                                                                disabled={busy}
-                                                                onClick={() => void handleToggleExcludeTrip(trip)}
-                                                            >
-                                                                {trip.excluded ? 'Include' : 'Exclude'}
-                                                            </Button>
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                variant="secondary"
-                                                                disabled={busy}
-                                                                onClick={() => {
-                                                                    setIgnoringTripId(ignoringTripId === trip.id ? null : trip.id);
-                                                                    setIgnoreLabel(trip.displayTitle);
-                                                                }}
-                                                            >
-                                                                Ignore Place
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                    {ignoringTripId === trip.id ? (
-                                                        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2 dark:border-slate-700">
-                                                            <input
-                                                                tabIndex={0}
-                                                                type="text"
-                                                                maxLength={60}
-                                                                aria-label="Ignored place label"
-                                                                value={ignoreLabel}
-                                                                onChange={e => setIgnoreLabel(e.target.value)}
-                                                                placeholder="Label (e.g. Office)"
-                                                                className="flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-                                                            />
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                disabled={busy || !ignoreLabel.trim()}
-                                                                onClick={() => void handleIgnoreTripLocation(trip.id)}
-                                                            >
-                                                                Confirm Ignore
-                                                            </Button>
-                                                        </div>
-                                                    ) : null}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                ) : (
-                                    <p className="text-xs text-slate-600 dark:text-slate-300">
-                                        {trips ? 'No upcoming calendar trips for this car.' : error ? null : 'Loading trips…'}
-                                    </p>
-                                )}
-                            </div>
-                        </details>
+                        <UpcomingTrips
+                            key={JSON.stringify([siteId, selectedJobId])}
+                            siteId={siteId}
+                            selectedJobId={selectedJobId}
+                            forecast={forecast}
+                            busy={busy}
+                            error={error}
+                            setError={setError}
+                            runAction={runAction}
+                            onForecastUpdated={onForecastUpdated}
+                        />
                     </div>
                 ) : null}
             </div>
