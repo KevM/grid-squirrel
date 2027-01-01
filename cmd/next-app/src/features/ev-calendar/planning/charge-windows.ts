@@ -1,3 +1,4 @@
+import { intervalSweep } from './interval-sweep';
 import { formatTouName } from '@/lib/format-utils';
 import type { SmartShiftTariffSegmentDTO } from '@/features/smart-shift/contracts';
 import type { PlannedChargeSessionDTO } from '../contracts/forecast';
@@ -15,14 +16,20 @@ export interface ScoredWindow {
     remainingBanks: Map<string, number>;
 }
 
-export function scoreWindow(params: {
+interface WindowInput {
     startSec: number;
     wallKwh: number;
     durationSec: number;
     timeline: readonly SmartShiftTariffSegmentDTO[];
     initialBanks: ReadonlyMap<string, number>;
     billingCycleEndSec: number;
-}): ScoredWindow | null {
+}
+
+export function scoreWindow(params: WindowInput): ScoredWindow | null {
+    return priceWindow(params, params.timeline);
+}
+
+function priceWindow(params: WindowInput, segments: Iterable<SmartShiftTariffSegmentDTO>): ScoredWindow | null {
     if (params.wallKwh <= 0 || params.durationSec <= 0) return null;
     const endSec = params.startSec + params.durationSec;
     const banks = new Map(params.initialBanks);
@@ -34,8 +41,7 @@ export function scoreWindow(params: {
     let gridKwh = 0;
     const kwhByPeriod = new Map<string, number>();
 
-    for (const seg of params.timeline) {
-        if (seg.end <= params.startSec || seg.start >= endSec) continue;
+    for (const seg of segments) {
         const overlapStart = Math.max(seg.start, params.startSec);
         const overlapEnd = Math.min(seg.end, endSec);
         const overlapSec = overlapEnd - overlapStart;
@@ -153,15 +159,17 @@ export function findBestWindow(params: {
         .sort((a, b) => a - b);
     let baseline: ScoredWindow | null = null;
     let best: ScoredWindow | null = null;
+    // Starts are chronological. Expired rates can never price a later candidate.
+    const rates = intervalSweep(params.timeline, rate => rate.start, rate => rate.end);
     for (const startSec of candidates) {
-        const scored = scoreWindow({
+        const scored = priceWindow({
             startSec,
             wallKwh: params.wallKwh,
             durationSec,
             timeline: params.timeline,
             initialBanks: params.initialBanks,
             billingCycleEndSec: params.billingCycleEndSec,
-        });
+        }, rates(startSec, startSec + durationSec));
         if (!scored) continue;
         // Candidates are chronological, so the last complete price is the baseline.
         baseline = scored;
