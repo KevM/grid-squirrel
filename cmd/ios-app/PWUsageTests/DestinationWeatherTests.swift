@@ -27,6 +27,15 @@ struct DestinationWeatherTests {
                                temperature: .init(value: 8, unit: .celsius), chance: 0.4)
     }
 
+    @Test func forecastCoversThirdEveningAcrossFallBack() throws {
+        let now = try #require(EvTimeline.instant("2026-10-31T00:45:00-05:00"))
+        let lastEvening = try #require(EvTimeline.instant("2026-11-02T23:59:00-06:00"))
+        let window = DestinationWeather.forecastWindow(now: now)
+        #expect(window.start == EvTimeline.instant("2026-10-31T05:00:00Z"))
+        #expect(window.end > lastEvening)
+        #expect(window == DestinationWeather.forecastWindow(now: now.addingTimeInterval(300)))
+    }
+
     @Test func repeatedLocalHourAndNearbyStops() async throws {
         let first = try #require(stop(1, "2026-11-01T01:30:00-05:00"))
         let second = try #require(stop(2, "2026-11-01T01:30:00-06:00", latitude: 41.01))

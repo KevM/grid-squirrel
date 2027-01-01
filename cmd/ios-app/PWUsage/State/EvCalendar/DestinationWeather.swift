@@ -45,9 +45,18 @@ actor DestinationWeather {
         self.fetch = fetch
     }
 
+    // Cover the current hour and three local days, including a fall-back hour.
+    // Use a fixed window so no appointment times go to WeatherKit.
+    static func forecastWindow(now: Date) -> DateInterval {
+        let start = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
+        return DateInterval(start: start, duration: 75 * 3600)
+    }
+
     private static func hourly(_ point: EvLatLng) async throws -> [DestinationHour] {
         let place = CLLocation(latitude: point.latitude, longitude: point.longitude)
-        let hours = try await WeatherService.shared.weather(for: place, including: .hourly)
+        let window = forecastWindow(now: .now)
+        let hours = try await WeatherService.shared.weather(
+            for: place, including: .hourly(startDate: window.start, endDate: window.end))
         return hours.map {
             DestinationHour(start: $0.date, symbol: $0.symbolName, condition: $0.condition.description,
                             temperature: $0.temperature, chance: $0.precipitationChance)
