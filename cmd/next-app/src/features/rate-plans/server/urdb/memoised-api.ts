@@ -1,5 +1,6 @@
 import * as urdb from '@/lib/urdb/client';
-import type { UrdbApi } from './estimate-job';
+
+export type UrdbApi = Pick<typeof urdb, 'ratesEffectiveOn' | 'rateByLabel' | 'defaultRates' | 'utilityNames'>;
 
 // Memoised per request: each date and label is fetched at most once.
 export function memoisedApi(client: UrdbApi = urdb): UrdbApi {
