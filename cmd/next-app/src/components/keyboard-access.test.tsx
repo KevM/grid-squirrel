@@ -28,7 +28,7 @@ import { Checkbox } from './ui/Form';
 import { Markdown } from './ui/Markdown';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalHeader } from '@/features/header/components/GlobalHeader';
-import { LiveStatsShell } from './HeaderLiveStats';
+import { LiveStatsShell } from '@/features/header/components/HeaderLiveStats';
 import { LoginAnnouncement } from './LoginAnnouncement';
 import NILMChart from '@/features/history/components/NILMChart';
 import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';

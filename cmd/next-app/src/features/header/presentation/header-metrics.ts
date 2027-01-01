@@ -1,4 +1,4 @@
-import { getBatteryActivity, type BatteryActivity } from './live-indicators';
+import { ACTIVITY_WATTS, getBatteryActivity, type BatteryActivity } from './live-indicators';
 
 export interface HeaderMetricsModel {
     solarFormatted: string;
@@ -20,27 +20,19 @@ export interface HeaderPowerReading {
 }
 
 export function buildHeaderMetricsModel(stats: HeaderPowerReading): HeaderMetricsModel {
-    const threshold = 100; // 100 Watts threshold
-
-    const solarFormatted = (Math.abs(stats.solarPower) / 1000).toFixed(1);
-    const gridFormatted = (Math.abs(stats.gridPower) / 1000).toFixed(1);
-    const loadFormatted = (Math.abs(stats.loadPower) / 1000).toFixed(1);
-
-    let gridDirection: 'import' | 'export' | 'none' = 'none';
-    if (stats.gridPower > threshold) {
-        gridDirection = 'import';
-    } else if (stats.gridPower < -threshold) {
-        gridDirection = 'export';
-    }
-
-    const batteryActivity = getBatteryActivity(stats.batteryPower);
+    const gridDirection = stats.gridPower > ACTIVITY_WATTS ? 'import'
+        : stats.gridPower < -ACTIVITY_WATTS ? 'export' : 'none';
 
     return {
-        solarFormatted,
-        gridFormatted,
-        loadFormatted,
+        solarFormatted: formatKw(stats.solarPower),
+        gridFormatted: formatKw(stats.gridPower),
+        loadFormatted: formatKw(stats.loadPower),
         gridDirection,
         batteryPercentage: stats.stateOfCharge,
-        batteryActivity,
+        batteryActivity: getBatteryActivity(stats.batteryPower),
     };
+}
+
+function formatKw(watts: number) {
+    return (Math.abs(watts) / 1000).toFixed(1);
 }

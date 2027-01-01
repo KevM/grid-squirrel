@@ -1,7 +1,9 @@
+export const ACTIVITY_WATTS = 100;
+
 export type BatteryActivity = 'charging' | 'discharging' | 'idle';
 
 export function getBatteryActivity(powerWatts: number): BatteryActivity {
-    if (powerWatts < -100) return 'charging';
-    if (powerWatts > 100) return 'discharging';
+    if (powerWatts < -ACTIVITY_WATTS) return 'charging';
+    if (powerWatts > ACTIVITY_WATTS) return 'discharging';
     return 'idle';
 }
