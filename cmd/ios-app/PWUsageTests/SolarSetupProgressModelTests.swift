@@ -3,57 +3,15 @@ import Foundation
 import PWUsageCore
 import Testing
 
-/// A sleep the test releases one tick at a time; each tick moves the clock by the slept interval.
-@MainActor
-final class ProgressTicker {
-    let clock: SolarTestClock
-    private(set) var sleeps: [TimeInterval] = []
-    private var released = 0
-    private var waiters: [CheckedContinuation<Void, any Error>] = []
-
-    init(clock: SolarTestClock) { self.clock = clock }
-
-    func tick() {
-        if let next = waiters.first {
-            waiters.removeFirst()
-            next.resume()
-        } else {
-            released += 1
-        }
-    }
-
-    func sleep(_ interval: TimeInterval) async throws {
-        sleeps.append(interval)
-        if released > 0 {
-            released -= 1
-        } else {
-            try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { continuation in
-                    waiters.append(continuation)
-                }
-            } onCancel: {
-                Task { @MainActor in self.cancelAll() }
-            }
-        }
-        clock.advance(interval)
-    }
-
-    private func cancelAll() {
-        let pending = waiters
-        waiters.removeAll()
-        for waiter in pending { waiter.resume(throwing: CancellationError()) }
-    }
-}
-
 @MainActor
 @Suite("Solar setup progress")
 struct SolarSetupProgressModelTests {
-    private let scope = SolarForecastSiteScope(accountScopeID: "acct", siteID: "3f2b8c1e-5a47-4d0e-9b6a-1c2d3e4f5a6b")
+    let scope = SolarForecastSiteScope(accountScopeID: "acct", siteID: "3f2b8c1e-5a47-4d0e-9b6a-1c2d3e4f5a6b")
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("solar-progress-\(UUID().uuidString)", isDirectory: true)
-    private let clock = SolarTestClock(Date(timeIntervalSince1970: 1_800_000_000))
+    let clock = SolarTestClock(Date(timeIntervalSince1970: 1_800_000_000))
 
-    private func make(_ api: FakeSolarSetupAPI) -> (SolarSetupProgressModel, ProgressTicker) {
+    func make(_ api: FakeSolarSetupAPI) -> (SolarSetupProgressModel, ProgressTicker) {
         let clock = clock
         let records = ServerSolarLayoutRecords(
             api: api, cache: ServerSolarSystemCache(directory: directory),
@@ -78,7 +36,7 @@ struct SolarSetupProgressModelTests {
     }
 
     /// Activates, waits for the first read, then watches until the loop sleeps.
-    private func watch(_ model: SolarSetupProgressModel, _ ticker: ProgressTicker, api: FakeSolarSetupAPI)
+    func watch(_ model: SolarSetupProgressModel, _ ticker: ProgressTicker, api: FakeSolarSetupAPI)
         async throws {
         model.activate(scope: scope)
         try await eventually { model.status != nil }
@@ -88,7 +46,7 @@ struct SolarSetupProgressModelTests {
     }
 
     /// Releases one tick and waits until the loop sleeps again.
-    private func tick(_ ticker: ProgressTicker) async throws {
+    func tick(_ ticker: ProgressTicker) async throws {
         let sleeps = ticker.sleeps.count
         ticker.tick()
         try await eventually { ticker.sleeps.count == sleeps + 1 }
@@ -211,82 +169,6 @@ struct SolarSetupProgressModelTests {
         #expect(await api.count("nudge") == 0)
         model.stop()
     }
-
-    @Test func acknowledgesRevealOnce() async throws {
-        let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
-        let (model, ticker) = make(api)
-        try await watch(model, ticker, api: api)
-        #expect(model.status?.isRevealOwed == true)
-
-        // Another member used the reveal up while this one plays: it keeps playing here.
-        await api.setNext(try ServerProgressFixture.fetch(etag: "\"v2\"") { root in
-            ServerProgressFixture.set(&root, "presentation", "revealOwed", false)
-        })
-        try await tick(ticker)
-        #expect(await api.count("fetch") == 2)
-        #expect(model.status?.isRevealOwed == true)
-        #expect(await api.acknowledgements == 0)
-
-        model.acknowledgeReveal()
-        model.acknowledgeReveal()
-        #expect(model.status?.isRevealOwed == false)
-        try await eventuallyAsync { await api.acknowledgements == 1 }
-        try await tick(ticker)
-        #expect(await api.acknowledgements == 1)
-        #expect(model.status?.isRevealOwed == false)
-        model.stop()
-    }
-
-    @Test func aFailedRevealAcknowledgementIsRetriedOnTheNextRead() async throws {
-        let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
-        let (model, ticker) = make(api)
-        try await watch(model, ticker, api: api)
-        await api.setFailsAcknowledgement(true)
-
-        model.acknowledgeReveal()
-        try await eventuallyAsync { await api.acknowledgements == 1 }
-        await api.setFailsAcknowledgement(false)
-        try await tick(ticker) // the next read carries the acknowledgement again
-        #expect(await api.acknowledgements == 2)
-        try await tick(ticker)
-        #expect(await api.acknowledgements == 2)
-        model.stop()
-    }
-
-    @Test func aReadNotWatchedDropsARevealTheServerNoLongerOwes() async throws {
-        let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
-        let (model, _) = make(api)
-        model.activate(scope: scope)
-        try await eventually { model.status?.isRevealOwed == true }
-        await api.setNext(try ServerProgressFixture.fetch(etag: "\"v2\"") { root in
-            ServerProgressFixture.set(&root, "presentation", "revealOwed", false)
-        })
-        clock.advance(SolarSetupProgressModel.readMaxAge)
-        model.activate(scope: scope)
-        try await eventually { model.status?.isRevealOwed == false }
-        #expect(await api.acknowledgements == 0)
-        model.stop()
-    }
-
-    #if DEBUG
-        @Test func replayRevealIsLocal() async throws {
-            let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch { root in
-                ServerProgressFixture.set(&root, "presentation", "revealOwed", false)
-            })
-            let (model, _) = make(api)
-            model.activate(scope: scope)
-            try await eventually { model.status != nil }
-            #expect(model.status?.isRevealOwed == false)
-            model.replayReveal()
-            #expect(model.status?.isRevealOwed == true)
-            model.acknowledgeReveal()
-            #expect(model.status?.isRevealOwed == false)
-            try await staysTrue { model.status?.isRevealOwed == false }
-            #expect(await api.calls == ["fetch"])
-            #expect(await api.acknowledgements == 0)
-            model.stop()
-        }
-    #endif
 
     @Test func restartCallsServer() async throws {
         let api = FakeSolarSetupAPI(next: try loading())

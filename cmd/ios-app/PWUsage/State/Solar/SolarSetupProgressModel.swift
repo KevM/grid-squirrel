@@ -12,34 +12,20 @@ import PWUsageCore
 @MainActor
 @Observable
 final class SolarSetupProgressModel {
-    static let watchInterval: TimeInterval = 30
-    static let nudgeInterval: TimeInterval = 60
     static let readMaxAge: TimeInterval = 300
-
-    /// The reveal as this phone shows it, so a refresh never ends one mid-way or sends a second ack.
-    private enum Reveal: Equatable {
-        case none
-        /// Shown until acknowledged, even if the server stops owing it while someone watches.
-        case owed
-        case acknowledging
-        /// The server's flag is ignored until it reads false; a failed ack is retried on the next read.
-        case acknowledged(needsRetry: Bool)
-    }
 
     private(set) var status: SiteHistoryStatus?
 
     @ObservationIgnored private let records: ServerSolarLayoutRecords
     @ObservationIgnored private let api: (any SolarSetupAPI)?
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private let sleep: (TimeInterval) async throws -> Void
+    private let watch: SolarSetupWatch
     @ObservationIgnored private let calendar = Calendar.current
     @ObservationIgnored private var scope: SolarForecastSiteScope?
     @ObservationIgnored private var system: ServerSolarSystem?
     @ObservationIgnored private var isWatching = false
-    @ObservationIgnored private var loop: (id: UUID, task: Task<Void, Never>)?
-    @ObservationIgnored private var nextNudgeAt = Date.distantPast
-    @ObservationIgnored private var reveal = Reveal.none
-    @ObservationIgnored private var isReplayingReveal = false
+    @ObservationIgnored private var nudges = SolarSetupNudgeSchedule()
+    @ObservationIgnored private var reveal = SolarSetupReveal()
     /// Moved by a scope change or `stop()`, so older work cannot land on the new scope.
     @ObservationIgnored private var generation = 0
 
@@ -50,7 +36,7 @@ final class SolarSetupProgressModel {
         self.records = records
         self.api = api
         self.now = now
-        self.sleep = sleep
+        watch = SolarSetupWatch(sleep: sleep)
         let onChange: @Sendable (SolarForecastSiteScope) -> Void = { [weak self] scope in
             Task { @MainActor [weak self] in await self?.recordsChanged(scope) }
         }
@@ -78,18 +64,16 @@ final class SolarSetupProgressModel {
         if watching {
             startLoop()
         } else {
-            loop?.task.cancel()
-            loop = nil
+            watch.stop()
             rebuild()
         }
     }
 
     /// The found system has been seen: tell the server once per owed reveal.
     func acknowledgeReveal() {
-        isReplayingReveal = false
-        guard reveal == .owed else { return rebuild() }
-        reveal = .acknowledging
+        let shouldSend = reveal.dismiss()
         rebuild()
+        guard shouldSend else { return }
         let generation = generation
         Task { await refresh(maxAge: 0, generation: generation, acknowledging: true) }
     }
@@ -101,7 +85,7 @@ final class SolarSetupProgressModel {
         Task {
             try? await records.restartOnboarding(scope: scope)
             guard generation == self.generation else { return }
-            nextNudgeAt = .distantPast
+            nudges = SolarSetupNudgeSchedule()
             await reload(generation)
         }
     }
@@ -115,7 +99,7 @@ final class SolarSetupProgressModel {
     #if DEBUG
         /// Plays the reveal again here only; the server's flag is untouched.
         func replayReveal() {
-            isReplayingReveal = true
+            reveal.replay()
             rebuild()
         }
     #endif
@@ -124,14 +108,12 @@ final class SolarSetupProgressModel {
 
     private func reset() {
         generation += 1
-        loop?.task.cancel()
-        loop = nil
+        watch.stop()
         scope = nil
         system = nil
         status = nil
-        reveal = .none
-        isReplayingReveal = false
-        nextNudgeAt = .distantPast
+        reveal = SolarSetupReveal()
+        nudges = SolarSetupNudgeSchedule()
     }
 
     private func recordsChanged(_ changed: SolarForecastSiteScope) async {
@@ -140,60 +122,42 @@ final class SolarSetupProgressModel {
     }
 
     private func startLoop() {
-        guard isWatching, loop == nil, scope != nil else { return }
+        guard isWatching, scope != nil else { return }
         let generation = generation
-        let id = UUID()
-        let task = Task { [weak self] in
-            await self?.watch(generation)
-            if let self, loop?.id == id { loop = nil }
-        }
-        loop = (id, task)
-    }
-
-    private func watch(_ generation: Int) async {
-        await refresh(maxAge: Self.readMaxAge, generation: generation)
-        while !Task.isCancelled, isWatching, generation == self.generation {
+        watch.start(maxAge: Self.readMaxAge) { [weak self] age in
+            guard let self else { return false }
+            await refresh(maxAge: age, generation: generation)
+            guard !Task.isCancelled, generation == self.generation, isWatching else { return false }
             await nudgeIfDue(generation)
-            // With nothing cached, a failed read is no sign onboarding is over: try again.
-            let unread = system == nil && api != nil
-            guard unread || system?.presentation.needsWatching == true else { return }
-            do { try await sleep(Self.watchInterval) } catch { return }
-            guard !Task.isCancelled, generation == self.generation else { return }
-            await refresh(maxAge: 0, generation: generation)
+            // A failed first read does not mean onboarding has finished.
+            return system?.presentation.needsWatching ?? (api != nil)
         }
     }
 
     private func nudgeIfDue(_ generation: Int) async {
-        guard let api, let scope, let system, isWatching else { return }
-        guard [.loading, .waiting].contains(system.presentation.phase) else { return }
-        let now = now()
-        guard now >= nextNudgeAt else { return }
-        if let nextAttempt = system.onboarding?.nextAttemptAt, nextAttempt > now { return }
-        nextNudgeAt = now.addingTimeInterval(Self.nudgeInterval)
+        guard let api, let scope, let system,
+              nudges.reserve(phase: system.presentation.phase, nextAttempt: system.onboarding?.nextAttemptAt,
+                             now: now()) else { return }
         let answer = try? await api.nudgeOnboarding(siteID: scope.siteID)
         guard generation == self.generation, case .rateLimited(let wait)? = answer else { return }
-        nextNudgeAt = max(nextNudgeAt, now.addingTimeInterval(wait))
+        nudges.rateLimited(for: wait, at: now())
     }
 
     private func refresh(maxAge: TimeInterval, generation: Int, acknowledging: Bool = false) async {
         guard let scope, generation == self.generation else { return }
-        var acknowledges = acknowledging
-        if reveal == .acknowledged(needsRetry: true) {
-            reveal = .acknowledging
-            acknowledges = true
-        }
+        let acknowledges = acknowledging || reveal.takeRetry()
         do {
             try await records.refresh(
                 scope: scope, acknowledgingReveal: acknowledges, maxAge: acknowledges ? 0 : maxAge)
-            if acknowledges, generation == self.generation { reveal = .acknowledged(needsRetry: false) }
+            if acknowledges, generation == self.generation { reveal.complete(succeeded: true) }
         } catch {
-            if acknowledges, generation == self.generation { reveal = .acknowledged(needsRetry: true) }
+            if acknowledges, generation == self.generation { reveal.complete(succeeded: false) }
         }
         await reload(generation)
     }
 
     private func reload(_ generation: Int) async {
-        guard let scope else { return }
+        guard generation == self.generation, let scope else { return }
         let system = await records.system(scope: scope)
         guard generation == self.generation, scope == self.scope else { return }
         self.system = system
@@ -207,14 +171,8 @@ final class SolarSetupProgressModel {
             return
         }
         let server = SiteHistoryStatus(scope: scope, server: system, siteID: scope.siteID, calendar: calendar)
-        let serverOwes = server.isRevealOwed
-        switch reveal {
-        case .none: if serverOwes { reveal = .owed }
-        case .owed: if !serverOwes, !isWatching { reveal = .none }
-        case .acknowledging: break
-        case .acknowledged: if !serverOwes { reveal = .none }
-        }
-        let next = server.revealing(reveal == .owed || isReplayingReveal)
+        reveal.update(owed: server.isRevealOwed, watching: isWatching)
+        let next = server.revealing(reveal.isVisible)
         if status != next { status = next }
     }
 }
