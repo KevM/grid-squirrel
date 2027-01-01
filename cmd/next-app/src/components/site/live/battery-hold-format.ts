@@ -2,7 +2,7 @@ import { planReserve } from '@/lib/battery-hold-rules';
 
 export function holdButtonLabel(soc: number): string {
   const plan = planReserve(soc);
-  if (plan.ambiguous) {
+  if (!plan || plan.ambiguous) {
     return 'Turn On Battery Saver…';
   }
   const target = plan.target;
@@ -41,6 +41,6 @@ export function holdCardView(state: {
   const warning = state.commandsDenied ? 'commands_denied' : null;
   if (state.hasHold) return { warning, controls: 'active' };
   if (!state.hasTariff) return { warning, controls: 'no_tariff' };
-  if (state.soc === null) return { warning, controls: 'no_soc' };
+  if (state.soc === null || !planReserve(state.soc)) return { warning, controls: 'no_soc' };
   return { warning, controls: 'start' };
 }

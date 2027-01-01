@@ -591,3 +591,12 @@ describe('restoreBattery push bookkeeping', () => {
     expect(activity.reconcile).not.toHaveBeenCalled();
   });
 });
+
+it.each([-1, 100.01, Infinity, -Infinity, NaN])('never commands a reserve for invalid charge %s', async soc => {
+  const client = fakeClient({ getLiveStatus: vi.fn().mockResolvedValue({ percentage_charged: soc, load_power: 450 }) });
+  const repo = fakeRepo(null);
+  const result = await parkBattery({ ...asDeps(repo, client), siteId: 's', reserveChoice: 100 });
+  expect(result.status).toBe('no_soc');
+  expect(client.setBackupReserve).not.toHaveBeenCalled();
+  expect(repo.createHold).not.toHaveBeenCalled();
+});

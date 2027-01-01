@@ -1,3 +1,11 @@
+import { embeddedRules } from './embedded-rules';
+import artifact from './reserve-rules.generated.json';
+
+const rules = embeddedRules<{
+  reserveTarget(soc: number): number;
+  requiresChoice(soc: number): number;
+}>(artifact);
+
 export interface ReservePlan {
   /** The reserve to send if the user makes no explicit choice. */
   target: number;
@@ -7,22 +15,16 @@ export interface ReservePlan {
   options?: [80, 100];
 }
 
-/**
- * Decide the reserve to send when parking. In the 81–99 clamp band the Powerwall
- * forces any value to 80, so the only real choices are 80 (discharge to 80, then
- * hold) or 100 (hold completely). Snap the edges to the nearest of those; only the
- * 85–95 middle is genuinely ambiguous and asks the user. Boundaries are exclusive
- * at 85 and 95: SoC exactly 85 → 80, exactly 95 → 100.
- */
-export function planReserve(soc: number): ReservePlan {
-  const floor = Math.floor(soc);
-  if (soc <= 80) return { target: floor, ambiguous: false };
-  if (soc <= 85) return { target: 80, ambiguous: false };
-  if (soc < 95) return { target: 100, ambiguous: true, options: [80, 100] };
-  return { target: 100, ambiguous: false };
+/** Core returns -1 for invalid telemetry. Never turn it into a reserve command. */
+export function planReserve(soc: number): ReservePlan | null {
+  if (typeof soc !== 'number') return null;
+  const target = rules.reserveTarget(soc);
+  if (target < 0) return null;
+  return rules.requiresChoice(soc)
+    ? { target, ambiguous: true, options: [80, 100] }
+    : { target, ambiguous: false };
 }
 
-/** Scalar target only. Kept for callers (e.g. the button label) that just need the number. */
-export function computeTargetReserve(soc: number): number {
-  return planReserve(soc).target;
+export function computeTargetReserve(soc: number): number | null {
+  return planReserve(soc)?.target ?? null;
 }
