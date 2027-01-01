@@ -8,6 +8,46 @@ extension PWUsageAppModelTests {
         MobileSite(id: id, name: "Home \(id)", utility: "Utility", billingDay: 1, billingDayConfirmed: false)
     }
 
+    @Test("Billing updates retain current metadata and ignore homes added after the fetch started")
+    func billingMergeKeepsInstalledHomes() {
+        let refresh = BillingDayRefresh(sites: [Self.unconfirmedSite("a"), Self.site("removed")])
+        var renamed = MobileSite(id: "a", name: "New name", utility: "Local", billingDayConfirmed: false)
+        renamed.homeAdminNoticeKey = "notice"
+        let added = Self.unconfirmedSite("added")
+        let fetched = [Self.site("a").settingBillingDay(10), Self.site("removed"), added.settingBillingDay(3)]
+        #expect(refresh.merging(fetched, into: [renamed, added]) == [renamed.settingBillingDay(10), added])
+    }
+
+    @Test("A different home's billing update does not reload the selected bill")
+    func refreshOnlyChangedBill() async throws {
+        let first = Self.unconfirmedSite("a")
+        let second = Self.unconfirmedSite("b")
+        let api = ApplicationAPISpy(sites: [first, second])
+        let model = try makeModel(api: api)
+        await model.bootstrap()
+        let requests = api.billSiteIDs
+        api.sites = [first, second.settingBillingDay(12)]
+        await model.refreshBillingDays()
+        #expect(model.sites == api.sites)
+        #expect(api.billSiteIDs == requests)
+    }
+
+    @Test("A superseded site lookup cannot apply an older billing response")
+    func supersededBillingRefresh() async throws {
+        let home = Self.unconfirmedSite("a")
+        let api = ApplicationAPISpy(sites: [home])
+        let model = try makeModel(api: api)
+        await model.bootstrap()
+        api.holdSites = true
+        let refresh = Task { await model.refreshBillingDays() }
+        try await eventually { api.siteFetchCount == 2 }
+        _ = model.claimSiteInstall()
+        api.sites = [home.settingBillingDay(20)]
+        api.resumeSites()
+        await refresh.value
+        #expect(model.sites == [home])
+    }
+
     @Test("Saving the billing day posts it and marks the selected site confirmed")
     func savingBillingDayConfirmsSite() async throws {
         let api = ApplicationAPISpy(sites: [Self.unconfirmedSite("site-1")])
