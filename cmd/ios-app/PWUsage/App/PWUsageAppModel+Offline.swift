@@ -188,12 +188,12 @@ extension PWUsageAppModel {
     }
 
     func restoreCachedSession() {
-        guard let cachedSites = siteStore?.snapshot.sites, !cachedSites.isEmpty else { return }
-        sites = cachedSites
         let savedID = userDefaults.string(forKey: Self.selectedSiteDefaultsKey)
-        let chosen = cachedSites.first(where: { $0.id == savedID }) ?? cachedSites[0]
-        selectedSiteID = chosen.id
-        installCoordinator(siteID: chosen.id, accountScopeID: ensureAccountScopeID())
+        guard let cachedSites = siteStore?.snapshot.sites,
+              let selection = AuthorizedHomes(cachedSites).selection(savedID: savedID) else { return }
+        sites = cachedSites
+        selectedSiteID = selection.displayed.id
+        installCoordinator(for: selection.displayed, accountScopeID: ensureAccountScopeID())
         screenState = .signedIn
     }
 }

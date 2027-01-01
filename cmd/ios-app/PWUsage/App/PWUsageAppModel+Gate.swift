@@ -170,8 +170,6 @@ extension PWUsageAppModel {
             if screenState == .signedIn || expiredAccess != nil {
                 discardHome()
                 Task { await finishHomeCleanup() }
-                // Teardown cancels the expiry observer. Build a new coordinator even for the same site.
-                coordinator = nil
             }
             // An attempt still in flight must not publish sites over the gate.
             siteInstallGeneration += 1

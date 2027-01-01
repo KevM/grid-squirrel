@@ -139,8 +139,6 @@ extension PWUsageAppModel {
         sessionVerified = false
         // End the stores first: a reply still on its way would otherwise save the Jobs again.
         jobsStores.invalidateAll()
-        coordinatorAuthSubscription = nil
-        coordinator?.authenticationInvalidated()
-        coordinator?.scenePhaseChanged(isActive: false)
+        stopDashboard()
     }
 }

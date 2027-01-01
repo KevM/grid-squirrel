@@ -185,6 +185,13 @@ calculation time.
 Today and the forecast still read the history they use. Older history only downloads on the phone
 after a user asks for it. Demo analysis continues to use bundled fixtures.
 
+## Home selection and membership
+
+`PWUsageCore.AuthorizedHomes` resolves the saved preference and current visit for cached and verified
+launches. Membership checks may change notices, but losing a home requires clearing access and reloading.
+`PWUsageAppModel+Dashboard` attaches the selected home to its account and detaches observers before
+teardown. Cached launch installs a read-only dashboard until the server verifies access.
+
 ## Session lifecycle
 
 `PWUsageAppModel+SessionLoading` owns launch, verified reload and update retry. Each request claims the

@@ -9,10 +9,12 @@ extension PWUsageAppModel {
     }
 
     func selectSite(_ site: MobileSite) {
-        guard selectedSiteID != site.id else { return }
+        guard selectedSiteID != site.id,
+              let installed = sites.first(where: { $0.id == site.id }) else { return }
         selectedSiteID = site.id
         userDefaults.set(site.id, forKey: Self.selectedSiteDefaultsKey)
         coordinator?.selectSite(site.id)
+        coordinator?.billingDay = installed.billingDay
         updateSiteHistory()
         warmSmartShift(siteID: site.id, includeCoordinator: false)
     }

@@ -52,19 +52,13 @@ extension PWUsageAppModel {
         do {
             let authorized = try await api.fetchSites()
             guard generation == siteInstallGeneration, coordinator === dashboard else { return false }
-            let ids = Set(authorized.map(\.id))
-            if sites.contains(where: { !ids.contains($0.id) }) {
+            let homes = AuthorizedHomes(authorized)
+            guard let updated = homes.updatingNotices(in: sites) else {
                 await removeLostHomes()
-            } else {
-                let keys = authorized.reduce(into: [String: String]()) { $0[$1.id] = $1.homeAdminNoticeKey }
-                for index in sites.indices {
-                    let key = keys[sites[index].id]
-                    if sites[index].homeAdminNoticeKey != key {
-                        sites[index].homeAdminNoticeKey = key
-                    }
-                }
-                return true
+                return false
             }
+            if updated != sites { sites = updated }
+            return true
         } catch {
             guard generation == siteInstallGeneration, coordinator === dashboard else { return false }
             if error as? PWUsageAPIError == .signInRequired {
@@ -84,9 +78,7 @@ extension PWUsageAppModel {
         let previous = sites
         // The coordinator is already publishing its invalidation. Detach it before
         // teardown so we do not publish requiresSignIn recursively.
-        coordinatorAuthSubscription = nil
-        dashboard.scenePhaseChanged(isActive: false)
-        coordinator = nil
+        detachDashboard(alreadyInvalidated: true)
         discardHome()
         let generation = siteInstallGeneration
         Task {
@@ -105,8 +97,7 @@ extension PWUsageAppModel {
         let generation = siteInstallGeneration
         await bootstrap(rejectedSiteID: rejected)
         guard screenState == .signedIn, siteInstallGeneration == generation + 1 else { return }
-        let remaining = Set(sites.map(\.id))
-        let names = previous.filter { !remaining.contains($0.id) }.map(\.name)
+        let names = AuthorizedHomes(sites).removedNames(from: previous)
         if !names.isEmpty {
             removedHomesMessage = "You no longer have access to \(names.formatted(.list(type: .and)))."
         }
