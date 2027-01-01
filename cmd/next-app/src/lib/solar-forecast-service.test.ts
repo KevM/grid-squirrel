@@ -124,7 +124,12 @@ describe('solar-forecast-service', () => {
       fixture.weather.hourly.temperature_2m = [-10];
       fixture.weather.hourly_units.temperature_2m = '°C';
     }
-    const fetchImpl = vi.fn().mockResolvedValue(Response.json(fixture.weather));
+    const weather = samples === 5 ? {
+      ...fixture.weather,
+      hourly_units: { ...fixture.weather.hourly_units, temperature_2m: null },
+      hourly: { ...fixture.weather.hourly, temperature_2m: [12] },
+    } : fixture.weather;
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json(weather));
     const deps: SolarForecastServiceDeps = {
       layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(makeLayoutRow({
         ...fixture.location, result: null, manualLayout: fixture.manualLayout,
@@ -146,6 +151,7 @@ describe('solar-forecast-service', () => {
     );
     expect(result.status).toBe('ready');
     const [cached] = upsertCache.mock.calls[0];
+    if (samples === 5) expect(cached.correctionSummary.temperatureC).toBeUndefined();
     if (samples === 1) {
       const temperatureC = { [fixture.weather.hourly.time[0]]: -10 };
       expect(cached.correctionSummary.temperatureC).toEqual(temperatureC);

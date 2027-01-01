@@ -187,6 +187,10 @@ function validateWeatherDto(parsed: unknown): OpenMeteoWeatherDTO {
   ) {
     throw new OpenMeteoClientError('invalidResponse', 'Open-Meteo hourly arrays missing.');
   }
+  // Swift decodes the complete units dictionary as strings, even for fields
+  // it doesn't consume. A malformed optional unit must not discard radiation.
+  const units = obj.hourly_units as Record<string, unknown>;
+  if (typeof units.temperature_2m !== 'string') delete units.temperature_2m;
   return parsed as OpenMeteoWeatherDTO;
 }
 

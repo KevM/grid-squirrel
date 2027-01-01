@@ -294,7 +294,10 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         const solarForecast = getSolarForecastForSite(
             { id: site.id, timezone: site.timezone },
             { now, allowBlockingRefresh: false, scheduleBackground: bgSchedule },
-        );
+        ).catch(() => {
+            logEvent('warn', 'site.forecast.failed', { siteId: id });
+            return { status: 'none' as const };
+        });
         const jobs = new SmartShiftJobsRepo().listOrSeed(id);
         // Observe rejections without changing what consumers await, so an early return never leaves an unhandled rejection.
         void Promise.allSettled([billing, householdPattern, solarForecast, jobs]);
@@ -368,6 +371,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 now,
                 allowBlockingRefresh: false,
                 scheduleBackground: bgSchedule,
+            }).catch(() => {
+                logEvent('warn', 'site.forecast.failed', { siteId: id });
+                return { status: 'none' as const };
             });
             // Only start the 28-day household-pattern read eagerly when Bill Outlook will actually
             // consume it; incomplete or empty outlooks return their base model before awaiting it.
