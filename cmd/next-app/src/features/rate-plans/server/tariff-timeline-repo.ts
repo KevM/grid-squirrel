@@ -43,7 +43,6 @@ import type {
   SiteRateCountryDTO,
   SiteTariffsTimelineResponse,
   TariffApproximationNote,
-  TariffRestorationOriginalRef,
   TariffReviewPlanSnapshot,
   TariffSeasonInput,
   TariffSelectionCommit,
@@ -78,11 +77,9 @@ import {
 import { actualSellRateForDate, averageSell, pickTariffIdForDate, type EffectivePeriodPick } from '../domain/effective-period';
 import {
   buildSiteTariffsTimelineResponse,
-  buildSnapshotFromRow,
   parseApproximationNotes,
   parseSiteBattery,
   toIsoOrNull,
-  type PeriodQueryRow,
   type LatestTeslaTariffSummary,
 } from './timeline-response';
 import { insertTariffGraph, hydrateTariffs } from './tariff-graph';
@@ -100,12 +97,14 @@ import {
   insertTariffSelectionOnClient,
   insertSelectionVerificationOnClient,
 } from './tariff-selection-store';
+import { TariffNotFoundError } from './tariff-not-found';
+import { maxEnd, minDate, spansOverlap } from '../domain/period-dates';
+import { loadScopePeriodRows, loadScopeSelectionSpans } from './selection-spans';
+import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient, loadRestorationTargets } from './tariff-restoration';
 
 export { PublicPlansIneligibleError, UtilityChangedError };
 
-export class TariffNotFoundError extends Error {
-  readonly status = 404;
-}
+export { TariffNotFoundError };
 
 export class TariffSelectionConflictError extends Error {
   readonly status = 409;
@@ -135,164 +134,6 @@ async function loadComparisonSellRatesOnClient(
   const periods = spans.map(span => ({ ...span, periodId: span.id }));
   const sellRates = new Map([...tariffs].map(([id, tariff]) => [id, averageSell(tariff)]));
   return new Map(dates.map(date => [date, actualSellRateForDate(periods, sellRates, date)]));
-}
-
-export interface CapturedOriginalInterval {
-  effectiveFrom: string;
-  effectiveTo: string | null;
-  originalTariffId: number;
-  originalSelectionId: number | null;
-}
-
-function spansOverlapDates(aFrom: string, aTo: string | null, bFrom: string, bTo: string | null): boolean {
-  if (aTo !== null && aTo < bFrom) return false;
-  if (bTo !== null && bTo < aFrom) return false;
-  return true;
-}
-
-function coalesceOriginalIntervals(intervals: CapturedOriginalInterval[]): CapturedOriginalInterval[] {
-  const sorted = [...intervals].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-  const merged: CapturedOriginalInterval[] = [];
-  for (const cur of sorted) {
-    const prev = merged.at(-1);
-    if (
-      prev &&
-      prev.effectiveTo !== null &&
-      addCalendarDays(prev.effectiveTo, 1) === cur.effectiveFrom &&
-      prev.originalTariffId === cur.originalTariffId &&
-      prev.originalSelectionId === cur.originalSelectionId
-    ) {
-      prev.effectiveTo = cur.effectiveTo;
-    } else {
-      merged.push({ ...cur });
-    }
-  }
-  return merged;
-}
-
-export async function collectReplacedOriginalsOnClient(
-  client: Pick<PoolClient, 'query'>,
-  existing: ExistingSpan[],
-  effectiveFrom: string,
-  effectiveTo: string | null
-): Promise<CapturedOriginalInterval[]> {
-  const overlapping = existing.filter(span =>
-    spansOverlapDates(span.effectiveFrom, span.effectiveTo, effectiveFrom, effectiveTo)
-  );
-  if (overlapping.length === 0) return [];
-
-  const selectionIdsToLookup = [
-    ...new Set(
-      overlapping
-        .filter(span => span.source !== 'tesla' && span.selectionId !== null && span.selectionId !== undefined)
-        .map(span => Number(span.selectionId))
-    ),
-  ];
-
-  const originalsBySelection = new Map<number, CapturedOriginalInterval[]>();
-  if (selectionIdsToLookup.length > 0) {
-    const origRes = await client.query<{
-      selection_id: number;
-      effective_from: string;
-      effective_to: string | null;
-      original_tariff_id: number;
-      original_selection_id: number | null;
-    }>(
-      `SELECT selection_id, effective_from::text, effective_to::text, original_tariff_id, original_selection_id
-       FROM "TariffSelectionOriginal"
-       WHERE selection_id = ANY($1::int[])
-       ORDER BY effective_from ASC, id ASC`,
-      [selectionIdsToLookup]
-    );
-    for (const row of origRes.rows) {
-      const sid = Number(row.selection_id);
-      const list = originalsBySelection.get(sid) ?? [];
-      list.push({
-        effectiveFrom: row.effective_from.slice(0, 10),
-        effectiveTo: row.effective_to ? row.effective_to.slice(0, 10) : null,
-        originalTariffId: Number(row.original_tariff_id),
-        originalSelectionId: row.original_selection_id === null ? null : Number(row.original_selection_id),
-      });
-      originalsBySelection.set(sid, list);
-    }
-  }
-
-  const captured: CapturedOriginalInterval[] = [];
-  for (const span of overlapping) {
-    const clipFrom = span.effectiveFrom >= effectiveFrom ? span.effectiveFrom : effectiveFrom;
-    const clipTo = minNullableEnd(span.effectiveTo, effectiveTo);
-    if (clipTo !== null && clipFrom > clipTo) continue;
-
-    if (span.source === 'tesla') {
-      captured.push({
-        effectiveFrom: clipFrom,
-        effectiveTo: clipTo,
-        originalTariffId: span.tariffId,
-        originalSelectionId: span.selectionId ?? null,
-      });
-      continue;
-    }
-
-    if (span.selectionId !== null && span.selectionId !== undefined) {
-      const preserved = originalsBySelection.get(span.selectionId) ?? [];
-      for (const orig of preserved) {
-        if (!spansOverlapDates(orig.effectiveFrom, orig.effectiveTo, clipFrom, clipTo)) continue;
-        const oFrom = orig.effectiveFrom >= clipFrom ? orig.effectiveFrom : clipFrom;
-        const oTo = minNullableEnd(orig.effectiveTo, clipTo);
-        if (oTo !== null && oFrom > oTo) continue;
-        captured.push({
-          effectiveFrom: oFrom,
-          effectiveTo: oTo,
-          originalTariffId: orig.originalTariffId,
-          originalSelectionId: orig.originalSelectionId,
-        });
-      }
-    }
-  }
-
-  return coalesceOriginalIntervals(captured);
-}
-
-export async function storeSelectionOriginalsOnClient(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string,
-  scope: TariffSelectionScope,
-  selectionId: number | null,
-  originals: CapturedOriginalInterval[]
-): Promise<void> {
-  if (selectionId === null || originals.length === 0) return;
-  for (const orig of originals) {
-    await client.query(
-      `INSERT INTO "TariffSelectionOriginal" (
-         selection_id, site_id, scope, effective_from, effective_to, original_tariff_id, original_selection_id
-       )
-       VALUES ($1, $2, $3, $4::date, $5::date, $6, $7)`,
-      [
-        selectionId,
-        siteId,
-        scope,
-        orig.effectiveFrom,
-        orig.effectiveTo,
-        orig.originalTariffId,
-        orig.originalSelectionId,
-      ]
-    );
-  }
-}
-
-function maxEnd(a: string | null, b: string | null): string | null {
-  if (a === null || b === null) return null;
-  return a >= b ? a : b;
-}
-
-function minDate(a: string, b: string): string {
-  return a <= b ? a : b;
-}
-
-function minNullableEnd(a: string | null, b: string | null): string | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return a <= b ? a : b;
 }
 
 /** The owner's public plan pick for the current period; false when the utility changed or was skipped. */
@@ -355,30 +196,6 @@ export interface SelectionAuditRecord {
   verification: (TariffSelectionVerificationRow & { verifiedByEmail: string | null; verifiedByCurrentUser: boolean }) | null;
 }
 
-function computeFallbackTariffHash(tariff: Tariff): string {
-  const seasons = (tariff.seasons ?? []).map(s => ({
-    name: s.name ?? 'Season',
-    from_month: s.from_month,
-    from_day: s.from_day,
-    to_month: s.to_month,
-    to_day: s.to_day,
-    buy_rate: s.buy_rate,
-    sell_rate: s.sell_rate,
-    schedules: (s.schedules ?? []).map(sch => ({
-      name: sch.name ?? 'OFF_PEAK',
-      buy_rate: sch.buy_rate ?? s.buy_rate,
-      sell_rate: sch.sell_rate ?? s.sell_rate,
-      from_day_of_week: sch.from_day_of_week ?? 0,
-      to_day_of_week: sch.to_day_of_week ?? 6,
-      from_hour: sch.from_hour ?? 0,
-      from_minute: sch.from_minute ?? 0,
-      to_hour: sch.to_hour ?? 24,
-      to_minute: sch.to_minute ?? 0,
-    })),
-  }));
-  return tariffContentHash({ name: tariff.name ?? 'Rate Plan', seasons });
-}
-
 async function planNameTakenAfterReplacement(
   client: Pick<PoolClient, 'query'>,
   existing: ExistingSpan[],
@@ -406,340 +223,6 @@ async function planNameTakenAfterReplacement(
     [siteId, [...remainingTariffIds], targetNorm]
   );
   return (res.rowCount ?? 0) > 0;
-}
-
-async function loadScopePeriodRows(
-  queryable: Pick<PoolClient, 'query'>,
-  siteId: string,
-  scope: TariffSelectionScope
-): Promise<PeriodQueryRow[]> {
-  const table = scope === 'actual' ? '"TariffEffectivePeriod"' : '"TariffReferencePeriod"';
-  const anchorSelect = scope === 'actual'
-    ? `us.start_source, us.start_date::text AS anchor_start,
-       EXISTS (SELECT 1 FROM "TariffUrdbSource" oh WHERE oh.tariff_id = p.tariff_id AND oh.role = 'owner_history') AS owner_history,`
-    : `NULL::text AS start_source, NULL::text AS anchor_start, FALSE AS owner_history,`;
-  const anchorJoin = scope === 'actual'
-    ? `LEFT JOIN "TariffUrdbSource" us ON us.tariff_id = p.tariff_id AND us.role = 'tesla_anchor'`
-    : '';
-  const pubRoles = scope === 'actual'
-    ? `('estimated_actual', 'owner_selection')`
-    : `('estimated_reference', 'owner_selection')`;
-  const order = scope === 'actual' ? 'DESC' : 'ASC';
-
-  const res = await queryable.query<PeriodQueryRow>(
-    `SELECT p.id AS period_id, p.tariff_id, p.effective_from::text, p.effective_to::text,
-            p.source, p.updated_by_user_id, COALESCE(u.email, u.tesla_email) AS updated_by_email,
-            t.name, t.version, t.content_hash,
-            ${anchorSelect}
-            p.selection_id,
-            sel.choice_kind,
-            sel.candidate_kind,
-            sel.selected_by_user_id,
-            COALESCE(sel.urdb_label, pub_us.urdb_label) AS urdb_label,
-            sel.utility_name,
-            COALESCE(sel.revision_start::text, pub_us.revision_start::text) AS revision_start,
-            sel.export_rate_provenance,
-            sel.holidays_use_weekend,
-            sel.approximation_notes,
-            ver.verified_at,
-            ver.verified_by_user_id,
-            COALESCE(vu.email, vu.tesla_email) AS verified_by_email,
-            ver.tariff_id AS verified_tariff_id,
-            ver.tariff_content_hash AS verified_content_hash,
-            ver.effective_from::text AS verified_effective_from,
-            ver.effective_to::text AS verified_effective_to
-     FROM ${table} p
-     JOIN "Tariff" t ON t.id = p.tariff_id
-     ${anchorJoin}
-     LEFT JOIN "TariffUrdbSource" pub_us ON pub_us.tariff_id = p.tariff_id AND pub_us.role IN ${pubRoles}
-     LEFT JOIN "TariffSelection" sel ON sel.id = p.selection_id
-     LEFT JOIN "TariffSelectionVerification" ver
-       ON ver.selection_id = p.selection_id
-      AND ver.tariff_id = p.tariff_id
-      AND t.content_hash IS NOT NULL
-      AND ver.tariff_content_hash = t.content_hash
-      AND ver.effective_from = p.effective_from
-      AND ver.effective_to IS NOT DISTINCT FROM p.effective_to
-     LEFT JOIN "User" vu ON vu.id = ver.verified_by_user_id
-     LEFT JOIN "User" u ON u.id = COALESCE(sel.selected_by_user_id, p.updated_by_user_id)
-     WHERE ${billingOwnerSql('p')}
-     ORDER BY p.effective_from ${order}, p.id ${order}`,
-    [siteId]
-  );
-  return res.rows;
-}
-
-interface ScopeSelectionOriginalEntry {
-  effectiveFrom: string;
-  effectiveTo: string | null;
-  ref: TariffRestorationOriginalRef;
-}
-
-function partitionPeriodSpanWithOriginals(
-  effectiveFrom: string,
-  effectiveTo: string | null,
-  plan: TariffReviewPlanSnapshot,
-  origCandidates: ScopeSelectionOriginalEntry[]
-): ExistingTimelineSpanInput[] {
-  const overlapping = origCandidates.filter(o =>
-    spansOverlapDates(o.effectiveFrom, o.effectiveTo, effectiveFrom, effectiveTo)
-  );
-  if (overlapping.length === 0) {
-    return [{ effectiveFrom, effectiveTo, plan }];
-  }
-
-  const starts = new Set<string>([effectiveFrom]);
-  for (const orig of overlapping) {
-    const clipFrom = orig.effectiveFrom >= effectiveFrom ? orig.effectiveFrom : effectiveFrom;
-    const clipTo = minNullableEnd(orig.effectiveTo, effectiveTo);
-    if (clipTo !== null && clipFrom > clipTo) continue;
-    starts.add(clipFrom);
-    if (clipTo !== null && (effectiveTo === null || clipTo < effectiveTo)) {
-      starts.add(addCalendarDays(clipTo, 1));
-    }
-  }
-
-  const sortedStarts = [...starts].sort((a, b) => a.localeCompare(b));
-  const out: ExistingTimelineSpanInput[] = [];
-  for (let i = 0; i < sortedStarts.length; i++) {
-    const segFrom = sortedStarts[i];
-    const segTo = i + 1 < sortedStarts.length ? addCalendarDays(sortedStarts[i + 1], -1) : effectiveTo;
-    if (segTo !== null && segFrom > segTo) continue;
-    const matchingOrig = overlapping.find(
-      o => o.effectiveFrom <= segFrom && (o.effectiveTo === null || o.effectiveTo >= segFrom)
-    );
-    out.push({
-      effectiveFrom: segFrom,
-      effectiveTo: segTo,
-      plan,
-      preservedTeslaOriginal: matchingOrig
-        ? {
-            ...matchingOrig.ref,
-            effectiveFrom: segFrom,
-            effectiveTo: segTo,
-          }
-        : null,
-    });
-  }
-  return out;
-}
-
-export async function loadScopeSelectionSpans(
-  queryable: Pick<PoolClient, 'query'>,
-  siteId: string,
-  scope: TariffSelectionScope,
-  viewerUserId: string | null
-): Promise<ExistingTimelineSpanInput[]> {
-  const rows = await loadScopePeriodRows(queryable, siteId, scope);
-  if (rows.length === 0) return [];
-  const tariffIds = [...new Set(rows.map(r => Number(r.tariff_id)))];
-  const selectionIds = [...new Set(
-    rows
-      .filter(r => r.selection_id !== undefined && r.selection_id !== null)
-      .map(r => Number(r.selection_id))
-  )];
-  // Sequential, not Promise.all: `queryable` may be one transaction client, and pg deprecates
-  // overlapping queries on a single client (removed in pg@9).
-  const tariffMap = await hydrateTariffs(queryable, tariffIds);
-  const utilityRes = await queryable.query<{ urdb_utility: string | null }>(
-    'SELECT urdb_utility FROM "SiteUtility" WHERE site_id = $1',
-    [siteId]
-  );
-  const originalsRes = await (
-    selectionIds.length > 0
-      ? queryable.query<{
-          selection_id: number;
-          effective_from: string;
-          effective_to: string | null;
-          original_tariff_id: number;
-          original_selection_id: number | null;
-          name: string;
-          version: number;
-          content_hash: string | null;
-        }>(
-          `SELECT o.selection_id, o.effective_from::text, o.effective_to::text,
-                  o.original_tariff_id, o.original_selection_id,
-                  t.name, t.version, t.content_hash
-           FROM "TariffSelectionOriginal" o
-           JOIN "Tariff" t ON t.id = o.original_tariff_id
-           WHERE o.selection_id = ANY($1::int[])
-           ORDER BY o.effective_from ASC, o.id ASC`,
-          [selectionIds]
-        )
-      : Promise.resolve({ rows: [] })
-  );
-  const defaultUtilityName = utilityRes.rows[0]?.urdb_utility ?? null;
-
-  const originalsBySelection = new Map<number, ScopeSelectionOriginalEntry[]>();
-  for (const orig of originalsRes.rows) {
-    const sid = Number(orig.selection_id);
-    const list = originalsBySelection.get(sid) ?? [];
-    const from = orig.effective_from.slice(0, 10);
-    const to = orig.effective_to ? orig.effective_to.slice(0, 10) : null;
-    list.push({
-      effectiveFrom: from,
-      effectiveTo: to,
-      ref: {
-        // Expose the owning override selection_id so restoring always recovers every replaced interval under this override.
-        originalSelectionId: sid,
-        tariffId: Number(orig.original_tariff_id),
-        name: orig.name,
-        version: Number(orig.version),
-        contentHash: orig.content_hash,
-        effectiveFrom: from,
-        effectiveTo: to,
-      },
-    });
-    originalsBySelection.set(sid, list);
-  }
-
-  return [...rows]
-    .sort((a, b) => a.effective_from.localeCompare(b.effective_from) || Number(a.period_id) - Number(b.period_id))
-    .flatMap(row => {
-      const effectiveFrom = row.effective_from.slice(0, 10);
-      const effectiveTo = row.effective_to ? row.effective_to.slice(0, 10) : null;
-      const plan = buildSnapshotFromRow(row, tariffMap.get(Number(row.tariff_id)), viewerUserId, defaultUtilityName);
-      const origCandidates = plan.selectionId !== null ? (originalsBySelection.get(plan.selectionId) ?? []) : [];
-      return partitionPeriodSpanWithOriginals(effectiveFrom, effectiveTo, plan, origCandidates);
-    });
-}
-
-export async function loadRestorationTargets(
-  queryable: Pick<PoolClient, 'query'>,
-  siteId: string,
-  scope: TariffSelectionScope,
-  originalSelectionId: number,
-  effectiveFrom: string,
-  effectiveTo: string | null
-): Promise<RestorationTargetSpanInput[]> {
-  if (scope !== 'actual') return [];
-
-  let rows = (await queryable.query<{
-    selection_id: number;
-    effective_from: string;
-    effective_to: string | null;
-    original_tariff_id: number;
-    original_selection_id: number | null;
-  }>(
-    `SELECT selection_id, effective_from::text, effective_to::text, original_tariff_id, original_selection_id
-     FROM "TariffSelectionOriginal"
-     WHERE site_id = $1 AND scope = $2 AND selection_id = $3
-     ORDER BY effective_from ASC, id ASC`,
-    [siteId, scope, originalSelectionId]
-  )).rows;
-
-  if (rows.length === 0) {
-    rows = (await queryable.query<{
-      selection_id: number;
-      effective_from: string;
-      effective_to: string | null;
-      original_tariff_id: number;
-      original_selection_id: number | null;
-    }>(
-      `SELECT selection_id, effective_from::text, effective_to::text, original_tariff_id, original_selection_id
-       FROM "TariffSelectionOriginal"
-       WHERE site_id = $1 AND scope = $2 AND original_selection_id = $3
-       ORDER BY effective_from ASC, id ASC`,
-      [siteId, scope, originalSelectionId]
-    )).rows;
-  }
-
-  if (rows.length === 0) {
-    const directSel = (await queryable.query<{
-      id: number;
-      tariff_id: number;
-      effective_from: string;
-      effective_to: string | null;
-    }>(
-      `SELECT id, tariff_id, effective_from::text, effective_to::text
-       FROM "TariffSelection"
-       WHERE id = $1 AND site_id = $2 AND scope = $3 AND source = 'tesla'`,
-      [originalSelectionId, siteId, scope]
-    )).rows;
-    rows = directSel.map(r => ({
-      selection_id: Number(r.id),
-      effective_from: r.effective_from,
-      effective_to: r.effective_to,
-      original_tariff_id: Number(r.tariff_id),
-      original_selection_id: Number(r.id),
-    }));
-  }
-
-  const rawClipped = rows
-    .map(r => {
-      const rFrom = r.effective_from.slice(0, 10);
-      const rTo = r.effective_to ? r.effective_to.slice(0, 10) : null;
-      if (!spansOverlapDates(rFrom, rTo, effectiveFrom, effectiveTo)) return null;
-      const segFrom = rFrom >= effectiveFrom ? rFrom : effectiveFrom;
-      const segTo = minNullableEnd(rTo, effectiveTo);
-      if (segTo !== null && segFrom > segTo) return null;
-      return {
-        segFrom,
-        segTo,
-        originalTariffId: Number(r.original_tariff_id),
-        originalSelectionId: r.original_selection_id === null ? Number(r.selection_id) : Number(r.original_selection_id),
-      };
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-    .sort((a, b) => a.segFrom.localeCompare(b.segFrom) || a.originalTariffId - b.originalTariffId);
-
-  const clipped: typeof rawClipped = [];
-  for (const cur of rawClipped) {
-    const prev = clipped.at(-1);
-    if (
-      prev &&
-      prev.originalTariffId === cur.originalTariffId &&
-      prev.originalSelectionId === cur.originalSelectionId &&
-      (prev.segTo === null || cur.segFrom <= addCalendarDays(prev.segTo, 1))
-    ) {
-      prev.segTo = maxEnd(prev.segTo, cur.segTo);
-    } else {
-      clipped.push({ ...cur });
-    }
-  }
-
-  if (clipped.length === 0) return [];
-  const tariffMap = await hydrateTariffs(queryable, [...new Set(clipped.map(c => c.originalTariffId))]);
-
-  return clipped.map(item => {
-    const tariff = tariffMap.get(item.originalTariffId);
-    if (!tariff) {
-      throw new TariffNotFoundError(`Original Tesla tariff ${item.originalTariffId} not found`);
-    }
-    const contentHash = tariff.content_hash ?? computeFallbackTariffHash(tariff);
-    const snapshot: TariffReviewPlanSnapshot = {
-      tariffId: tariff.id,
-      version: tariff.version ?? 1,
-      periodId: null,
-      selectionId: item.originalSelectionId,
-      name: tariff.name || 'Tesla Rate Plan',
-      utilityName: null,
-      source: 'tesla',
-      choiceKind: 'owner',
-      urdbLabel: null,
-      revisionStart: null,
-      contentHash,
-      exportRateProvenance: 'tesla',
-      holidaysUseWeekendSchedule: true,
-      seasons: decompileTariffToSeasons(tariff),
-      approximationNotes: [],
-      verification: null,
-    };
-    return {
-      effectiveFrom: item.segFrom,
-      effectiveTo: item.segTo,
-      original: {
-        originalSelectionId: item.originalSelectionId,
-        tariffId: tariff.id,
-        name: snapshot.name,
-        version: snapshot.version,
-        contentHash,
-        effectiveFrom: item.segFrom,
-        effectiveTo: item.segTo,
-      },
-      plan: snapshot,
-    };
-  });
 }
 
 /**
@@ -1455,7 +938,7 @@ function assertLegacyMutationPreservesProtectedSpans(
   effectiveTo: string | null
 ): void {
   const overlapsProtected = spans.some(
-    span => spansOverlapDates(span.effectiveFrom, span.effectiveTo, effectiveFrom, effectiveTo) && isProtectedSpan(span)
+    span => spansOverlap(span.effectiveFrom, span.effectiveTo, effectiveFrom, effectiveTo) && isProtectedSpan(span)
   );
   if (overlapsProtected) {
     throw new TariffValidationError(
@@ -1778,7 +1261,7 @@ async function findIdempotentRetryOnClient(
   const matches = [];
   for (const revision of revisions) {
     const overlapping = currentSpans.filter(span =>
-      spansOverlapDates(span.effectiveFrom, span.effectiveTo, revision.effectiveFrom, revision.effectiveTo)
+      spansOverlap(span.effectiveFrom, span.effectiveTo, revision.effectiveFrom, revision.effectiveTo)
     );
     const coalesced = coalesceContiguousSelectionSpans(overlapping, revision.effectiveFrom, revision.effectiveTo, revision.plan.source);
     if (!coalesced) return null;

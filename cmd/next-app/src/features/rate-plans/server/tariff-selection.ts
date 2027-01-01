@@ -1,3 +1,4 @@
+import { cmpEnd, minEnd, maxStart, spansOverlap } from '../domain/period-dates';
 import { REATTRIBUTION_HISTORY_START } from '../domain/tariff-timeline';
 import type {
   TariffApproximationNote,
@@ -57,29 +58,6 @@ export interface TariffSelectionReviewInput {
   conversionInputs?: ConversionInputsRecord;
   /** Allow non-half-hour boundaries (used by AI handoff for existing Tesla schedules). */
   allowMinuteResolution?: boolean;
-}
-
-function cmpEnd(a: string | null, b: string | null): number {
-  if (a === b) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return a < b ? -1 : 1;
-}
-
-function minEnd(a: string | null, b: string | null): string | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return a <= b ? a : b;
-}
-
-function maxStart(a: string, b: string): string {
-  return a >= b ? a : b;
-}
-
-function spansOverlap(aFrom: string, aTo: string | null, bFrom: string, bTo: string | null): boolean {
-  if (aTo !== null && aTo < bFrom) return false;
-  if (bTo !== null && bTo < aFrom) return false;
-  return true;
 }
 
 function spanContainsDate(from: string, to: string | null, date: string): boolean {
