@@ -21,14 +21,9 @@ import { after } from 'next/server';
 import type { ReactNode } from 'react';
 
 import { BillSummary } from '@/components/BillSummary';
-import { loadBillOutlookViewModel, type BillOutlookViewModel } from '@/lib/bill-outlook-service';
-import { pricePreviewBill, warmPreviewBillPricing } from '@/lib/bill-pricing-wasm';
-import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
-import { summarizeBillUsage } from '@/lib/mobile-bill-summary';
-import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
+import { loadBillTab } from '@/features/billing/server/load-bill-tab';
+import { warmPreviewBillPricing } from '@/lib/bill-pricing-wasm';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
-import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
-import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { DataSyncer } from '@/components/DataSyncer';
 import { ReturningSetupNotice } from '@/components/site/ReturningSetupNotice';
 import { SiteSetup } from '@/components/SiteSetup';
@@ -39,10 +34,6 @@ import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
-import {
-    getEvCalendarForecastForSite,
-    type EvCalendarForecastDTO,
-} from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { historyEarliestDate } from '@/lib/history-days-urls';
@@ -237,9 +228,6 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         dateRangeLabel,
         currentMonthVal,
         fullBillDateStr,
-        usage,
-        outlook,
-        billingStatus,
         historyRevision,
         activeTariffId,
         activeTouName,
@@ -298,76 +286,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             />
         );
     } else {
-        const pricedUsage = await pricePreviewBill(usage ?? [], billPricing);
-        let outlookModel: BillOutlookViewModel | null = null;
-        let plannedEvForecast: EvCalendarForecastDTO | null = null;
-        if (isCurrentPeriod && (outlook || billingStatus === 'incomplete-attribution')) {
-            const siteJson = site.json as EnergySiteInfo | null;
-            const currencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
-            const { estimatedCost, periods } = summarizeBillUsage(pricedUsage);
-            const now = new Date();
-            const summary: MobileBillSummary = {
-                version: MOBILE_DASHBOARD_CONTRACT_VERSION,
-                site: { id: site.id, name: site.name, timezone: site.timezone },
-                currentBill: {
-                    status: billingStatus ?? 'complete',
-                    estimatedCost,
-                    currency: currencyCode,
-                    cycleStart: start.toISOString(),
-                    cycleEnd: end.toISOString(),
-                    periods,
-                },
-                outlook: outlook ?? null,
-                sources: {
-                    calculatedAt: now.toISOString(),
-                    energyDataThrough: outlook?.observedThrough ?? null,
-                },
-            };
-            const solarForecastPromise = getSolarForecastForSite(site, {
-                now,
-                allowBlockingRefresh: false,
-                scheduleBackground,
-            }).catch(() => {
-                logEvent('warn', 'site.forecast.failed', { siteId: id });
-                return { status: 'none' as const };
-            });
-            // Only start the 28-day household-pattern read eagerly when Bill Outlook will actually
-            // consume it; incomplete or empty outlooks return their base model before awaiting it.
-            const needsOutlookPattern =
-                billingStatus !== 'incomplete-attribution' &&
-                Boolean(outlook && outlook.complete && outlook.points.length > 0 && outlook.tariffTimeline.length > 0);
-            const householdPatternPromise = needsOutlookPattern
-                ? loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now)
-                : undefined;
-            if (householdPatternPromise) {
-                // Observe rejections so an earlier failure before loadBillOutlookViewModel cannot become unhandled.
-                void householdPatternPromise.catch(() => undefined);
-            }
-            const [solarForecastResult, loadedEvForecast] = await Promise.all([
-                solarForecastPromise,
-                getEvCalendarForecastForSite(id, {
-                    memberId: (await getCurrentUser())?.id,
-                    site,
-                    syncIfStale: false,
-                    includeChargeDetection: false,
-                    solarForecast: solarForecastPromise,
-                    householdPattern: householdPatternPromise,
-                    now,
-                    scheduleBackground,
-                }).catch(() => null),
-            ]);
-            plannedEvForecast = loadedEvForecast;
-            const solarForecast = solarForecastResult.status === 'ready'
-                ? { intervals: solarForecastResult.intervals, attribution: solarForecastResult.attribution }
-                : null;
-            outlookModel = await loadBillOutlookViewModel({
-                site: { id: site.id, name: site.name, timezone: site.timezone },
-                summary,
-                solarForecast,
-                householdPattern: householdPatternPromise,
-                now,
-            });
-        }
+        const { pricedUsage, outlookModel, plannedEvForecast } = await loadBillTab(result, {
+            billPricing,
+            getMemberId: async () => (await getCurrentUser())?.id,
+            scheduleBackground,
+        });
         tabContent = (
             <EstimatedBillView
                 outlookModel={outlookModel}
