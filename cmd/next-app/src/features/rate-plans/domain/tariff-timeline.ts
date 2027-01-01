@@ -1,6 +1,5 @@
-import { cmpEnd, effectiveDateBounds, spansOverlap } from './period-dates';
+import { effectiveDateBounds, remainingPeriods } from './period-dates';
 import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
-import { addCalendarDays } from '@/lib/calendar-day';
 import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
 import type { ParsedSchedule, ParsedSeason, ParsedTariff } from '@/lib/importer/tariff-parser';
 import { matchesScheduleForDay, sortSchedulesBySpecificity } from '@/lib/schedule';
@@ -401,30 +400,18 @@ export function computeSpanMutations(
   const fragments: NewSpanRow[] = [];
 
   for (const span of existing) {
-    if (!spansOverlap(span.effectiveFrom, span.effectiveTo, incoming.effectiveFrom, incoming.effectiveTo)) {
-      continue;
-    }
+    const remaining = remainingPeriods(span, incoming);
+    if (!remaining) continue;
     deleteIds.push(span.id);
     const provenance = {
       ...(span.selectionId !== undefined ? { selectionId: span.selectionId } : {}),
       ...(span.choiceKind !== undefined ? { choiceKind: span.choiceKind } : {}),
     };
-    if (span.effectiveFrom < incoming.effectiveFrom) {
+    for (const dates of remaining) {
       fragments.push({
         tariffId: span.tariffId,
         source: span.source,
-        effectiveFrom: span.effectiveFrom,
-        effectiveTo: addCalendarDays(incoming.effectiveFrom, -1),
-        updatedByUserId: span.updatedByUserId,
-        ...provenance,
-      });
-    }
-    if (incoming.effectiveTo !== null && cmpEnd(span.effectiveTo, incoming.effectiveTo) > 0) {
-      fragments.push({
-        tariffId: span.tariffId,
-        source: span.source,
-        effectiveFrom: addCalendarDays(incoming.effectiveTo, 1),
-        effectiveTo: span.effectiveTo,
+        ...dates,
         updatedByUserId: span.updatedByUserId,
         ...provenance,
       });

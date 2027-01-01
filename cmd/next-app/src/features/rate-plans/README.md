@@ -10,7 +10,7 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 
 [Selection spans](server/selection-spans.ts) split a displayed plan at saved original boundaries.
 [Restoration](server/tariff-restoration.ts) records the covered parts of each original and resolves
-them when the owner restores a plan. Both use [inclusive site dates](domain/period-dates.ts).
+them when the owner restores a plan. [Inclusive site dates](domain/period-dates.ts) define which pieces survive replacement in the selection review, AI batch preview and stored timeline.
 Preserve the distinction between the selection that replaced a plan and the original Tesla selection.
 
 ## History and selection

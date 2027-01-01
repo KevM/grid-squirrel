@@ -1,4 +1,4 @@
-import { cmpEnd, minEnd, maxStart, spansOverlap } from '../domain/period-dates';
+import { maxStart, remainingPeriods, reviewPeriods } from '../domain/period-dates';
 import { REATTRIBUTION_HISTORY_START } from '../domain/tariff-timeline';
 import type {
   TariffApproximationNote,
@@ -165,26 +165,6 @@ function fallbackPlanForGap(
   return earliest?.plan ?? null;
 }
 
-function collectBoundaryStarts(
-  reqFrom: string,
-  reqTo: string | null,
-  spans: ReadonlyArray<{ effectiveFrom: string; effectiveTo: string | null }>
-): string[] {
-  const starts = new Set<string>([reqFrom]);
-  for (const span of spans) {
-    if (!spansOverlap(span.effectiveFrom, span.effectiveTo, reqFrom, reqTo)) {
-      continue;
-    }
-    const clippedFrom = maxStart(span.effectiveFrom, reqFrom);
-    const clippedTo = minEnd(span.effectiveTo, reqTo);
-    starts.add(clippedFrom);
-    if (clippedTo !== null && (reqTo === null || clippedTo < reqTo)) {
-      starts.add(addCalendarDays(clippedTo, 1));
-    }
-  }
-  return [...starts].sort((a, b) => a.localeCompare(b));
-}
-
 type Recalculation = {
   recalculatesHistory: boolean;
   recalculatesFromHistoryStart: boolean;
@@ -272,35 +252,13 @@ export function buildTariffSelectionPreview(
   // Build unchanged outside periods (completely outside + trimmed remnants of overlapping spans).
   const unchangedOutsidePeriods: TariffReviewUnchangedPeriod[] = [];
   for (const span of sortedExisting) {
-    if (!spansOverlap(span.effectiveFrom, span.effectiveTo, effectiveFrom, effectiveTo)) {
+    const remaining = remainingPeriods(span, validatedRequest);
+    for (const dates of remaining ?? [span]) {
       unchangedOutsidePeriods.push({
-        effectiveFrom: span.effectiveFrom,
-        effectiveTo: span.effectiveTo,
-        relation: span.effectiveFrom < effectiveFrom ? 'before_range' : 'after_range',
-        wasTrimmed: false,
-        originalEffectiveFrom: span.effectiveFrom,
-        originalEffectiveTo: span.effectiveTo,
-        plan: span.plan,
-      });
-      continue;
-    }
-    if (span.effectiveFrom < effectiveFrom) {
-      unchangedOutsidePeriods.push({
-        effectiveFrom: span.effectiveFrom,
-        effectiveTo: addCalendarDays(effectiveFrom, -1),
-        relation: 'before_range',
-        wasTrimmed: true,
-        originalEffectiveFrom: span.effectiveFrom,
-        originalEffectiveTo: span.effectiveTo,
-        plan: span.plan,
-      });
-    }
-    if (effectiveTo !== null && cmpEnd(span.effectiveTo, effectiveTo) > 0) {
-      unchangedOutsidePeriods.push({
-        effectiveFrom: addCalendarDays(effectiveTo, 1),
-        effectiveTo: span.effectiveTo,
-        relation: 'after_range',
-        wasTrimmed: true,
+        effectiveFrom: dates.effectiveFrom,
+        effectiveTo: dates.effectiveTo,
+        relation: dates.effectiveFrom < effectiveFrom ? 'before_range' : 'after_range',
+        wasTrimmed: remaining !== null,
         originalEffectiveFrom: span.effectiveFrom,
         originalEffectiveTo: span.effectiveTo,
         plan: span.plan,
@@ -309,7 +267,7 @@ export function buildTariffSelectionPreview(
   }
   unchangedOutsidePeriods.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
 
-  const segmentStarts = collectBoundaryStarts(effectiveFrom, effectiveTo, [
+  const periods = reviewPeriods(validatedRequest, [
     ...sortedExisting,
     ...resolvedRestorationTargets,
     ...(input.candidateRevisions ?? []),
@@ -324,9 +282,7 @@ export function buildTariffSelectionPreview(
   const candidatePlans = input.candidateRevisions?.map(revision => revision.plan) ?? (input.candidatePlan ? [input.candidatePlan] : []);
   collectedNotes.push(...candidatePlans.flatMap(plan => plan.approximationNotes));
 
-  for (let i = 0; i < segmentStarts.length; i++) {
-    const segFrom = segmentStarts[i];
-    const segTo = i + 1 < segmentStarts.length ? addCalendarDays(segmentStarts[i + 1], -1) : effectiveTo;
+  for (const { effectiveFrom: segFrom, effectiveTo: segTo } of periods) {
     const existingMatch = sortedExisting.find(span => spanContainsDate(span.effectiveFrom, span.effectiveTo, segFrom));
     // A gap in the actual timeline is billed with a borrowed plan, so compare against that.
     const fallbackPlan = !existingMatch && scope === 'actual' ? fallbackPlanForGap(sortedExisting, segFrom) : null;
