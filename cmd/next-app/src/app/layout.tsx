@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 
-import { GlobalHeader } from "@/components/GlobalHeader";
+import { GlobalHeader } from "@/features/header/components/GlobalHeader";
 import { Footer } from "@/components/Footer";
 import { getAppBaseUrl } from "@/lib/url-utils";
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from "@/lib/social-metadata";

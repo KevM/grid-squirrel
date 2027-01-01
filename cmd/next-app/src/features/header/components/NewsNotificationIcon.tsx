@@ -2,46 +2,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 
-export function NewsNotificationIcon({
-    onClick
-}: {
+export function NewsNotificationIcon({ hasNew, markRead, onClick }: {
+    hasNew: boolean;
+    markRead: () => void;
     onClick?: () => void;
 }) {
-    const [hasNew, setHasNew] = useState(false);
-
-    useEffect(() => {
-        const checkNews = async () => {
-            try {
-                const res = await fetch('/api/announcements?latest=true');
-                if (!res.ok) return;
-                const latest = await res.json();
-
-                if (latest && latest.created_at) {
-                    const lastRead = localStorage.getItem('last_news_read');
-                    const latestDate = new Date(latest.created_at).getTime();
-
-                    if (!lastRead || latestDate > parseInt(lastRead, 10)) {
-                        setHasNew(true);
-                    }
-                }
-            } catch (e) {
-                console.error(e);
-            }
-        };
-        checkNews();
-
-        // Check every 3 hours
-        const intervalId = setInterval(checkNews, 3 * 60 * 60 * 1000);
-
-        return () => clearInterval(intervalId);
-    }, []);
-
     const handleClick = () => {
-        setHasNew(false);
-        localStorage.setItem('last_news_read', Date.now().toString());
+        markRead();
         onClick?.();
     };
 
