@@ -78,7 +78,7 @@ final class RatePlanAiHandoffModel {
         case .success(let json):
             cleanedJSON = json
         case .failure(let error):
-            previewError = error.localizedDescription
+            previewError = error.message
             return
         }
 

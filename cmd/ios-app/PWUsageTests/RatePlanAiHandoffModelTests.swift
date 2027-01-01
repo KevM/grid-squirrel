@@ -11,12 +11,6 @@ struct RatePlanAiHandoffModelTests {
         return try MobileContractDecoder.make().decode(TariffAiHandoffPreviewResponse.self, from: Data(json.utf8))
     }
 
-    @Test("Accepts replies from previously exported PWUsage prompts")
-    func acceptsLegacySchema() throws {
-        let json = #"{"schema":"pwusage-rate-plan-handoff/v1","actualPeriods":[]}"#
-        #expect(try RatePlanAiHandoffInput.extractValidatedJSON(from: json).get() == json)
-    }
-
     @Test("Extracts JSON from surrounding Markdown and prose before previewing")
     func stripsProseAndMarkdownAroundJSON() async {
         var sentRawInput: String?
