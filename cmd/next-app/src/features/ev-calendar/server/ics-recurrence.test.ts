@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
 import { parseIcs, parseContentLine, unescapeText } from './ics-parse';
-import { expandEvents, forecastWindow, MAX_INSTANCES, parseRule, resolveTimeZone } from './ics-recurrence';
+import { forecastWindow } from './calendar-window';
+import { resolveTimeZone } from './ics-time';
+import { parseRule } from './ics-rule';
+import { expandEvents, MAX_INSTANCES } from './ics-recurrence';
 
 const SITE_TZ = 'America/Los_Angeles';
 // Monday 2026-12-07, 10:00 PST. Window: Sun 12-06 00:00 → Fri 12-18 00:00 (PST).

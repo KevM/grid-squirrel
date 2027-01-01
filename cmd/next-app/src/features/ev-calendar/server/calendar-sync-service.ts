@@ -11,7 +11,8 @@ import { calendarCars } from '../domain/calendar-cars';
 import type { TripForecast } from '../contracts/calendar';
 import { fetchIcs, type IcsFetchErrorCode } from './ics-fetch';
 import { attributeFeed, expandFeed, fetchCalendarBatch } from './calendar-feed';
-import { forecastWindow, type ExpansionStats } from './ics-recurrence';
+import { forecastWindow } from './calendar-window';
+import type { ExpansionStats } from './ics-recurrence';
 import { chainDailyTrips, type PlannedTrip, type TripRouter } from './trip-chainer';
 
 // One site's calendar sync: fetch every subscription (conditional) → parse → expand the 10-day
