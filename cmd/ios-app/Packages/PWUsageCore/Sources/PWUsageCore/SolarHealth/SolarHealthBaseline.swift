@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A calendar month on the timeline, used to order solar health baselines and windows.
 public struct SolarHealthMonthStamp: Codable, Comparable, Hashable, Sendable {
