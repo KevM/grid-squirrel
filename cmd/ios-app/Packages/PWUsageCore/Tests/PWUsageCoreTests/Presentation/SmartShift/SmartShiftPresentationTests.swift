@@ -1,45 +1,18 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 struct SmartShiftPresentationTests {
     typealias Estimator = LoadTimingForecastEstimator
-
-    static func at(_ hours: Double) -> Date { SmartShiftFixtures.at(hours) }
-    static let now = SmartShiftFixtures.now
-    static let horizonEnd = SmartShiftFixtures.horizonEnd
-
-    static let car = LoadProfile(id: "car", name: "Charge the car", kind: .car, energyKwh: 0, durationHours: 0,
-                                 carSettings: CarLoadSettings(capacityKwh: 60, initialStateOfCharge: 20,
-                                                              targetStateOfCharge: 80, chargingLevel: .level2))
-
-    /// Peak 07:00–16:30, Off-Peak otherwise, over two days.
-    static func timing(hasTariff: Bool = true) -> LoadTiming {
-        let spans = [TariffSpan(0, 7, "Off-Peak"), TariffSpan(7, 16.5, "Peak"), TariffSpan(16.5, 31, "Off-Peak"),
-                     TariffSpan(31, 40.5, "Peak"), TariffSpan(40.5, 48, "Off-Peak")]
-        let segments = spans.map { span in
-            LoadTimingTariffSegment(start: at(span.start), end: at(span.end), periodKey: span.key, name: span.key,
-                                    buyRate: span.key == "Peak" ? 0.38 : 0.20,
-                                    sellRate: span.key == "Peak" ? 0.10 : 0.26)
-        }
-        let periods = [("Peak", -6.0, 0.38, 0.10), ("Off-Peak", 18.0, 0.20, 0.26)].map { name, balance, buy, sell in
-            LoadTimingPeriod(name: name, marginalCost: nil, basis: "cycle-net-export", cycleNetExportKwh: balance,
-                             isActive: name == "Peak", nextStartPhrase: nil, buyRate: buy, sellRate: sell)
-        }
-        return LoadTiming(hasTariff: hasTariff, hasCycleData: true, activeIsCheapest: false, periods: periods,
-                          pricingPeriods: periods, tariffTimeline: segments, nextCheaper: nil, nextCheaperPhrase: nil,
-                          nextStartPhraseByKey: [:])
-    }
-
-    static func lane(_ key: String, start: Double, later: Double, startNow: Double) -> Estimator.BalanceLane {
-        Estimator.BalanceLane(periodKey: key, startKwh: start,
-                              recommended: [.init(date: now, kwh: start), .init(date: horizonEnd, kwh: later)],
-                              startNow: [.init(date: now, kwh: start), .init(date: horizonEnd, kwh: startNow)])
-    }
-
-    static let laterLanes = [lane("Peak", start: -6, later: -6, startNow: -20),
-                             lane("Off-Peak", start: 18, later: 4, startNow: 18)]
+    static let car = SmartShiftJobFixtures.car
+    static let pump = SmartShiftJobFixtures.pump
+    static let now = SmartShiftJobFixtures.now
+    static let horizonEnd = SmartShiftJobFixtures.horizonEnd
+    static let laterLanes = SmartShiftJobFixtures.laterLanes
+    static func at(_ hours: Double) -> Date { SmartShiftJobFixtures.at(hours) }
+    static func timing(hasTariff: Bool = true) -> LoadTiming { SmartShiftJobFixtures.timing(hasTariff: hasTariff) }
+    static func normalized(_ text: String) -> String { SmartShiftJobFixtures.normalized(text) }
 
     static func comparison(
         costNow: Double = 5.27,
@@ -95,11 +68,6 @@ struct SmartShiftPresentationTests {
         return message
     }
 
-    /// iOS 17+ `DateFormatter` separates a time from AM/PM with a narrow no-break space.
-    static func normalized(_ text: String) -> String {
-        text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
-    }
-
     static func legacyHeadline(_ verdict: SmartShiftVerdict) -> String {
         let subtitle = verdict.subtitle.prefix(1).lowercased() + verdict.subtitle.dropFirst()
         return "\(verdict.title): \(subtitle)"
@@ -108,23 +76,6 @@ struct SmartShiftPresentationTests {
     static func money(_ amount: Double) -> String { DashboardPresentation.currency(amount, code: "USD") }
 
     static func rate(_ value: Double) -> String { DashboardPresentation.loadRate(value, code: "USD") }
-
-    /// 14 kWh over 5.9 h, matching the fixture lanes' draws.
-    static let pump = LoadProfile(id: UUID().uuidString, name: "Pool pump", kind: .custom, energyKwh: 14,
-                                  durationHours: 5.9, carSettings: nil)
-}
-
-/// One tariff span in a fixture's day, in hours from `at(0)`.
-struct TariffSpan {
-    let start: Double
-    let end: Double
-    let key: String
-
-    init(_ start: Double, _ end: Double, _ key: String) {
-        self.start = start
-        self.end = end
-        self.key = key
-    }
 }
 
 /// A lane's six balances for a bill-date fixture.

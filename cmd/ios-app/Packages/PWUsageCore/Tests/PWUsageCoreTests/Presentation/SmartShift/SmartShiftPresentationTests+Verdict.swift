@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 extension SmartShiftPresentationTests {
@@ -151,7 +151,7 @@ extension SmartShiftPresentationTests {
     }
 
     @Test func whyLineWhenNowIsCheapest() throws {
-        let covered = [Self.lane("Off-Peak", start: 50, later: 10, startNow: 10)]
+        let covered = [SmartShiftJobFixtures.lane("Off-Peak", start: 50, later: 10, startNow: 10)]
         // 25 kWh banked and nothing projected in, so the 40 kWh run leaves it 15 owed.
         let partly = [Estimator.BalanceLane(periodKey: "Off-Peak", startKwh: 25,
                                             recommended: [.init(date: Self.now, kwh: 25),
@@ -160,7 +160,7 @@ extension SmartShiftPresentationTests {
                                                        .init(date: Self.horizonEnd, kwh: 0)],
                                             projectedKwh: 25, projectedAfterRecommendedKwh: -15,
                                             projectedAfterStartNowKwh: -15)]
-        let owed = [Self.lane("Off-Peak", start: -2, later: -42, startNow: -42)]
+        let owed = [SmartShiftJobFixtures.lane("Off-Peak", start: -2, later: -42, startNow: -42)]
         func why(_ lanes: [Estimator.BalanceLane]) throws -> String {
             // At 18:00 the car (40 kWh from the wall) runs during Off-Peak.
             let comparison = Estimator.Comparison(
@@ -191,8 +191,8 @@ extension SmartShiftPresentationTests {
             costNow: 4, recommendedStart: Self.at(16.5), recommendedEnd: Self.at(20.9), recommendedCost: 2, savings: 2,
             bestAlternativeSavings: 2, estimatedSolarContribution: 0, horizonStart: start, horizonEnd: Self.horizonEnd,
             evaluatedStarts: [start], assumptions: [], hasUnobservedBalance: false,
-            lanes: [Self.lane("Off-Peak", start: 18, later: 4, startNow: 11.6),
-                    Self.lane("Peak", start: -6, later: -6, startNow: -13.6)],
+            lanes: [SmartShiftJobFixtures.lane("Off-Peak", start: 18, later: 4, startNow: 11.6),
+                    SmartShiftJobFixtures.lane("Peak", start: -6, later: -6, startNow: -13.6)],
             periodSwitches: [Self.at(7)])
         let screen = SmartShiftPresentation.make(
             profile: pump, result: .init(comparison: comparison, unavailableReason: nil),

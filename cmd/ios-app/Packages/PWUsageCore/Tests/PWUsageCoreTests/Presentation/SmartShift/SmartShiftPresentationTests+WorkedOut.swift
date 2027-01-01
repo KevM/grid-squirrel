@@ -1,10 +1,26 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 extension SmartShiftPresentationTests {
-    // MARK: - How this is worked out
+    @Test func estimateFollowsTheSelectedChoiceAndOnlyCreditsForecastsItUsed() {
+        let result = Estimator.Result(comparison: Self.comparison(), unavailableReason: nil)
+        let screen = SmartShiftPresentation.ScreenInputs(
+            timing: Self.timing(), now: Self.now, billingCycleEnd: Self.at(48), currencyCode: "USD", timeZone: "UTC")
+        func details(_ forecast: ForecastAvailability, picked: SmartShiftChoiceID?) -> SmartShiftEstimateDetails {
+            .make(job: Self.car, evaluation: .init(result: result, forecast: forecast), screen: screen,
+                  picked: picked, forecast: (Self.now, Self.at(1)))
+        }
+        let recommended = details(.ready, picked: nil)
+        let immediate = details(.none, picked: .now)
+        #expect(recommended.breakdowns.count == 2)
+        #expect(immediate.breakdowns == Array(recommended.breakdowns.reversed()))
+        #expect(recommended.forecastFetchedAt == Self.now)
+        #expect(recommended.contextAsOf == Self.at(1))
+        #expect(immediate.forecastFetchedAt == nil)
+        #expect(immediate.contextAsOf == nil)
+    }
 
     /// Raw server keys, listed out of tariff order on purpose.
     static func rawKeyTiming(hasCycleData: Bool = true) -> LoadTiming {
@@ -38,8 +54,8 @@ extension SmartShiftPresentationTests {
     }
 
     @Test func rawPeriodKeysReadAsTitles() throws {
-        let lanes = [Self.lane("ON_PEAK", start: -6, later: -6, startNow: -20),
-                     Self.lane("OFF_PEAK", start: 18, later: 4, startNow: 18)]
+        let lanes = [SmartShiftJobFixtures.lane("ON_PEAK", start: -6, later: -6, startNow: -20),
+                     SmartShiftJobFixtures.lane("OFF_PEAK", start: 18, later: 4, startNow: 18)]
         let screen = SmartShiftPresentation.make(
             profile: Self.pump, result: .init(comparison: Self.comparison(lanes: lanes), unavailableReason: nil),
             forecast: .ready, refreshUnavailable: false,
@@ -81,8 +97,8 @@ extension SmartShiftPresentationTests {
 
     @Test func costBreakdownSplitsAPartlyBankedPeriod() throws {
         // Off-Peak ends at -2 after the 14 kWh run: 12 kWh came from the bank, 2 were bought.
-        let partLanes = [Self.lane("Peak", start: -6, later: -6, startNow: -20),
-                         Self.lane("Off-Peak", start: 12, later: -2, startNow: 12)]
+        let partLanes = [SmartShiftJobFixtures.lane("Peak", start: -6, later: -6, startNow: -20),
+                         SmartShiftJobFixtures.lane("Off-Peak", start: 12, later: -2, startNow: 12)]
         let breakdowns = SmartShiftPresentation.costBreakdowns(.init(
             comparison: Self.comparison(lanes: partLanes), profile: Self.pump,
             timing: Self.timing(), now: Self.now, billingCycleEnd: Self.at(480),
@@ -95,7 +111,7 @@ extension SmartShiftPresentationTests {
     }
 
     @Test func costBreakdownWhenNowIsCheapestHasOneBlock() throws {
-        let nowLanes = [Self.lane("Peak", start: -6, later: -20, startNow: -20)]
+        let nowLanes = [SmartShiftJobFixtures.lane("Peak", start: -6, later: -20, startNow: -20)]
         let comparison = Self.comparison(costNow: 5.32, recommendedCost: 5.32,
                                          savings: 0, recommendedStart: Self.now, lanes: nowLanes)
         let breakdowns = SmartShiftPresentation.costBreakdowns(.init(

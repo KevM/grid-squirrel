@@ -55,25 +55,13 @@ extension LoadTimingView {
 
     private func estimateContent(_ pass: SmartShiftPass, evaluation: SmartShiftEvaluation,
                                  verdict: SmartShiftVerdict) -> SmartShiftDetailsSnapshot.Content {
-        let comparison = evaluation.result.comparison
-        let usedForecast = evaluation.forecast == .ready
-        var breakdowns: [CostBreakdown] = []
-        var ruledOutNote: String?
-        if let comparison {
-            breakdowns = SmartShiftPresentation.costBreakdowns(.init(
-                comparison: comparison, profile: pass.job, timing: pass.timing, now: pass.now,
-                billingCycleEnd: pass.billingCycleEnd, currencyCode: currencyCode, timeZone: timeZone))
-            ruledOutNote = SmartShiftPresentation.ruledOutNote(
-                comparison: comparison, profile: pass.job, timing: pass.timing, now: pass.now, timeZone: timeZone)
-        }
         let picked = pickedChoice.flatMap { $0.jobID == pass.job.id ? $0.choice : nil }
-        return .estimate(verdict, SmartShiftEstimateDetails(
-            comparison: comparison,
-            rows: SmartShiftPresentation.periodRows(timing: pass.timing, currencyCode: currencyCode),
-            breakdowns: SmartShiftPresentation.breakdowns(breakdowns, leading: picked ?? .recommended),
-            ruledOutNote: ruledOutNote,
-            forecastFetchedAt: usedForecast ? coordinator.solar.fetchedAt : nil,
-            contextAsOf: usedForecast ? coordinator.solar.loadPlanningContext?.asOf : nil))
+        let screen = SmartShiftPresentation.ScreenInputs(
+            timing: pass.timing, now: pass.now, billingCycleEnd: pass.billingCycleEnd,
+            currencyCode: currencyCode, timeZone: timeZone)
+        return .estimate(verdict, .make(
+            job: pass.job, evaluation: evaluation, screen: screen, picked: picked,
+            forecast: (coordinator.solar.fetchedAt, coordinator.solar.loadPlanningContext?.asOf)))
     }
 
     /// Where the sheet's numbers come from: the bill's dates and freshness, the last calendar sync, the

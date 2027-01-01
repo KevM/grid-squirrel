@@ -6,7 +6,7 @@ import Testing
 
 /// The title menu's items, and the pricing that feeds them: every job is priced, whichever one is open.
 struct SmartShiftTitleMenuTests {
-    typealias Base = SmartShiftPresentationTests
+    typealias Base = SmartShiftJobFixtures
 
     static let pump = LoadProfile(id: "pump", name: "Pool pump", kind: .custom, energyKwh: 14, durationHours: 5.9)
     static let washer = LoadProfile(id: "washer", name: "Washer", kind: .custom, energyKwh: 2, durationHours: 1,
@@ -75,7 +75,7 @@ struct SmartShiftTitleMenuTests {
             evaluate: { job in
                 let result = blocked.contains(job.id)
                     ? Estimator.Result(comparison: nil, unavailableReason: .staleBalance)
-                    : Estimator.Result(comparison: SmartShiftAnswerTests.comparison(start: Base.at(40.5)),
+                    : Estimator.Result(comparison: SmartShiftPlanFixtures.comparison(start: Base.at(40.5)),
                                        unavailableReason: nil)
                 return SmartShiftEvaluation(result: result, forecast: forecast)
             },
