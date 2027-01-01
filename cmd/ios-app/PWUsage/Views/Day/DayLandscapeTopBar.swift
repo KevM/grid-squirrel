@@ -140,11 +140,7 @@ struct DayLandscapeTopBar: View {
         let isOn = filter.visibleSeries.contains(item.series)
         let tint = item.series.color
         return Button {
-            if isOn {
-                filter.visibleSeries.remove(item.series)
-            } else {
-                filter.visibleSeries.insert(item.series)
-            }
+            filter.toggle(item.series)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: item.symbol)

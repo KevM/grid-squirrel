@@ -56,7 +56,7 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | [`Accounts`](Packages/PWUsageCore/Sources/PWUsageCore/Accounts/README.md) | Sign-in gate from `/api/auth/status`, one-time email code, WebAuthn JSON for passkeys |
 | [`BatteryHold`](Packages/PWUsageCore/Sources/PWUsageCore/BatteryHold/README.md) | Battery Saver wire models, commands, reserve plan |
 | [`BillPricing`](Packages/PWUsageCore/Sources/PWUsageCore/BillPricing/README.md) | Bill pricing and outlook, rate plan editing, tariff contracts |
-| [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Day chart model: kW points, forecast, axis, scrub snapping |
+| [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Day navigation, scoped history cache, chart points, forecast, axis and gestures |
 | [`EvCalendar`](Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/README.md) | EV calendar contracts, efficiency unit conversion, local charge-nudge planner |
 | [`LoadTiming`](Packages/PWUsageCore/Sources/PWUsageCore/LoadTiming/README.md) | Smart Shift Jobs, estimator, projection choice, diagnostics |
 | [`Savings`](Packages/PWUsageCore/Sources/PWUsageCore/Savings/README.md) | Savings report, scenarios, rate growth, payback |
