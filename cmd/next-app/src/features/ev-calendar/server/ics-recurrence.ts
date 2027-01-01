@@ -1,8 +1,9 @@
 import { Temporal } from '@js-temporal/polyfill';
 import type { IcsEvent } from './ics-parse';
-import { resolveTimeZone, zonedFrom, type IcsDateValue } from './ics-time';
+import { resolveTimeZone, zonedFrom } from './ics-time';
 import { inWindow, type CalendarWindow } from './calendar-window';
 import { parseRule, ruleEndedBefore } from './ics-rule';
+import { applyExceptions, resolveOverrides } from './ics-exceptions';
 import { ruleStarts } from './ics-rule-starts';
 
 // Expands timed VEVENTs into concrete instances inside the forecast window, in wall-clock time
@@ -32,12 +33,6 @@ export interface ExpansionStats {
 export interface ExpansionResult {
     instances: EventInstance[];
     stats: ExpansionStats;
-}
-
-function sameStart(a: Temporal.ZonedDateTime, b: IcsDateValue, zone: string): boolean {
-    if (b.kind === 'date') return Temporal.PlainDate.compare(a.toPlainDate(), b.date) === 0;
-    const other = zonedFrom(b, resolveTimeZone(b.tzid, zone));
-    return Temporal.Instant.compare(a.toInstant(), other.toInstant()) === 0;
 }
 
 function eventDuration(event: IcsEvent, start: Temporal.ZonedDateTime, zone: string): Temporal.Duration {
@@ -132,17 +127,8 @@ export function expandEvents(events: readonly IcsEvent[], window: CalendarWindow
         } else if (inWindow(dtstart, window)) {
             starts = [dtstart];
         }
-        for (const rdate of master.rdates) {
-            if (rdate.kind !== 'datetime') continue;
-            // Same moment, whatever zone the RDATE names: compare instants (ZonedDateTime.equals also
-            // compares zones), and keep the series zone so wall-clock math stays consistent.
-            const extra = zonedFrom(rdate, resolveTimeZone(rdate.tzid, zone)).withTimeZone(zone);
-            const instant = extra.toInstant();
-            if (inWindow(extra, window) && !starts.some(s => s.toInstant().equals(instant))) starts.push(extra);
-        }
-        starts = starts
-            .filter(start => !master.exdates.some(exdate => sameStart(start, exdate, zone)))
-            .filter(start => !overrides.some(o => o.recurrenceId && sameStart(start, o.recurrenceId, zone)));
+        const replacements = resolveOverrides(overrides, zone);
+        starts = applyExceptions(master, starts, replacements, zone, window);
 
         const duration = eventDuration(master, dtstart, zone);
         for (const start of starts.sort(Temporal.ZonedDateTime.compare)) {
@@ -151,21 +137,15 @@ export function expandEvents(events: readonly IcsEvent[], window: CalendarWindow
                 return { instances, stats };
             }
         }
-        for (const override of overrides) {
-            const original = override.recurrenceId!;
-            const key = original.kind === 'datetime' ? zonedFrom(original, resolveTimeZone(original.tzid, zone)) : null;
-            if (!emitSingle(override, key)) return { instances, stats };
+        for (const { event, original } of replacements) {
+            if (!emitSingle(event, original)) return { instances, stats };
         }
     }
 
     // Overrides whose master is missing from the feed stand alone.
     for (const orphans of overridesByUid.values()) {
-        for (const override of orphans) {
-            const original = override.recurrenceId!;
-            const key = original.kind === 'datetime'
-                ? zonedFrom(original, resolveTimeZone(original.tzid, window.timeZone))
-                : null;
-            if (!emitSingle(override, key)) return { instances, stats };
+        for (const { event, original } of resolveOverrides(orphans, window.timeZone)) {
+            if (!emitSingle(event, original)) return { instances, stats };
         }
     }
 
