@@ -28,6 +28,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | History access, opt-in and activity | [Full history](full-history/README.md) |
 | Publishing, news metadata and Discord notifications | [Announcements](announcements/README.md) |
 | Archive objects, backfill and rollups | [History archive](../lib/history-archive/README.md) |
+| Tesla sign-in, account matching and site discovery | [OAuth callback guide](../../../../Authentication.md#2-oauth-callback-processing) |
 | Sign-in challenges and account lifecycle | [Accounts](../lib/accounts/README.md) |
 | Shared interactive controls and styling | [UI](../components/ui) and the [style guide](../app/styleguide/page.tsx) |
 
