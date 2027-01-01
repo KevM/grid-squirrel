@@ -10,7 +10,11 @@ import {
 import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
 import { fetchSitePower, SiteLiveDataFetchError } from './site-live-data-client';
 import { startVisiblePolling, type VisibilitySource } from '@/lib/use-visible-polling';
-import { activePeriodKey, type PriorCycleBalances } from './domain/derive';
+import type { PriorCycleBalances } from './domain/derive';
+import {
+    captureBillBaseline, shouldRefreshBill, intervalDue,
+    POWER_POLL_INTERVAL_MS, TODAY_REFRESH_INTERVAL_MS, type BillBaseline,
+} from './domain/refresh-policy';
 
 /**
  * The web SiteStore: one client-side owner per site of the primitives the
@@ -26,8 +30,6 @@ import { activePeriodKey, type PriorCycleBalances } from './domain/derive';
  * state and would be shared between requests.
  */
 
-export const POWER_POLL_INTERVAL_MS = 60 * 1000;
-export const TODAY_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 /**
  * How long a today refresh waits for the streamed render on a cold load, so
  * its first request carries the rendered `knownEtag` and can come back
@@ -151,10 +153,7 @@ export class SiteStore {
     private todayInFlight: Promise<TodayRefreshOutcome> | null = null;
     private billSummaryInFlight: Promise<void> | null = null;
     private billSummaryAttemptedAt: number | null = null;
-    private billSummaryTodayEtag: string | null = null;
-    private billSummaryPeriodKey: string | null = null;
-    private billSummarySiteDay: string | null = null;
-    private billSummaryBaselineSet = false;
+    private billBaseline: BillBaseline | null = null;
     private hydrationWaitOver = false;
     private hydrationGate: { promise: Promise<void>; release: () => void } | null = null;
     private readonly deps: SiteStoreDeps;
@@ -210,7 +209,7 @@ export class SiteStore {
         }
         this.update(patch, options.notify ?? true);
         if (!wasHydrated && this.state.billSummary !== null) {
-            this.syncBillSummaryBaseline();
+            this.billBaseline = captureBillBaseline(this.state, this.deps.now());
         }
         this.endHydrationWait();
     }
@@ -220,62 +219,21 @@ export class SiteStore {
         const current = this.state.billSummary;
         if (!current || timeOf(seed.sources.calculatedAt) >= timeOf(current.sources.calculatedAt)) {
             this.update({ billSummary: seed, billSummaryError: null }, options.notify ?? true);
-            this.syncBillSummaryBaseline();
+            this.billBaseline = captureBillBaseline(this.state, this.deps.now());
         }
-    }
-
-    private syncBillSummaryBaseline(): void {
-        const nowDate = new Date(this.deps.now());
-        const tz = this.state.site?.timezone;
-        this.billSummaryTodayEtag = this.state.todayEtag;
-        this.billSummaryPeriodKey = activePeriodKey(this.state.tariffs, tz, nowDate);
-        this.billSummarySiteDay = tz ? siteLocalDateString(nowDate, tz) : null;
-        this.billSummaryBaselineSet = true;
     }
 
     private isBillSummaryActive(): boolean {
         return this.billSummaryRetainCount > 0 || (this.retainCount === 0 && this.state.billSummary !== null);
     }
 
-    private shouldRevalidateBillSummary(nowMs: number, visibilityRegained: boolean): boolean {
-        if (this.state.billSummaryError === 'unauthorized') return false;
-        if (!this.billSummaryBaselineSet && !this.state.billSummary) {
-            if (this.billSummaryRetainCount === 0 || (!this.state.hydrated && !this.hydrationWaitOver)) {
-                return false;
-            }
-            return visibilityRegained
-                || this.billSummaryAttemptedAt === null
-                || nowMs - this.billSummaryAttemptedAt >= POWER_POLL_INTERVAL_MS - 1000;
-        }
-        if (visibilityRegained) return true;
-        if (this.state.todayEtag !== null && this.state.todayEtag !== this.billSummaryTodayEtag) {
-            return true;
-        }
-        const tz = this.state.site?.timezone;
-        const nowDate = new Date(nowMs);
-        if (tz) {
-            const currentDay = siteLocalDateString(nowDate, tz);
-            if (this.billSummarySiteDay !== null && currentDay !== this.billSummarySiteDay) {
-                return true;
-            }
-            const currentPeriod = activePeriodKey(this.state.tariffs, tz, nowDate);
-            if (this.billSummaryPeriodKey !== null && currentPeriod !== this.billSummaryPeriodKey) {
-                return true;
-            }
-        }
-        const cycleEnd = this.state.billSummary?.currentBill.cycleEnd;
-        if (cycleEnd) {
-            const cycleEndMs = Date.parse(cycleEnd);
-            if (Number.isFinite(cycleEndMs) && nowMs >= cycleEndMs) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private maybeRevalidateBillSummary(nowMs = this.deps.now(), visibilityRegained = false): void {
         if (!this.isBillSummaryActive()) return;
-        if (this.shouldRevalidateBillSummary(nowMs, visibilityRegained)) {
+        if (shouldRefreshBill(this.state, this.billBaseline, {
+            nowMs, visibilityRegained,
+            hydrationWaitOver: this.hydrationWaitOver,
+            attemptedAt: this.billSummaryAttemptedAt,
+        })) {
             void this.refreshBillSummary();
         }
     }
@@ -343,7 +301,7 @@ export class SiteStore {
     /** One visible tick: refresh whatever is due. */
     tick(): void {
         const now = this.deps.now();
-        if (this.powerFetchedAt === null || now - this.powerFetchedAt >= POWER_POLL_INTERVAL_MS - 1000) {
+        if (intervalDue(now, this.powerFetchedAt, POWER_POLL_INTERVAL_MS)) {
             void this.refreshPower();
         }
         const siteDay = this.state.site?.timezone
@@ -358,7 +316,7 @@ export class SiteStore {
         if (rolledOver) {
             this.rolloverRefreshDay = siteDay;
         }
-        if (rolledOver || this.todayCheckedAt === null || now - this.todayCheckedAt >= TODAY_REFRESH_INTERVAL_MS - 1000) {
+        if (rolledOver || intervalDue(now, this.todayCheckedAt, TODAY_REFRESH_INTERVAL_MS)) {
             void this.refreshToday();
         }
         const visibilityRegained = this.visibilityRegainedPending;
@@ -442,11 +400,8 @@ export class SiteStore {
         if (this.billSummaryInFlight) return this.billSummaryInFlight;
         this.billSummaryAttemptedAt = this.deps.now();
         this.billSummaryInFlight = (async () => {
-            const snapshotEtag = this.state.todayEtag;
-            const nowAtStart = new Date(this.deps.now());
-            const tz = this.state.site?.timezone;
-            const snapshotPeriod = activePeriodKey(this.state.tariffs, tz, nowAtStart);
-            const snapshotDay = tz ? siteLocalDateString(nowAtStart, tz) : null;
+            // Compare against the inputs we requested, even if today changes while waiting.
+            const baseline = captureBillBaseline(this.state, this.deps.now());
             try {
                 const res = await this.deps.fetch(`/api/site/${encodeURIComponent(this.state.siteId)}/bill-summary`, {
                     cache: 'no-store',
@@ -469,10 +424,7 @@ export class SiteStore {
                     patch.billSummary = summary;
                 }
                 this.update(patch);
-                this.billSummaryTodayEtag = snapshotEtag;
-                this.billSummaryPeriodKey = snapshotPeriod;
-                this.billSummarySiteDay = snapshotDay;
-                this.billSummaryBaselineSet = true;
+                this.billBaseline = baseline;
             } catch (error) {
                 if (error instanceof DOMException && error.name === 'AbortError') return;
                 console.warn('Failed to refresh bill summary:', error);

@@ -5,3 +5,5 @@ The [layout loader](server/load-site-store-initial.ts) checks site access and re
 Use [SiteStore](site-store.ts) for shared requests, polling and stale-response handling. The global header, Live, DataSyncer and Smart Shift all use the same store for a site. Keep view-specific rendering in the caller.
 
 [Header types](contracts/live-header.ts) are independent of the power HTTP client. The header hook memoizes [derived values](domain/derive.ts) by input and minute. Exercise the actual subscription in the hook tests and use the store tests for request behavior.
+
+[Refresh policy](domain/refresh-policy.ts) owns polling intervals and bill freshness. Capture the site day, active period and today’s revision together when a request starts. On success, keep that snapshot so a change during the request still triggers a subsequent refresh. The store owns visibility listeners, subscribers and in-flight requests.
