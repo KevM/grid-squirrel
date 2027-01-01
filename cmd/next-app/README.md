@@ -81,6 +81,11 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
+Compare `data.runtimeId` on site page completions and Core initializations within a deployment.
+It identifies the Node process object with a random UUID. Different `data.wasmLoaderId`
+values on the same runtime indicate separate loader evaluations. Neither identifier
+establishes a platform cold start. Check Vercel's functionStartType for that request.
+
 The forecast bridge returns raw UTC history hours with the intervals in one call.
 Core excludes hours with gaps or overlaps. The Web bridge retains 0.1 Wh precision.
 

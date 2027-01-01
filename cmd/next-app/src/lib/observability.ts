@@ -1,3 +1,4 @@
+import nodeProcess from 'node:process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { AxiomWithoutBatching } from '@axiomhq/js';
@@ -149,11 +150,19 @@ function splitFields(fields: Fields): Fields {
     return Object.keys(data).length ? { ...top, data } : top;
 }
 
+// A PID can repeat across containers. Share a random marker across module copies
+// using the same Node process object, without identifying a host or a visitor.
+const processKey = Symbol.for('pwusage.runtimeId');
+const runtime = nodeProcess as NodeJS.Process & { [processKey]?: string };
+
 /** Use fixed event names and explicit fields; never pass request objects or raw upstream bodies. */
 export function logEvent(level: Level, event: string, fields: Fields = {}): void {
     const scope = scopes.getStore();
     const safeFields = safeValue(fields) as Fields;
     const merged = { ...scope?.context, ...safeFields };
+    if (event === 'bill-pricing.wasm.initialized' || (event === 'page.completed' && merged.route === '/site/[id]')) {
+        merged.runtimeId = runtime[processKey] ??= randomUUID();
+    }
     const base = {
         _time: new Date().toISOString(), level, event,
         service: 'pwusage', environment: process.env.VERCEL_ENV ?? 'development',
