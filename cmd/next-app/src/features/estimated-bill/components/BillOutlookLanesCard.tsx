@@ -4,12 +4,10 @@ import dynamic from 'next/dynamic';
 import { startTransition, useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { buildOutlookLanes, buildScrubberPoints } from '../presentation/outlook-lanes';
+import { buildOutlookLanes } from '../presentation/outlook-lanes';
 import {
     formatCurrencyExact,
     formatOutlookDateShort,
-    getLaneSummary,
-    selectNearestOutlookPoint,
 } from '../presentation/bill-outlook-presentation';
 import type { BillOutlookViewModel } from '@/features/billing/contracts';
 import { formatTouName } from '@/lib/format-utils';
@@ -36,8 +34,8 @@ interface BillOutlookLanesCardProps {
 export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
     const [selectedDateIso, setSelectedDateIso] = useState<string | null>(null);
 
-    const scrubberPoints = useMemo(() => buildScrubberPoints(model), [model]);
-    const { lanes, distinctTariffsCount } = useMemo(() => buildOutlookLanes(model), [model]);
+    const { lanes, distinctTariffsCount, scrubberPoints, readout, selectionIndex } =
+        useMemo(() => buildOutlookLanes(model), [model]);
 
     const handleChartSelectDate = useCallback((isoDate: string) => {
         startTransition(() => {
@@ -49,12 +47,8 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
         return null;
     }
 
-    const selectedPoint = selectedDateIso
-        ? selectNearestOutlookPoint(scrubberPoints, selectedDateIso)
-        : null;
-    const selectedIndex = selectedPoint
-        ? scrubberPoints.findIndex((point) => point.date === selectedPoint.date)
-        : -1;
+    const selectedIndex = selectionIndex(selectedDateIso);
+    const selectedPoint = scrubberPoints[selectedIndex] ?? null;
     const defaultScrubIndex = Math.max(0, model.recordedPoints.length - 1);
     const activeScrubIndex = selectedIndex >= 0 ? selectedIndex : defaultScrubIndex;
 
@@ -74,7 +68,7 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
 
     const isProjectedSelection = selectedPoint !== null &&
         observedThroughMs !== null &&
-        Date.parse(selectedPoint.date) > observedThroughMs;
+        selectedPoint.timeMs > observedThroughMs;
 
     const scrubberValueText = scrubberPoints[activeScrubIndex]
         ? `${formatOutlookDateShort(scrubberPoints[activeScrubIndex].date, model.timeZone)}, ${formatCurrencyExact(scrubberPoints[activeScrubIndex].estimatedCost, model.currency)}`
@@ -103,18 +97,7 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
 
                 <div className="space-y-4">
                     {lanes.map((lane) => {
-                        const laneSummary = getLaneSummary(
-                            lane.tariffName,
-                            lane.periodName,
-                            model.periodsSoFar,
-                            selectedPoint ? selectedPoint.periods : null,
-                        );
-                        const selectedDotY = selectedPoint
-                            ? (selectedPoint.periods.find(
-                                (p) => p.tariffName === lane.tariffName && p.periodName === lane.periodName,
-                            )?.netGridKwh ?? 0)
-                            : null;
-
+                        const { laneSummary, selectedDotY } = readout(lane.key, selectedIndex);
                         return (
                             <div key={lane.key} className="space-y-1.5">
                                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -144,7 +127,7 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
                                         cycleStartMs={cycleStartMs}
                                         cycleEndMs={cycleEndMs}
                                         nowMs={nowMs}
-                                        selectedDateMs={selectedPoint ? Date.parse(selectedPoint.date) : null}
+                                        selectedDateMs={selectedPoint ? selectedPoint.timeMs : null}
                                         selectedDotY={selectedDotY}
                                         onSelectDate={handleChartSelectDate}
                                     />

@@ -3,14 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { EstimatedBillView } from './EstimatedBillView';
 import { BillEstimateHeaderCard } from './BillEstimateHeaderCard';
 import { BillOutlookLanesCard } from './BillOutlookLanesCard';
-import { buildOutlookLanes, buildScrubberPoints } from '../presentation/outlook-lanes';
+import { buildOutlookLanes } from '../presentation/outlook-lanes';
 import { BillSavingsCallout } from './BillSavingsCallout';
 import {
     buildBillSavingsPresentation,
     EMPTY_PROJECTION_MESSAGE,
     formatOutlookDateShort,
     getDaysLeft,
-    getLaneSummary,
     INCOMPLETE_HISTORY_MESSAGE,
 } from '../presentation/bill-outlook-presentation';
 import type { BillOutlookViewModel } from '@/features/billing/contracts';
@@ -173,10 +172,9 @@ describe('EstimatedBillView and Bill Outlook components', () => {
 
     it('builds aligned lanes and scrubber points that drive live lane header summaries', () => {
         const model = makeModel();
-        const scrubberPoints = buildScrubberPoints(model);
+        const { lanes, distinctTariffsCount, scrubberPoints, readout } = buildOutlookLanes(model);
         expect(scrubberPoints).toHaveLength(3);
 
-        const { lanes, distinctTariffsCount } = buildOutlookLanes(model);
         expect(distinctTariffsCount).toBe(1);
         expect(lanes.map((lane) => lane.periodName)).toEqual(['OFF_PEAK', 'PEAK']);
 
@@ -184,15 +182,39 @@ describe('EstimatedBillView and Bill Outlook components', () => {
         const projectedEnd = scrubberPoints[2];
         expect(formatOutlookDateShort(projectedEnd.date, model.timeZone)).toBe('12/1/26');
         expect(
-            getLaneSummary('Standard', 'PEAK', model.periodsSoFar, projectedEnd.periods),
+            readout(lanes[1].key, 2).laneSummary,
         ).toBe('Import gap · 19.8 kWh');
         expect(
-            getLaneSummary('Standard', 'OFF_PEAK', model.periodsSoFar, projectedEnd.periods),
+            readout(lanes[0].key, 2).laneSummary,
         ).toBe('Export cushion · 8.5 kWh');
 
         const html = renderToStaticMarkup(<BillOutlookLanesCard model={model} />);
         expect(html).toContain('Recorded');
         expect(html).toContain('Estimated');
         expect(html).toContain('aria-label="Inspect bill outlook date"');
+    });
+});
+
+describe('outlook selection', () => {
+    it('keeps the recorded boundary and finds the nearest date after a refresh', () => {
+        const model = makeModel();
+        const { selectionIndex, lanes } = buildOutlookLanes(model);
+        expect(selectionIndex(null)).toBe(-1);
+        expect(selectionIndex('invalid')).toBe(-1);
+        expect(selectionIndex(model.observedThrough)).toBe(1);
+        expect(selectionIndex('2026-11-26T17:56Z')).toBe(1);
+        expect(selectionIndex('2026-12-01T07:00+01:00')).toBe(2);
+        expect(lanes[0].data[1]).toMatchObject({ recordedKwh: -6.2, projectedKwh: -6.2 });
+    });
+
+    it('distinguishes a missing total from a zero balance and separates same-name periods', () => {
+        const model = makeModel();
+        model.projectedPoints[1].periods.push({ tariffName: 'Other', periodName: 'PEAK', netGridKwh: -3 });
+        const { lanes, readout, distinctTariffsCount } = buildOutlookLanes(model);
+        expect(distinctTariffsCount).toBe(2);
+        const other = lanes.find(lane => lane.tariffName === 'Other')!;
+        expect(readout(other.key, -1)).toEqual({ selectedDotY: null, laneSummary: null });
+        expect(readout(other.key, 0)).toEqual({ selectedDotY: 0, laneSummary: 'Even' });
+        expect(readout(other.key, 2)).toEqual({ selectedDotY: -3, laneSummary: 'Export cushion · 3.0 kWh' });
     });
 });
