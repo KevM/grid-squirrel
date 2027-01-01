@@ -1,3 +1,4 @@
+import type { HistoryPeriodInput } from '../../domain/urdb/history-periods';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { isFixedRate, urdbRateToSeasons, type ConvertContext } from '@/features/rate-plans/domain/urdb/convert';
 import { followedFixedRevisions, referenceDesiredSpans, type UrdbApi } from './estimate-job';
@@ -7,7 +8,7 @@ import { normalizeUtilityName } from '@/lib/urdb/utility-lookup';
 import { averageSell } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 
-export interface HistoryPeriodInput { label: string; from: string; to: string | null }
+
 export interface ExpandedRevision { label: string; revisionStart: string; from: string; to: string | null; name: string; seasons: TariffSeasonInput[] }
 // The message is owner-facing.
 export class HistoryPeriodError extends Error {}
