@@ -42,7 +42,7 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Calendar cars](domain/calendar-cars.ts) adapts Smart Shift jobs for routing and finished trips. Choose the fallback for missing creation dates explicitly when adding a caller.
 
-[Forecast orchestration](server/ev-calendar-forecast-service.ts) loads battery readings after sync or pruning, and skips them for homes without cars. Charge prompts can still appear without calendar feeds.
+[Forecast orchestration](server/ev-calendar-forecast-service.ts) starts the 48-hour meter history read before calendar reconciliation when charge detection is enabled and the home has a configured car. Battery readings still wait for sync or pruning. The energyMs and vehicleMs timers can overlap. Charge prompts can still appear without calendar feeds.
 
 [Calendar refresh](domain/calendar-refresh.ts) selects cached, background or blocking reads for visible feeds. Sync uses the same site-local date rule to decide when fetch validators are safe.
 

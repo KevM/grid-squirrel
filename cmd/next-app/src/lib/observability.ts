@@ -223,7 +223,7 @@ type PageStage =
     | 'patternMs' | 'solarForecastMs' | 'jobsMs' | 'smartShiftMs' | 'evForecastMs';
 
 type EvStage = 'subscriptionsMs' | 'jobsMs' | 'viewerMs' | 'syncMs' | 'pruneMs'
-    | 'vehicleMs' | 'tripsMs' | 'unavailabilityMs' | 'billingMs' | 'patternMs' | 'solarMs' | 'planMs';
+    | 'energyMs' | 'vehicleMs' | 'tripsMs' | 'unavailabilityMs' | 'billingMs' | 'patternMs' | 'solarMs' | 'planMs';
 
 /** Keep the EV breakdown in one map so it cannot crowd out other page fields. */
 export function recordEvStage(stage: EvStage, start: number): void {

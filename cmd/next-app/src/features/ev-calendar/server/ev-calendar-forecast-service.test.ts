@@ -164,6 +164,17 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
 }
 
 describe('getEvCalendarForecastForSite', () => {
+    it('starts energy history before pruning but reads battery state only afterwards', async () => {
+        const { options, pruneFinishedTrips } = scenario();
+        const energy = vi.fn(async () => []);
+        options.deps!.readRecentEnergy = energy;
+        const snapshots = vi.spyOn(options.deps!.socRepo!, 'latestBySite');
+        await getEvCalendarForecastForSite('site-1', options);
+        expect(energy).toHaveBeenCalledTimes(1);
+        expect(energy).toHaveBeenCalledBefore(pruneFinishedTrips);
+        expect(pruneFinishedTrips).toHaveBeenCalledBefore(snapshots);
+    });
+
     it('records only elapsed stages on the page and omits work skipped without subscriptions', async () => {
         const info = vi.spyOn(console, 'info').mockImplementation(() => {});
         try {
@@ -176,7 +187,7 @@ describe('getEvCalendarForecastForSite', () => {
             const events = info.mock.calls.filter(([name]) => name === 'page.completed').map(([, data]) => data.ev);
             const ms = expect.any(Number);
             expect(events[0]).toMatchObject({
-                subscriptionsMs: ms, jobsMs: ms, viewerMs: ms, pruneMs: ms, vehicleMs: ms,
+                subscriptionsMs: ms, energyMs: ms, jobsMs: ms, viewerMs: ms, pruneMs: ms, vehicleMs: ms,
                 tripsMs: ms, billingMs: ms, patternMs: ms, solarMs: ms, planMs: ms,
             });
             expect(Object.values(events[0]).every(Number.isFinite)).toBe(true);
