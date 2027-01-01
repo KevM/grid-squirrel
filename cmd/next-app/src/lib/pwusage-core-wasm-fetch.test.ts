@@ -69,7 +69,7 @@ it('shares a single verified Brotli initialization across concurrent requests', 
     expect(readFile).toHaveBeenLastCalledWith(expect.stringContaining('/wasm/pwusage-core.wasm.br'));
     expect(fetch).not.toHaveBeenCalled();
     expect(logEvent).toHaveBeenCalledWith('info', 'bill-pricing.wasm.initialized', expect.objectContaining({
-        source: 'brotli', compressedBytes: compressed.length, decompressMs: expect.any(Number),
+        wasmLoaderId: expect.any(String), source: 'brotli', compressedBytes: compressed.length, decompressMs: expect.any(Number),
     }));
 });
 
