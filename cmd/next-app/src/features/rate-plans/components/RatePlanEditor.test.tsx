@@ -313,6 +313,8 @@ describe('Sync to Tesla dialog', () => {
     ['failed', "Sync to Tesla didn't finish. Try again in a moment.", 'Sync to Tesla didn&#x27;t finish. Try again in a moment.', 'alert'],
   ])('reports the %s outcome', (outcome, message, text, role) => {
     const html = renderSync({ phase: 'finished', result: { outcome: outcome as 'confirmed', message } });
+    expect(html.match(/>Done<\/button>/g)).toHaveLength(1);
+    expect(html).not.toContain('>Cancel</button>');
     expect(html).toContain(text);
     expect(html).toContain(`role="${role}"`);
   });
