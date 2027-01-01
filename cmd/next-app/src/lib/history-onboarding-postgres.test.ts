@@ -12,7 +12,8 @@ vi.mock('./db', () => ({
 }));
 
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
-import { CURRENT_SOLAR_DETECTOR_VERSION, type SolarSetupUpload } from '@/features/solar/domain/layout-validation';
+import { CURRENT_SOLAR_DETECTOR_VERSION } from '@/features/solar/domain/detected-layout';
+import type { SolarSetupUpload } from '@/features/solar/domain/setup-upload';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from '@/features/solar/contracts/layout';
 

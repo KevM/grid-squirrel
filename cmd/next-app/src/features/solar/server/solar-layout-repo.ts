@@ -5,10 +5,10 @@ import type {
   SolarLayoutRowStatus, ManualSolarLayout,
 } from '../contracts/layout';
 import { isUsableDetectedResult } from '../domain/effective-layout';
-import {
-  CURRENT_SOLAR_DETECTOR_VERSION, roundCoord, validateCoordinates, validateLocationSource,
-  validateManualSolarLayout, type SolarSetupUpload,
-} from '../domain/layout-validation';
+import { CURRENT_SOLAR_DETECTOR_VERSION } from '../domain/detected-layout';
+import { roundCoord, validateCoordinates, validateLocationSource } from '../domain/layout-validation';
+import { validateManualSolarLayout } from '../domain/manual-layout';
+import type { SolarSetupUpload } from '../domain/setup-upload';
 
 import { mapRow, type RawSolarLayoutRow } from './layout-row';
 import { writeLayout } from './layout-transaction';

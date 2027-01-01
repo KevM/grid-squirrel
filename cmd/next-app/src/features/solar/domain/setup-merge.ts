@@ -1,6 +1,8 @@
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import { isUsableDetectedResult } from './effective-layout';
-import { CURRENT_SOLAR_DETECTOR_VERSION, roundCoord, type SolarSetupUpload } from './layout-validation';
+import { CURRENT_SOLAR_DETECTOR_VERSION } from './detected-layout';
+import { roundCoord } from './layout-validation';
+import type { SolarSetupUpload } from './setup-upload';
 
 /** Choose each part independently against the locked server row. */
 export function mergeSetup(current: SiteSolarLayoutRow, upload: SolarSetupUpload) {
