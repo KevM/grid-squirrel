@@ -304,6 +304,23 @@ describe('expandEvents', () => {
         expect(result.stats.unsupportedRecurrence).toBe(1);
     });
 
+    it('applies date exclusions in the series zone even when the home is a day behind', () => {
+        const result = expand(calendar(vevent([
+            'UID:tokyo', 'DTSTART;TZID=Asia/Tokyo:20261208T080000', 'RRULE:FREQ=DAILY;COUNT=3',
+            'EXDATE;VALUE=DATE:20261209', 'EXDATE:20261209T230000Z',
+        ])));
+        expect(localStarts(result)).toEqual(['2026-12-07T15:00']);
+    });
+
+    it('replaces repeated extra starts once and retains the original key after a move', () => {
+        const result = expand(calendar(
+            vevent(['UID:moved', 'DTSTART:20261207T170000Z', 'RDATE:20261208T170000Z,20261208T170000Z']),
+            vevent(['UID:moved', 'RECURRENCE-ID;TZID=America/Los_Angeles:20261208T090000', 'DTSTART:20261209T180000Z']),
+        ));
+        expect(localStarts(result)).toEqual(['2026-12-07T09:00', '2026-12-09T10:00']);
+        expect(result.instances[1].recurrenceKey).toBe('2026-12-08T17:00:00Z');
+    });
+
     it('treats an RDATE naming an existing occurrence in another zone as the same instance', () => {
         const result = expand(calendar(vevent([
             'UID:dup', 'DTSTART;TZID=America/Los_Angeles:20261208T090000', 'RRULE:FREQ=DAILY;COUNT=2',
