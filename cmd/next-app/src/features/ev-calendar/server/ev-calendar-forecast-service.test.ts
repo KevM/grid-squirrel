@@ -614,7 +614,7 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(deps.socRepo!.latestBySite);
         vi.spyOn(VehicleSocRepo.prototype, 'latestConfirmedAnchorsBySite').mockResolvedValue(new Map());
         vi.spyOn(await import('@/features/billing/server/current-billing-service'), 'readCurrentBilling').mockImplementation(deps.readBilling!);
-        vi.spyOn(await import('@/lib/household-pattern-service'), 'loadHouseholdPatternForSite').mockImplementation(deps.loadPattern!);
+        vi.spyOn(await import('@/features/load-planning/server/household-pattern-service'), 'loadHouseholdPatternForSite').mockImplementation(deps.loadPattern!);
         const solar = vi.spyOn(await import('@/features/solar/server/solar-forecast-service'), 'getSolarForecastForSite').mockImplementation(deps.getForecast!);
         const baseline = await loadTimelineInputs('site-1', 'member', 'car-1', now);
         if (typeof baseline === 'string') throw new Error(baseline);

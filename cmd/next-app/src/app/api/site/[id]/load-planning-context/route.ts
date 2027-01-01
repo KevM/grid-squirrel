@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { SiteRepo } from '@/lib/site-repo';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { withRequestContext } from '@/lib/request-context';
-import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
+import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
 
 export const dynamic = 'force-dynamic';
 

@@ -5,8 +5,8 @@ const { loadPatternMock, evaluateWasmMock } = vi.hoisted(() => ({
     evaluateWasmMock: vi.fn(),
 }));
 
-vi.mock('@/lib/household-pattern-service', async (importActual) => {
-    const actual = await importActual<typeof import('@/lib/household-pattern-service')>();
+vi.mock('@/features/load-planning/server/household-pattern-service', async (importActual) => {
+    const actual = await importActual<typeof import('@/features/load-planning/server/household-pattern-service')>();
     return {
         ...actual,
         loadHouseholdPatternForSite: loadPatternMock,
@@ -18,7 +18,7 @@ vi.mock('./bill-outlook-wasm', () => ({
 }));
 
 import { loadBillOutlookViewModel } from './bill-outlook-service';
-import type { HouseholdPattern } from '@/lib/household-pattern-cache';
+import type { HouseholdPattern } from '@/features/load-planning/domain/household-pattern';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 
 function makePattern(availability: 'available' | 'unavailable'): HouseholdPattern {

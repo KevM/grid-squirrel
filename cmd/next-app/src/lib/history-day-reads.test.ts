@@ -12,7 +12,7 @@ const { energyReads, solarReads, days, unstableCache, readGate } = vi.hoisted(()
 // History reads never go through the data cache: R2 is the cheap source for settled months now.
 vi.mock('next/cache', () => ({ unstable_cache: unstableCache, revalidateTag: vi.fn() }));
 vi.mock('./db', () => ({ pool: {} }));
-vi.mock('./household-pattern-cache', () => ({ clearHouseholdPatternCacheForSite: vi.fn() }));
+vi.mock('@/features/load-planning/server/household-pattern-cache', () => ({ clearHouseholdPatternCacheForSite: vi.fn() }));
 vi.mock('./energy-history/compact-history-store', () => {
   const select = (from: Date, end: Date, changedSince: Date | null, limit: number) =>
     (days as EnergyDay[])

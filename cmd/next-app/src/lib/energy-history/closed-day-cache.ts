@@ -1,6 +1,6 @@
 import { revalidateTag } from 'next/cache';
 import { invalidateCycleRollupCache } from '../cycle-rollup-cache';
-import { clearHouseholdPatternCacheForSite } from '../household-pattern-cache';
+import { clearHouseholdPatternCacheForSite } from '@/features/load-planning/server/household-pattern-cache';
 
 export function solarActualsClosedTag(siteId: string): string {
   return `solar-actuals-closed:${siteId}`;

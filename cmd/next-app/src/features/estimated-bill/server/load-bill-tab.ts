@@ -1,7 +1,7 @@
 import type { BillOutlookViewModel } from '@/features/billing/contracts';
 import { canProjectBill } from '@/features/billing/domain/can-project-bill';
 import { loadBillOutlookViewModel } from '@/features/billing/server/bill-outlook-service';
-import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
+import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
 import { summarizeBillUsage } from '@/features/billing/domain/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';

@@ -1,7 +1,7 @@
 import type { SiteWithTariffs } from '@/lib/db-types';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
-import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
-import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
+import { type CachedHouseholdPattern, toPlanningContextDTO } from '@/features/load-planning/domain/household-pattern';
+import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
 import { SiteRepo } from '@/lib/site-repo';
 import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import { pickSmartShiftJob } from '@/features/smart-shift/domain/job-pick';
@@ -169,8 +169,7 @@ export async function evaluateSmartShiftForSite(
         nextStartPhraseByKey: rawLoadTiming.nextStartPhraseByKey ?? {},
     };
 
-    const computedAtSec = Math.floor(Date.parse(patternEntry.computedAt) / 1000);
-    const contextDto = toPlanningContextDTO(patternEntry.pattern, site.timezone, computedAtSec);
+    const contextDto = toPlanningContextDTO(patternEntry, site.timezone);
 
     const forecastAgeMs =
         forecastResult.status === 'ready' ? now.getTime() - forecastResult.fetchedAtSec * 1000 : Infinity;

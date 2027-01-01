@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     clearHouseholdPatternCache,
     getCachedHouseholdPatternEntry,
-    type HouseholdPattern,
 } from './household-pattern-cache';
-import { invalidateClosedDayDerivedCaches } from './energy-history/closed-day-cache';
+import type { HouseholdPattern } from '../domain/household-pattern';
+import { invalidateClosedDayDerivedCaches } from '@/lib/energy-history/closed-day-cache';
 
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 

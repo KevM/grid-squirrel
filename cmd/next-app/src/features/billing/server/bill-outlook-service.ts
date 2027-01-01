@@ -1,8 +1,8 @@
 import type { BillOutlookViewModel, SolarForecastAttribution } from '../contracts';
 import { canProjectBill } from '../domain/can-project-bill';
 import { evaluateBillOutlookWasm } from './bill-outlook-wasm';
-import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
-import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
+import { type CachedHouseholdPattern, toPlanningContextDTO } from '@/features/load-planning/domain/household-pattern';
+import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 
@@ -62,12 +62,8 @@ export async function loadBillOutlookViewModel({
         return baseModel;
     }
 
-    const { pattern, computedAt } = await (householdPattern ?? loadHouseholdPatternForSite(site, now));
-    const computedAtMs = Date.parse(computedAt);
-    const computedAtSec = Number.isFinite(computedAtMs)
-        ? Math.floor(computedAtMs / 1000)
-        : Math.floor(now.getTime() / 1000);
-    const planningContext = toPlanningContextDTO(pattern, site.timezone, computedAtSec);
+    const entry = await (householdPattern ?? loadHouseholdPatternForSite(site, now));
+    const planningContext = toPlanningContextDTO(entry, site.timezone, now);
 
     if (!planningContext) {
         return baseModel;
