@@ -540,6 +540,7 @@ describe('SiteService Security', () => {
                 expect(result.usage).toEqual([{ some: 'usage' }]);
                 // The revision the bill was rendered from, so sync can tell when it is outdated.
                 expect(result.historyRevision).toBe('rev-1');
+                expect(readHistoryRevision).toHaveBeenCalledBefore(mockEnergyRepo.getUsageByTOU);
                 expect(readHistoryRevision).toHaveBeenCalledWith('12345', result.start, result.end);
                 // The sync window and date navigation are the same on every tab.
                 expect(result.start).toBeInstanceOf(Date);
@@ -554,6 +555,17 @@ describe('SiteService Security', () => {
                 expect(result.usage).toBeNull();
                 expect(result.historyRevision).toBeNull();
                 expect(readHistoryRevision).not.toHaveBeenCalled();
+            });
+
+            it.each(['settings', 'history', 'smart-shift'] as const)('skips tariff evaluation on %s', async view => {
+                const repo = readySiteRepo();
+                const tariffs = vi.fn(() => []);
+                repo.getSite.mockResolvedValue({ ...mockSiteData, get tariffs() { return tariffs(); } });
+                const result = await serviceFor(repo).loadSitePageData('12345', '2026-07-02', { view });
+                expect(result).toMatchObject({ status: 'ready', dateStr: '2026-07-02', usage: null, historyRevision: null });
+                expect(tariffs).not.toHaveBeenCalled();
+                expect(readHistoryRevision).not.toHaveBeenCalled();
+                expect(mockEnergyRepo.getUsageByTOU).not.toHaveBeenCalled();
             });
 
             it('a failed revision read keeps the bill and falls back to write-only detection', async () => {

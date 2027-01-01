@@ -1,29 +1,17 @@
-import { billCurrencySymbol, billNavigation } from '@/features/billing/presentation/bill-navigation';
 import { isSessionRevoked } from './session-revocation-repo';
 import { assertTeslaConnection, isTeslaConnectionRequired } from './tesla-refresh-outcome';
-import { Site, SiteWithTariffs } from './db';
+import type { Site } from './db';
 import { TeslaClient, TeslaClientConfig, isTeslaAuthError } from './tesla-client';
 import { SiteRepo } from './site-repo';
 import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
 import { UserRepo, UserAuthState } from './user-repo';
 import { createEnergyRepo } from './energy-repo-factory';
-import { EnergyRepo, UsageData } from './energy-repo';
+import type { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { Importer } from './importer';
 import { logSessionRejection } from './observability';
-import { Schedule } from './schedule';
-import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
 import { DEFAULT_SITE_TAB, type SiteTabId } from './site-tabs';
-import { readBillingAvailability } from '@/features/billing/server/billing-availability';
-import { readProjectionSchedule } from './projection-schedule';
-import { buildMobileBillOutlook } from '@/features/billing/domain/mobile-bill-summary';
-import type { MobileBillOutlook } from './mobile-dashboard-contract';
-import { readMobileHistoryRevision } from './mobile-history-revision';
-import {
-    getSiteTodayMidnight,
-    safeParseSiteLocalDateToMidnight,
-    formatSiteDate
-} from './date-utils';
+import { loadSiteBilling, type SiteBillingData } from '@/features/billing/server/load-site-billing';
 
 export interface SiteServiceDeps {
     teslaClient?: Pick<TeslaClient, 'getProducts'>;
@@ -47,35 +35,7 @@ export type SitePageDataResult =
     | { status: 'auth-failure' }
     | { status: 'not-found' }
     | { status: 'needs-setup'; siteId: string }
-    | {
-        status: 'ready';
-        site: SiteWithTariffs;
-        billingDay: number;
-        prevDateStr: string;
-        nextDateStr: string;
-        isCurrentPeriod: boolean;
-        dateRangeLabel: string;
-        currentMonthVal: string;
-        fullBillDateStr: string;
-        /** Read only for the Estimated Bill tab; null otherwise. */
-        usage: UsageData[] | null;
-        /** Read only for the current-cycle Estimated Bill tab; null otherwise. */
-        outlook?: MobileBillOutlook | null;
-        billingStatus?: 'complete' | 'incomplete-attribution';
-        /**
-         * Stored-history revision of the billing period, read before `usage`
-         * (bill only). Sync compares it with the current one to know whether
-         * the rendered bill is outdated, including by another tab's import.
-         */
-        historyRevision: string | null;
-        activeTariffId: number | undefined;
-        activeTouName: string | undefined;
-        currencySymbol: string;
-        dateStr: string;
-        start: Date;
-        end: Date;
-        refDate: Date;
-      };
+    | ({ status: 'ready' } & SiteBillingData);
 
 export interface SitePageDataOptions {
     /** The selected tab. Each tab reads only what it shows; defaults to the bill. */
@@ -229,84 +189,12 @@ export class SiteService {
             return { status: 'needs-setup', siteId };
         }
 
-        const siteJson = finalSite.json as import('@/lib/tesla-client').EnergySiteInfo | null;
-        const currencySymbol = billCurrencySymbol(siteJson?.tariff_content_v2?.currency);
-
-        const siteNow = getSiteTodayMidnight(finalSite.timezone);
-        let refDate = siteNow;
-        let dateStr = formatSiteDate(siteNow, finalSite.timezone);
-
-        if (queryDate) {
-            const parsed = safeParseSiteLocalDateToMidnight(queryDate, finalSite.timezone);
-            if (parsed) {
-                refDate = parsed;
-                dateStr = queryDate;
-            }
-        }
-
-        const billingDay = finalSite.billing_start_day || 1;
-        const start = getCurrentCycleStart(billingDay, refDate, finalSite.timezone);
-        const end = getNextCycleStart(billingDay, start, finalSite.timezone);
-        const isCurrentPeriod = siteNow >= start && siteNow < end;
-
-        const schedule = finalSite.tariffs && finalSite.tariffs.length > 0
-            ? new Schedule(finalSite.tariffs, finalSite.timezone)
-            : null;
-
-        // Revision first: a write between the two reads then only costs one extra refresh.
-        const historyRevision = view === 'bill' ? await this.readHistoryRevision(siteId, start, end) : null;
-        const billEnergyRepo = this.deps.energyRepo || createEnergyRepo(finalSite.timezone);
-        let usage: UsageData[] | null = null;
-        let outlook: MobileBillOutlook | null = null;
-        let billingStatus: 'complete' | 'incomplete-attribution' = 'complete';
-
-        if (view === 'bill') {
-            if (isCurrentPeriod && typeof billEnergyRepo.getBillOutlook === 'function') {
-                const [billing, projection] = await Promise.all([
-                    readBillingAvailability(
-                        () => billEnergyRepo.getBillOutlook!(siteId, start, end),
-                        { usage: [], outlook: null },
-                    ),
-                    readProjectionSchedule(finalSite, start, end),
-                ]);
-                usage = billing.value.usage;
-                billingStatus = billing.status;
-                if (billing.status === 'complete' && billing.value.outlook) {
-                    outlook = buildMobileBillOutlook(billing.value.outlook, projection.schedule, end, new Date());
-                }
-            } else {
-                usage = await billEnergyRepo.getUsageByTOU(siteId, start, end);
-            }
-        }
-
-        let activeTariffId: number | undefined;
-        let activeTouName: string | undefined;
-        if (schedule) {
-            const tariffPeriod = schedule.getTariffPeriod(new Date());
-            if (tariffPeriod) {
-                activeTariffId = tariffPeriod.tariff.id;
-                activeTouName = tariffPeriod.schedule.name || undefined;
-            }
-        }
-
-        return {
-            status: 'ready',
-            site: finalSite,
-            billingDay,
-            isCurrentPeriod,
-            ...billNavigation(start, end, billingDay, finalSite.timezone),
-            usage,
-            outlook,
-            billingStatus,
-            historyRevision,
-            activeTariffId,
-            activeTouName,
-            currencySymbol,
-            dateStr,
-            start,
-            end,
-            refDate
-        };
+        const billing = await loadSiteBilling(finalSite, queryDate, {
+            includeUsage: view === 'bill',
+            energyRepo: this.deps.energyRepo,
+            readHistoryRevision: this.deps.readHistoryRevision,
+        });
+        return { status: 'ready', ...billing };
     }
 
     async validateSiteAccess(siteId: string): Promise<boolean> {
@@ -345,18 +233,6 @@ export class SiteService {
 
         if (!this.deps.siteAuthToken) logSessionRejection('missing-cookie');
         return false;
-    }
-
-    private async readHistoryRevision(siteId: string, start: Date, end: Date): Promise<string | null> {
-        try {
-            return this.deps.readHistoryRevision
-                ? await this.deps.readHistoryRevision(siteId, start, end)
-                : (await readMobileHistoryRevision(siteId, start, end)).revision;
-        } catch (error) {
-            // Sync still refreshes on its own writes without it.
-            console.warn(`[SiteService] history revision unavailable for ${siteId}:`, error);
-            return null;
-        }
     }
 
     private async getAuthState(userId: string): Promise<UserAuthState | null> {
