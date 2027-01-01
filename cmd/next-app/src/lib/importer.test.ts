@@ -1,3 +1,4 @@
+import { historyContext, transformEnergyPoints } from './importer/energy-transformer';
 // Coverage reads go through the factory; each test installs its repo here.
 const coverage = vi.hoisted(() => ({ repo: undefined as unknown }));
 vi.mock('./energy-repo-factory',()=>({createEnergyRepo:()=>coverage.repo}));
@@ -310,14 +311,8 @@ describe('Importer Sync Logic', () => {
             ]
         };
 
-        const rows = await (importer as unknown as {
-            processHistory: (
-                siteArg: typeof site,
-                history: EnergyHistoryEntry[],
-                soeHistory: []
-            ) => Promise<Array<{ load_power: number; grid_power: number }>>;
-        }).processHistory(site, singletonHistory, []);
-
+        const rows = transformEnergyPoints(singletonHistory, [], historyContext(site));
+        expect(rows[0]).toMatchObject({ tariff_id: 1, tariff_schedule_id: null });
         expect(rows).toHaveLength(1);
         expect(rows[0].load_power).toBe(64);
         expect(rows[0].grid_power).toBe(64);

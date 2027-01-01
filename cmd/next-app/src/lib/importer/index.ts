@@ -1,14 +1,14 @@
 import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
-import { SiteWithTariffs, TariffSeason, TariffSchedule } from '../db';
-import { Schedule } from '../schedule';
-import { TeslaClient, EnergyHistoryEntry, EnergySiteInfo, SoeHistoryEntry, isTeslaAuthError, TeslaRateLimitError } from '../tesla-client';
+import { SiteWithTariffs } from '../db';
+import { fetchHistoryRange } from './history-range';
+import { TeslaClient, EnergySiteInfo, isTeslaAuthError, TeslaRateLimitError } from '../tesla-client';
 import { EnergyRepo, type DailyCoverageStat } from '../energy-repo';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { SiteRepo } from '../site-repo';
 import { UserRepo } from '../user-repo';
 import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 import { parseTariffContent, buildDefaultTariff } from './tariff-parser';
-import { transformEnergyPoints, type EnergyDataRow } from './energy-transformer';
+import type { EnergyDataRow } from './energy-transformer';
 import { planImport, selectWindows, splitAtSiteMidnight, auditDays, type DateWindow, type PlannedWindow } from './import-planner';
 import { addDaysInSiteTimezone, getSiteMidnight } from '../date-utils';
 import { withImportLock } from '../import-lock';
@@ -391,35 +391,7 @@ export class Importer {
      * backfill), since nothing else would preserve the SOC already stored.
      */
     async fetchRange(site: SiteWithTariffs, start: Date, end: Date, period: string = "day", options: { requireSoe?: boolean } = {}): Promise<EnergyDataRow[]> {
-        const allRows: EnergyDataRow[] = [];
-
-        const floor = site.fresh_history_start;
-        if (floor && start < floor) start = floor;
-        if (start >= end) return [];
-        // One request per site-local day: Tesla returns the whole calendar day for
-        // any request inside it, so fixed 24h chunks fetched the 25-hour DST
-        // fall-back day twice and produced duplicate timestamps in one batch.
-        for (const { start: chunkStart, end: chunkEnd } of splitAtSiteMidnight({ start, end }, site.timezone)) {
-            const [history, soeHistory] = await Promise.all([
-                this.client.getEnergyHistory(site.id, chunkStart, chunkEnd, period, site.timezone),
-                this.client.getSoeHistory(site.id, chunkStart, chunkEnd, period, site.timezone)
-                    .catch(error => {
-                        if (options.requireSoe || error instanceof TeslaRateLimitError) throw error;
-                        console.warn(`[Importer] SOE history fetch failed for ${site.id} (${chunkStart.toISOString()}-${chunkEnd.toISOString()})`, error);
-                        return [] as SoeHistoryEntry[];
-                    })
-            ]);
-
-            if (history && history.length > 0) {
-                // Tesla can return the entire day. Filter both streams before
-                // nearest-SOC matching so even the first reading has no old input.
-                const eligible = (point: { timestamp: string }) => !floor || new Date(point.timestamp) >= floor;
-                const rows = await this.processHistory(site, floor ? history.filter(eligible) : history,
-                    floor ? soeHistory.filter(eligible) : soeHistory);
-                allRows.push(...rows);
-            }
-        }
-        return allRows;
+        return fetchHistoryRange(this.client, site, start, end, period, options);
     }
 
     async ensureSite(siteId: string, createdByUserId?: string, teslaId = siteId): Promise<SiteWithTariffs | undefined> {
@@ -502,78 +474,6 @@ export class Importer {
             throw e;
         }
     }
-
-    private async processHistory(
-        site: SiteWithTariffs,
-        history: EnergyHistoryEntry[],
-        soeHistory: SoeHistoryEntry[]
-    ): Promise<EnergyDataRow[]> {
-        const schedule = new Schedule(site.tariffs, site.timezone);
-        return transformEnergyPoints(history, soeHistory, {
-            siteId: site.id,
-            getTariffId: (ts: Date) => {
-                const tp = this.getTariffPeriodOrFallback(site, schedule, ts);
-                return tp ? Number(tp.tariff.id) : null;
-            },
-            getTariffScheduleId: (ts: Date) => {
-                const tp = this.getTariffPeriodOrFallback(site, schedule, ts);
-                // Only return schedule ID if it's not the synthetic fallback (id=-1)
-                // Fallback periods should have NULL schedule ID to maintain FK integrity
-                if (!tp) return null;
-                const schedId = Number(tp.schedule.id);
-                return schedId >= 0 ? schedId : null;
-            },
-        });
-    }
-
-
-    private getTariffPeriodOrFallback(site: SiteWithTariffs, schedule: Schedule, ts: Date) {
-        const tp = schedule.getTariffPeriod(ts);
-        if (tp) return tp;
-
-        const fallbackTariff = site.tariffs[0];
-        if (!fallbackTariff) return null;
-
-        const season: TariffSeason = {
-            id: -1,
-            tariff_id: fallbackTariff.id,
-            name: 'Fallback',
-            from_month: 1,
-            from_day: 1,
-            to_month: 12,
-            to_day: 31,
-            buy_rate: fallbackTariff.seasons?.[0]?.buy_rate ?? 0,
-            sell_rate: fallbackTariff.seasons?.[0]?.sell_rate ?? 0
-        };
-
-        const sched: TariffSchedule = {
-            id: -1,
-            season_id: season.id,
-            name: 'Fallback',
-            buy_rate: 0,
-            sell_rate: 0,
-            from_day_of_week: 0,
-            to_day_of_week: 6,
-            from_hour: 0,
-            from_minute: 0,
-
-            to_hour: 24,
-            to_minute: 0,
-
-        };
-
-        return {
-            start: ts,
-            end: ts,
-            tariff: fallbackTariff,
-            season,
-            schedule: sched
-        };
-    }
-
-
-
-
 
     async auditRange(siteId: string, start: Date, end: Date) {
         const site = await this.siteRepo.getSite(siteId);
