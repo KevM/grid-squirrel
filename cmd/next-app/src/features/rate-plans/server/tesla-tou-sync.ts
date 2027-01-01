@@ -1,7 +1,7 @@
+import { projectTariffSchedule } from '../domain/tariff-schedules';
 import type { Tariff } from '@/lib/db-types';
 import { parseTariffContent } from '@/lib/importer/tariff-parser';
 import type { TariffV2 } from '@/lib/tesla-client';
-import { decompileTariffToSeasons, tariffHasDaySpecificSchedules } from '../domain/tariff-timeline';
 
 /** The importer's parse of Tesla's stored `tariff_content_v2`, in the shape a saved plan has. */
 function tariffFromTeslaContent(content: TariffV2): Tariff {
@@ -24,8 +24,7 @@ function tariffFromTeslaContent(content: TariffV2): Tariff {
 export function readTeslaPlan(content: TariffV2) {
   const tariff = tariffFromTeslaContent(content);
   return {
-    seasons: decompileTariffToSeasons(tariff),
-    daySpecific: tariffHasDaySpecificSchedules(tariff),
+    ...projectTariffSchedule(tariff),
     currency: content.currency,
   };
 }
