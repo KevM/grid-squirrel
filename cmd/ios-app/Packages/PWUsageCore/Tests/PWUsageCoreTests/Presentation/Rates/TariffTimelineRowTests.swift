@@ -1,13 +1,12 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
-@MainActor
 @Suite("Tariff timeline rows")
 struct TariffTimelineRowTests {
     @Test func datesDetermineTheGapAndEditTarget() throws {
-        let json = TariffSheetTests.fixture.replacingOccurrences(of: "2025-12-31", with: "2025-09-30")
+        let json = TariffTimelineFixture.json.replacingOccurrences(of: "2025-12-31", with: "2025-09-30")
         let data = try MobileContractDecoder.make().decode(SiteTariffsTimelineResponse.self, from: Data(json.utf8))
         let rows = TariffTimelineRow.rows(in: data)
         #expect(rows.map(\.id) == [2, 1])
@@ -19,7 +18,8 @@ struct TariffTimelineRowTests {
     }
 
     @Test func adjacentPeriodsShowNoGap() throws {
-        let data = try TariffTimelineModelTests.timeline()
+        let data = try MobileContractDecoder.make().decode(
+            SiteTariffsTimelineResponse.self, from: Data(TariffTimelineFixture.json.utf8))
         let rows = TariffTimelineRow.rows(in: data)
         #expect(rows.allSatisfy { $0.gap == nil })
         #expect(rows.first?.details.metadataLine.hasSuffix("Edited by you") == true)

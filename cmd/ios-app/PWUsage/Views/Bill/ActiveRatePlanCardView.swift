@@ -48,9 +48,7 @@ struct ActiveRatePlanCardView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                let buy = RateFormatting.formatRate(match.window.buyRate, currency: timeline.currency)
-                let sell = RateFormatting.formatRate(match.window.sellRate, currency: timeline.currency)
-                Text("Buy \(buy) · Sell \(sell)")
+                Text(RateFormatting.buySell(match.window, currency: timeline.currency))
                     .font(.subheadline.monospacedDigit())
                 Text("\(match.period.name) · \(match.season.name)")
                     .font(.caption)
