@@ -101,6 +101,13 @@ refresh tokens are not retroactively upgraded. That is our token handling, not a
 claim about Tesla internals — do not word it as if it were.
 
 ### 2. OAuth callback processing
+
+[The callback service](cmd/next-app/src/lib/tesla-auth-service.ts) coordinates identity checks and credential persistence.
+For provider errors, start with [code exchange](cmd/next-app/src/lib/tesla-code-exchange.ts).
+For signature and claim checks, see [ID tokens](cmd/next-app/src/lib/tesla-id-token.ts) and the [signing key tests](cmd/next-app/src/lib/tesla-signing-keys.test.ts).
+For missing sites after sign-in, follow [site resolution](cmd/next-app/src/lib/tesla-login-sites.ts) after credentials are saved.
+The [callback tests](cmd/next-app/src/lib/tesla-auth-service.test.ts) cover the ordering across those steps.
+
 Route: `GET /auth/tesla-callback`
 - Validates `code` and `state`.
 - For v2 state, requires the matching, unexpired attempt cookie. Never borrows
