@@ -12,7 +12,7 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 
 ## Dashboard readings
 
-[Usage aggregation](domain/tou-aggregation.ts) groups bill periods for the display using Billing’s canonical pricing. [Bill labels](presentation/display-bill.ts) distinguish unavailable totals from zero. [Battery selection](domain/battery-reading.ts) checks both source and cache age, then tries the latest stored row and chart samples in order. Only current live power determines charging direction.
+[Usage aggregation](domain/tou-aggregation.ts) groups bill periods for the display using [Billing’s shared usage buckets](../billing/domain/usage-buckets.ts). Keep versions distinct until pricing and prefer embedded schedules when IDs overlap. [Bill labels](presentation/display-bill.ts) distinguish unavailable totals from zero. [Battery selection](domain/battery-reading.ts) checks both source and cache age, then tries the latest stored row and chart samples in order. Only current live power determines charging direction.
 
 The [markup route](../../app/api/trmnl/markup/route.ts) owns authorization, response headers and background refresh scheduling.
 [Display reads](server/load-display.ts) fetch stored data concurrently and use the nonblocking forecast path.
