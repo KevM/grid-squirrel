@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { computeFinishedDriveDeductions } from './finished-drives';
 import { detectCompletedEvCharge } from './ev-charge-detection';
-import { resolveVehicleCurrentSoc } from '../server/vehicle-soc-repo';
+import { resolveVehicleCurrentSoc } from './vehicle-soc';
 import type { VehicleCurrentSoc, VehicleSocSnapshot } from '../contracts/vehicle';
 
 function makeCar(overrides: Partial<SiteLoadProfile> = {}): SiteLoadProfile {
