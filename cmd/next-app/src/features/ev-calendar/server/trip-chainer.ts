@@ -1,3 +1,4 @@
+import { tripKey } from '../domain/trip-key';
 import type { TripSkipReason } from '../contracts/calendar';
 import type { LatLng, LocatedPlace } from '../contracts/map';
 import { Temporal } from '@js-temporal/polyfill';
@@ -70,8 +71,6 @@ export interface ChainOptions {
     /** `${eventUidHash}:${vehicleJobId}` -> true (force chain) or false (force separate). */
     chainOverrides?: ReadonlyMap<string, boolean>;
 }
-
-export const tripKey = (trip: { eventUidHash: string; vehicleJobId: string }) => `${trip.eventUidHash}:${trip.vehicleJobId}`;
 
 const sameSpot = (a: LatLng, b: LatLng) => a.latitude === b.latitude && a.longitude === b.longitude;
 const ZERO_LEG: DrivingLeg = { distanceMeters: 0, durationSeconds: 0 };

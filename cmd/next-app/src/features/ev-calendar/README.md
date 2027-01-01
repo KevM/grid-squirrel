@@ -27,6 +27,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 - [Planning](planning) uses household demand to schedule charging. Its server inputs include billing, solar forecasts and vehicle state. Keep the viewer’s calendar labels separate from private demands.
 - [Domain rules](domain), [presentation](presentation) and [components](components) cover charge detection, units, forecast formatting, settings, maps and the Smart Shift forecast card.
 
+[Finished drives](domain/finished-drives.ts) groups trips by vehicle and applies driving deductions from the latest battery reading. Routing, sync and deductions use the same [trip identity](domain/trip-key.ts) so a shared event stays distinct for each car.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
