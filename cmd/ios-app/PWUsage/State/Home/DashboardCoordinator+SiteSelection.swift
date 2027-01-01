@@ -6,14 +6,11 @@ extension DashboardCoordinator {
         presentedSheet = nil
         selectedSiteID = siteID
         siteGeneration += 1
-        awaitingLocationForecast = false
         forecastGeneration += 1
         cancelInFlightRequests()
         historySync?.cancel()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        evCalendarError = nil
-        evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
         livePowerNeedsConnection = false
         requiresTeslaReconnect = false

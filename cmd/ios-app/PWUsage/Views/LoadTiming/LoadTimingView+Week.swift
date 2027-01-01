@@ -7,11 +7,11 @@ extension LoadTimingView {
         let ready = route.ready
         if ready.editor.isCurrent(), coordinator.accountScopeID == ready.request.account,
            selectedProfile?.id == ready.request.plan.id, isSelected {
-            SmartShiftWeekMap(route: route, stops: coordinator.evMapStops) { key in
+            SmartShiftWeekMap(route: route, stops: evCalendar.mapStops) { key in
                 weekDestination = key.map { (ready, $0) }
                 weekMap = nil
             }
-            .task { await coordinator.refreshEvTripsAndMapStopsIfNeeded() }
+            .task { await evCalendar.refreshTripsAndMapStopsIfNeeded() }
         } else {
             Color.clear.onAppear { weekMap = nil }
         }

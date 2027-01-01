@@ -27,7 +27,7 @@ struct HomeLocationSheet: View {
     }
 
     private var isCurrent: Bool {
-        coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
+        coordinator.isCurrentSession(siteID: siteID, generation: generation)
     }
 
     /// Where the map step opens: a searched place, or the device's region.

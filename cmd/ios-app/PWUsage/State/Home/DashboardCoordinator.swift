@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 import PWUsageCore
-import UserNotifications
 
 @MainActor
 final class DashboardCoordinator: ObservableObject {
@@ -59,20 +58,9 @@ final class DashboardCoordinator: ObservableObject {
     /// Told about confirmed hold state only; it can never change the hold.
     var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
-    @Published var evForecastState: EvForecastState = .unsupported
-    @Published var evTrips: [EvSavedTrip] = []
-    // A stepper save and the editor's final save can overlap across tabs.
-    @Published var calendarEditsInFlight = 0
-    var isUpdatingTrips: Bool { calendarEditsInFlight > 0 }
-    /// The `generatedAt` of the forecast whose trips have landed, so "no trips" is only claimed from real data.
-    var evTripsLoadedFor: String?
-    @Published var evCalendarError: String?
-    @Published var evForecastRefreshFailed = false
-    /// The latest plan end already answered with a fresh fetch, so a still-expired answer isn't asked for again.
-    var evHandledExpiry: Date?
-    /// The page asked for the forecast before the launch site check had passed; it is fetched once it does.
-    var evForecastAwaitsSession = false
-    @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
+    private(set) lazy var evCalendar = EvCalendarModel(
+        siteID: selectedSiteID, accountScopeID: accountScopeID, generation: siteGeneration,
+        api: api as? any EvCalendarAPI, now: now, hasAccess: { [weak self] in self?.canRequestAccountData == true })
     @Published var focusedEvVehicleJobID: String?
     @Published var solarForecastState: SolarForecastEnhancementState = .basic
     @Published var solarForecastConnection: SolarForecastConnectionState = .checking
@@ -184,9 +172,7 @@ final class DashboardCoordinator: ObservableObject {
     var siteGeneration = 0 {
         didSet {
             if siteGeneration != oldValue {
-                calendarEditsInFlight = 0
-                locationCalendarSync?.cancel()
-                locationCalendarSync = nil
+                evCalendar.sessionChanged(siteID: selectedSiteID, generation: siteGeneration)
             }
         }
     }
@@ -199,25 +185,8 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
-    /// Unlike in-flight reads, a saved location survives temporary loss of connectivity.
-    var awaitingLocationForecast = false
-    var locationCalendarSync: Task<Void, Never>?
-    var evCalendarTask: Task<Bool, Never>?
-    var evCalendarForceSync = false
-    let evCalendarReloads = EvCalendarReloads()
-    // Advances before the trip read. The published revision waits for the trip list too.
-    var evLocationRevision = 0
-    @Published var evLocationSyncRevision = 0
-    var evCalendarRequestToken = 0
-    var evCalendarLastLoadedAt: Date?
-    var evPlanStore = EvPlanStore.shared
-    var evTripsRequest = EvTripsRequest()
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
-    /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
-    @Published var evMapStops: EvMapStops?
-    var evMapStopsRequest = EvMapStopsRequest()
-    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = .shared
 
     struct PlanningContextCacheEntry {
         let response: MobileLoadPlanningContextResponse
@@ -298,7 +267,7 @@ final class DashboardCoordinator: ObservableObject {
             holdStaleReadings(at: now(), seenUntil: leftForegroundAt)
             startTimer()
             // Notification permission can change in iOS Settings, where the Smart Shift bell sends people.
-            Task { await syncEvNotificationsIfNeeded() }
+            Task { await evCalendar.syncReminders() }
             startRaiseRefresh { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)
@@ -348,18 +317,12 @@ final class DashboardCoordinator: ObservableObject {
         sessionVerified = false
         forecastGeneration += 1
         siteGeneration += 1
-        awaitingLocationForecast = false
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        restoreEvPlan(loadSaved: false)
+        evCalendar.signOut()
         launchSiteCheckHasFailed = false
-        evCalendarError = nil
-        evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
-        if let scheduler = evChargeNotificationScheduler {
-            _ = scheduler.beginClearingNotifications()
-        }
         today.response = nil
         today.isRestored = false
         livePowerNeedsConnection = false
