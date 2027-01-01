@@ -259,3 +259,8 @@ To try a real calendar against Apple Maps without writing anything, run
 `npx tsx scripts/ev-calendar-dry-run.ts --site <siteId>` with `EV_CALENDAR_ICS_URL` and the
 `APPLE_MAPS_*` keys set (see the script header for flags). It prints each trip's title, miles and
 kWh, never the URL or event locations.
+
+The planner passes already computed driving demand to Core through `charge-window-rules.ts`.
+Core prices the overlap with each tariff, expires the export cushion at the cycle boundary,
+compares candidates and projects battery headroom. TypeScript owns the calendar, availability,
+bank keys and household ordering. Regenerate with the [Web build instructions](../../../README.md#shared-smart-shift-rules).

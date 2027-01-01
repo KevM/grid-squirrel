@@ -306,11 +306,8 @@ public enum LoadTimingForecastEstimator {
     }
 
     static func cost(balance: Double, rate: PeriodRate) -> Double? {
-        let importCost = max(-balance, 0) * rate.buy
-        let exportCredit = max(balance, 0) * rate.sell
-        let total = importCost - exportCredit
-        guard importCost.isFinite, exportCredit.isFinite, total.isFinite else { return nil }
-        return total
+        let total = ChargeWindowRules.balanceCost(balance, buy: rate.buy, sell: rate.sell)
+        return total.isFinite ? total : nil
     }
 
     static func candidateStarts(now: Date, horizonEnd: Date, duration: TimeInterval,
