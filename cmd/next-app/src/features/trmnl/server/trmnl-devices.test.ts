@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TrmnlInstallation } from './db';
-import { extractPluginSettingId, toTrmnlDevices } from './trmnl-devices';
+import type { TrmnlInstallation } from '@/lib/db';
+import { extractPluginSettingId, memberDevices, toTrmnlDevices } from './trmnl-devices';
 
 function installation(overrides: Partial<TrmnlInstallation>): TrmnlInstallation {
     return {
@@ -90,4 +90,17 @@ describe('toTrmnlDevices current screen', () => {
         expect(device.screen).toMatchObject({ index: 0, count: 1 });
         expect(device.screen.componentConfig).toHaveProperty('batterySocMode');
     });
+});
+
+it('projects only paired devices for the installer without returning stored credentials or provider fields', () => {
+    const rows = [
+        installation({ installed_by_user_id: 'owner', plugin_setting_id: 7, access_token: 'secret', json: { unrelated: true } }),
+        installation({ installed_by_user_id: 'other', plugin_setting_id: 8 }),
+        installation({ installed_by_user_id: 'owner', uuid: null, plugin_setting_id: 9 }),
+    ];
+    expect(memberDevices(rows)).toEqual([]);
+    const devices = memberDevices(rows, 'owner');
+    expect(devices.map(device => device.pluginSettingId)).toEqual([7]);
+    expect(Object.keys(devices[0]).sort()).toEqual(['connectedAt', 'id', 'pluginSettingId', 'screen', 'uuid']);
+    expect(JSON.stringify(devices)).not.toMatch(/secret|unrelated/);
 });

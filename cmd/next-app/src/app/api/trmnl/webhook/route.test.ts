@@ -18,12 +18,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
-vi.mock('@/lib/trmnl-auth', () => ({
+vi.mock('@/features/trmnl/server/trmnl-auth', () => ({
     verifyTrmnlToken: (token: string, expectedUuid: string) => mocks.verifyTrmnlToken(token, expectedUuid),
     safeTimingSafeEqual: (a: string | null | undefined, b: string | null | undefined) => mocks.safeTimingSafeEqual(a, b),
 }));
 
-vi.mock('@/lib/trmnl-service', () => ({
+vi.mock('@/features/trmnl/server/trmnl-service', () => ({
     TrmnlService: class {
         getInstallationById = mocks.getInstallationById;
         getInstallationByUuid = mocks.getInstallationByUuid;

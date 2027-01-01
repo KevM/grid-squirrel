@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
-vi.mock('@/lib/trmnl-service', () => ({
+vi.mock('@/features/trmnl/server/trmnl-service', () => ({
     TrmnlService: class {
         deleteInstallation = mocks.deleteInstallation;
     }

@@ -9,7 +9,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { socialMetadata } from '@/lib/social-metadata';
 import { renderTrmnlDemoMarkup } from '@/features/trmnl/presentation/demo-screen';
-import { TRMNL_ADD_PLUGIN_URL } from '@/lib/trmnl-plugin-url';
+import { TRMNL_ADD_PLUGIN_URL } from '@/features/trmnl/domain/trmnl-plugin-url';
 import { BRAND_NAME } from '@/lib/brand';
 
 // The demo screen shows the current time and billing cycle; re-render it every few minutes.

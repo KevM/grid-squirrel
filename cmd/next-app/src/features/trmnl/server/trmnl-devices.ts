@@ -1,30 +1,10 @@
-import type { TrmnlInstallation } from './db';
+import type { TrmnlDevice, TrmnlDeviceScreen } from '../contracts/devices';
+import type { TrmnlInstallation } from '@/lib/db';
 import {
     coercePositiveInt,
     extractTrmnlCarouselIndex,
     extractTrmnlComponentScreens,
-    mergeTrmnlComponentScreensIntoInstallationJson,
-    type TrmnlComponentConfig
 } from '@/features/trmnl/domain/trmnl-component-config';
-
-/** The screen a device is showing, out of the screens it rotates through. */
-export interface TrmnlDeviceScreen {
-    name: string;
-    /** Zero-based position in the rotation. */
-    index: number;
-    count: number;
-    componentConfig: TrmnlComponentConfig;
-}
-
-/** A Trmnl device that finished connecting to a site. Safe to send to clients: no tokens. */
-export interface TrmnlDevice {
-    id: number;
-    uuid: string;
-    pluginSettingId: number;
-    /** ISO timestamp, or null when the stored value is not a date. */
-    connectedAt: string | null;
-    screen: TrmnlDeviceScreen;
-}
 
 function parseInstallationJson(value: unknown): Record<string, unknown> | null {
     if (!value) return null;
@@ -94,18 +74,8 @@ export function toTrmnlDevices(installations: TrmnlInstallation[]): TrmnlDevice[
     });
 }
 
-/** Only the installer receives device identifiers and editable screens. Never pass provider JSON to a client. */
-export function memberInstallations(rows: TrmnlInstallation[], memberId?: string): TrmnlInstallation[] {
+/** Project only completed devices owned by the requesting member. */
+export function memberDevices(rows: TrmnlInstallation[], memberId?: string): TrmnlDevice[] {
     if (!memberId) return [];
-    return rows.filter(row => row.installed_by_user_id === memberId).map(row => {
-        const screens = extractTrmnlComponentScreens(row.json);
-        return {
-            id: row.id,
-            site_id: row.site_id,
-            uuid: row.uuid,
-            created_at: row.created_at,
-            plugin_setting_id: extractPluginSettingId(row),
-            json: mergeTrmnlComponentScreensIntoInstallationJson(null, screens, extractTrmnlCarouselIndex(row.json, screens.length)),
-        };
-    });
+    return toTrmnlDevices(rows.filter(row => row.installed_by_user_id === memberId));
 }

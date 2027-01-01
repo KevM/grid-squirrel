@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { TrmnlInstallationRepo } from './trmnl-installation-repo';
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), getSite: vi.fn(), membership: true }));
-vi.mock('./db', () => ({ pool: { query: mocks.query } }));
-vi.mock('./site-repo', () => ({ SiteRepo: class { getSite = mocks.getSite; } }));
-vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => mocks.membership }));
-vi.mock('./token-crypto', () => ({}));
+vi.mock('@/lib/db', () => ({ pool: { query: mocks.query } }));
+vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.getSite; } }));
+vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => mocks.membership }));
+vi.mock('@/lib/token-crypto', () => ({}));
 
 describe('TRMNL display access', () => {
     it.each([true, false])('checks the original installer before loading home data (membership %s)', async membership => {

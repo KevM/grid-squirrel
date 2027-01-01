@@ -5,24 +5,22 @@ import { TrmnlLivePreview } from '@/features/trmnl/components/TrmnlLivePreview';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/Card';
 import { Select, Label } from '@/components/ui/Form';
 import { Button } from '@/components/ui/Button';
-import type { TrmnlInstallation } from '@/lib/db';
-import { toTrmnlDevices } from '@/lib/trmnl-devices';
-import { TRMNL_ADD_PLUGIN_URL } from '@/lib/trmnl-plugin-url';
+import type { TrmnlDevice } from '../contracts/devices';
+import { TRMNL_ADD_PLUGIN_URL } from '@/features/trmnl/domain/trmnl-plugin-url';
 
 function formatDeviceDate(value: string | null): string {
     if (!value) return '';
     return new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
-export function TrmnlSettings({ siteId, installations }: {
+export function TrmnlSettings({ siteId, devices }: {
     siteId: string;
-    installations: TrmnlInstallation[];
+    devices: TrmnlDevice[];
 }) {
     const [previewHtml, setPreviewHtml] = useState('');
     const [previewError, setPreviewError] = useState('');
     const [previewLoading, setPreviewLoading] = useState(true);
     const [previewScale, setPreviewScale] = useState<number>(0.5);
-    const devices = toTrmnlDevices(installations);
 
     useEffect(() => {
         let active = true;

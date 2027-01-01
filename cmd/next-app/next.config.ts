@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import coreRoutes from "./scripts/core-wasm-routes.json";
 import type { NextConfig } from "next";
-import { TRMNL_ADD_PLUGIN_URL } from "./src/lib/trmnl-plugin-url";
+import { TRMNL_ADD_PLUGIN_URL } from "./src/features/trmnl/domain/trmnl-plugin-url";
 
 // The dev server's address as the browser sees it, when something else fronts it.
 // See DEV_PUBLIC_ORIGIN in the README.

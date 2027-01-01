@@ -7,7 +7,8 @@ import { DEFAULT_RENDERER_ID } from '@/lib/sankey/renderers/registry';
 import { TESLA_SETTINGS_PATH, SITE_SETTINGS_SECTIONS, siteSettingsHref, type SiteSettingsSection } from '@/lib/site-settings';
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 import { FullHistoryNote } from './full-history/FullHistoryNote';
-import type { SiteWithTariffs, TrmnlInstallation } from '@/lib/db';
+import type { TrmnlDevice } from '@/features/trmnl/contracts/devices';
+import type { SiteWithTariffs } from '@/lib/db';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import { BatterySaverQuickLink } from '@/features/battery-saver/components/BatterySaverQuickLink';
 import { BillingSettings } from './BillingSettings';
@@ -16,14 +17,14 @@ import { EvCalendarSettings } from '@/features/ev-calendar/components/EvCalendar
 import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPanels';
 import { SystemCostsEditor } from '@/features/solar/components/SystemCostsEditor';
 import { SolarSystemCard } from '@/features/solar/components/SolarSystemCard';
-import { TrmnlSettings } from './TrmnlSettings';
+import { TrmnlSettings } from '@/features/trmnl/components/TrmnlSettings';
 
 interface SettingsViewProps {
     site: SiteWithTariffs;
     showTesla: boolean;
     section: SiteSettingsSection | null;
     date?: string;
-    installations: TrmnlInstallation[];
+    devices: TrmnlDevice[];
     memberEmails: string[];
     tariffTimeline?: SiteTariffsTimelineResponse | null;
     historyAccess: HistoryAccess | null;
@@ -70,7 +71,7 @@ function PeopleSettings({ emails }: { emails: string[] }) {
     );
 }
 
-function SettingsPanel({ site, showTesla, section, installations, memberEmails, tariffTimeline, historyAccess, installed }: SettingsViewProps) {
+function SettingsPanel({ site, showTesla, section, devices, memberEmails, tariffTimeline, historyAccess, installed }: SettingsViewProps) {
     switch (section) {
         case 'billing':
             return <BillingSettings key={site.id} siteId={site.id} billingDay={site.billing_start_day || 1} tariffTimeline={tariffTimeline ?? null} />;
@@ -101,7 +102,7 @@ function SettingsPanel({ site, showTesla, section, installations, memberEmails, 
                             </CardContent>
                         </Card>
                     )}
-                    <TrmnlSettings key={`displays-${site.id}`} siteId={site.id} installations={installations} />
+                    <TrmnlSettings key={`displays-${site.id}`} siteId={site.id} devices={devices} />
                     <Connections key={site.id} siteId={site.id} />
                 </div>
             );

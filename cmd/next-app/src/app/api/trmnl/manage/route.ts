@@ -1,7 +1,7 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 
 import { NextResponse } from 'next/server';
-import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
+import { TrmnlInstallationRepo } from '@/features/trmnl/server/trmnl-installation-repo';
 import { getCurrentUser, getAuthorizedSiteIds } from '@/lib/auth-checks';
 import {
     extractTrmnlCarouselIndex,
