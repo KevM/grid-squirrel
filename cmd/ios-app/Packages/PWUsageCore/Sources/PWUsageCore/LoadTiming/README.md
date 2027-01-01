@@ -60,3 +60,5 @@ when changing these rules or the job catalog.
 `ChargeWindowRules` shares the balance cost with the native forecast estimator. Its
 Embedded Swift exports price each tariff overlap, compare candidates and project battery
 headroom from chronological consumption. The caller owns routing and demand adjustments.
+
+`MarginalPricing` classifies observed balances and selects rates for both native and embedded Web builds.
