@@ -23,13 +23,6 @@ struct DaySwipeCallbacks {
     let onEnded: (Int) -> Void
 }
 
-enum ChartDragMode {
-    case undecided
-    case scrubbing
-    case swipingDay
-    case panning
-}
-
 /// One day of flows: solar, usage, grid and battery power, the part of usage solar covers, today's
 /// forecast, a "now" rule, pinch-to-zoom, directional-lock swipe/scrub, and collapsible Energy + Battery SoC plots.
 /// `compact` is the Home preview: solar, usage and forecast only, with no axes, readout or gestures,
@@ -58,8 +51,7 @@ struct DayEnergyChart: View {
     @State var localVisibleRange: ClosedRange<Date>?
     @State var pinchBaseRange: ClosedRange<Date>?
     @State var panBaseRange: ClosedRange<Date>?
-    @State var dragStartedAt: Date?
-    @State var dragMode: ChartDragMode = .undecided
+    @State var drag = DayChartDrag()
 
     var selectedTime: Date? {
         get { externalSelectedTime?.wrappedValue ?? localSelectedTime }
@@ -143,8 +135,7 @@ struct DayEnergyChart: View {
             visibleRange = nil
             pinchBaseRange = nil
             panBaseRange = nil
-            dragStartedAt = nil
-            dragMode = .undecided
+            drag = DayChartDrag()
         }
         .accessibilityElement(children: compact ? .ignore : .contain)
         .accessibilityLabel(accessibilitySummary)
@@ -277,11 +268,7 @@ struct DayEnergyChart: View {
                     ForEach(DayChartSeries.allCases, id: \.self) { item in
                         let visible = activeFilter.visibleSeries.contains(item)
                         Button {
-                            if visible {
-                                filter.wrappedValue.visibleSeries.remove(item)
-                            } else {
-                                filter.wrappedValue.visibleSeries.insert(item)
-                            }
+                            filter.wrappedValue.toggle(item, keepingOneVisible: true)
                         } label: {
                             Label(item.rawValue, systemImage: visible ? "circle.fill" : "circle")
                                 .foregroundStyle(item.color)
