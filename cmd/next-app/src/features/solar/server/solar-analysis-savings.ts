@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import type { WorkBudget } from './analysis-budget';
+import { hashValue } from './analysis-cache-key';
 import { formatSiteDate } from '@/lib/date-utils';
 import { checkIoDeadline } from '@/lib/io-deadline';
 import { digestsBetween } from './solar-analysis-history';
@@ -42,24 +43,12 @@ export interface SavingsCycleCache {
     cycles: Record<string, SavingsCycleCacheEntry>;
 }
 
-/** Decides whether another unit of work fits in this invocation. */
-export interface WorkBudget {
-    /** May work estimated to take `estimateMs` start now? */
-    allows(estimateMs: number): boolean;
-    /** Work must make progress: true once if nothing has been done for this phase yet and time is not short. */
-    mustProgress(): boolean;
-}
-
 export type SavingsIncrementalResult =
     | { complete: false; cache: SavingsCycleCache; computed: number; cached: number; total: number }
     | {
         complete: true; savings: SavingsWasmResult; cache: SavingsCycleCache;
         computed: number; cached: number; total: number; finishMs: number;
     };
-
-function hashValue(value: unknown): string {
-    return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
 
 /** Every timeline input the core reads while pricing, plus the billing day. Not costs other than the Powerwall day. */
 export function savingsPricingKey(timeline: SiteTariffsTimelineResponse, billingDay: number): string {
