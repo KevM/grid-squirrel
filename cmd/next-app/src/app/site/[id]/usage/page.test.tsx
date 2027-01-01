@@ -15,7 +15,7 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = m.getSite; } }))
 vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: () => ({ getUsageByTOU: m.usage }) }));
 vi.mock('@/features/billing/components/BillSummary', () => ({ BillSummary: () => null }));
 vi.mock('@/features/billing/components/BillDateNav', () => ({ BillDateNav: ({ dateRangeLabel }: { dateRangeLabel: string }) => dateRangeLabel }));
-vi.mock('@/components/DataSyncer', () => ({ DataSyncer: () => null }));
+vi.mock('@/features/history/components/DataSyncer', () => ({ DataSyncer: () => null }));
 
 import UsagePage from './page';
 

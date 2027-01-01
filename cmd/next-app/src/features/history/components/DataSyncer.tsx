@@ -2,12 +2,11 @@
 
 import { startTransition, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import type { DataSyncDeps } from '../day-fill-client';
 import {
-    hotZone,
     refreshTodayViaDayRefresh,
     runDataSync,
-    type DataSyncDeps,
-} from '@/lib/data-sync-client';
+} from '@/features/history/data-sync-client';
 import { publishHistoryChange } from '@/features/site-state/history-events';
 import { getSiteStore } from '@/features/site-state/site-store';
 
@@ -98,7 +97,7 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
         const isToday = targetDate.toDateString() === now.toDateString();
         const rangeIncludesToday = isToday || endDate.getTime() >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
-        const fullKey = `${siteId}|${siteTimezone ?? ''}|${startDate.toISOString()}|${endDate.toISOString()}|${hotZone(currentViewDate, now).center.toDateString()}`;
+        const fullKey = `${siteId}|${siteTimezone ?? ''}|${startDate.toISOString()}|${endDate.toISOString()}|${targetDate.toDateString()}`;
         if (lastSyncKey !== fullKey) {
             // Run today's refresh before past-day fills so they don't compete
             // for the same per-site import lease.

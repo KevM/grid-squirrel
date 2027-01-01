@@ -24,7 +24,7 @@ import { BillSummary } from '@/features/billing/components/BillSummary';
 import { loadBillTab } from '@/features/estimated-bill/server/load-bill-tab';
 import { warmPreviewBillPricing } from '@/features/billing/server/bill-pricing-wasm';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
-import { DataSyncer } from '@/components/DataSyncer';
+import { DataSyncer } from '@/features/history/components/DataSyncer';
 import { ReturningSetupNotice } from '@/components/site/ReturningSetupNotice';
 import { SiteSetup } from '@/components/SiteSetup';
 import { BillDateNav } from '@/features/billing/components/BillDateNav';

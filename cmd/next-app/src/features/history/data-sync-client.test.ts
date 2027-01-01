@@ -1,17 +1,17 @@
+import { changedDaysTouchDate, MAX_FILL_DAYS, planSyncSlices } from './domain/day-ranges';
 import { requestTodayRefresh } from '@/features/site-state/today-refresh-client';
 import { describe, expect, it, vi } from 'vitest';
 import {
-    changedDaysTouchDate,
-    MAX_FILL_DAYS,
     MAX_SYNC_ATTEMPTS,
-    planSyncSlices,
     refreshTodayViaDayRefresh,
     runDataSync,
+} from './data-sync-client';
+import {
     runSyncStep,
     type DataSyncDeps,
     type DayFillRecord,
     type DayFillResponse,
-} from './data-sync-client';
+} from './day-fill-client';
 
 function dayRecord(day: string, fetchedAt: string | null, status = 'complete'): DayFillRecord {
     return {
