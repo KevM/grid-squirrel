@@ -1034,3 +1034,7 @@ the real bridge. Web retains its starter list order and initial field labels.
 Run `bash scripts/build-embedded-rules.sh` with the pinned Swift toolchain after editing the
 numeric rules. It builds small, synchronous, import-free WASM modules from Core and records
 each source digest alongside the bytes. Commit the generated JSON with the Swift changes.
+
+Battery Saver uses the same Core reserve decision in the Web controls and before issuing a
+command. Missing or invalid charge readings disable starts without blocking restoration.
+Vitest checks each embedded rules module against a 4 KiB raw budget and rejects runtime imports.

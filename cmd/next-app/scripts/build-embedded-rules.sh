@@ -26,3 +26,4 @@ compile LoadTiming/ChargeWindowRules charge-window-rules __heap_base price prefe
 compile SolarLayout/SolarLayoutRules solar-limits systems faces labelLength month year inverter panels watts azimuth tilt source prefers defaultAzimuth defaultTilt capacity addingInverter
 compile BillPricing/RateScheduleRules rate-schedule-rules slot duration split nextPeriod requestMinute adding fullDay rate
 compile SharedModels/DayEnergyAccumulator day-totals __heap_base accumulate
+compile BatteryHold/BatteryHoldReservePlan reserve-rules reserveTarget requiresChoice
