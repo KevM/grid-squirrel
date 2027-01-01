@@ -7,7 +7,6 @@ import { FleetProduct, TeslaClient } from './tesla-client';
 import { SiteRepo } from './site-repo';
 import { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import { UserRepo } from './user-repo';
 import * as authJwt from './auth-jwt';
 import * as observability from './observability';
@@ -369,10 +368,6 @@ describe('SiteService Security', () => {
             })
         };
 
-        const mockTrmnlService = {
-            getInstallationsBySiteId: vi.fn().mockResolvedValue([{ id: 'inst-123' }, { id: 'inst-456' }])
-        };
-
         const mockImporter = {
             ensureSite: vi.fn()
         };
@@ -385,7 +380,6 @@ describe('SiteService Security', () => {
                 refreshHandler: vi.fn(),
                 errorHandler: vi.fn()
             });
-            mockTrmnlService.getInstallationsBySiteId.mockResolvedValue([{ id: 'inst-123' }, { id: 'inst-456' }]);
         });
 
         it('returns unauthorized when validateSiteAccess fails', async () => {
@@ -416,7 +410,6 @@ describe('SiteService Security', () => {
                 getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
                 energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                trmnlService: mockTrmnlService as unknown as TrmnlService,
                 teslaClientCreator: vi.fn().mockReturnValue({}),
                 importerCreator: vi.fn().mockReturnValue(mockImporter)
             });
@@ -442,7 +435,6 @@ describe('SiteService Security', () => {
                 getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
                 energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                trmnlService: mockTrmnlService as unknown as TrmnlService,
                 teslaClientCreator: vi.fn().mockReturnValue({}),
                 importerCreator: vi.fn().mockReturnValue(mockImporter)
             });
@@ -468,7 +460,6 @@ describe('SiteService Security', () => {
                 getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
                 energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                trmnlService: mockTrmnlService as unknown as TrmnlService,
                 teslaClientCreator: vi.fn().mockReturnValue({}),
                 importerCreator: vi.fn().mockReturnValue(mockImporter)
             });
@@ -500,12 +491,11 @@ describe('SiteService Security', () => {
                 getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
                 energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                trmnlService: mockTrmnlService as unknown as TrmnlService,
                 teslaClientCreator: vi.fn().mockReturnValue({}),
                 importerCreator: vi.fn().mockReturnValue(mockImporter)
             });
 
-            const result = await service.loadSitePageData('12345', '2026-07-02', { view: 'settings', settingsSection: 'connections' });
+            const result = await service.loadSitePageData('12345', '2026-07-02', { view: 'settings' });
             expect(result.status).toBe('ready');
             if (result.status === 'ready') {
                 expect(result.currencySymbol).toBe('£');
@@ -515,8 +505,6 @@ describe('SiteService Security', () => {
                 expect(result.nextDateStr).toBeDefined();
                 expect(result.dateRangeLabel).toBeDefined();
                 expect(result.usage).toBeNull();
-                expect(result.installation).toEqual({ id: 'inst-123' });
-                expect(result.installations).toEqual([{ id: 'inst-123' }, { id: 'inst-456' }]);
             }
         });
 
@@ -532,7 +520,6 @@ describe('SiteService Security', () => {
                 getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
                 energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                trmnlService: mockTrmnlService as unknown as TrmnlService,
                 teslaClientCreator: vi.fn().mockReturnValue({}),
                 importerCreator: vi.fn().mockReturnValue(mockImporter),
                 readHistoryRevision
@@ -545,14 +532,12 @@ describe('SiteService Security', () => {
                 mockEnergyRepo.getUsageByTOU.mockResolvedValue([{ some: 'usage' }]);
             });
 
-            it('defaults to the bill: usage, and no TRMNL installation read', async () => {
+            it('defaults to bill usage and revision reads', async () => {
                 const result = await serviceFor(readySiteRepo()).loadSitePageData('12345');
                 expect(result.status).toBe('ready');
                 if (result.status !== 'ready') return;
                 expect(mockEnergyRepo.getUsageByTOU).toHaveBeenCalledTimes(1);
-                expect(mockTrmnlService.getInstallationsBySiteId).not.toHaveBeenCalled();
                 expect(result.usage).toEqual([{ some: 'usage' }]);
-                expect(result.installations).toBeNull();
                 // The revision the bill was rendered from, so sync can tell when it is outdated.
                 expect(result.historyRevision).toBe('rev-1');
                 expect(readHistoryRevision).toHaveBeenCalledWith('12345', result.start, result.end);
@@ -561,14 +546,12 @@ describe('SiteService Security', () => {
                 expect(result.prevDateStr).toBeDefined();
             });
 
-            it('connections reads installations but not the bill usage', async () => {
-                const result = await serviceFor(readySiteRepo()).loadSitePageData('12345', undefined, { view: 'settings', settingsSection: 'connections' });
+            it('settings skips usage and revision reads', async () => {
+                const result = await serviceFor(readySiteRepo()).loadSitePageData('12345', undefined, { view: 'settings' });
                 expect(result.status).toBe('ready');
                 if (result.status !== 'ready') return;
                 expect(mockEnergyRepo.getUsageByTOU).not.toHaveBeenCalled();
-                expect(mockTrmnlService.getInstallationsBySiteId).toHaveBeenCalledTimes(1);
                 expect(result.usage).toBeNull();
-                expect(result.installations).toEqual([{ id: 'inst-123' }, { id: 'inst-456' }]);
                 expect(result.historyRevision).toBeNull();
                 expect(readHistoryRevision).not.toHaveBeenCalled();
             });
@@ -581,21 +564,11 @@ describe('SiteService Security', () => {
                 if (result.status === 'ready') expect(result.historyRevision).toBeNull();
             });
 
-            it('the Settings overview skips TRMNL installations', async () => {
-                const result = await serviceFor(readySiteRepo()).loadSitePageData('12345', undefined, { view: 'settings' });
-                expect(result.status).toBe('ready');
-                if (result.status === 'ready') {
-                    expect(result.installations).toBeNull();
-                }
-                expect(mockTrmnlService.getInstallationsBySiteId).not.toHaveBeenCalled();
-            });
-
-            it('history reads neither usage nor installations', async () => {
+            it('history skips usage', async () => {
                 const result = await serviceFor(readySiteRepo()).loadSitePageData('12345', '2026-07-02', { view: 'history' });
                 expect(result.status).toBe('ready');
                 if (result.status !== 'ready') return;
                 expect(mockEnergyRepo.getUsageByTOU).not.toHaveBeenCalled();
-                expect(mockTrmnlService.getInstallationsBySiteId).not.toHaveBeenCalled();
                 expect(result.dateStr).toBe('2026-07-02');
             });
 
@@ -607,7 +580,6 @@ describe('SiteService Security', () => {
                     verifyAccess,
                     energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                     teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                    trmnlService: mockTrmnlService as unknown as TrmnlService,
                     readHistoryRevision,
                 });
 
@@ -643,7 +615,6 @@ describe('SiteService Security', () => {
                 getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
                 energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                trmnlService: mockTrmnlService as unknown as TrmnlService,
                 teslaClientCreator,
                 importerCreator: vi.fn().mockReturnValue(mockImporter)
             });
@@ -673,7 +644,6 @@ describe('SiteService Security', () => {
                 getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
                 energyRepo: mockEnergyRepo as unknown as EnergyRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
-                trmnlService: mockTrmnlService as unknown as TrmnlService,
                 teslaClientCreator,
                 importerCreator: vi.fn().mockReturnValue(mockImporter)
             });

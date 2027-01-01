@@ -9,9 +9,7 @@ import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
-import { memberDevices } from '@/features/trmnl/server/trmnl-devices';
-import { UserRepo } from '@/lib/user-repo';
+import { loadSettingsSection } from '@/features/settings/server/load-settings-section';
 import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
@@ -86,11 +84,6 @@ async function showReturningSetup(repo: SiteRepo, siteId: string): Promise<boole
     }
 }
 
-async function loadSettingsTariffTimeline(siteId: string) {
-    const currentUser = await getCurrentUser();
-    return new TariffTimelineRepo().getTimeline(siteId, currentUser?.id ?? null);
-}
-
 export default observePage('/site/[id]', async function SitePage({ params, searchParams }: {
     params: Promise<{ id: string }>;
     searchParams: Promise<{ date?: string; view?: string; section?: string; billPricing?: string }>;
@@ -127,9 +120,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         verifyAccess: siteId => verifySiteAccess(siteId, 'read'),
     });
 
-    const result = await siteService.loadSitePageData(id, queryDate, activeTab === 'settings'
-        ? { view: activeTab, settingsSection }
-        : { view: activeTab });
+    const result = await siteService.loadSitePageData(id, queryDate, { view: activeTab });
 
     if (result.status === 'unauthorized') {
         return (
@@ -198,7 +189,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
 
     // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
     // Counting is best effort: a failure is logged and the dashboard still renders. Run it in parallel with connection and section reads.
-    const [historyAccess, connection, memberEmails, tariffTimeline, homeAdminRequest, returningSetup] = await Promise.all([
+    const [historyAccess, connection, settings, homeAdminRequest, returningSetup] = await Promise.all([
         (async (): Promise<HistoryAccess | null> => {
             try {
                 return await touchSiteActivity(id);
@@ -212,15 +203,13 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             logEvent('warn', 'site.connection.lookup.failed', { siteId: id });
             return undefined;
         }),
-        settingsSection === 'people' ? new UserRepo().getSiteMemberEmails(id) : [],
-        settingsSection === 'billing' ? loadSettingsTariffTimeline(id) : null,
+        loadSettingsSection(id, settingsSection, async () => (await getCurrentUser())?.id),
         loadHomeAdminRequest(id),
         showReturningSetup(siteRepo, id),
     ]);
 
     const {
         site,
-        installations,
         billingDay,
         prevDateStr,
         nextDateStr,
@@ -270,9 +259,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 showTesla={accountsSignInEnabled()}
                 section={settingsSection}
                 date={queryDate}
-                devices={memberDevices(installations ?? [], (await getCurrentUser())?.id)}
-                memberEmails={memberEmails}
-                tariffTimeline={tariffTimeline}
+                {...settings}
                 historyAccess={historyAccess}
                 installed={installedDate}
             />
