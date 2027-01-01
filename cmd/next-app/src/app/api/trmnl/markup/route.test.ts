@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CHARGING_ICON, DISCHARGING_ICON } from '@/lib/trmnl/icons';
+import { CHARGING_ICON, DISCHARGING_ICON } from '@/features/trmnl/presentation/icons';
 
 const mocks = vi.hoisted(() => {
     return {

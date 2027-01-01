@@ -1,4 +1,4 @@
-import { CHARGING_PATH, DISCHARGING_PATH, ICON_ROTATION } from '@/lib/trmnl/icons';
+import { CHARGING_PATH, DISCHARGING_PATH, ICON_ROTATION } from '@/lib/battery-glyphs';
 
 export type BatteryStatus = 'charging' | 'discharging' | 'idle';
 

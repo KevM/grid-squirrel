@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { TrmnlRenderer } from './renderer';
 import type { RenderContext } from './types';
-import type { TrmnlComponentConfig } from '../trmnl-component-config';
-import type { EnergyData } from '../db';
+import type { TrmnlComponentConfig } from '../domain/trmnl-component-config';
+import type { EnergyData } from '@/lib/db';
 import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 
 function makeSeries(): EnergyData[] {

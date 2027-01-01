@@ -5,7 +5,7 @@ import {
     extractTrmnlComponentScreens,
     mergeTrmnlComponentScreensIntoInstallationJson,
     type TrmnlComponentConfig
-} from './trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 
 /** The screen a device is showing, out of the screens it rotates through. */
 export interface TrmnlDeviceScreen {

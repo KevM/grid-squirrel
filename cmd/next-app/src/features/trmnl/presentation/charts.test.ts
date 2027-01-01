@@ -6,7 +6,7 @@ import {
     buildSocSeriesForChart,
     buildSmoothedSocSeriesForChart
 } from './charts';
-import { SocSample } from '../soc-checkpoints';
+import { SocSample } from '@/lib/soc-checkpoints';
 
 describe('Trmnl Charts', () => {
     describe('buildHourTicks', () => {

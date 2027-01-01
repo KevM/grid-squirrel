@@ -1,5 +1,5 @@
-import { whToKilowatts } from '../energy-utils';
-import { escapeHtml } from '../escape-html';
+import { whToKilowatts } from '@/lib/energy-utils';
+import { escapeHtml } from '@/lib/escape-html';
 import { buildHourTicks } from './charts';
 import type { RenderContext } from './types';
 

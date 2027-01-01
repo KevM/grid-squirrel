@@ -3,7 +3,7 @@
  * so the preview always matches what the plugin draws today. Only the clock time, active period
  * and billing-cycle dates follow `now`; the numbers are fixed sample values.
  */
-import { buildTrmnlPreviewDocument } from '../trmnl-preview-document';
+import { buildTrmnlPreviewDocument } from './trmnl-preview-document';
 import { TrmnlRenderer } from './renderer';
 import type { LoadTimingPeriod, LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { RenderContext } from './types';

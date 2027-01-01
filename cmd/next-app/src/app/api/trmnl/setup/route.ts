@@ -11,7 +11,7 @@ import {
     buildDefaultTrmnlComponentScreens,
     coercePositiveInt,
     mergeTrmnlComponentScreensIntoInstallationJson
-} from '@/lib/trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 
 function pluginConflict() {
     logEvent('warn', 'trmnl.setup.plugin-conflict');

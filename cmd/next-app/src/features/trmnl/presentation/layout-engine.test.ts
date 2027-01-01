@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { calculateLayoutBudget } from './layout-engine';
 import type { RenderContext } from './types';
-import type { TrmnlComponentConfig } from '../trmnl-component-config';
+import type { TrmnlComponentConfig } from '../domain/trmnl-component-config';
 
 /** Helper to build a minimal RenderContext for layout tests. */
 function makeCtx(overrides?: Partial<RenderContext>): RenderContext {
