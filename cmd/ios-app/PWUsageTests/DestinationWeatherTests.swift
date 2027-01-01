@@ -27,6 +27,13 @@ struct DestinationWeatherTests {
                                temperature: .init(value: 8, unit: .celsius), chance: 0.4)
     }
 
+    @Test func wholeDegreesAfterLocalConversion() {
+        let hour = DestinationHour(start: .now, symbol: "sun.max", condition: "Clear",
+                                   temperature: .init(value: 8.6, unit: .celsius), chance: 0)
+        #expect(hour.formattedTemperature(locale: Locale(identifier: "en_US")) == "47°F")
+        #expect(hour.formattedTemperature(locale: Locale(identifier: "en_GB")) == "9°C")
+    }
+
     @Test func forecastCoversThirdEveningAcrossFallBack() throws {
         let now = try #require(EvTimeline.instant("2026-10-31T00:45:00-05:00"))
         let lastEvening = try #require(EvTimeline.instant("2026-11-02T23:59:00-06:00"))
@@ -82,7 +89,7 @@ struct DestinationWeatherTests {
     }
     #if DEBUG
         @MainActor @Test(arguments: [215, 380])
-        func collapsedHeight(width: Int) throws {
+        func collapsedWeatherLayout(width: Int) throws {
             let ready = TimelineExample.busy.ready
             let trip = try #require(ready.editor.trips.first)
             let point = try #require(ready.wire.points.first { $0.tripId == trip.id })
@@ -100,7 +107,13 @@ struct DestinationWeatherTests {
                             .frame(width: CGFloat(width))
                         return try #require(ImageRenderer(content: view).cgImage).height
                     }
-                    #expect(try height(true) == height(false))
+                    let baseline = try height(false)
+                    let withWeather = try height(true)
+                    if size.isAccessibilitySize && width == 215 {
+                        #expect(withWeather >= baseline)
+                    } else {
+                        #expect(withWeather == baseline)
+                    }
                 }
             }
         }

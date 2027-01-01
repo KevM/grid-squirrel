@@ -1,6 +1,30 @@
 import PWUsageCore
 import SwiftUI
 
+extension DestinationHour {
+    func formattedTemperature(locale: Locale) -> String {
+        temperature.formatted(.measurement(width: .abbreviated, usage: .weather,
+                                           numberFormatStyle: .number.precision(.fractionLength(0))).locale(locale))
+    }
+}
+
+private struct TripConditions: View {
+    @Environment(\.locale) private var locale
+    let hour: DestinationHour
+
+    var body: some View {
+        let temperature = hour.formattedTemperature(locale: locale)
+        HStack(spacing: 4) {
+            Image(systemName: hour.symbol).symbolRenderingMode(.monochrome)
+            Text(temperature)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(hour.condition), \(temperature)")
+    }
+}
+
 struct SmartShiftTripCard: View {
     @Environment(\.pinTimelineTrip) private var pinTrip
     @Environment(\.tripWeather) private var weather
@@ -87,13 +111,41 @@ struct SmartShiftTripCard: View {
             if let start = EvTimeline.instant(trip.startAt) {
                 Text(start, style: .time).font(.caption).foregroundStyle(.secondary)
             }
-            if let hour = weather[trip.stableKey] {
-                Image(systemName: hour.symbol)
-                    .symbolRenderingMode(.monochrome).font(.caption2).foregroundStyle(.secondary)
-                    .accessibilityLabel(hour.condition)
-            }
             if !chain.linked {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+            }
+        }
+    }
+
+    @ViewBuilder private var tripHeading: some View {
+        let title = Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
+        if let hour = weather[trip.stableKey] {
+            let conditions = TripConditions(hour: hour)
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 5) {
+                    time
+                    HStack(spacing: 8) {
+                        title
+                        conditions
+                    }
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        time
+                        conditions
+                    }
+                    title
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    time
+                    title
+                    conditions
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                time
+                title
             }
         }
     }
@@ -130,8 +182,7 @@ struct SmartShiftTripCard: View {
                 HStack(alignment: .top, spacing: 8) {
                     if chain.linked { badge }
                     VStack(alignment: .leading, spacing: 5) {
-                        time
-                        Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
+                        tripHeading
                         battery
                     }
                 }
@@ -195,8 +246,7 @@ struct TimelineOutingCard: View {
         let chain = TimelineTripChain(trip: trip, ordered: editor.trips)
         return VStack(alignment: .leading, spacing: 6) {
             if let hour = weather[trip.stableKey] {
-                Text("\(hour.temperature.formatted(.measurement(width: .abbreviated, usage: .weather))) · "
-                    + "\(hour.chance.formatted(.percent.precision(.fractionLength(0)))) chance of precipitation")
+                Text("\(hour.chance.formatted(.percent.precision(.fractionLength(0)))) chance of precipitation")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if stops.contains(where: { $0.id == trip.stableKey }),
