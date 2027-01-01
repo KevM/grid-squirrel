@@ -21,7 +21,7 @@ import { after } from 'next/server';
 import type { ReactNode } from 'react';
 
 import { BillSummary } from '@/features/billing/components/BillSummary';
-import { loadBillTab } from '@/features/billing/server/load-bill-tab';
+import { loadBillTab } from '@/features/estimated-bill/server/load-bill-tab';
 import { warmPreviewBillPricing } from '@/features/billing/server/bill-pricing-wasm';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
 import { DataSyncer } from '@/components/DataSyncer';
@@ -31,7 +31,7 @@ import { BillDateNav } from '@/features/billing/components/BillDateNav';
 
 import { SiteTabs } from '@/components/site/SiteTabs';
 import { SolarOnboardingBanner } from '@/features/solar/components/SolarOnboardingBanner';
-import { EstimatedBillView } from '@/features/billing/components/EstimatedBillView';
+import { EstimatedBillView } from '@/features/estimated-bill/components/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';

@@ -94,7 +94,7 @@ vi.mock('@/components/site/SiteTabPanels', () => ({
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
 vi.mock('@/features/solar/components/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
 vi.mock('@/components/site/HomeAdminRequestCard', () => ({ HomeAdminRequestCard: function HomeAdminRequestCard() { return null; } }));
-vi.mock('@/features/billing/components/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
+vi.mock('@/features/estimated-bill/components/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
 vi.mock('@/features/billing/components/BillSummary', () => ({ BillSummary: () => null }));
 vi.mock('@/features/billing/components/BillDateNav', () => ({ BillDateNav: () => null }));
 vi.mock('@/components/DataSyncer', () => ({ DataSyncer: () => null }));

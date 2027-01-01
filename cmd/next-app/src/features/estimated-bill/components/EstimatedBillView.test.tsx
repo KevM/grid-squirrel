@@ -13,7 +13,7 @@ import {
     getLaneSummary,
     INCOMPLETE_HISTORY_MESSAGE,
 } from '../presentation/bill-outlook-presentation';
-import type { BillOutlookViewModel } from '../contracts';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
 
 function makeModel(overrides: Partial<BillOutlookViewModel> = {}): BillOutlookViewModel {
     return {

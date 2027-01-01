@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EvCalendarForecastDTO } from '../contracts/forecast';
-import { BillPlannedEvCallout } from '@/features/billing/components/BillPlannedEvCallout';
+import { BillPlannedEvCallout } from '@/features/estimated-bill/components/BillPlannedEvCallout';
 import { ManageJobsDialog } from '@/features/smart-shift/components/ManageJobsDialog';
 import { EvCalendarForecastCard } from './EvCalendarForecastCard';
 
