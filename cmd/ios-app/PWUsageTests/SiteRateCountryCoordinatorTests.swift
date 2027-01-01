@@ -162,7 +162,7 @@ struct SiteRateCountryCoordinatorTests {
         api.beforeReturn = { coordinator.selectSite("site-b") }
         await coordinator.syncSiteRateCountry(stored: Self.unknown)
         #expect(api.writes.count == 1)
-        let saved = await coordinator.savedTimeline(for: coordinator.tariffScope(siteID: "site-a"))
+        let saved = await coordinator.tariffRepository.saved(for: coordinator.tariffScope(siteID: "site-a"))
         #expect(saved == nil, "The completion for site-a was dropped after switching sites")
     }
 

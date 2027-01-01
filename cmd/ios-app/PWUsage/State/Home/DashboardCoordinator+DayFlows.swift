@@ -43,7 +43,7 @@ extension DashboardCoordinator {
             }
         }
         // The chart's rate bands need the plan; the saved copy is on disk even before the Bill tab opens.
-        if savingsTimeline == nil, let saved = await savedTimeline(for: scope)?.timeline,
+        if savingsTimeline == nil, let saved = await tariffRepository.saved(for: scope)?.timeline,
            generation == siteGeneration, savingsTimeline == nil {
             savingsTimeline = saved
         }

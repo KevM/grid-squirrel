@@ -81,8 +81,11 @@ extension DashboardCoordinator {
         await planning
         guard isCurrentSession(siteID: confirmedSiteID, generation: generation) else { return .cancelled }
         // A new location replaces any country inferred from the old one.
-        if let stored = await savedTimeline(for: scope)?.timeline.rateCountry {
-            Task { [weak self] in await self?.syncSiteRateCountry(stored: stored) }
+        if let stored = await tariffRepository.saved(for: scope)?.timeline.rateCountry {
+            Task { [weak self] in
+                guard let self, isCurrentSession(siteID: confirmedSiteID, generation: generation) else { return }
+                await syncSiteRateCountry(stored: stored)
+            }
         }
         return .shared
     }

@@ -89,7 +89,7 @@ final class DashboardCoordinator: ObservableObject {
     let records: any SolarLayoutRecordSource
     /// Where the solar setup is written. Nil in previews that only read.
     let solarSetup: ServerSolarLayoutRecords?
-    let ratePlanTimelines: RatePlanTimelineStore
+    let tariffRepository: TariffTimelineRepository
     let savingsModel: SavingsModel
     /// Brings recent solar history to the phone. Nil where the forecast is off (previews).
     let historySync: SolarHistorySync?
@@ -155,7 +155,7 @@ final class DashboardCoordinator: ObservableObject {
         self.history = history
         self.records = records
         self.solarSetup = solarSetup
-        self.ratePlanTimelines = ratePlanTimelines
+        tariffRepository = TariffTimelineRepository(store: ratePlanTimelines)
         self.savingsModel = SavingsModel(store: history)
         self.historySync = historySync
         solarAnalysis.authorizedScope = { [weak self] in
