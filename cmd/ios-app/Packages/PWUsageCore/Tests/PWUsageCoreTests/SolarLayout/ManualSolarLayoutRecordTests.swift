@@ -28,6 +28,28 @@ struct ManualSolarLayoutRecordTests {
         #expect(decoded == record)
     }
 
+    @Test("Forecast fallback retains zero angles and never clips at a partial inverter sum")
+    func forecastFallback() throws {
+        let face = ManualSolarFace(panelCount: 10, panelWatts: 400, azimuthDegrees: 0)
+        let other = ManualSolarFace(panelCount: 5, panelWatts: 400, tiltDegrees: 0)
+        let manual = ManualSolarLayout(systems: [
+            ManualSolarSystem(inverterAcKw: 4, faces: [face]),
+            ManualSolarSystem(faces: [other])
+        ])
+        let record = SolarLayoutRecord(location: locA, manualLayout: manual)
+        guard case let .enabled(_, layout, _) = record.response(historyEnabled: true) else {
+            Issue.record("Expected a manual forecast")
+            return
+        }
+        let forecast = try #require(layout)
+        #expect(forecast.isManual)
+        #expect(forecast.acClipKw == nil)
+        #expect(forecast.planes == [
+            SolarLayoutPlane(azimuth: 0, tilt: 20, dcKwp: 4),
+            SolarLayoutPlane(azimuth: 180, tilt: 0, dcKwp: 2)
+        ])
+    }
+
     static func layout(label: String = "Original 2016 install") -> ManualSolarLayout {
         ManualSolarLayoutFixtures.layout(label: label)
     }

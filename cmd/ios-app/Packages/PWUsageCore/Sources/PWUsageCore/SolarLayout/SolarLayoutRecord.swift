@@ -37,11 +37,15 @@ public struct SolarLayoutRecord: Codable, Equatable, Sendable {
     public func response(historyEnabled: Bool) -> MobileSolarLayoutResponse {
         guard historyEnabled else { return .disabled }
         guard let location else { return .enabled(location: nil, layout: nil, reason: .needsLocation) }
-        if let manual = manualLayout?.forecastLayout(detected: result, manualSetAt: manualSetAt) {
-            return .enabled(location: location, layout: manual, reason: nil)
+        let manual = manualLayout?.forecastLayout(detected: result, manualSetAt: manualSetAt)
+        let current = detectedAt != nil && detectorVersion == SolarLayoutDetector.version &&
+            solarLocationsShareCoordinates(resultLocation, location)
+        if let layout = SolarLayoutDetector.forecastLayout(
+            current ? result : nil, detectedAt: detectedAt, manual: manual
+        ) {
+            return .enabled(location: location, layout: layout, reason: nil)
         }
-        guard let result, let detectedAt, detectorVersion == SolarLayoutDetector.version,
-              solarLocationsShareCoordinates(resultLocation, location) else {
+        guard current, let result else {
             return .enabled(location: location, layout: nil, reason: .pending)
         }
         switch result.status {
@@ -49,13 +53,8 @@ public struct SolarLayoutRecord: Codable, Equatable, Sendable {
             return .enabled(location: location, layout: nil, reason: .notEnoughHistory)
         case .lowConfidence:
             return .enabled(location: location, layout: nil, reason: .lowConfidence)
-        case .failed:
+        case .failed, .detected:
             return .enabled(location: location, layout: nil, reason: .pending)
-        case .detected:
-            guard let layout = SolarLayoutDetector.forecastLayout(result, detectedAt: detectedAt) else {
-                return .enabled(location: location, layout: nil, reason: .pending)
-            }
-            return .enabled(location: location, layout: layout, reason: nil)
         }
     }
 }

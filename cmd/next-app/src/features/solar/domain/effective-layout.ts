@@ -1,3 +1,4 @@
+import { layoutRules } from './layout-rules';
 import type { ManualSolarLayout, SiteSolarLayoutRow, DetectedSolarLayoutDTO, DetectedSolarPlane } from '../contracts/layout';
 
 export interface EffectiveSolarPlane {
@@ -15,27 +16,39 @@ export interface EffectiveSolarLayout {
   planes: EffectiveSolarPlane[];
 }
 
+// Matches ForecastLayoutRules.Source. The adapters translate wire values, Core chooses the layout.
+const sources = ['unavailable', 'detected', 'manual'] as const;
+function forecastSource(manual: ManualSolarLayout | null, result: DetectedSolarLayoutDTO | null) {
+  if (!manual && !result) return 'unavailable';
+  return sources[layoutRules().source(
+    Number(Boolean(manual?.systems.length)),
+    Number(result?.status === 'detected' && result.planes.length > 0),
+    Number(result?.confidence === 'high'),
+    Number(result?.confidence === 'medium'),
+  )];
+}
+
 export function isUsableDetectedResult(result: DetectedSolarLayoutDTO | null): result is DetectedSolarLayoutDTO {
-  if (!result || result.planes.length === 0) return false;
-  return result.status === 'detected' && (result.confidence === 'high' || result.confidence === 'medium');
+  return forecastSource(null, result) === 'detected';
 }
 
 export function largestDetectedPlane(result: DetectedSolarLayoutDTO | null): DetectedSolarPlane | null {
   if (!result || result.planes.length === 0) return null;
-  return result.planes.reduce((best, plane) => (plane.dcKwp > best.dcKwp ? plane : best), result.planes[0]);
+  const rules = layoutRules();
+  return result.planes.reduce((best, plane) => rules.prefers(plane.dcKwp, best.dcKwp) ? plane : best);
 }
 
 export function resolveEffectiveSolarLayout(
   solarLayout: SiteSolarLayoutRow | null,
 ): EffectiveSolarLayout | null {
   const detected = solarLayout?.result ?? null;
-  const fallbackPlane = largestDetectedPlane(detected);
-
-  if (solarLayout?.manualLayout && solarLayout.manualLayout.systems.length > 0) {
-    return buildManualEffectiveLayout(solarLayout.manualLayout, fallbackPlane);
+  const manual = solarLayout?.manualLayout ?? null;
+  const source = forecastSource(manual, detected);
+  if (source === 'manual' && manual) {
+    return buildManualEffectiveLayout(manual, largestDetectedPlane(detected));
   }
 
-  if (isUsableDetectedResult(detected)) {
+  if (source === 'detected' && detected) {
     const planes: EffectiveSolarPlane[] = detected.planes.map(plane => ({
       dcKwp: plane.dcKwp,
       azimuth: plane.azimuth,
@@ -58,13 +71,14 @@ function buildManualEffectiveLayout(
   manual: ManualSolarLayout,
   fallbackPlane: DetectedSolarPlane | null,
 ): EffectiveSolarLayout {
-  const defaultAzimuth = fallbackPlane?.azimuth ?? 180;
-  const defaultTilt = fallbackPlane?.tilt ?? 20;
+  const rules = layoutRules();
+  const defaultAzimuth = fallbackPlane?.azimuth ?? rules.defaultAzimuth();
+  const defaultTilt = fallbackPlane?.tilt ?? rules.defaultTilt();
   const planes: EffectiveSolarPlane[] = [];
 
   for (const system of manual.systems) {
     for (const face of system.faces) {
-      const dcKwp = (face.panelCount * face.panelWatts) / 1000;
+      const dcKwp = rules.capacity(face.panelCount, face.panelWatts);
       planes.push({
         label: face.label ?? system.label,
         dcKwp,
@@ -81,4 +95,18 @@ function buildManualEffectiveLayout(
     confidence: 'manual',
     planes,
   };
+}
+
+/** NaN carries a missing rating across the numeric bridge. Never cap using only some inverters. */
+export function resolveAcClipKw(row: SiteSolarLayoutRow, isManual: boolean): number | null {
+  const rules = layoutRules();
+  const ratings = isManual
+    ? row.manualLayout?.systems.map(system => system.inverterAcKw)
+    : [row.result?.acClipKw];
+  if (!ratings?.length) return null;
+  let total = 0;
+  for (const rating of ratings) {
+    total = rules.addingInverter(total, typeof rating === 'number' ? rating : NaN);
+  }
+  return Number.isNaN(total) ? null : total;
 }
