@@ -32,7 +32,7 @@ import { LiveStatsShell } from '@/features/header/components/HeaderLiveStats';
 import { LoginAnnouncement } from './LoginAnnouncement';
 import NILMChart from '@/features/history/components/NILMChart';
 import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';
-import { SiteSetup } from './SiteSetup';
+import { SiteSetup } from '@/features/dashboard/components/SiteSetup';
 import { TimezoneDisplayForm } from '@/features/settings/components/TimezoneDisplayForm';
 import { ConfirmHoldModal } from '@/features/battery-saver/components/ConfirmHoldModal';
 import { RunLoadNowWidget } from '@/features/load-planning/components/RunLoadNowWidget';

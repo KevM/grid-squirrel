@@ -5,13 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
 import type { LocationSearchResult } from '@/lib/location-search';
 
-export interface SelectedLocationValue {
-  latitude: number;
-  longitude: number;
-  source: 'device' | 'searched';
-  countryCode?: string | null;
-  label?: string;
-}
+import { saveHomeLocation, clearHomeLocation, type SelectedLocationValue } from '../home-location-client';
 
 interface HomeLocationPickerProps {
   siteId: string;
@@ -66,17 +60,7 @@ export function HomeLocationPicker({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/site/${siteId}/solar-layout/location`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          latitude: loc.latitude,
-          longitude: loc.longitude,
-          source: loc.source,
-          ...(loc.countryCode ? { countryCode: loc.countryCode } : {}),
-        }),
-      });
+      const res = await saveHomeLocation(siteId, loc);
       const data = await res.json();
       if (!res.ok) {
         setError(typeof data?.error === 'string' ? data.error : 'Could not save location.');
@@ -103,10 +87,7 @@ export function HomeLocationPicker({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/site/${siteId}/solar-layout/location`, {
-        method: 'DELETE',
-        credentials: 'include',
-      });
+      const res = await clearHomeLocation(siteId);
       const data = await res.json();
       if (!res.ok) {
         setError(typeof data?.error === 'string' ? data.error : 'Could not clear location.');

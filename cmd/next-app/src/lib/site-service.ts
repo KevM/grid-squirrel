@@ -10,7 +10,7 @@ import type { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { Importer } from './importer';
 import { logSessionRejection } from './observability';
-import { DEFAULT_SITE_TAB, type SiteTabId } from './site-tabs';
+import { DEFAULT_SITE_TAB, type SiteTabId } from '@/features/dashboard/domain/site-tabs';
 import { loadSiteBilling, type SiteBillingData } from '@/features/billing/server/load-site-billing';
 
 export interface SiteServiceDeps {

@@ -1,10 +1,11 @@
 'use client';
 
-import { returningSetupExplanation } from './site/ReturningSetupNotice';
+import { returningSetupExplanation } from './ReturningSetupNotice';
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { updateBillingStartDay } from '@/features/settings/actions/site-preferences';
-import { HomeLocationPicker, type SelectedLocationValue } from '@/features/solar/components/HomeLocationPicker';
+import { completeSiteSetup } from '../complete-site-setup';
+import type { SelectedLocationValue } from '@/features/solar/home-location-client';
+import { HomeLocationPicker } from '@/features/solar/components/HomeLocationPicker';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { checkAuthAfterFailure } from '@/lib/auth-required-client';
@@ -28,36 +29,7 @@ export function SiteSetup({ siteId, returning = false }: SiteSetupProps) {
         setError('');
 
         try {
-            const formData = new FormData();
-            formData.append('siteId', siteId);
-            formData.append('billingStartDay', billingDay.toString());
-            await updateBillingStartDay(formData);
-
-            if (pendingLocation) {
-                const locRes = await fetch(`/api/site/${siteId}/solar-layout/location`, {
-                    method: 'PUT',
-                    credentials: 'include',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        latitude: pendingLocation.latitude,
-                        longitude: pendingLocation.longitude,
-                        source: pendingLocation.source,
-                        ...(pendingLocation.countryCode ? { countryCode: pendingLocation.countryCode } : {}),
-                    }),
-                });
-                if (!locRes.ok) {
-                    throw new Error('Could not save location.');
-                }
-            }
-
-            const onboardRes = await fetch(`/api/site/${siteId}/onboarding/restart`, {
-                method: 'POST',
-                credentials: 'include',
-            });
-            if (!onboardRes.ok) {
-                throw new Error('Could not start history loading.');
-            }
-
+            await completeSiteSetup(siteId, billingDay, pendingLocation);
             router.replace(`/site/${siteId}`);
             router.refresh();
         } catch (err) {
