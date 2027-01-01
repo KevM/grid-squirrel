@@ -10,7 +10,7 @@ vi.mock('next/navigation', () => ({
     useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
     useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock('./NewsNotificationIcon', () => ({ NewsNotificationIcon: () => null }));
+vi.mock('../use-header-news', () => ({ useHeaderNews: () => ({ hasNew: false, markRead: vi.fn() }) }));
 
 import { GlobalHeader } from './GlobalHeader';
 

@@ -4,12 +4,13 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { getImageProps } from 'next/image';
 import { useParams, usePathname } from 'next/navigation';
-import { HeaderLiveStats } from './HeaderLiveStats';
+import { HeaderLiveStats } from '@/components/HeaderLiveStats';
+import { useHeaderNews } from '../use-header-news';
 import { NewsNotificationIcon } from './NewsNotificationIcon';
 import { Button } from '@/components/ui/Button';
 import { BRAND_NAME } from '@/lib/brand';
-import iconLight from '../../public/brand/icon-light.png';
-import iconDark from '../../public/brand/icon-dark.png';
+import iconLight from '../../../../public/brand/icon-light.png';
+import iconDark from '../../../../public/brand/icon-dark.png';
 
 // Static imports go through the image optimizer (sized WebP/AVIF, immutable caching).
 // The logo is above the fold, so it loads eagerly.
@@ -73,6 +74,7 @@ export function GlobalHeader() {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const { session, showStyleGuide } = useSessionPresence(!onHome, pathname);
     const showAccountControls = !onHome && session !== 'signed-out';
+    const news = useHeaderNews(!onHome && session === 'signed-in');
     const menuRef = useRef<HTMLDivElement>(null);
 
     const closeMenu = () => {
@@ -194,7 +196,7 @@ export function GlobalHeader() {
                                     </Button>
                                 </Link>
 
-                                <NewsNotificationIcon />
+                                <NewsNotificationIcon {...news} />
 
                                 <form action="/logout" method="POST">
                                     <Button
@@ -254,7 +256,7 @@ export function GlobalHeader() {
                             </Button>
                         </Link>
 
-                        <NewsNotificationIcon onClick={closeMenu} />
+                        <NewsNotificationIcon {...news} onClick={closeMenu} />
 
                         <form action="/logout" method="POST" onSubmit={closeMenu}>
                             <Button

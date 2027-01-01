@@ -5,6 +5,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Change | Start here |
 | --- | --- |
 | URL, authorization, cookies, request validation or HTTP status | [Pages and route handlers](../app) |
+| Global navigation, news and live readings | [Header](header/README.md) |
 | Shared site hydration, polling and header readings | [Site state](site-state/README.md) |
 | Live dashboard, today’s charts and period cards | [Live](live/README.md) |
 | Reserve holds, restoration and Live Activities | [Battery Saver](battery-saver/README.md) |
