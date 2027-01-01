@@ -8,7 +8,6 @@ import { TESLA_SETTINGS_PATH, SITE_SETTINGS_SECTIONS, siteSettingsHref, type Sit
 import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 import { FullHistoryNote } from '@/features/full-history/components/FullHistoryNote';
 import type { TrmnlDevice } from '@/features/trmnl/contracts/devices';
-import type { SiteWithTariffs } from '@/lib/db';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import { BatterySaverQuickLink } from '@/features/battery-saver/components/BatterySaverQuickLink';
 import { BillingSettings } from './BillingSettings';
@@ -19,8 +18,16 @@ import { SystemCostsEditor } from '@/features/solar/components/SystemCostsEditor
 import { SolarSystemCard } from '@/features/solar/components/SolarSystemCard';
 import { TrmnlSettings } from '@/features/trmnl/components/TrmnlSettings';
 
+interface SettingsSite {
+    id: string;
+    timezone: string;
+    timezone_display_mode?: 'SITE' | 'BROWSER';
+    sankey_renderer?: string;
+    billing_start_day: number;
+}
+
 interface SettingsViewProps {
-    site: SiteWithTariffs;
+    site: SettingsSite;
     showTesla: boolean;
     section: SiteSettingsSection | null;
     date?: string;
@@ -32,7 +39,7 @@ interface SettingsViewProps {
     installed: string;
 }
 
-function DisplaySettings({ site }: { site: SiteWithTariffs }) {
+function DisplaySettings({ site }: { site: SettingsSite }) {
     return (
         <Card>
             <CardContent className="space-y-6 pt-6">

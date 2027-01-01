@@ -20,7 +20,7 @@ function PanelLoading() {
 export const LazyHistoryTab = dynamic(() => import('@/features/history/components/HistoryTab'), { loading: PanelLoading });
 
 export const LazySettingsView = dynamic(
-    () => import('./SettingsView').then(module => module.SettingsView),
+    () => import('@/features/settings/components/SettingsView').then(module => module.SettingsView),
     { loading: PanelLoading }
 );
 
