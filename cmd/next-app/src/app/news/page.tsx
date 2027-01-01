@@ -1,6 +1,6 @@
 
 import { Markdown } from '@/components/ui/Markdown';
-import { AnnouncementRepo } from '@/lib/announcement-repo';
+import { AnnouncementRepo } from '@/features/announcements/server/announcement-repo';
 import { Metadata } from 'next';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -10,92 +10,16 @@ import { getDefaultSiteId } from '@/lib/auth-checks';
 import { SiteRepo } from '@/lib/site-repo';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { socialMetadata } from '@/lib/social-metadata';
-import { BRAND_NAME } from '@/lib/brand';
+import { announcementMetadata, DEFAULT_NEWS_DESCRIPTION } from '@/features/announcements/presentation/news-metadata';
 
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_NEWS_DESCRIPTION = 'Release notes and service announcements from Grid Squirrel.';
-const NEWS_TITLE = `News & Announcements | ${BRAND_NAME}`;
-
-function getFirstParagraph(markdown: string): string {
-    const paragraphs = markdown
-        .split(/\n\s*\n/)
-        .map((p) => p.trim())
-        .filter((p) => p.length > 0);
-
-    if (paragraphs.length === 0) {
-        return '';
-    }
-
-    return paragraphs[0]
-        .replace(/!\[[^\]]*]\([^)]*\)/g, '')
-        .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-        .replace(/`([^`]+)`/g, '$1')
-        .replace(/^#{1,6}\s*/gm, '')
-        .replace(/[*_~]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function getDescription(content?: string): string {
-    if (!content) {
-        return DEFAULT_NEWS_DESCRIPTION;
-    }
-
-    const firstParagraph = getFirstParagraph(content);
-    if (!firstParagraph) {
-        return DEFAULT_NEWS_DESCRIPTION;
-    }
-
-    return firstParagraph.slice(0, 200);
-}
-
-interface PostImage {
-    url: string;
-    alt: string;
-}
-
-function getFirstImage(markdown?: string): PostImage | undefined {
-    if (!markdown) {
-        return undefined;
-    }
-
-    const match = markdown.match(/!\[([^\]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)/);
-    if (!match?.[2]) {
-        return undefined;
-    }
-
-    const candidate = match[2].trim();
-    if (candidate.startsWith('http://') || candidate.startsWith('https://') || candidate.startsWith('/')) {
-        return { url: candidate, alt: match[1].trim() };
-    }
-
-    return undefined;
-}
-
-function newsMetadata(description: string, postImage?: PostImage): Metadata {
-    return {
-        title: NEWS_TITLE,
-        description,
-        // A large card only when the latest post has its own image; otherwise the small default.
-        ...socialMetadata({
-            title: NEWS_TITLE,
-            description,
-            hero: postImage && { url: postImage.url, alt: postImage.alt, size: null },
-        }),
-    };
-}
-
 export async function generateMetadata(): Promise<Metadata> {
     try {
-        const latestAnnouncement = await new AnnouncementRepo().getLatest();
-        return newsMetadata(
-            getDescription(latestAnnouncement?.content),
-            getFirstImage(latestAnnouncement?.content)
-        );
+        const latest = await new AnnouncementRepo().getLatest();
+        return announcementMetadata(latest?.content);
     } catch {
-        return newsMetadata(DEFAULT_NEWS_DESCRIPTION);
+        return announcementMetadata();
     }
 }
 

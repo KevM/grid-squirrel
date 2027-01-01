@@ -1,5 +1,5 @@
 import { Markdown } from '@/components/ui/Markdown';
-import type { SystemAnnouncement } from '@/lib/announcement-repo';
+import type { SystemAnnouncement } from '../contracts/announcement';
 
 interface LoginAnnouncementProps {
     announcement: SystemAnnouncement | null;

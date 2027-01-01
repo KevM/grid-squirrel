@@ -1,5 +1,5 @@
 
-import { AnnouncementRepo } from '@/lib/announcement-repo';
+import { AnnouncementRepo } from '@/features/announcements/server/announcement-repo';
 import { marked } from 'marked';
 import { getAppBaseUrl } from '@/lib/url-utils';
 

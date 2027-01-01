@@ -5,7 +5,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { EmergencyControls } from './EmergencyControls';
-import { SystemAnnouncementsManager } from './SystemAnnouncementsManager';
+import { SystemAnnouncementsManager } from '@/features/announcements/components/SystemAnnouncementsManager';
 
 type AdminTab = 'announcements' | 'controls';
 
