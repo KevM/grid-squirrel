@@ -1,5 +1,5 @@
 import { parseSiteLocalDateToMidnight } from './date-utils';
-import type { EnergyHistoryDay } from './prototypes/compact-history-store';
+import type { EnergyHistoryDay } from './energy-history/compact-history-store';
 import { callPWUsageCoreJson } from './pwusage-core-wasm';
 import type { FlowDayInput } from './savings-wasm';
 import type { SiteSolarLayoutRow } from './solar-layout-repo';

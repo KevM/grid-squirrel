@@ -2,13 +2,13 @@ import type { PoolClient } from 'pg';
 import { pool } from './db';
 import type { SiteTariffReattributionRow, Tariff } from './db-types';
 import { errorFields, flushLogEvents, logEvent } from './observability';
-import { CompactHistoryStore, DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from './prototypes/compact-history-store';
+import { CompactHistoryStore, DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from './energy-history/compact-history-store';
 import {
   deriveDayAttribution,
   isAttributionComplete,
   segmentsEqual,
   type DayAttribution,
-} from './prototypes/day-attribution';
+} from './energy-history/day-attribution';
 import { Schedule } from './schedule';
 import type { ReattributionStatusDTO } from './tariff-contract';
 import { siteLocalDateString } from './tariff-timeline';

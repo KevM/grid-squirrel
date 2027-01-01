@@ -28,7 +28,7 @@ vi.mock('@/lib/site-repo', () => ({
 }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: refreshTodayMock }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
-vi.mock('@/lib/prototypes/compact-history-store', () => ({
+vi.mock('@/lib/energy-history/compact-history-store', () => ({
     CompactHistoryStore: class {
         getDayVersions = versionsMock;
     },

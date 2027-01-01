@@ -9,7 +9,7 @@ const { verifyAccessMock, siteMock, readDaysMock, emptyDaysMock, versionsMock, b
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyAccessMock }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = siteMock; getHistoryBackfillFrom = boundaryMock; } }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
-vi.mock('@/lib/prototypes/compact-history-store', () => ({ CompactHistoryStore: class { getEmptyDays = emptyDaysMock; getDayVersions = versionsMock; } }));
+vi.mock('@/lib/energy-history/compact-history-store', () => ({ CompactHistoryStore: class { getEmptyDays = emptyDaysMock; getDayVersions = versionsMock; } }));
 // The month-splitting cache is covered by history-day-reads.test.ts; here it forwards one read.
 vi.mock('@/lib/history-day-reads', () => ({
     readEnergyHistoryDays: (p: { siteId: string; from: Date; end: Date; changedSince: Date | null; limit: number }) =>

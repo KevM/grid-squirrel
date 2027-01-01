@@ -11,7 +11,7 @@ import { readEnergyHistoryDays } from '../history-day-reads';
 import { storedLiveReading } from '../live-page-data';
 import { buildMobileLivePowerContract } from '../mobile-dashboard-contract';
 import { readMobileHistoryRevision } from '../mobile-history-revision';
-import { CompactHistoryStore } from '../prototypes/compact-history-store';
+import { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { verifySiteAccess } from '../auth-checks';
 import { SiteRepo } from '../site-repo';
 import type { PriorCycleBalances } from './derive';

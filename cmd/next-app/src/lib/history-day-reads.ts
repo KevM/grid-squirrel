@@ -4,7 +4,7 @@ import { parseSiteLocalDateToMidnight } from './date-utils';
 import { pool } from './db';
 import { clearHouseholdPatternCacheForSite } from './household-pattern-cache';
 import { isNextCacheUnavailableError } from './next-cache-utils';
-import { CompactHistoryStore, type EnergyHistoryDay, type SolarHistoryDay } from './prototypes/compact-history-store';
+import { CompactHistoryStore, type EnergyHistoryDay, type SolarHistoryDay } from './energy-history/compact-history-store';
 import type { HistoryReadStats } from './history-read-stats';
 
 export { isNextCacheUnavailableError };

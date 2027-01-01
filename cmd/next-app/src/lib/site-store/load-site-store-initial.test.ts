@@ -19,7 +19,7 @@ vi.mock('../site-repo', () => ({
     },
 }));
 vi.mock('../history-day-reads', () => ({ readEnergyHistoryDays: h.readDays }));
-vi.mock('../prototypes/compact-history-store', () => ({
+vi.mock('../energy-history/compact-history-store', () => ({
     CompactHistoryStore: class { getDayVersions = h.getDayVersions; },
 }));
 vi.mock('../mobile-history-revision', () => ({ readMobileHistoryRevision: h.historyRevision }));

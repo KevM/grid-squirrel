@@ -7,6 +7,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | URL, authorization, cookies, request validation or HTTP status | [Pages and route handlers](../app) |
 | Job editing, timing recommendations and the Smart Shift tab | [Smart Shift](smart-shift/README.md) |
 | Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](../lib/ev-calendar/README.md) |
+| Day records, sample encoding and tariff attribution | [Energy history](../lib/energy-history/README.md) |
 | History access, opt-in and activity | [Full history](../lib/full-history/README.md) |
 | Archive objects, backfill and rollups | [History archive](../lib/history-archive/README.md) |
 | Sign-in challenges and account lifecycle | [Accounts](../lib/accounts/README.md) |

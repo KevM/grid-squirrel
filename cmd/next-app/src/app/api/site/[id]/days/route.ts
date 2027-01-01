@@ -8,7 +8,7 @@ import {
 } from '@/lib/day-records-http-cache';
 import { pool } from '@/lib/db';
 import { Importer, planMissingWindows } from '@/lib/importer';
-import { CompactHistoryStore } from '@/lib/prototypes/compact-history-store';
+import { CompactHistoryStore } from '@/lib/energy-history/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-stats';

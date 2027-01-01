@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { EnergyHistoryDay, EnergyHistorySample } from './prototypes/compact-history-store';
+import type { EnergyHistoryDay, EnergyHistorySample } from './energy-history/compact-history-store';
 import { flowSlots } from './energy-flow-slots';
 import { dayIsFinal, dayRecordJson, dayTotals, withMissingDays } from './day-records';
 

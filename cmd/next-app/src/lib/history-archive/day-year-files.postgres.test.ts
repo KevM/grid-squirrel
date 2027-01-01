@@ -3,14 +3,14 @@ import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { addDaysInSiteTimezone, parseSiteLocalDateToMidnight } from '../date-utils';
-import { CompactHistoryStore } from '../prototypes/compact-history-store';
+import { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { MemoryObjectStore } from './memory-object-store';
 import { archiveMonth, type ArchiveCandidate } from './archive-month';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { dayRecordJson } from '../day-records';
 import { buildYearFile, findYearFileCandidates, readCurrentYearFiles, YEAR_FILE_SCHEMA, type YearFileCandidate } from './day-year-files';
-import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
+import { DAY_GAP_HEAL_DAYS } from '../energy-history/day-attribution';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;

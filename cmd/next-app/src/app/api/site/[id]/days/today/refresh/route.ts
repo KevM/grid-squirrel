@@ -9,7 +9,7 @@ import { readEnergyHistoryDays } from '@/lib/history-day-reads';
 import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-stats';
 import { readMobileHistoryRevision, type MobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { logEvent, observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
-import { CompactHistoryStore, type DayVersion } from '@/lib/prototypes/compact-history-store';
+import { CompactHistoryStore, type DayVersion } from '@/lib/energy-history/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
 import { SiteRepo } from '@/lib/site-repo';
 import { isTeslaAuthError } from '@/lib/tesla-client';

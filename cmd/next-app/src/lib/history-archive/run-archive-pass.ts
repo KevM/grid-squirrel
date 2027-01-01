@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { IoDeadlineError, ioSignal } from '../io-deadline';
 import { logEvent } from '../observability';
-import { CompactHistoryStore } from '../prototypes/compact-history-store';
+import { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { ArchiveBusyError, archiveMonth, findArchiveCandidates } from './archive-month';
 import { findReauthRefetchDays, healMonthBeforeArchive, refetchReauthDays, type HealDeps } from './heal-before-archive';
 import type { ArchiveObjectStore } from './object-store';

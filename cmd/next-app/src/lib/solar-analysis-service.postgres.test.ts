@@ -36,7 +36,7 @@ import { archiveMonth, findArchiveCandidates } from './history-archive/archive-m
 import { buildYearFile, findYearFileCandidates } from './history-archive/day-year-files';
 import { MemoryObjectStore } from './history-archive/memory-object-store';
 import { readEnergyHistoryDays } from './history-day-reads';
-import { CompactHistoryStore } from './prototypes/compact-history-store';
+import { CompactHistoryStore } from './energy-history/compact-history-store';
 import { evaluateSavingsWasm, makeSavingsWasmInput } from './savings-wasm';
 import { AnalysisYearLoader } from './solar-analysis-history';
 import { refreshNextSolarAnalysis } from './solar-analysis-service';

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SolarHistoryDay } from './prototypes/compact-history-store';
+import type { SolarHistoryDay } from './energy-history/compact-history-store';
 import {
   aggregateSolarActuals,
   aggregateSolarActualsFromDays,
