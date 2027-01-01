@@ -9,6 +9,7 @@ import { TRMNL_ADD_PLUGIN_URL } from "./src/features/trmnl/domain/trmnl-plugin-u
 // See DEV_PUBLIC_ORIGIN in the README.
 const devPublicOrigin = process.env.DEV_PUBLIC_ORIGIN?.trim();
 
+const rawBundle = process.env.PWUSAGE_WASM_RAW === '1';
 const wasmFilePath = join(process.cwd(), "wasm/pwusage-core.wasm");
 const wasmSha256 = existsSync(wasmFilePath)
   ? createHash("sha256").update(readFileSync(wasmFilePath)).digest("hex")
@@ -16,13 +17,13 @@ const wasmSha256 = existsSync(wasmFilePath)
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  ...(wasmSha256 ? { env: { PWUSAGE_CORE_WASM_SHA256: wasmSha256 } } : {}),
+  ...(wasmSha256 ? { env: { PWUSAGE_CORE_WASM_SHA256: wasmSha256, PWUSAGE_CORE_BUNDLE: rawBundle ? "raw" : "br" } } : {}),
   outputFileTracingExcludes: {
     '*': ['wasm/*.wasm', 'public/wasm/**'],
   },
   // Turbopack matches substrings, so keep the /page and /route suffixes.
   outputFileTracingIncludes: Object.fromEntries(coreRoutes.map(route => [
-    route.replace(/\[\w+\]/g, '*'), ['wasm/pwusage-core.wasm.br'],
+    route.replace(/\[\w+\]/g, '*'), [rawBundle ? 'wasm/pwusage-core.wasm.raw' : 'wasm/pwusage-core.wasm.br'],
   ])),
   allowedDevOrigins: devPublicOrigin ? [new URL(devPublicOrigin).hostname] : [],
 
