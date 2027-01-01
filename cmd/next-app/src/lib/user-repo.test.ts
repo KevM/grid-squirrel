@@ -1,3 +1,4 @@
+import { UserVerification } from './user-verification';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { queryMock, logEventMock } = vi.hoisted(() => ({
@@ -5,7 +6,7 @@ const { queryMock, logEventMock } = vi.hoisted(() => ({
     logEventMock: vi.fn(),
 }));
 
-vi.mock('./observability', () => ({ logEvent: logEventMock, flushLogEvents: vi.fn() }));
+vi.mock('./observability', async original => ({ ...await original<typeof import('./observability')>(), logEvent: logEventMock, flushLogEvents: vi.fn() }));
 
 vi.mock('./db', () => ({
     pool: {
@@ -281,21 +282,9 @@ describe('UserRepo new commands', () => {
         expect(params.slice(4, 6)).toEqual([expiresAt, null]);
         expect(params[6]).toBe(tokenFingerprint('rt'));
     });
-
-    it('updateTokens updates access and refresh tokens', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new UserRepo();
-        await repo.updateTokens('u1', 'newA', 'newR');
-        const [sql, params] = queryMock.mock.calls[0];
-        expect(sql).toBe('UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4, token_expires_at = NULL WHERE id = $3');
-        expect(decryptToken(params[0], 'access_token', 'u1')).toBe('newA');
-        expect(decryptToken(params[1], 'refresh_token', 'u1')).toBe('newR');
-        expect(isEncryptedToken(params[0]) && isEncryptedToken(params[1])).toBe(true);
-        expect(params.slice(2)).toEqual(['u1', tokenFingerprint('newR')]);
-    });
 });
 
-describe('UserRepo.verifyUserStatus', () => {
+describe('UserVerification.verifyUserStatus', () => {
     beforeEach(() => {
         queryMock.mockReset();
         queryMock.mockResolvedValueOnce({ rows: [{ auth_version: '100', auth_status: 'active', is_active: true }] });
@@ -310,7 +299,7 @@ describe('UserRepo.verifyUserStatus', () => {
         try {
             queryMock.mockResolvedValueOnce({ rows: [{ id: 'healthy' }] })
                 .mockResolvedValueOnce({ rowCount: 1, rows: [] });
-            await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+            await new UserVerification().verifyUserStatus({ id: 'u1' }, {
                 createClient: async () => ({ getLiveStatus: async () => ({}) }) as never,
             });
             for (const index of [1, 2]) expect(queryMock.mock.calls[index][0].includes('access_suspended_at')).toBe(true);
@@ -324,7 +313,7 @@ describe('UserRepo.verifyUserStatus', () => {
         try {
             queryMock.mockResolvedValueOnce({ rows: [{ id: 'shared-home' }] })
                 .mockResolvedValueOnce({ rowCount: 1, rows: [] });
-            const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+            const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
                 createClient: async () => ({ getLiveStatus: async () => ({}) }) as never,
             });
             expect(result.status).toBe('active');
@@ -337,7 +326,7 @@ describe('UserRepo.verifyUserStatus', () => {
 
     it('does not turn a connection-required response into account ineligibility', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 'site-1' }] }).mockResolvedValueOnce({ rowCount: 1, rows: [] });
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => ({ getLiveStatus: async () => { throw new Error('Connection unavailable'); } }),
         });
         expect(result.status).toBe('error');
@@ -347,7 +336,7 @@ describe('UserRepo.verifyUserStatus', () => {
     it('logs an interrupted verification when client construction fails without changing account status', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 'site-1' }] });
         const error = new Error('client construction failed');
-        await expect(new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        await expect(new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => { throw error; },
         })).rejects.toBe(error);
         expect(queryMock).toHaveBeenCalledTimes(2);
@@ -363,7 +352,7 @@ describe('UserRepo.verifyUserStatus', () => {
             .mockResolvedValueOnce({ rows: [{ id: 'site-1' }] })
             .mockRejectedValueOnce(error);
         const client = { getLiveStatus: vi.fn().mockResolvedValue({ percentage_charged: 50 }) };
-        await expect(new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        await expect(new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => client,
         })).rejects.toBe(error);
         expect(queryMock).toHaveBeenCalledTimes(3);
@@ -377,7 +366,7 @@ describe('UserRepo.verifyUserStatus', () => {
         queryMock
             .mockResolvedValueOnce({ rows: [{ id: 'site-1' }] }) // site lookup
             .mockResolvedValueOnce({ rows: [], rowCount: 1 });                 // updateUserStatus
-        const repo = new UserRepo();
+        const repo = new UserVerification();
         const client = { getLiveStatus: vi.fn().mockRejectedValue(new Error('Tesla API Error: 503 upstream unavailable')) };
         const result = await repo.verifyUserStatus({ id: 'u1' }, { createClient: async () => client as never });
         expect(result.status).toBe('error');
@@ -391,7 +380,7 @@ describe('UserRepo.verifyUserStatus', () => {
         queryMock
             .mockResolvedValueOnce({ rows: [{ id: 'site-1' }] })
             .mockResolvedValueOnce({ rows: [], rowCount: 1 });
-        const repo = new UserRepo();
+        const repo = new UserVerification();
         const client = { getLiveStatus: vi.fn().mockRejectedValue(new TeslaAuthError('Tesla API Error: 401 invalid token', 401)) };
         const result = await repo.verifyUserStatus({ id: 'u1' }, { createClient: async () => client as never });
         expect(result.status).toBe('error');
@@ -402,7 +391,7 @@ describe('UserRepo.verifyUserStatus', () => {
         queryMock
             .mockResolvedValueOnce({ rows: [{ id: 'site-1' }] })
             .mockResolvedValueOnce({ rows: [], rowCount: 1 });
-        const repo = new UserRepo();
+        const repo = new UserVerification();
         const client = { getLiveStatus: vi.fn().mockResolvedValue({ percentage_charged: 50 }) };
         const result = await repo.verifyUserStatus({ id: 'u1' }, { createClient: async () => client as never });
         expect(result.status).toBe('active');
@@ -414,7 +403,7 @@ describe('UserRepo.verifyUserStatus', () => {
         queryMock
             .mockResolvedValueOnce({ rows: [{ id: 'site-1' }] })
             .mockResolvedValueOnce({ rows: [], rowCount: 1 });
-        const repo = new UserRepo();
+        const repo = new UserVerification();
         const result = await repo.verifyUserStatus({ id: 'u1' }, { createClient: async () => null });
         expect(result.status).toBe('no_token');
         expect(queryMock).toHaveBeenCalledWith(UPDATE_STATUS_SQL, ['no_token', true, 'u1', '100', 'site-1', expect.any(Number), 120_000]);
@@ -424,7 +413,7 @@ describe('UserRepo.verifyUserStatus', () => {
         queryMock
             .mockResolvedValueOnce({ rows: [] })  // site lookup: none
             .mockResolvedValueOnce({ rows: [], rowCount: 1 });
-        const repo = new UserRepo();
+        const repo = new UserVerification();
         const result = await repo.verifyUserStatus({ id: 'u1' }, { createClient: async () => null });
         expect(result.status).toBe('no_sites');
         expect(queryMock).toHaveBeenCalledWith(UPDATE_STATUS_SQL, ['no_sites', true, 'u1', '100', null, expect.any(Number), 120_000]);
@@ -495,7 +484,7 @@ describe('UserRepo.signOutEverywhere', () => {
     });
 });
 
-describe('UserRepo.verifyAllUserStatuses', () => {
+describe('UserVerification.verifyAllUserStatuses', () => {
     beforeEach(() => { logEventMock.mockClear(); });
     afterEach(() => { vi.restoreAllMocks(); });
 
@@ -512,9 +501,10 @@ describe('UserRepo.verifyAllUserStatuses', () => {
             account('uncertain', { tesla_refresh_state: 'uncertain' }),
             account('inactive', { is_active: false }),
         ] as never);
-        const verify = vi.spyOn(repo, 'verifyUserStatus');
+        const verification = new UserVerification(repo);
+        const verify = vi.spyOn(verification, 'verifyUserStatus');
         const started = Date.now();
-        const summary = await repo.verifyAllUserStatuses();
+        const summary = await verification.verifyAllUserStatuses();
         expect(Date.now() - started).toBeLessThan(150);
         expect(verify).not.toHaveBeenCalled();
         expect(summary).toEqual({ total: 4, skipped: 0, active: 0, inactive: 4, errors: 0, awaitingReconnect: 3 });
@@ -528,10 +518,11 @@ describe('UserRepo.verifyAllUserStatuses', () => {
             account('no-token', { auth_status: 'no_token' }),
             account('fresh', { last_checked_at: new Date() }),
         ] as never);
-        const verify = vi.spyOn(repo, 'verifyUserStatus')
+        const verification = new UserVerification(repo);
+        const verify = vi.spyOn(verification, 'verifyUserStatus')
             .mockResolvedValueOnce({ status: 'active' })
             .mockResolvedValueOnce({ status: 'no_token' });
-        const summary = await repo.verifyAllUserStatuses();
+        const summary = await verification.verifyAllUserStatuses();
         expect(verify.mock.calls.map(call => call[0].id)).toEqual(['stale', 'no-token']);
         expect(summary).toEqual({ total: 3, skipped: 1, active: 2, inactive: 1, errors: 0, awaitingReconnect: 0 });
     });

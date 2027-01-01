@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockAuthenticateGrantToken = vi.fn();
-const mockGetSite = vi.fn();
+const mockGetSitesWithTariffs = vi.fn();
 const mockCheckGrantRateLimit = vi.fn();
 const mockCreateServer = vi.fn();
 
@@ -12,8 +12,8 @@ vi.mock('@/lib/oauth/oauth-repo', () => ({
 
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
-        getSite(...args: unknown[]) {
-            return mockGetSite(...args);
+        getSitesWithTariffs(...args: unknown[]) {
+            return mockGetSitesWithTariffs(...args);
         }
     },
 }));
@@ -191,7 +191,7 @@ describe('/api/mcp route', () => {
             scopes: ['billing:read', 'usage:read'],
             authorizedSiteIds: ['site-1'],
         });
-        mockGetSite.mockResolvedValueOnce({
+        mockGetSitesWithTariffs.mockResolvedValueOnce([{
             id: 'site-1',
             name: 'Main Home',
             utility: 'PG&E',
@@ -199,7 +199,7 @@ describe('/api/mcp route', () => {
             billing_start_day: 1,
             billing_start_day_confirmed_at: new Date('2026-11-01T00:00:00Z'),
             tariffs: [{ id: 1 }],
-        });
+        }]);
 
         const listRes = await POST(new Request('https://pwusage.fm.rodeo/api/mcp', {
             method: 'POST',

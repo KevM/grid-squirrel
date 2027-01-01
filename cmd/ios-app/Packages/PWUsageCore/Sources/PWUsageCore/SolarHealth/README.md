@@ -10,7 +10,7 @@ solar analysis snapshot. Demo and on-device debug runs can still use `SolarHealt
 **App side**
 
 - `PWUsage/State/Solar/SolarHealthModel.swift` and `SolarHealthPass+Run.swift`: running a pass.
-- `PWUsage/State/Solar/ManualSolarLayout+Editing.swift`: editing the manual layout.
+- `PWUsage/State/Solar/ManualLayoutEditorModel.swift` handles review and saving. The core layout owns defaults, normalization and validation.
 - `PWUsage/Views/SolarSystem/`: the Solar System screens.
 
 **Tests:** `Tests/PWUsageCoreTests/SolarHealth/`, plus the opt-in 10-year degradation backtests in

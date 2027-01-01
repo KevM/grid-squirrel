@@ -1,30 +1,31 @@
 import { formatSmartShiftCurrency } from '@/features/load-planning/presentation/currency';
-import type { SmartShiftBalanceLaneDTO, SmartShiftComparisonDTO, SmartShiftLoadTimingDTO } from '@/features/load-planning/contracts';
+import type { SmartShiftBalanceLaneDTO, SmartShiftComparisonDTO } from '@/features/load-planning/contracts';
 import {
   type SmartShiftChoiceID,
   type SmartShiftBarState,
   type SmartShiftBar,
   type SmartShiftSlot,
 } from './presentation-model';
-import { formatWhen, roundedKwh, endLabel, periodTitle } from './labels';
-import { type Draw, runKwh, periodRates } from './period-usage';
+import { roundedKwh, endLabel } from './labels';
+import { type Draw, runKwh, periodIndex } from './period-usage';
 
 export function buildRateBars(input: {
     comparison: SmartShiftComparisonDTO;
-    timing: SmartShiftLoadTimingDTO;
     nowDraws: Draw[];
     laterDraws: Draw[];
     claimsSaving: boolean;
-    nowSec: number;
-    timeZone: string;
+    recommendedWhen: string;
     currencyCode: string;
-    rates: ReturnType<typeof periodRates>;
+    rates: ReturnType<typeof periodIndex>;
 }) {
-    const { comparison, timing, nowDraws, laterDraws, claimsSaving, nowSec, timeZone, currencyCode } = input;
-    const { rateValue, rateText } = input.rates;
+    const { comparison, nowDraws, laterDraws, claimsSaving, recommendedWhen, currencyCode } = input;
+    const { timing, nameOf, rateValue, rateText } = input.rates;
     const isNow = comparison.recommendedStart <= comparison.horizonStart;
     const money = (amount: number) => formatSmartShiftCurrency(amount, currencyCode);
-    const nameOf = (key: string) => periodTitle(key, timing);
+    const byChoice = {
+        now: new Map(nowDraws.map(draw => [draw.key, draw])),
+        recommended: new Map(laterDraws.map(draw => [draw.key, draw])),
+    };
     const costPerKwh = (draw: Draw): number => {
         if (draw.kwh <= 0) return 0;
         const sell = rateValue(draw.key, true) ?? 0;
@@ -80,8 +81,7 @@ export function buildRateBars(input: {
         if (energy <= 0) return `${period}: ${totalText}. This job adds nothing here.`;
         const without = endLabel(lane.projectedKwh);
         const opening = `${period}: ${without} without this job, ${totalText} with it.`;
-        const draws = id === 'now' ? nowDraws : laterDraws;
-        const draw = draws.find(d => d.key === lane.periodKey);
+        const draw = byChoice[id].get(lane.periodKey);
         if (!draw) return opening;
         const usesBank = draw.fromBank >= 0.05;
         const buys = draw.kwh - draw.fromBank >= 0.05;
@@ -146,8 +146,8 @@ export function buildRateBars(input: {
             const gainA = a.recommended.runKwh - a.now.runKwh;
             const gainB = b.recommended.runKwh - b.now.runKwh;
             if (Math.abs(gainA - gainB) > 0.000_001) return gainB - gainA;
-            const drawA = laterDraws.find(d => d.key === a.periodKey);
-            const drawB = laterDraws.find(d => d.key === b.periodKey);
+            const drawA = byChoice.recommended.get(a.periodKey);
+            const drawB = byChoice.recommended.get(b.periodKey);
             const costA = drawA ? costPerKwh(drawA) : Infinity;
             const costB = drawB ? costPerKwh(drawB) : Infinity;
             return costA - costB;
@@ -159,7 +159,7 @@ export function buildRateBars(input: {
                 periodKey: best.periodKey,
                 extraKwh: best.recommended.runKwh - best.now.runKwh,
                 label: `Save ${amount}`,
-                accessibilityLabel: `Save about ${amount} by starting ${formatWhen(comparison.recommendedStart, nowSec, timeZone)}`,
+                accessibilityLabel: `Save about ${amount} by starting ${recommendedWhen}`,
             };
         }
     }

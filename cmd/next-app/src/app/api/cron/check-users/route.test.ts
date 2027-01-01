@@ -16,8 +16,8 @@ vi.mock('@/lib/observability', async original => ({
 }));
 vi.mock('@/lib/db', () => ({ pool: { query: mocks.query } }));
 vi.mock('@/lib/history-archive/bucket-guard', () => ({ isDevDatabase: mocks.isDevDatabase }));
-vi.mock('@/lib/user-repo', () => ({
-  UserRepo: class { verifyAllUserStatuses = mocks.verifyAllUserStatuses; },
+vi.mock('@/lib/user-verification', () => ({
+  UserVerification: class { verifyAllUserStatuses = mocks.verifyAllUserStatuses; },
 }));
 vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: mocks.shared }));
 vi.mock('@/lib/site-membership-daily', () => ({ reconcileDueMemberships: mocks.reconcile }));

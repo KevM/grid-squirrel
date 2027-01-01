@@ -18,4 +18,13 @@ and compares them with usual daily use. `UsualDailyUse` is that usual daily use:
 of the last 28 complete days from on-device history, nil under seven days. The iOS Home preview, Live
 power card, Today so far card and day screen render these. Nothing here fetches data or formats text.
 
+`DayEnergyNavigation` defines local calendar bounds. `DayHistoryRequest` selects live,
+historical or forecast dates. `DayHistory` plans the active and adjacent historical reads,
+rejects stale completions and retains up to 15 recently used days for one site session and
+time zone. The app performs the reads in `PWUsage/State/Day/DayEnergyBrowser.swift`.
+
+`DayChartDrag` locks a drag to scrubbing, panning or day navigation. `DayChartFilter` shares
+series visibility across the Home chart and both Day layouts. `DayChartRuns` leaves gaps for
+missing points. Chart coordinate conversion, text and animation stay in `PWUsage/Views/Day`.
+
 **Tests:** `Tests/PWUsageCoreTests/DayChart/`.

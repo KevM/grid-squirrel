@@ -164,3 +164,11 @@ export function tariffContentHash(parsed: ParsedTariff): string {
     };
     return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
 }
+
+/** Live and stored-plan imports must produce identical version inputs. */
+export function siteTariff(content: TariffV2, siteName?: string | null) {
+    return {
+        parsed: parseTariffContent(content, siteName ?? 'Utility Tariff'),
+        metadata: { name: content.name ?? null, code: content.code ?? null },
+    };
+}

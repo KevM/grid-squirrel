@@ -1,4 +1,4 @@
-import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/features/solar/contracts/history-onboarding';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import type { SolarSystemPresentation } from '../presentation/solar-system-presentation';
 

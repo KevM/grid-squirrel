@@ -47,16 +47,9 @@ extension DayEnergyChart {
         proxy: ChartProxy,
         geometry: GeometryProxy
     ) {
-        if dragStartedAt == nil { dragStartedAt = Date() }
         let horizontal = value.translation.width
-        let vertical = value.translation.height
-        let elapsed = max(0.01, dragStartedAt.map { Date().timeIntervalSince($0) } ?? 0.01)
-
-        if dragMode == .undecided {
-            dragMode = resolveDragMode(horizontal: horizontal, vertical: vertical, elapsed: elapsed)
-        }
-
-        switch dragMode {
+        drag.update(horizontal: horizontal, vertical: value.translation.height, at: value.time, zoomed: isZoomed)
+        switch drag.mode {
         case .swipingDay:
             selectedTime = nil
             swipe?.onChanged(horizontal)
@@ -67,18 +60,6 @@ extension DayEnergyChart {
         case .undecided:
             break
         }
-    }
-
-    private func resolveDragMode(horizontal: CGFloat, vertical: CGFloat, elapsed: TimeInterval) -> ChartDragMode {
-        if isZoomed {
-            return abs(horizontal) > 6 ? .panning : .undecided
-        }
-        let distance = hypot(horizontal, vertical)
-        if distance >= 14 {
-            let speed = distance / elapsed
-            return (speed > 320 && abs(horizontal) > abs(vertical) * 1.4) ? .swipingDay : .scrubbing
-        }
-        return elapsed >= 0.08 ? .scrubbing : .undecided
     }
 
     private func panVisibleRange(horizontal: CGFloat, proxy: ChartProxy, geometry: GeometryProxy) {
@@ -96,17 +77,11 @@ extension DayEnergyChart {
         proxy: ChartProxy,
         geometry: GeometryProxy
     ) {
-        let mode = dragMode
-        dragMode = .undecided
-        dragStartedAt = nil
         panBaseRange = nil
-
-        switch mode {
+        switch drag.finish() {
         case .swipingDay:
-            let horizontal = value.translation.width
-            let momentum = value.predictedEndTranslation.width - horizontal
-            let shouldCommit = abs(horizontal) > 55 || abs(momentum) > 80
-            swipe?.onEnded(shouldCommit ? (horizontal > 0 ? -1 : 1) : 0)
+            swipe?.onEnded(DayChartDrag.dayStep(
+                horizontal: value.translation.width, predicted: value.predictedEndTranslation.width))
         case .scrubbing:
             selectedTime = nil
         case .panning:
@@ -126,7 +101,8 @@ extension DayEnergyChart {
                 let base = pinchBaseRange ?? activeXDomain
                 if pinchBaseRange == nil { pinchBaseRange = base }
                 selectedTime = nil
-                dragMode = .undecided
+                drag = DayChartDrag()
+                panBaseRange = nil
                 visibleRange = DayChartZoom.zoomedRange(
                     from: base,
                     bounds: fullXDomain,

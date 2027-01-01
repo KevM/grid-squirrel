@@ -1,3 +1,4 @@
+import { UserVerification } from '../user-verification';
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from 'pg';
@@ -275,9 +276,9 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         const { userId: solo } = await accountForConfirmedEmail('solo@example.com');
         await pool.query(`INSERT INTO "User" (id, tesla_email, auth_status) VALUES ('cleared', 'cleared@example.com', 'active')`);
         await pool.query(`INSERT INTO "User" (id, tesla_subject, auth_status) VALUES ('revoked', 'sub-revoked', 'revoked')`);
-        const verify = vi.spyOn(UserRepo.prototype, 'verifyUserStatus').mockResolvedValue({ status: 'active' });
+        const verify = vi.spyOn(UserVerification.prototype, 'verifyUserStatus').mockResolvedValue({ status: 'active' });
 
-        const summary = await new UserRepo().verifyAllUserStatuses();
+        const summary = await new UserVerification().verifyAllUserStatuses();
 
         expect(verify.mock.calls.map(call => call[0].id)).toEqual(['cleared']);
         expect(verify.mock.calls.map(call => call[0].id)).not.toContain(solo);

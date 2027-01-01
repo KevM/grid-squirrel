@@ -34,7 +34,7 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Finished drives](domain/finished-drives.ts) groups trips by vehicle and applies driving deductions from the latest battery reading. Routing, sync and deductions use the same [trip identity](domain/trip-key.ts) so a shared event stays distinct for each car.
 
-[Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
+[Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. The forecast reads current snapshots, confirmed anchors and the optional charge dismissal in one database round trip. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
 
 [Calendar transactions](server/calendar-transaction.ts) lock feeds in ID order. Replacement locks active feeds and rolls back stale forecasts. Edits and retention lock all feeds, including suspended ones.
 
@@ -42,7 +42,9 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Calendar cars](domain/calendar-cars.ts) adapts Smart Shift jobs for routing and finished trips. Choose the fallback for missing creation dates explicitly when adding a caller.
 
-[Forecast orchestration](server/ev-calendar-forecast-service.ts) loads battery readings after sync or pruning, and skips them for homes without cars. Charge prompts can still appear without calendar feeds.
+[Forecast orchestration](server/ev-calendar-forecast-service.ts) starts the 48-hour meter history read before calendar reconciliation when charge detection is enabled and the home has a configured car. Battery readings still wait for sync or pruning. The energyMs and vehicleMs timers can overlap. Charge prompts can still appear without calendar feeds.
+
+Forecasts read household feed presence and viewer-owned subscriptions in one query. Headless reads receive only the presence flag. Blocking sync repeats the query before showing any feedback.
 
 [Calendar refresh](domain/calendar-refresh.ts) selects cached, background or blocking reads for visible feeds. Sync uses the same site-local date rule to decide when fetch validators are safe.
 
@@ -329,3 +331,5 @@ compares candidates and projects battery headroom. TypeScript owns the calendar,
 bank keys and household ordering. Regenerate with the [Web build instructions](../../../README.md#shared-smart-shift-rules).
 
 [Calendar settings](components/EvCalendarSettings.tsx) owns form state and action feedback. Its [client](components/settings-client.ts) handles subscription requests and ignored places. Only creation sends the private feed URL.
+
+[Calendar subscriptions](server/calendar-subscriptions.ts) owns feed storage and its shared summary columns. Only the sync read selects encrypted URLs, HTTP validators and the owner email. Forecast reads report whether the household has active calendars even when the viewer has none. Subscription, trip and ignored-place edits use the same [site edit transaction](server/calendar-transaction.ts) to invalidate only the editor’s feeds.

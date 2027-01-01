@@ -18,14 +18,6 @@ interface SoeSample {
     percentage_charged?: number;
 }
 
-interface RawSoeCalendarHistory {
-    response?: {
-        time_series?: SoeSample[];
-        [key: string]: unknown;
-    };
-    [key: string]: unknown;
-}
-
 function parseArgs(argv: string[]): CliArgs {
     const args: CliArgs = {
         hours: 24,
@@ -119,15 +111,7 @@ async function run(): Promise<void> {
     console.log(`- start: ${start.toISOString()}`);
     console.log(`- end: ${end.toISOString()}`);
 
-    const rawFetcher = client as unknown as {
-        fetch<T>(path: (stored: { tesla_energy_site_id?: string | null } | null | void) => string, options?: RequestInit): Promise<T>;
-    };
-
-    const s = start.toISOString();
-    const e = end.toISOString();
-    console.log(`- iso range (utc): ${s} to ${e}`);
-
-    const parsedRows = await client.getSoeHistory(siteId, start, end, args.period, tz);
+    const { rows: parsedRows, response } = await client.inspectSoeHistory(siteId, start, end, args.period, tz);
     summarize(parsedRows);
     console.log('\nFirst 5 parsed samples:');
     console.log(JSON.stringify(parsedRows.slice(0, 5), null, 2));
@@ -139,67 +123,11 @@ async function run(): Promise<void> {
         }
     }
 
-    // Also inspect raw Tesla payload shape using the same internal client auth/refresh flow.
-    const query = new URLSearchParams({
-        kind: 'soe',
-        start_date: formatDateWithTimezone(start, tz),
-        end_date: formatDateWithTimezone(end, tz),
-        period: args.period,
-        time_zone: tz
-    });
-    const raw = await rawFetcher.fetch<RawSoeCalendarHistory>((stored) => {
-        if (!stored?.tesla_energy_site_id) throw new Error(`Tesla site mapping missing for ${siteId}`);
-        return `/api/1/energy_sites/${encodeURIComponent(stored.tesla_energy_site_id)}/calendar_history?${query.toString()}`;
-    });
-
-    const responseKeys = raw.response ? Object.keys(raw.response) : [];
+    const responseKeys = response ? Object.keys(response) : [];
     console.log('\nRaw response keys:');
     console.log(responseKeys);
     console.log('\nRaw response sample:');
-    console.log(JSON.stringify(raw.response, null, 2).slice(0, 1500));
-}
-
-function formatDateWithTimezone(date: Date, timeZone: string): string {
-    const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-        timeZoneName: 'shortOffset'
-    }).formatToParts(date);
-
-    const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value ?? '';
-    const year = get('year');
-    const month = get('month');
-    const day = get('day');
-    const hour = get('hour');
-    const minute = get('minute');
-    const second = get('second');
-    const tzName = get('timeZoneName');
-
-    let offsetMinutes = 0;
-    const match = tzName.match(/GMT([+-]?)(\d{1,2})(?::?(\d{2}))?/i);
-    if (match) {
-        const sign = match[1] === '-' ? -1 : 1;
-        const hrs = Number(match[2]);
-        const mins = match[3] ? Number(match[3]) : 0;
-        offsetMinutes = sign * (hrs * 60 + mins);
-    } else {
-        const localMs = date.getTime();
-        const loc = new Date(date.toLocaleString('en-US', { timeZone })).getTime();
-        offsetMinutes = Math.round((loc - localMs) / (60 * 1000));
-    }
-
-    const offH = Math.floor(Math.abs(offsetMinutes) / 60).toString().padStart(2, '0');
-    const offM = Math.abs(offsetMinutes % 60).toString().padStart(2, '0');
-    const sign = offsetMinutes >= 0 ? '+' : '-';
-    const offset = `${sign}${offH}:${offM}`;
-
-    return `${year}-${month}-${day}T${hour}:${minute}:${second}${offset}`;
+    console.log(JSON.stringify(response, null, 2).slice(0, 1500));
 }
 
 run()

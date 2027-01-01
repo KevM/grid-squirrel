@@ -3,6 +3,8 @@ import { brotliCompressSync, constants } from 'node:zlib';
 
 const source = 'wasm/pwusage-core.wasm';
 const compressed = source + '.br';
+const raw = source + '.raw';
+rmSync(raw, { force: true });
 const fallback = 'public/wasm/pwusage-core.wasm';
 
 if (existsSync(source)) {
@@ -17,7 +19,12 @@ if (existsSync(source)) {
     if (process.env.CI && (bytes.length > 12_000_000 || bundle.length > 3_500_000)) {
         throw new Error(`Core Wasm exceeds size budget (${bytes.length} raw, ${bundle.length} Brotli bytes)`);
     }
-    writeFileSync(compressed, bundle);
+    if (process.env.PWUSAGE_WASM_RAW === '1') {
+        rmSync(compressed, { force: true });
+        copyFileSync(source, raw);
+    } else {
+        writeFileSync(compressed, bundle);
+    }
 } else {
     // Local builds without the Swift SDK must not reuse a previous build's bytes.
     rmSync(compressed, { force: true });

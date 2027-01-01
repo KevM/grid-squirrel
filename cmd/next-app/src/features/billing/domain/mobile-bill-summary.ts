@@ -41,9 +41,7 @@ export function summarizeBillUsage(usage: UsageData[]): {
     estimatedCost: number | null;
     periods: MobileBillPeriod[];
 } {
-    const estimatedCost = usage.length > 0
-        ? usage.reduce((sum, item) => sum + (item.cost ?? 0), 0)
-        : null;
+    let totalCost = 0;
     const periodGroups = new Map<string, MobileBillPeriod>();
     for (const item of usage) {
         const tariffName = item.tariff?.name || 'Unknown';
@@ -55,10 +53,12 @@ export function summarizeBillUsage(usage: UsageData[]): {
             periodGroups.set(key, period);
         }
         period.netGridKwh += wattsToKilowatts(item.gridUsage);
-        period.cost += item.cost ?? 0;
+        const cost = item.cost ?? 0;
+        period.cost += cost;
+        totalCost += cost;
     }
     return {
-        estimatedCost,
+        estimatedCost: usage.length ? totalCost : null,
         periods: Array.from(periodGroups.values()),
     };
 }

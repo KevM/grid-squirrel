@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/features/solar/contracts/history-onboarding';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import { composeSolarSystemBody } from './solar-system-body';
 

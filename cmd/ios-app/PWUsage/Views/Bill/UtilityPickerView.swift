@@ -2,40 +2,23 @@ import SwiftUI
 
 /// Sheet for choosing the utility whose public rates estimate days without a rate plan.
 struct UtilityPickerView: View {
-    @Bindable var model: UtilityPickerModel
-    @State private var hasSearched = false
+    let model: UtilityPickerModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        @Bindable var search = model.search
         NavigationStack {
-            List {
-                if let errorMessage = model.errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                }
+            RateSetupPickerList(submission: model.submission) {
                 resultsSection
             }
-            // Blocks taps without dimming, so the chosen row's spinner and check stay readable.
-            .allowsHitTesting(!model.isSaving)
             .navigationTitle("Your Utility")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $model.query, placement: searchPlacement, prompt: "Search utilities")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .onChange(of: model.searchState, initial: true) { _, state in
-                if state != .idle { hasSearched = true }
-            }
-            .onChange(of: model.isDone) { _, isDone in
+            .searchable(text: $search.query, placement: searchPlacement, prompt: "Search utilities")
+            .onChange(of: model.submission.isDone) { _, isDone in
                 if isDone { dismiss() }
             }
-            .onDisappear { model.cancelSearch() }
+            .onDisappear { model.search.cancel() }
         }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
@@ -55,7 +38,7 @@ struct UtilityPickerView: View {
                 Text("Utilities")
             }
         } footer: {
-            if hasSearched {
+            if model.search.hasSearched {
                 Button {
                     Task { await model.skip() }
                 } label: {
@@ -81,16 +64,11 @@ struct UtilityPickerView: View {
             EmptyView()
         case .results(let names):
             ForEach(names, id: \.self) { name in
-                Button {
-                    Task { await model.select(name) }
-                } label: {
-                    HStack {
-                        Text(name)
-                        Spacer(minLength: 8)
-                        PickerChoiceMark(choice: model.choice, id: name)
-                    }
-                }
-                .accessibilityAddTraits(model.choice?.id == name ? .isSelected : [])
+                RateSetupChoiceRow(
+                    id: name, choice: model.submission.choice,
+                    select: { await model.select(name) },
+                    label: { Text(name) }
+                )
             }
         case .empty(let query):
             Text("No utilities match “\(query)”.")
@@ -116,7 +94,7 @@ struct UtilityPickerView: View {
         setUtility: { _ in },
         skipUtility: {}
     )
-    model.query = "pac"
+    model.search.query = "pac"
     return UtilityPickerView(model: model)
 }
 
@@ -127,6 +105,6 @@ struct UtilityPickerView: View {
         setUtility: { _ in },
         skipUtility: {}
     )
-    model.query = "zzz"
+    model.search.query = "zzz"
     return UtilityPickerView(model: model)
 }

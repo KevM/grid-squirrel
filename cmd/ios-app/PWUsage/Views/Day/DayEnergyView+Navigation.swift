@@ -7,30 +7,20 @@ extension DayEnergyView {
             .onChanged { value in
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
-                guard abs(horizontal) > abs(vertical) * 1.3 else { return }
+                guard DayChartDrag.isHorizontal(horizontal, vertical: vertical) else { return }
                 handleSwipeChanged(horizontal)
             }
             .onEnded { value in
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
-                let momentum = value.predictedEndTranslation.width - horizontal
-                let isHorizontal = abs(horizontal) > abs(vertical) * 1.3
-                let shouldCommit = isHorizontal && (abs(horizontal) > 55 || abs(momentum) > 80)
-                handleSwipeEnded(shouldCommit ? (horizontal > 0 ? -1 : 1) : 0)
+                let step = DayChartDrag.dayStep(horizontal: horizontal, predicted: value.predictedEndTranslation.width)
+                handleSwipeEnded(DayChartDrag.isHorizontal(horizontal, vertical: vertical) ? step : 0)
             }
     }
 
     /// Whether a later day is allowed: forward stops at `DayEnergyNavigation.maxDaysAhead`.
     var canStepForward: Bool {
-        DayEnergyNavigation.canStepForward(from: selectedDayStart, now: coordinator.now(), timeZone: timeZone)
-    }
-
-    /// Runs each minute: a future day that has become today turns into live today, while a past day
-    /// stays where it is. The state change also refreshes the labels that depend on the clock.
-    func minuteElapsed() {
-        let resolved = DayEnergyNavigation.resolved(selectedDayStart, now: coordinator.now(), timeZone: timeZone)
-        if resolved != selectedDayStart { selectedDayStart = resolved }
-        clockTick = coordinator.now()
+        DayEnergyNavigation.canStepForward(from: browser.selection, now: coordinator.now(), timeZone: timeZone)
     }
 
     func handleSwipeChanged(_ translation: CGFloat) {
@@ -63,57 +53,25 @@ extension DayEnergyView {
     func stepDay(by delta: Int) {
         if delta > 0, !canStepForward { return }
         let target = DayEnergyNavigation.stepped(
-            selectedDayStart, by: delta, now: coordinator.now(), timeZone: timeZone
+            browser.selection, by: delta, now: coordinator.now(), timeZone: timeZone
         )
         transitionDirection = delta < 0 ? -1 : 1
-        selectDay(target ?? todayStart, animated: true)
+        selectDay(target, animated: true)
     }
 
-    func selectDay(_ date: Date, animated: Bool = false) {
-        let nextValue = DayEnergyNavigation.clamped(date, now: coordinator.now(), timeZone: timeZone)
+    func selectDay(_ date: Date?, animated: Bool = false) {
+        let now = coordinator.now()
         landscapeSelectedTime = nil
         landscapeVisibleRange = nil
         if !animated {
             transitionDirection = 0
             swipeOffset = 0
-            selectedDayStart = nextValue
+            browser.select(date, now: now, timeZone: timeZone)
             return
         }
         withAnimation(.snappy(duration: 0.28)) {
             swipeOffset = 0
-            selectedDayStart = nextValue
-        }
-    }
-
-    func loadActiveAndAdjacentDays() async {
-        let key = activeCacheKey
-        if !isViewingToday, !isViewingFuture, dayCache[key] == nil {
-            isLoadingPastDay = true
-            let loaded = await coordinator.flowDay(for: key.dayStart, timeZone: timeZone)
-            guard !Task.isCancelled, coordinator.selectedSiteID == key.siteID else { return }
-            if let loaded { dayCache[key] = loaded }
-            isLoadingPastDay = false
-        } else {
-            isLoadingPastDay = false
-        }
-        await prewarmAdjacentDays(around: key)
-    }
-
-    private func prewarmAdjacentDays(around key: DayCacheKey) async {
-        let neighbors = [-1, 1].compactMap { offset -> DayCacheKey? in
-            guard let date = siteCalendar.date(byAdding: .day, value: offset, to: key.dayStart),
-                  date < todayStart else {
-                return nil
-            }
-            let neighborKey = DayCacheKey(siteID: key.siteID, dayStart: date)
-            return dayCache[neighborKey] == nil ? neighborKey : nil
-        }
-        for neighbor in neighbors {
-            guard !Task.isCancelled, coordinator.selectedSiteID == neighbor.siteID else { return }
-            if let loaded = await coordinator.flowDay(for: neighbor.dayStart, timeZone: timeZone),
-               coordinator.selectedSiteID == neighbor.siteID {
-                dayCache[neighbor] = loaded
-            }
+            browser.select(date, now: now, timeZone: timeZone)
         }
     }
 }

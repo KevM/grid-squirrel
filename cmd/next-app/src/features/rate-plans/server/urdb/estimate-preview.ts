@@ -1,3 +1,4 @@
+import { DEFAULT_RATE_HASH } from '../tesla-rate-fallback';
 import { pool } from '@/lib/db';
 import { checkIoDeadline } from '@/lib/io-deadline';
 import type { SiteUtilityRow, SiteUtilityStatus, Tariff } from '@/lib/db-types';
@@ -6,7 +7,7 @@ import { hydrateTariffs } from '@/features/rate-plans/server/tariff-graph';
 import { loadExistingSpans } from '@/features/rate-plans/server/tariff-period-store';
 import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import { compileSeasonsToParsedTariff, isProtectedSpan, validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
-import { buildDefaultTariff, parseTariffContent, tariffContentHash, type ParsedTariff } from '@/lib/importer/tariff-parser';
+import { parseTariffContent, tariffContentHash, type ParsedTariff } from '@/lib/importer/tariff-parser';
 import type { TariffV2 } from '@/lib/tesla-client';
 import { layoutTimeline } from '@/features/rate-plans/domain/tariff-estimates';
 import { urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
@@ -64,9 +65,8 @@ function planBackfillFor(latest: Tariff | undefined, site: Snapshot['site']): Pl
 
 async function buildPreview(snapshotData: Snapshot, api: UrdbApi, now: Date): Promise<Preview> {
   const { site, utility, spans, allTariffs, sources } = snapshotData;
-  const fallbackHash = tariffContentHash(buildDefaultTariff('Default Rate'));
-  const fallbackTariffIds = snapshotData.tariffs.filter(tariff => tariff.content_hash === fallbackHash).map(tariff => tariff.id);
-  const unfilled = snapshotData.tariffs.filter(tariff => tariff.content_hash !== fallbackHash);
+  const fallbackTariffIds = snapshotData.tariffs.filter(tariff => tariff.content_hash === DEFAULT_RATE_HASH).map(tariff => tariff.id);
+  const unfilled = snapshotData.tariffs.filter(tariff => tariff.content_hash !== DEFAULT_RATE_HASH);
   const planBackfill = planBackfillFor(unfilled.at(-1), site);
   const tariffs = planBackfill ? unfilled.map(tariff => tariff.id === planBackfill.tariffId ? { ...tariff, plan_name: planBackfill.name, plan_code: planBackfill.code } : tariff) : unfilled;
   const empty = (status: SiteUtilityStatus, utilityName: string | null): Preview => ({ planBackfill, status, utilityName, anchors: [], actual: [], reference: [], changed: [], fallbackTariffIds, ownerPicked: false, matchOutcomes: tariffs.map(() => 'no_utility') });
