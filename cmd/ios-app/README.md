@@ -292,6 +292,10 @@ A site's bill start day defaults to 1 on the server, so a stored 1 cannot say wh
 
 ## Tariff sheet
 
+`RatePlanReviewSession` ties confirmation and bill verification to one server preview. Both manual
+selection and AI handoff replace stale previews without replaying writes. `RatePlanAiHandoffInput`
+owns the schema used for export and pasted responses.
+
 `RatePlanHistoryQuestion` builds the guide’s choices and defaults. `RatePlanHistoryReview` keeps
 visible rows tied to their original spans for edits. The core flow owns answers, undo and saved periods.
 

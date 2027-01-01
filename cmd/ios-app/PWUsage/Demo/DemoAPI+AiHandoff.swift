@@ -80,7 +80,7 @@ extension DemoAPI {
     private static func demoHandoffJSON(exportedAt: String) -> String {
         let windows = demoHandoffWindows()
         let payload = DemoHandoffPayload(
-            schema: RatePlanAiHandoffModel.expectedSchema,
+            schema: RatePlanAiHandoffInput.expectedSchema,
             utilityName: DemoFixtures.demoUtilityName,
             countryCode: "US",
             currency: "USD",

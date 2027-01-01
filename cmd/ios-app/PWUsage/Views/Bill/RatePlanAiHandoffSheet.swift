@@ -53,9 +53,11 @@ struct RatePlanAiHandoffSheet: View {
                 }
                 .task { await model.loadMarkdownIfNeeded() }
                 .sheet(item: $model.presentedPreview) { preview in
-                    RatePlanAiHandoffReviewSheet(model: model, preview: preview) { timeline in
-                        onApplied(timeline)
-                        dismiss()
+                    if let session = model.session {
+                        RatePlanAiHandoffReviewSheet(model: model, session: session, preview: preview) { timeline in
+                            onApplied(timeline)
+                            dismiss()
+                        }
                     }
                 }
         }
@@ -194,6 +196,7 @@ struct RatePlanAiHandoffSheet: View {
 private struct RatePlanAiHandoffReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var model: RatePlanAiHandoffModel
+    @Bindable var session: RatePlanAiHandoffModel.Session
     let preview: TariffAiHandoffPreviewResponse
     let onApplied: (SiteTariffsTimelineResponse) -> Void
 
@@ -217,18 +220,20 @@ private struct RatePlanAiHandoffReviewSheet: View {
                 notesAndSourcesSections
                 changesSections
             }
+            .disabled(session.isApplying)
             .navigationTitle("Review Changes")
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        Button("Cancel") { dismiss() }.disabled(session.isApplying)
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
                     applyBottomBar
                 }
+                .interactiveDismissDisabled(session.isApplying)
         }
     }
 
@@ -301,8 +306,8 @@ private struct RatePlanAiHandoffReviewSheet: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
-            Toggle("I reviewed these changes", isOn: $model.isAcknowledged)
-            Toggle("Verified against my utility bill", isOn: $model.isVerifiedAgainstBill)
+            Toggle("I reviewed these changes", isOn: $session.isAcknowledged)
+            Toggle("Verified against my utility bill", isOn: $session.isVerifiedAgainstBill)
         }
     }
 

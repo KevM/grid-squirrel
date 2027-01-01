@@ -4,7 +4,7 @@ import SwiftUI
 /// The server's before-and-after review of a rate plan change. Nothing is saved until the owner
 /// acknowledges it and taps Apply; verifying against a bill is a separate, optional check.
 struct RatePlanReviewView: View {
-    @Bindable var model: RatePlanReviewModel
+    let model: RatePlanReviewModel
     /// The applied response and the request it answered, so the owner can tell what the change covered.
     let onApplied: (TariffSelectionCommitResponse, TariffSelectionRequest) -> Void
 
@@ -105,10 +105,11 @@ struct RatePlanReviewView: View {
     }
 
     private func confirmationSection(_ preview: TariffSelectionPreviewResponse) -> some View {
-        Section {
-            Toggle(RatePlanReviewPresentation.acknowledgementLabel, isOn: $model.isAcknowledged)
+        @Bindable var session = model.session
+        return Section {
+            Toggle(RatePlanReviewPresentation.acknowledgementLabel, isOn: $session.isAcknowledged)
             if model.canVerifyAgainstBill {
-                Toggle(RatePlanReviewPresentation.verificationLabel, isOn: $model.isVerifiedAgainstBill)
+                Toggle(RatePlanReviewPresentation.verificationLabel, isOn: $session.isVerifiedAgainstBill)
             }
             Button {
                 Task { await model.apply() }
