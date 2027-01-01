@@ -80,7 +80,7 @@ final class TrmnlSettingsModel {
     /// The settings detail needs a default preview for an empty device list.
     /// The parent only needs a count and never starts a preview.
     func load() async {
-        guard await refreshDevices(), case .loaded([]) = devices else { return }
+        guard case .loaded([])? = await refreshDevices() else { return }
         await loadDefaultPreview()
     }
 
@@ -88,12 +88,14 @@ final class TrmnlSettingsModel {
         _ = await refreshDevices()
     }
 
-    private func refreshDevices() async -> Bool {
+    /// A current failure retains the last inventory. Only cancelled or superseded
+    /// requests return nil, so they cannot trigger a preview.
+    private func refreshDevices() async -> Devices? {
         deviceRevision += 1
         let revision = deviceRevision
         do {
             let loaded = try await api.fetchTrmnlDevices(siteID: siteID)
-            guard !Task.isCancelled, revision == deviceRevision else { return false }
+            guard !Task.isCancelled, revision == deviceRevision else { return nil }
             guard Set(loaded.map(\.id)).count == loaded.count else { throw PWUsageAPIError.invalidResponse }
             editors.retainOnly(loaded)
             if !loaded.isEmpty {
@@ -102,12 +104,11 @@ final class TrmnlSettingsModel {
             }
             devices = .loaded(loaded)
             if !loaded.contains(where: { $0.id == selectedDeviceID }) { selectedDeviceID = loaded.first?.id }
-            return true
         } catch {
-            guard !Task.isCancelled, revision == deviceRevision else { return false }
+            guard !Task.isCancelled, revision == deviceRevision else { return nil }
             if case .loading = devices { devices = .failed }
-            return false
         }
+        return devices
     }
 
     private func loadDefaultPreview() async {

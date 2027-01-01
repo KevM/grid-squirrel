@@ -4,6 +4,41 @@ import PWUsageCore
 import Testing
 
 extension TrmnlSettingsModelTests {
+    @Test("Detail loads a preview if refreshing an empty Settings inventory fails")
+    func retainedEmptyInventory() async {
+        let api = TrmnlSettingsAPIStub(devices: .success([]))
+        let model = TrmnlSettingsModel(siteID: "home", api: api)
+        await model.reloadDevices()
+        #expect(api.previewRequests.isEmpty)
+        api.devices = .failure(URLError(.timedOut))
+        await model.load()
+        #expect(model.devices == .loaded([]))
+        #expect(model.defaultPreview == .ready(document: "<doc/>"))
+        #expect(api.previewRequests == [.init(siteID: "home", screen: nil)])
+    }
+
+    @Test("A cancelled or superseded failure cannot start a preview for a retained empty list",
+          arguments: [true, false])
+    func abandonedFailure(cancel: Bool) async throws {
+        let api = TrmnlSettingsAPIStub(devices: .success([]))
+        let model = TrmnlSettingsModel(siteID: "home", api: api)
+        await model.reloadDevices()
+        api.devices = .failure(URLError(.timedOut))
+        api.pauseNext(.devices)
+        defer { api.resume(.devices) }
+        let detail = Task { await model.load() }
+        try await eventually { api.isWaiting(.devices) }
+        if cancel {
+            detail.cancel()
+        } else {
+            api.devices = .success([])
+            await model.reloadDevices()
+        }
+        api.resume(.devices)
+        await detail.value
+        #expect(api.previewRequests.isEmpty)
+    }
+
     @Test("Latest inventory wins over an older success or failure", arguments: [true, false])
     func overlappingRefresh(fails: Bool) async throws {
         let api = TrmnlSettingsAPIStub(devices: fails ? .failure(URLError(.timedOut)) : .success([]))
