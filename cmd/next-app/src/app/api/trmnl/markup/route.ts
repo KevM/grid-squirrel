@@ -3,21 +3,15 @@ import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
-import {readBillingAvailability} from '@/features/billing/server/billing-availability';
 import { after, NextResponse } from 'next/server';
-import { createEnergyRepo } from '@/lib/energy-repo-factory';
-import { EnergyRepo, sumTodayRows } from '@/lib/energy-repo';
 import { SiteRepo } from '@/lib/site-repo';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
-import { Schedule } from '@/lib/schedule';
-import { EnergySiteLiveStatus } from '@/lib/tesla-client';
+import type { EnergySiteLiveStatus } from '@/lib/tesla-client';
 import { refreshTodayData, refreshLiveStatus } from '@/lib/today-refresh';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { withRequestContext } from '@/lib/request-context';
-import QRCode from 'qrcode';
 import { TrmnlRenderer } from '@/features/trmnl/presentation/renderer';
 import { buildTrmnlPreviewDocument } from '@/features/trmnl/presentation/trmnl-preview-document';
-import { computeLoadTiming } from '@/features/load-planning/domain/load-timing';
 import {
     DEFAULT_TRMNL_COMPONENT_CONFIG,
     extractTrmnlCarouselIndex,
@@ -25,416 +19,237 @@ import {
     normalizeTrmnlComponentConfig
 } from '@/features/trmnl/domain/trmnl-component-config';
 import { TrmnlInstallationRepo } from '@/features/trmnl/server/trmnl-installation-repo';
-import { continueUrl } from '@/lib/continue-logic';
-import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
-import { selectBatteryReading } from '@/features/trmnl/domain/battery-reading';
-import { displayBill } from '@/features/trmnl/presentation/display-bill';
-import { aggregateUsage } from '@/features/trmnl/domain/tou-aggregation';
-import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
-import { addDaysInSiteTimezone, getSiteMidnight } from '@/lib/date-utils';
-import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
-import { buildTodayForecast } from '@/lib/today-chart-forecast';
+import { loadDisplay } from '@/features/trmnl/server/load-display';
+import { buildDisplay } from '@/features/trmnl/server/build-display';
+import { recoveryMarkup } from '@/features/trmnl/server/recovery-markup';
+import { displayFreshness, liveCache, TRMNL_POLL_INTERVAL_MS } from '@/features/trmnl/domain/display-freshness';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const TRMNL_POLL_INTERVAL_MS = 15 * 60 * 1000;
+const noCache = {
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+    'Pragma': 'no-cache',
+    'Expires': '0',
+    'Surrogate-Control': 'no-store',
+};
 const TESLA_REFRESH_MIN_INTERVAL_MS = 14 * 60 * 1000;
-const LIVE_STATUS_CACHE_TTL_MS = 16 * 60 * 1000;
-const READINGS_DELAYED_MS = 4 * TRMNL_POLL_INTERVAL_MS;
 
 async function handleGET(request: Request) {
     if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         const routeStart = Date.now();
         try {
-        const { searchParams } = new URL(request.url);
-        const uuid = searchParams.get('uuid');
-        const siteIdParam = searchParams.get('site_id');
-        const componentConfigParam = searchParams.get('component_config');
-
-        let verifiedInstaller = false;
-        let installation: import('@/lib/db').TrmnlInstallation | null = null;
-        let site: import('@/lib/db').SiteWithTariffs | null = null;
-        const siteRepo = new SiteRepo();
-        let componentConfig = { ...DEFAULT_TRMNL_COMPONENT_CONFIG };
-
-        if (componentConfigParam) {
-            if (!siteIdParam || uuid) {
-                return NextResponse.json({ error: 'component_config override requires site_id preview mode' }, { status: 400 });
-            }
-            try {
-                componentConfig = normalizeTrmnlComponentConfig(JSON.parse(componentConfigParam));
-            } catch {
-                return NextResponse.json({ error: 'Invalid component_config payload' }, { status: 400 });
-            }
-        }
-
-        if (uuid) {
-            const deviceToken = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
-            const result = deviceToken
-                ? await new TrmnlInstallationRepo().findByUuidWithSite(uuid, { includeTokens: true, deviceToken })
-                : undefined;
-            if (!result) {
-                logEvent('warn', 'trmnl.markup.unauthorized');
-                return await getQrResponse(request, 'Setup Required', 'Scan to Configure', '/trmnl/recover');
-            }
-
-            verifiedInstaller = result.installerEmailVerified === true;
-            installation = result.installation;
-            site = result.site;
-
-            // Screens stay paused until the installing account confirms its email (accounts switch on only).
-            if (accountsSignInEnabled() && result.installerEmailVerified === false) {
-                logEvent('info', 'trmnl.markup.email-paused', { installation: accountFingerprint(String(installation.id)) });
-                return await getQrResponse(request, 'Confirm your email', 'Scan to confirm', '/account');
-            }
-
-            const screens = extractTrmnlComponentScreens(installation.json);
-            const currentIndex = extractTrmnlCarouselIndex(installation.json, screens.length);
-
-            if (!componentConfigParam) {
-                componentConfig = screens[currentIndex].componentConfig;
-
-                const nextIndex = screens.length > 1 ? (currentIndex + 1) % screens.length : 0;
-                if (installation.id && nextIndex !== currentIndex) {
-                    const trmnlInstallationRepo = new TrmnlInstallationRepo();
-                    const installationId = installation.id;
-                    after(async () => {
-                        try {
-                            await trmnlInstallationRepo.updateCarouselIndex(installationId, nextIndex);
-                        } catch (error) {
-                            logEvent('warn', 'trmnl.markup.carousel-failed', errorFields(error));
-                        }
-                    });
-                }
-            }
-
-        } else if (siteIdParam) {
-            if (!(await verifySiteAccess(siteIdParam))) {
-                return NextResponse.json({ error: 'Unauthorized preview' }, { status: 401 });
-            }
-            site = await siteRepo.getSite(siteIdParam, { includeTokens: true }) || null;
-        } else {
-            return NextResponse.json({ error: 'Missing uuid or site_id parameter' }, { status: 400 });
-        }
-
-        if (!site) {
-            return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-        }
-
-        setLogContext({ siteId: site.id });
-
-        // A broken connection with a healthy member behind it is not a reconnect: move it, then reload.
-        if ((requiresTeslaReconnect(site) || (uuid && !site.refresh_token)) && siteMembershipEnabled() && await siteRepo.repairConnection(site.id)) {
-            site = await siteRepo.getSite(site.id, { includeTokens: true }) || site;
-        }
-        const reconnectRequired = requiresTeslaReconnect(site) || (!!uuid && !site.refresh_token);
-
-        // Calculate bill for current period using site-local time components
-        const now = new Date();
-        const start = getCurrentCycleStart(site.billing_start_day || 1, now, site.timezone);
-        const cycleEnd = getNextCycleStart(site.billing_start_day || 1, start, site.timezone);
-
-        const hasTeslaTokens = !!site.refresh_token && !reconnectRequired && !isRefreshLeaseActive(site);
-
-        // --- BLOCKING DATA FETCHES (DB only) ---
-        let dbLatestMs = 0;
-        let dbCycleMs = 0;
-        let dbTodayMs = 0;
-        let aggregationMs = 0;
-        let renderMs = 0;
-
-        const tz = site.timezone || 'UTC';
-        const repo = createEnergyRepo(tz);
-        const todayStart = getSiteMidnight(now, tz);
-
-        const dbLatestPromise = (async () => {
-            const startMs = Date.now();
-            const res = await repo.getLatestEnergyData(site!.id);
-            dbLatestMs = Date.now() - startMs;
-            return res;
-        })();
-
-        const dbCyclePromise = (async () => {
-            const startMs = Date.now();
-            const res = await readBillingAvailability(()=>repo.getCycleAggregates(site!.id, start, todayStart),[]);
-            dbCycleMs = Date.now() - startMs;
-            return res;
-        })();
-
-        const dbTodayPromise = (async () => {
-            const startMs = Date.now();
-            const res = await repo.getRawEnergyData(site!.id, todayStart, now);
-            dbTodayMs = Date.now() - startMs;
-            return res;
-        })();
-
-        const tariffRepo = new TariffRepo();
-        const [latestData, billing, todayRaw, allTariffVersions, allScheduleVersions, currencyCode, liveState, forecastResult] = await Promise.all([
-            dbLatestPromise,
-            dbCyclePromise,
-            dbTodayPromise,
-            tariffRepo.getTariffsForSite(site!.id),
-            tariffRepo.getSchedulesForSite(site!.id),
-            siteRepo.getSiteCurrencyCode(site!.id),
-            typeof siteRepo.getLiveRefreshState === 'function' ? siteRepo.getLiveRefreshState(site!.id) : Promise.resolve(undefined),
-            componentConfig.showEnergyChart
-                ? getSolarForecastForSite(site, { now, allowBlockingRefresh: false, scheduleBackground: after })
-                    .catch((error: unknown) => {
-                        logEvent('warn', 'trmnl.solar-forecast-failed', errorFields(error));
-                        return { status: 'none' as const };
-                    })
-                : undefined,
-        ]);
-        const todayForecast = forecastResult?.status === 'ready'
-            ? buildTodayForecast(forecastResult.intervals, todayStart, addDaysInSiteTimezone(todayStart, 1, tz), now)
-            : null;
-        const solarForecast = todayForecast && forecastResult?.status === 'ready'
-            ? { ...todayForecast, todayStart, now, attribution: forecastResult.attribution }
-            : undefined;
-        const priorAggregates=billing.value;
-        const billingAvailable=billing.status==='complete';
-        const latestTimestamp = latestData?.timestamp ?? null;
-
-        const schedule = new Schedule(site.tariffs, tz);
-
-        // Load timing needs the per-TOU cycle UsageData. The rows and tariff
-        // versions are already fetched above, so this aggregates in memory
-        // instead of re-running the same queries via getUsageByTOU.
-        const loadTimingCycle = componentConfig.showLoadTiming && billingAvailable
-            ? EnergyRepo.aggregateUsageByTOU({
-                siteId: site.id,
-                start,
-                priorAggregates,
-                todayRaw,
-                schedule,
-                ...EnergyRepo.buildTariffLookupMaps(site.tariffs, allTariffVersions, allScheduleVersions),
-            })
-            : [];
-
-        // Load live status cache from the narrow uncached live-state row (falling back to site in tests).
-        const liveSource = liveState ?? site;
-        let liveStatus: EnergySiteLiveStatus | undefined = undefined;
-        let lastLiveRefreshAt = 0;
-        let hasCachedLiveStatus = false;
-        const nowMs = Date.now();
-
-        if (liveSource.live_status_cache) {
-            const cachedAgeMs = nowMs - Number(liveSource.last_live_refresh_at || 0);
-            if (cachedAgeMs >= 0 && cachedAgeMs < LIVE_STATUS_CACHE_TTL_MS) {
-                liveStatus = liveSource.live_status_cache as EnergySiteLiveStatus;
-                hasCachedLiveStatus = true;
-            }
-            lastLiveRefreshAt = Number(liveSource.last_live_refresh_at || 0);
-        }
-
-        let fetchStatus = hasTeslaTokens ? 'background-throttled' : 'skipped';
-        let backgroundStatus = hasTeslaTokens ? 'throttled' : 'skipped';
-        const liveInlineMs = 0;
-        const liveInlineStatus = 'disabled';
-
-        // --- TESLA REFRESH (lifecycle-bound background) ---
-        if (hasTeslaTokens) {
-            const siteId = site.id;
-            backgroundStatus = 'started';
-            fetchStatus = hasCachedLiveStatus ? 'cached+refreshing' : 'refreshing';
-
-            after(async () => {
-                try {
-                    await Promise.all([
-                        refreshTodayData(siteId, { minIntervalMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 8000 }),
-                        refreshLiveStatus(siteId, { cacheTtlMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 3000 }),
-                    ]);
-                } catch (error) {
-                    logEvent('error', 'trmnl.background-refresh.failed', errorFields(error));
-                }
-            });
-        } else if (hasCachedLiveStatus) {
-            fetchStatus = 'cached';
-        }
-
-        // A poll can race an import. Use the newest observed interval, never
-        // a live battery sample or the time this response was generated.
-        let readingMs = latestTimestamp?.getTime() ?? NaN;
-        if (readingMs > nowMs) readingMs = NaN;
-        for (const row of todayRaw) {
-            const ms = row.timestamp.getTime();
-            if (ms <= nowMs && (!Number.isFinite(readingMs) || ms > readingMs)) readingMs = ms;
-        }
-        const hasReading = Number.isFinite(readingMs);
-        const dataAgeMinutes = hasReading ? ((nowMs - readingMs) / 60000).toFixed(1) : 'none';
-        // Keep preview available for editing. Schedule refresh above so a
-        // delayed display recovers on its own, even while showing the QR.
-        if (uuid && (reconnectRequired || !hasReading || nowMs - readingMs >= READINGS_DELAYED_MS)) {
-            const reason = reconnectRequired ? 'reconnect' : hasReading ? 'delayed' : 'waiting';
-            const lastReading = hasReading ? new Date(readingMs).toLocaleString('en-US', {
-                timeZone: tz, month: 'short', day: 'numeric', year: 'numeric',
-                hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-            }) : undefined;
-            const response = await getQrResponse(request,
-                reconnectRequired ? 'Updates paused' : hasReading ? 'Readings delayed' : 'Waiting for readings',
-                reconnectRequired ? 'Scan to reconnect Tesla' : 'Scan to check Tesla',
-                accountsSignInEnabled() ? '/account' : '/login',
-                lastReading);
-            response.headers.set('X-Data-Age-Minutes', dataAgeMinutes);
-            response.headers.set('X-Tesla-Connection', reconnectRequired ? 'reconnect-required' : 'connected');
-            response.headers.set('X-Debug-Live-Status', fetchStatus);
-            logEvent('info', 'trmnl.markup.readings-paused', { reason });
-            return response;
-        }
-
-        // --- IN-MEMORY AGGREGATION (TOU Stats & Chart Extraction) ---
-        const aggregationStart = Date.now();
-        const { tariffGroups, totalBillCost, seriesData, latestSeriesSoc } = aggregateUsage(
-            site,
-            priorAggregates,
-            todayRaw,
-            schedule,
-            allTariffVersions,
-            allScheduleVersions
-        );
-        aggregationMs = Date.now() - aggregationStart;
-
-        const todayTotals = sumTodayRows(todayRaw);
-        const todayHome = todayTotals.homeKwh;
-        const todayGrid = todayTotals.gridNetKwh;
-        const todaySolar = todayTotals.solarKwh;
-
-
-        const { currency, displayCost, costLabel } = displayBill(totalBillCost, currencyCode, billingAvailable);
-
-        // Check for active period (needed for highlighting current TOU)
-        const currentPeriod = schedule.getTariffPeriod(new Date());
-        const currentTouName = currentPeriod?.schedule.name;
-
-        const loadTimingActive = currentPeriod
-            ? {
-                name: currentPeriod.schedule.name ?? 'Unknown',
-                buyRate: currentPeriod.schedule.buy_rate ?? 0,
-                sellRate: currentPeriod.schedule.sell_rate ?? 0
-            }
-            : null;
-        const loadTimingView = componentConfig.showLoadTiming && billingAvailable
-            ? computeLoadTiming(schedule, loadTimingCycle, now, tz, loadTimingActive)
-            : undefined;
-
-
-        const { batterySoc, batteryStatus, liveStatusAgeMs, isSocStale } = selectBatteryReading({
-            liveStatus, lastLiveRefreshAt, nowMs, latestData, latestSeriesSoc,
-        });
-
-        // Prepare Render Context
-
-        let displayName = site.name || 'Powerwall';
-        if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') {
-            displayName += ' (Preview)';
-        }
-        const timeString = now.toLocaleTimeString('en-US', {
-            timeZone: tz,
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true
-        }).toLowerCase().replace(/\s+/g, '');
-        displayName = `${displayName} @ ${timeString}`;
-
-        const renderCtx = {
-            siteName: displayName,
-            connectionMessage: reconnectRequired ? 'Reconnect Tesla to update your data.' : undefined,
-            dateRange: `${start.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', timeZone: tz })} - ${cycleEnd.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', timeZone: tz })}`,
-            tariffGroups: billingAvailable ? tariffGroups : [],
-            totalCost: totalBillCost,
-            billingUnavailable: !billingAvailable,
-            costLabel: costLabel,
-            displayCost: displayCost,
-            currency: currency,
-            currentTouName: currentTouName || undefined,
-            batterySoc: batterySoc,
-            batteryStatus: batteryStatus,
-            todayHome: todayHome,
-            todayGrid: todayGrid,
-            todaySolar: todaySolar,
-            seriesData: seriesData,
-            solarForecast,
-            timezone: tz,
-            componentConfig,
-            loadTiming: loadTimingView
-        };
-
-        const layoutStart = Date.now();
-        const markupFull = TrmnlRenderer.renderFull(renderCtx);
-        const markupHalfVertical = TrmnlRenderer.renderHalfVertical(renderCtx);
-        const markupHalfHorizontal = TrmnlRenderer.renderHalfHorizontal(renderCtx);
-        const markupQuadrant = TrmnlRenderer.renderQuadrant(renderCtx);
-        renderMs = Date.now() - layoutStart;
-
-        const totalMs = Date.now() - routeStart;
-
-        const socAgeMinutes = liveStatusAgeMs !== null
-            ? (liveStatusAgeMs / 60000).toFixed(1)
-            : 'none';
-        const socAgeHeader = isSocStale ? `stale:${socAgeMinutes}` : socAgeMinutes;
-        const componentDebug = [
-            `lg:${componentConfig.showLiveGrid ? 1 : 0}`,
-            `lso:${componentConfig.showLiveSolar ? 1 : 0}`,
-            `lb:${componentConfig.showLiveBattery ? 1 : 0}`,
-            `ec:${componentConfig.showEnergyChart ? 1 : 0}`,
-            `soc:${componentConfig.showBatterySoc ? 1 : 0}`,
-            `bill:${componentConfig.showEstimatedBill ? 1 : 0}`,
-            `lt:${componentConfig.showLoadTiming ? 1 : 0}`,
-            `mode:${componentConfig.batterySocMode}`
-        ].join(',');
-
-        const serverTiming = [
-            `db_latest;dur=${dbLatestMs.toFixed(1)}`,
-            `db_cycle;dur=${dbCycleMs.toFixed(1)}`,
-            `db_today;dur=${dbTodayMs.toFixed(1)}`,
-            `aggregate;dur=${aggregationMs.toFixed(1)}`,
-            `render;dur=${renderMs.toFixed(1)}`,
-            `total;dur=${totalMs.toFixed(1)}`,
-            `live_inline;dur=${liveInlineMs.toFixed(1)};desc="${liveInlineStatus}"`,
-            `live_cache;desc="${hasCachedLiveStatus ? 'hit' : 'miss'}"`,
-            `tesla_bg;desc="${backgroundStatus}"`,
-            `trmnl_poll;dur=${TRMNL_POLL_INTERVAL_MS}`
-        ].join(', ');
-
-        const response = NextResponse.json({
-            markup: markupFull,
-            markup_half_vertical: markupHalfVertical,
-            markup_half_horizontal: markupHalfHorizontal,
-            markup_quadrant: markupQuadrant,
-            // Site preview only (the iOS app renders this in a web view); device polls do not need it.
-            ...(siteIdParam && !uuid ? { document: buildTrmnlPreviewDocument(markupFull) } : {})
-        }, {
-            headers: {
-                'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-                'Pragma': 'no-cache',
-                'Expires': '0',
-                'Surrogate-Control': 'no-store',
-                'Server-Timing': serverTiming,
-                'X-Debug-Live-Status': fetchStatus,
-                'X-Debug-Battery-SOC': batterySoc !== null ? String(batterySoc) : 'null',
-                'X-Tesla-Connection': reconnectRequired ? 'reconnect-required' : 'connected',
-                'X-Billing-Status': billing.status,
-                'X-Data-Age-Minutes': dataAgeMinutes,
-                'X-SOC-Age-Minutes': socAgeHeader,
-                'X-Solar-Forecast': solarForecast ? 'ready' : (componentConfig.showEnergyChart ? 'unavailable' : 'disabled'),
-                'X-Component-Config': componentDebug
-            }
-        });
-
-        // Only a successfully rendered device dashboard reaches this point.
-        // Verification is required even when the sign-in switch is off.
-        if (verifiedInstaller && site.timezone) {
-            const { id, timezone } = site;
-            after(() => countActivityDay(id, now, timezone));
-        }
-        return response;
+            return await renderRequest(request, routeStart);
         } catch (error) {
             logEvent('error', 'trmnl.markup.failed', errorFields(error));
             return NextResponse.json({ error: 'Unable to render TRMNL.' }, { status: 500 });
         }
     });
+}
+
+async function renderRequest(request: Request, routeStart: number) {
+    const { searchParams } = new URL(request.url);
+    const uuid = searchParams.get('uuid');
+    const siteIdParam = searchParams.get('site_id');
+    const componentConfigParam = searchParams.get('component_config');
+
+    let verifiedInstaller = false;
+    let site: import('@/lib/db').SiteWithTariffs | null = null;
+    const siteRepo = new SiteRepo();
+    let componentConfig = { ...DEFAULT_TRMNL_COMPONENT_CONFIG };
+
+    if (componentConfigParam) {
+        if (!siteIdParam || uuid) {
+            return NextResponse.json({ error: 'component_config override requires site_id preview mode' }, { status: 400 });
+        }
+        try {
+            componentConfig = normalizeTrmnlComponentConfig(JSON.parse(componentConfigParam));
+        } catch {
+            return NextResponse.json({ error: 'Invalid component_config payload' }, { status: 400 });
+        }
+    }
+
+    if (uuid) {
+        const deviceToken = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+        const result = deviceToken
+            ? await new TrmnlInstallationRepo().findByUuidWithSite(uuid, { includeTokens: true, deviceToken })
+            : undefined;
+        if (!result) {
+            logEvent('warn', 'trmnl.markup.unauthorized');
+            return await getQrResponse(request, 'Setup Required', 'Scan to Configure', '/trmnl/recover');
+        }
+
+        verifiedInstaller = result.installerEmailVerified === true;
+        const installation = result.installation;
+        site = result.site;
+
+        // Screens stay paused until the installing account confirms its email (accounts switch on only).
+        if (accountsSignInEnabled() && result.installerEmailVerified === false) {
+            logEvent('info', 'trmnl.markup.email-paused', { installation: accountFingerprint(String(installation.id)) });
+            return await getQrResponse(request, 'Confirm your email', 'Scan to confirm', '/account');
+        }
+
+        const screens = extractTrmnlComponentScreens(installation.json);
+        const currentIndex = extractTrmnlCarouselIndex(installation.json, screens.length);
+
+        componentConfig = screens[currentIndex].componentConfig;
+
+        const nextIndex = screens.length > 1 ? (currentIndex + 1) % screens.length : 0;
+        if (installation.id && nextIndex !== currentIndex) {
+            const trmnlInstallationRepo = new TrmnlInstallationRepo();
+            const installationId = installation.id;
+            after(async () => {
+                try {
+                    await trmnlInstallationRepo.updateCarouselIndex(installationId, nextIndex);
+                } catch (error) {
+                    logEvent('warn', 'trmnl.markup.carousel-failed', errorFields(error));
+                }
+            });
+        }
+    } else if (siteIdParam) {
+        if (!(await verifySiteAccess(siteIdParam))) {
+            return NextResponse.json({ error: 'Unauthorized preview' }, { status: 401 });
+        }
+        site = await siteRepo.getSite(siteIdParam, { includeTokens: true }) || null;
+    } else {
+        return NextResponse.json({ error: 'Missing uuid or site_id parameter' }, { status: 400 });
+    }
+
+    if (!site) {
+        return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    }
+
+    setLogContext({ siteId: site.id });
+
+    // A broken connection with a healthy member behind it is not a reconnect: move it, then reload.
+    if ((requiresTeslaReconnect(site) || (uuid && !site.refresh_token)) && siteMembershipEnabled() && await siteRepo.repairConnection(site.id)) {
+        site = await siteRepo.getSite(site.id, { includeTokens: true }) || site;
+    }
+    const reconnectRequired = requiresTeslaReconnect(site) || (!!uuid && !site.refresh_token);
+
+    const now = new Date();
+    const hasTeslaTokens = !!site.refresh_token && !reconnectRequired && !isRefreshLeaseActive(site);
+    const data = await loadDisplay(site, siteRepo, now, componentConfig.showEnergyChart, after);
+    const { tz, latestData, todayRaw, billing, solarForecast, liveState, dbLatestMs, dbCycleMs, dbTodayMs } = data;
+
+    const liveSource = liveState ?? site;
+    const nowMs = Date.now();
+    const { liveStatus, lastLiveRefreshAt } = liveCache(
+        liveSource.live_status_cache as EnergySiteLiveStatus | undefined, liveSource.last_live_refresh_at, nowMs,
+    );
+    const hasCachedLiveStatus = Boolean(liveStatus);
+    let fetchStatus = 'skipped';
+    const backgroundStatus = hasTeslaTokens ? 'started' : 'skipped';
+
+    // --- TESLA REFRESH (lifecycle-bound background) ---
+    if (hasTeslaTokens) {
+        const siteId = site.id;
+        fetchStatus = hasCachedLiveStatus ? 'cached+refreshing' : 'refreshing';
+
+        after(async () => {
+            try {
+                await Promise.all([
+                    refreshTodayData(siteId, { minIntervalMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 8000 }),
+                    refreshLiveStatus(siteId, { cacheTtlMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 3000 }),
+                ]);
+            } catch (error) {
+                logEvent('error', 'trmnl.background-refresh.failed', errorFields(error));
+            }
+        });
+    } else if (hasCachedLiveStatus) {
+        fetchStatus = 'cached';
+    }
+
+    const { reading, ageMinutes: dataAgeMinutes, delayed } = displayFreshness(latestData?.timestamp, todayRaw, nowMs);
+    // Schedule refresh before returning recovery markup, so delayed displays can recover.
+    if (uuid && (reconnectRequired || delayed)) {
+        const reason = reconnectRequired ? 'reconnect' : reading ? 'delayed' : 'waiting';
+        const lastReading = reading?.toLocaleString('en-US', {
+            timeZone: tz, month: 'short', day: 'numeric', year: 'numeric',
+            hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+        });
+        const response = await getQrResponse(request,
+            reconnectRequired ? 'Updates paused' : reading ? 'Readings delayed' : 'Waiting for readings',
+            reconnectRequired ? 'Scan to reconnect Tesla' : 'Scan to check Tesla',
+            accountsSignInEnabled() ? '/account' : '/login',
+            lastReading);
+        response.headers.set('X-Data-Age-Minutes', dataAgeMinutes);
+        response.headers.set('X-Tesla-Connection', reconnectRequired ? 'reconnect-required' : 'connected');
+        response.headers.set('X-Debug-Live-Status', fetchStatus);
+        logEvent('info', 'trmnl.markup.readings-paused', { reason });
+        return response;
+    }
+
+    const { renderCtx, aggregationMs, liveStatusAgeMs, isSocStale, batterySoc } = buildDisplay(
+        site, componentConfig, data, { nowMs, reconnectRequired, liveStatus, lastLiveRefreshAt },
+    );
+    const layoutStart = Date.now();
+    const markupFull = TrmnlRenderer.renderFull(renderCtx);
+    const markupHalfVertical = TrmnlRenderer.renderHalfVertical(renderCtx);
+    const markupHalfHorizontal = TrmnlRenderer.renderHalfHorizontal(renderCtx);
+    const markupQuadrant = TrmnlRenderer.renderQuadrant(renderCtx);
+    const renderMs = Date.now() - layoutStart;
+
+    const totalMs = Date.now() - routeStart;
+
+    const socAgeMinutes = liveStatusAgeMs !== null
+        ? (liveStatusAgeMs / 60000).toFixed(1)
+        : 'none';
+    const socAgeHeader = isSocStale ? `stale:${socAgeMinutes}` : socAgeMinutes;
+    const componentDebug = [
+        `lg:${componentConfig.showLiveGrid ? 1 : 0}`,
+        `lso:${componentConfig.showLiveSolar ? 1 : 0}`,
+        `lb:${componentConfig.showLiveBattery ? 1 : 0}`,
+        `ec:${componentConfig.showEnergyChart ? 1 : 0}`,
+        `soc:${componentConfig.showBatterySoc ? 1 : 0}`,
+        `bill:${componentConfig.showEstimatedBill ? 1 : 0}`,
+        `lt:${componentConfig.showLoadTiming ? 1 : 0}`,
+        `mode:${componentConfig.batterySocMode}`
+    ].join(',');
+
+    const serverTiming = [
+        `db_latest;dur=${dbLatestMs.toFixed(1)}`,
+        `db_cycle;dur=${dbCycleMs.toFixed(1)}`,
+        `db_today;dur=${dbTodayMs.toFixed(1)}`,
+        `aggregate;dur=${aggregationMs.toFixed(1)}`,
+        `render;dur=${renderMs.toFixed(1)}`,
+        `total;dur=${totalMs.toFixed(1)}`,
+        'live_inline;dur=0.0;desc="disabled"',
+        `live_cache;desc="${hasCachedLiveStatus ? 'hit' : 'miss'}"`,
+        `tesla_bg;desc="${backgroundStatus}"`,
+        `trmnl_poll;dur=${TRMNL_POLL_INTERVAL_MS}`
+    ].join(', ');
+
+    const response = NextResponse.json({
+        markup: markupFull,
+        markup_half_vertical: markupHalfVertical,
+        markup_half_horizontal: markupHalfHorizontal,
+        markup_quadrant: markupQuadrant,
+        // Site preview only (the iOS app renders this in a web view); device polls do not need it.
+        ...(siteIdParam && !uuid ? { document: buildTrmnlPreviewDocument(markupFull) } : {})
+    }, {
+        headers: {
+            ...noCache,
+            'Server-Timing': serverTiming,
+            'X-Debug-Live-Status': fetchStatus,
+            'X-Debug-Battery-SOC': batterySoc !== null ? String(batterySoc) : 'null',
+            'X-Tesla-Connection': reconnectRequired ? 'reconnect-required' : 'connected',
+            'X-Billing-Status': billing.status,
+            'X-Data-Age-Minutes': dataAgeMinutes,
+            'X-SOC-Age-Minutes': socAgeHeader,
+            'X-Solar-Forecast': solarForecast ? 'ready' : (componentConfig.showEnergyChart ? 'unavailable' : 'disabled'),
+            'X-Component-Config': componentDebug
+        }
+    });
+
+    // Only a successfully rendered device dashboard reaches this point.
+    // Verification is required even when the sign-in switch is off.
+    if (verifiedInstaller && site.timezone) {
+        const { id, timezone } = site;
+        after(() => countActivityDay(id, now, timezone));
+    }
+    return response;
 }
 
 async function handlePOST(request: Request) {
@@ -464,9 +279,6 @@ async function handlePOST(request: Request) {
             return GET(new Request(url.toString(), request));
         }
 
-
-
-        // If we still don't have UUID, return error BUT with 400 so client knows
         return NextResponse.json({ error: 'Missing uuid parameter' }, { status: 400 });
     });
 }
@@ -477,59 +289,7 @@ async function getQrResponse(request: Request, title: string, label: string, tar
         const protocol = host.includes('localhost') ? 'http' : 'https';
         return `${protocol}://${host}`;
     })();
-    const logoUrl = `${baseUrl}/apple-touch-icon.png`;
-    // Route the device QR through the /continue gate. Scanning from the iOS
-    // lock-screen / Control Center scanner opens links in a cookie-less,
-    // ephemeral context, so a direct link to the (session-gated) manage/settings
-    // page forces a futile re-auth every time. /continue forwards when a session
-    // exists and otherwise tells the user to scan with the Camera app instead.
-    const manageUrl = continueUrl(baseUrl, targetPath);
-
-    // Generate QR Code with High error correction ('H') to support the centered logo overlay
-    const qrDataUrl = await QRCode.toDataURL(manageUrl, { 
-        margin: 2, 
-        width: 300,
-        errorCorrectionLevel: 'H'
-    });
-
-    const qr = `
-        <div style="position: relative; width: 150px; height: 150px; flex-shrink: 0;">
-            <img src="${qrDataUrl}" style="width: 150px; height: 150px; display: block;" />
-            <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; background-color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                <img src="${logoUrl}" style="width: 22px; height: 22px; border-radius: 50%;" />
-            </div>
-        </div>
-    `;
-    function renderQr(view: 'full' | 'half_vertical' | 'half_horizontal' | 'quadrant') {
-        const compact = view === 'half_horizontal' || view === 'quadrant';
-        return `
-            <div class="view view--${view}">
-                <div class="layout ${compact ? 'layout--row' : 'layout--col'} layout--center">
-                    ${compact ? qr : ''}
-                    <div class="flex flex--col">
-                        <span class="title title--small">${title}</span>
-                        ${lastReading ? `<span class="label label--small">Last reading</span><span class="label label--small">${lastReading}</span>` : ''}
-                        ${compact ? '' : qr}
-                        <span class="label">${label}</span>
-                    </div>
-                </div>
-            </div>
-        `;
-    }
-
-    return NextResponse.json({
-        markup: renderQr('full'),
-        markup_half_vertical: renderQr('half_vertical'),
-        markup_half_horizontal: renderQr('half_horizontal'),
-        markup_quadrant: renderQr('quadrant')
-    }, {
-        headers: {
-            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-            'Pragma': 'no-cache',
-            'Expires': '0',
-            'Surrogate-Control': 'no-store'
-        }
-    });
+    return NextResponse.json(await recoveryMarkup(baseUrl, title, label, targetPath, lastReading), { headers: noCache });
 }
 
 export const GET = observeRoute('/api/trmnl/markup', handleGET);

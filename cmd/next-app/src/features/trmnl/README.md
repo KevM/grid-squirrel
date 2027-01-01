@@ -14,7 +14,12 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 
 [Usage aggregation](domain/tou-aggregation.ts) groups bill periods for the display using Billing’s canonical pricing. [Bill labels](presentation/display-bill.ts) distinguish unavailable totals from zero. [Battery selection](domain/battery-reading.ts) checks both source and cache age, then tries the latest stored row and chart samples in order. Only current live power determines charging direction.
 
-The [markup route](../../app/api/trmnl/markup/route.ts) owns authorization, cached reads, response headers and background refresh scheduling.
+The [markup route](../../app/api/trmnl/markup/route.ts) owns authorization, response headers and background refresh scheduling.
+[Display reads](server/load-display.ts) fetch stored data concurrently and use the nonblocking forecast path.
+[Freshness](domain/display-freshness.ts) checks the latest observed energy interval separately from cached
+live status. Schedule eligible refreshes before returning [recovery markup](server/recovery-markup.ts).
+Only a dashboard needs [render context assembly](server/build-display.ts). It reuses those same readings
+for billing, load timing and all four layouts. Only verified device renders count as activity.
 
 ## Screen previews
 
