@@ -2,10 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
     buildHourLabelEntries,
     buildHourTicks,
+} from './chart-axis';
+import {
     renderBatterySocGlyphStrip,
     buildSocSeriesForChart,
     buildSmoothedSocSeriesForChart
-} from './charts';
+} from './soc-chart';
 import { SocSample } from '@/lib/soc-checkpoints';
 
 describe('Trmnl Charts', () => {

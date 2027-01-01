@@ -9,7 +9,7 @@ import type { CalendarTrip } from './calendar-trips';
 import type { CalendarSubscriptionForSync } from './ev-calendar-repo';
 import type { TripForecast } from '../contracts/calendar';
 import { attributeFeed, expandFeed, fetchCalendar } from './calendar-feed';
-import { forecastWindow } from './ics-recurrence';
+import { forecastWindow } from './calendar-window';
 
 function haversineMiles(a: LatLng, b: LatLng): number {
     const toRad = (deg: number) => (deg * Math.PI) / 180;

@@ -1,6 +1,6 @@
 import { whToKilowatts } from '@/lib/energy-utils';
 import { escapeHtml } from '@/lib/escape-html';
-import { buildHourTicks } from './charts';
+import { buildHourTicks } from './chart-axis';
 import type { RenderContext } from './types';
 
 export type MashupPane = 'half_vertical' | 'half_horizontal' | 'quadrant';

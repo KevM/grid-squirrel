@@ -75,7 +75,8 @@ injected dependencies. Read the active calendar revision before loading settings
    resolved address must be public (checked in the socket `lookup` hook, so DNS rebinding cannot
    slip a private address in), at most 3 redirects (each re-checked), 8 s, 2 MB after
    decompression. [Batch fetching](server/calendar-feed.ts) uses conditional GET with `ETag` / `Last-Modified`. If a feed changes, reread unchanged feeds before rebuilding shared routes.
-2. **Parse** (`ics-parse.ts`): top-level VEVENTs only (VALARM ignored), at most 5,000 events.
+2. **Parse** (`ics-parse.ts`): top-level VEVENTs only (VALARM ignored), at most 10,000 retained events. Event dates and recurrence limits share [iCalendar time parsing](server/ics-time.ts).
+   [Rule parsing](server/ics-rule.ts) rejects unsupported combinations. [Occurrence generation](server/ics-rule-starts.ts) applies accepted rules in the event zone within the [forecast window](server/calendar-window.ts).
 3. **Expand** (`ics-recurrence.ts`): yesterday through today + 10 days in the site zone. Supports
    `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (with ordinals for
    monthly/yearly), `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` (how Outlook writes "first Tuesday"),
