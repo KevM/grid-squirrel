@@ -23,6 +23,6 @@ JS
 compile LoadTiming/MarginalPricing marginal-cost neutralKwh basis rate
 compile LoadTiming/JobRules job-rules snap target power display canonical
 compile LoadTiming/ChargeWindowRules charge-window-rules __heap_base price preferred project
-compile SolarLayout/ManualSolarLimits solar-limits systems faces labelLength month year inverter panels watts azimuth tilt
+compile SolarLayout/SolarLayoutRules solar-limits systems faces labelLength month year inverter panels watts azimuth tilt source prefers defaultAzimuth defaultTilt capacity addingInverter
 compile BillPricing/RateScheduleRules rate-schedule-rules slot duration split nextPeriod requestMinute adding fullDay rate
 compile SharedModels/DayEnergyAccumulator day-totals __heap_base accumulate

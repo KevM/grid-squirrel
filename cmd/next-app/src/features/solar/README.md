@@ -12,7 +12,7 @@ Solar owns panel layout, generation forecasts, panel health, savings and payback
 
 ## Boundaries
 
-Keep HTTP authorization in the site routes. Browser components consume the [layout](contracts/layout.ts), [forecast](contracts/forecast.ts) and snapshot types directly. Domain rules run without database access. Manual layout validation initializes a small embedded Swift module on first use. It does not load the server Wasm bundle. Forecast refreshes and historical weather analysis have different schedules and caches. The [snapshot lifecycle](../../../README.md#solar-analysis-snapshots) describes checkpoint and lease behavior.
+Keep HTTP authorization in the site routes. Browser components consume the [layout](contracts/layout.ts), [forecast](contracts/forecast.ts) and snapshot types directly. Domain rules run without database access. Manual validation and forecast configuration share a single lazy [embedded Swift module](domain/layout-rules.ts). Core selects the layout, sets angle defaults, computes capacity and sums complete inverter ratings. These decisions do not load the server Wasm bundle. Forecast refreshes and historical weather analysis have different schedules and caches. The [snapshot lifecycle](../../../README.md#solar-analysis-snapshots) describes checkpoint and lease behavior.
 
 ## Verification
 

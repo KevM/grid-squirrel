@@ -14,7 +14,10 @@ both ways (`ManualSolarLayout(server:siteID:calendar:)`, `ServerManualLayout(_:c
 rows without an id get a deterministic UUID (SHA-256 of site, position and content); outgoing ids
 are lowercased. `ManualSolarLayout.serverLimitIssue` shares `ManualSolarLimits` with the embedded Web validator `validateManualSolarLayout`.
 
-The record also selects the layout for forecasting, preferring saved manual geometry when present.
+`SolarLayoutRules.swift` supplies validation and forecast rules to the same embedded Web module.
+A usable manual layout takes precedence. Missing angles use the first largest detected plane or
+180° azimuth and 20° tilt. Only a complete set of inverter ratings caps the manual forecast.
+Historical Solar Health still filters by install date and requires known geometry.
 
 **App side**
 

@@ -15,7 +15,7 @@ import type { OpenMeteoWeatherDTO, SolarActualsHourDTO, SolarForecastIntervalDTO
 import { roundCoord } from '../domain/layout-validation';
 import { SolarLayoutRepo } from './solar-layout-repo';
 import type { SiteSolarLayoutRow, SolarLayoutDTO } from '../contracts/layout';
-import { resolveEffectiveSolarLayout } from '../domain/effective-layout';
+import { resolveAcClipKw, resolveEffectiveSolarLayout } from '../domain/effective-layout';
 
 export const OPEN_METEO_MODEL_VERSION = 'open-meteo-haydavies-1';
 export const REFRESH_THRESHOLD_MS = 3 * 3600 * 1000;
@@ -71,21 +71,6 @@ const globalForInFlight = globalThis as unknown as {
 };
 const inFlightRefreshes = globalForInFlight.__solarForecastInFlight ?? new Map<string, Promise<SolarForecastResult>>();
 globalForInFlight.__solarForecastInFlight = inFlightRefreshes;
-
-function resolveAcClipKw(solarLayoutRecord: SiteSolarLayoutRow, isManual: boolean): number | null {
-  if (isManual && solarLayoutRecord.manualLayout) {
-    // The cap applies to the summed output of every plane, so it is only valid
-    // when every system's inverter is known: a partial sum would clip systems
-    // whose inverter was never entered.
-    const values = solarLayoutRecord.manualLayout.systems.map(s => s.inverterAcKw);
-    if (values.length === 0 || !values.every((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)) {
-      return null;
-    }
-    return values.reduce((sum, v) => sum + v, 0);
-  }
-  const detectedClip = solarLayoutRecord.result?.acClipKw;
-  return typeof detectedClip === 'number' && Number.isFinite(detectedClip) && detectedClip > 0 ? detectedClip : null;
-}
 
 export function computeForecastConfiguration(
   site: Pick<Site, 'id' | 'timezone'>,

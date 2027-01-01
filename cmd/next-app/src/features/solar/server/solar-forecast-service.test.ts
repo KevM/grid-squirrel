@@ -233,6 +233,28 @@ describe('solar-forecast-service', () => {
     }
   });
 
+  it('uses manual capacity, fills only missing angles and keeps the first largest plane on ties', () => {
+    const manualLayout = { systems: [{ faces: [
+      { panelCount: 10, panelWatts: 400, azimuthDegrees: 0 },
+      { panelCount: 5, panelWatts: 400, tiltDegrees: 0 },
+    ] }] };
+    const row = makeLayoutRow({ manualLayout, result: null });
+    expect(computeForecastConfiguration(site, row)?.layout.planes).toEqual([
+      { azimuth: 0, tilt: 20, dcKwp: 4 },
+      { azimuth: 180, tilt: 0, dcKwp: 2 },
+    ]);
+    const result = makeLayoutRow().result!;
+    const plane = result.planes[0];
+    row.result = { ...result, confidence: 'low', planes: [
+      { ...plane, dcKwp: 1 }, { ...plane, azimuth: 130, tilt: 12 }, { ...plane, azimuth: 220, tilt: 14 },
+    ] };
+    expect(computeForecastConfiguration(site, row)?.layout).toMatchObject({
+      isManual: true, acClipKw: null,
+      planes: [{ azimuth: 0, tilt: 12, dcKwp: 4 }, { azimuth: 130, tilt: 0, dcKwp: 2 }],
+    });
+    expect(computeForecastConfiguration(site, { ...row, manualLayout: null })).toBeNull();
+  });
+
   it('caps a manual layout only when every system has an inverter rating', () => {
     const face = { panelCount: 20, panelWatts: 400, azimuthDegrees: 180, tiltDegrees: 20 };
     const manual = (systems: Array<{ inverterAcKw?: number }>) =>

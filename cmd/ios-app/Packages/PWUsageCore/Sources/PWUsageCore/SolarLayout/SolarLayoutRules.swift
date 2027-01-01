@@ -17,6 +17,29 @@ enum ManualSolarLimits {
     static func tilt(_ value: Double) -> Bool { (0 ... 90).contains(value) }
 }
 
+/// Operational forecasts include every configured system. Historical analysis filters by install date.
+enum ForecastLayoutRules {
+    enum Source: Int32 {
+        case unavailable, detected, manual
+    }
+
+    static func source(manual: Bool, detected: Bool, high: Bool, medium: Bool) -> Source {
+        if manual { return .manual }
+        return detected && (high || medium) ? .detected : .unavailable
+    }
+
+    static func prefers(_ candidate: Double, over current: Double) -> Bool { candidate > current }
+    static let defaultAzimuth = 180.0
+    static let defaultTilt = 20.0
+    static func capacity(_ panels: Double, _ watts: Double) -> Double { panels * watts / 1000 }
+
+    /// An unknown inverter invalidates the entire cap. A partial cap clips too early.
+    static func adding(_ rating: Double?, to total: Double?) -> Double? {
+        guard let total, let rating, rating.isFinite, rating > 0 else { return nil }
+        return total + rating
+    }
+}
+
 #if arch(wasm32) && hasFeature(Embedded)
     @_cdecl("systems") public func checkSystems(_ value: Double) -> Int32 {
         ManualSolarLimits.systems(value) ? 1 : 0
@@ -56,5 +79,29 @@ enum ManualSolarLimits {
 
     @_cdecl("tilt") public func checkTilt(_ value: Double) -> Int32 {
         ManualSolarLimits.tilt(value) ? 1 : 0
+    }
+
+    @_cdecl("source") public func forecastSource(
+        _ manual: Int32, _ detected: Int32, _ high: Int32, _ medium: Int32
+    ) -> Int32 {
+        ForecastLayoutRules.source(
+            manual: manual != 0, detected: detected != 0, high: high != 0, medium: medium != 0
+        ).rawValue
+    }
+
+    @_cdecl("prefers") public func prefers(_ candidate: Double, _ current: Double) -> Int32 {
+        ForecastLayoutRules.prefers(candidate, over: current) ? 1 : 0
+    }
+
+    @_cdecl("defaultAzimuth") public func defaultAzimuth() -> Double { ForecastLayoutRules.defaultAzimuth }
+
+    @_cdecl("defaultTilt") public func defaultTilt() -> Double { ForecastLayoutRules.defaultTilt }
+
+    @_cdecl("capacity") public func capacity(_ panels: Double, _ watts: Double) -> Double {
+        ForecastLayoutRules.capacity(panels, watts)
+    }
+
+    @_cdecl("addingInverter") public func addingInverter(_ total: Double, _ rating: Double) -> Double {
+        ForecastLayoutRules.adding(rating, to: total) ?? .nan
     }
 #endif
