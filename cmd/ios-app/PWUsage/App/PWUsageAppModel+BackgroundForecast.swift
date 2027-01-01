@@ -22,25 +22,18 @@ extension PWUsageAppModel {
         now: Date,
         lowPowerMode: Bool
     ) async -> Bool {
-        guard expiredAccess == nil, !lowPowerMode, !Task.isCancelled, !isSigningOut,
-              let service = forecastService,
-              let account = userDefaults.string(forKey: Self.accountScopeDefaultsKey), !account.isEmpty,
-              let siteID = userDefaults.string(forKey: Self.selectedSiteDefaultsKey), !siteID.isEmpty else {
-            return false
-        }
-        let generation = siteInstallGeneration
-        let isCurrent = {
-            !Task.isCancelled && !self.isSigningOut && self.siteInstallGeneration == generation
-                && self.userDefaults.string(forKey: Self.accountScopeDefaultsKey) == account
-                && self.userDefaults.string(forKey: Self.selectedSiteDefaultsKey) == siteID
-        }
+        guard !lowPowerMode, let service = forecastService,
+              let session = BackgroundForecastSession(self) else { return false }
+        let scope = session.scope
+        let siteID = scope.siteID
+        let isCurrent = { session.isCurrent(in: self) }
         do {
             guard await backgroundSessionAllows(siteID, using: backgroundAPI, isCurrent: isCurrent),
                   isCurrent() else { return false }
-            let scope = SolarForecastSiteScope(accountScopeID: account, siteID: siteID)
             let isEnabled = try? await solarHistory.isEnabled(scope: scope)
+            guard isCurrent() else { return false }
             let isSynced = (try? await solarHistory.isSynced(scope: scope, within: 86_400, now: now)) == true
-            guard let record = try await solarSetup.record(scope: scope), isCurrent(),
+            guard isCurrent(), let record = try await solarSetup.record(scope: scope), isCurrent(),
                   case .enabled(let location?, let layout?, _) = record.response(historyEnabled: true) else {
                 return false
             }
@@ -51,6 +44,7 @@ extension PWUsageAppModel {
             }
             let context = try await backgroundAPI.fetchLoadPlanningContext(siteID: siteID)
                 .validating(siteID: siteID, now: now)
+            guard isCurrent() else { return false }
             let hours = (try? await solarHistory.hourlyActuals(scope: scope, now: now)) ?? []
             guard isCurrent(), let zone = TimeZone(identifier: context.site.timezone) else { return false }
             let end = SiteTimeZone(zone).startOfDay(addingDays: 2, to: now)
@@ -59,7 +53,6 @@ extension PWUsageAppModel {
                 scope: scope, siteTimeZone: zone, window: DateInterval(start: now, end: end),
                 manual: false, layout: layout, location: location, automaticOnly: true
             )
-            guard isCurrent() else { return false }
             let publication = await service.publication(for: request, actuals: hours)
             return isCurrent() && publication != nil
         } catch {

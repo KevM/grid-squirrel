@@ -199,8 +199,12 @@ struct BackgroundSolarForecastTests {
         #expect(await harness.provider.refreshes == 0)
     }
 
-    @Test("Sign-out during an API await prevents forecast publication")
-    func accountFence() async throws {
+    enum SessionChange: CaseIterable {
+        case signOut, switchHome, reverify
+    }
+
+    @Test("Replacing background access during a request prevents publication", arguments: SessionChange.allCases)
+    func accountFence(change: SessionChange) async throws {
         let harness = try await BackgroundForecastHarness()
         harness.api.holdPlanningContext = true
         let refresh = Task {
@@ -209,7 +213,11 @@ struct BackgroundSolarForecastTests {
             )
         }
         try await eventually { harness.api.planningContextFetches == 1 }
-        harness.defaults.removeObject(forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        switch change {
+        case .signOut: harness.defaults.removeObject(forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        case .switchHome: harness.defaults.set("site-b", forKey: PWUsageAppModel.selectedSiteDefaultsKey)
+        case .reverify: _ = harness.model.claimSiteInstall()
+        }
         harness.api.resumePlanningContext()
         #expect(await !refresh.value)
         #expect(await harness.provider.refreshes == 0)
