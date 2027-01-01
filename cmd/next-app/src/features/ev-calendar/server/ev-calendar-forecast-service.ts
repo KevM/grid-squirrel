@@ -1,3 +1,4 @@
+import { calendarFeedback } from '../presentation/calendar-feedback';
 import { calendarCars } from '../domain/calendar-cars';
 import type { EvCalendarForecastDTO, EvCalendarBillSummaryDTO, VehicleChargePlanDTO } from '../contracts/forecast';
 import { calendarRefresh } from '../domain/calendar-refresh';
@@ -72,63 +73,6 @@ export interface EvCalendarForecastOptions {
 
 const roundOne = (n: number) => Math.round(n * 10) / 10;
 const roundTwo = (n: number) => Math.round(n * 100) / 100;
-
-/** One line about the calendars, and the part of it that asks the owner to do something. */
-interface CalendarFeedback {
-    summary: string;
-    advice?: string;
-}
-
-function calendarFeedback({
-    status, needsDefault, taggedOnly, multipleCars, upcoming, syncResult,
-}: {
-    status: string | null;
-    needsDefault: boolean;
-    taggedOnly: boolean;
-    multipleCars: boolean;
-    upcoming: TripForecast[];
-    syncResult?: SiteCalendarSyncResult;
-}): CalendarFeedback {
-    if (status === 'paused') return { summary: 'Calendar sync is paused.', advice: 'Calendar sync is paused.' };
-    if (status === 'no_cars') return { summary: 'Add a car in Smart Shift to plan trips.' };
-    if (status === 'no_home_location') return { summary: 'Add your home address to calculate driving distances.' };
-    if (status?.startsWith('maps_')) return { summary: 'Apple Maps could not calculate routes. Try syncing again later.' };
-    if (status === 'pending' || !status) return { summary: 'Waiting for calendar sync.' };
-    if (status !== 'ok' && status !== 'not_modified') return { summary: 'Could not sync all calendars. Try again later.' };
-
-    const count = upcoming.filter(trip => !trip.excluded && !trip.skipReason).length;
-    const scope = multipleCars ? ' across all cars' : '';
-    const summary = count
-        ? `Calendar synced. ${count} upcoming ${count === 1 ? 'trip' : 'trips'}${scope}.`
-        : 'Calendar synced. No upcoming drives in the next 10 days.';
-    const withAdvice = (advice: string): CalendarFeedback => ({ summary: `${summary} ${advice}`, advice });
-    if (needsDefault) {
-        return withAdvice('Choose a default car in Smart Shift → Manage Jobs to include untagged events.');
-    }
-    if (count) return { summary };
-    if (upcoming.length) {
-        if (upcoming.every(trip => trip.excluded)) return withAdvice('All trips were excluded.');
-        if (upcoming.every(trip => trip.skipReason === 'over_driving_limit')) {
-            return withAdvice('All trips exceed the calendar’s driving limit.');
-        }
-        if (upcoming.every(trip => trip.skipReason === 'location_not_found')) {
-            return withAdvice('Apple Maps could not find a route. Check the event addresses.');
-        }
-        return withAdvice('Check skipped and excluded trips.');
-    }
-    if (taggedOnly) return withAdvice('Add a matching car tag to events with a driving address.');
-    const stats = syncResult?.subscriptions.map(sub => sub.stats);
-    if (stats?.length && stats.every(entry => entry?.instances === 0)) {
-        return { summary: 'Calendar synced. No events found in the next 10 days.' };
-    }
-    if (stats?.some(entry => entry?.excluded.no_vehicle)) {
-        return withAdvice('Add a matching car tag to events with a driving address.');
-    }
-    if (stats?.some(entry => entry?.excluded.no_location)) {
-        return withAdvice('Add a driving address to events with no location.');
-    }
-    return withAdvice('Check event locations and ignored places.');
-}
 
 // Legacy iOS treats charge1 as sufficient and independently lists charge2 in details.
 // Expose only the ordinary prefix there. Stop-dependent windows must stay together
@@ -329,15 +273,17 @@ export async function getEvCalendarForecastForSite(
     const syncStatus = syncFailed ? 'sync_failed'
         : syncResult && syncResult.status !== 'ok' && syncResult.status !== 'not_modified'
             ? syncResult.status : storedStatus;
-    const feedback = calendarFeedback({
+    const feedback = visible.length ? calendarFeedback({
         status: syncPending ? 'pending' : syncStatus,
         needsDefault: carJobs.length > 1 && !carJobs.some(job => job.carSettings?.isDefaultCalendarCar)
             && visible.some(sub => !sub.taggedOnly),
         taggedOnly: visible.every(sub => sub.taggedOnly),
         multipleCars: carJobs.length > 1,
         upcoming: trips.filter(trip => visibleIds.has(trip.subscriptionId) && Date.parse(trip.endAt) > now.getTime()),
-        syncResult,
-    });
+        // A feed can disappear while sync is running. Its diagnostics no longer
+        // belong in the viewer's response, even if the household still uses it.
+        stats: syncResult?.subscriptions.filter(sub => visibleIds.has(sub.subscriptionId)).map(sub => sub.stats),
+    }) : undefined;
 
     return {
         siteId,
@@ -348,8 +294,8 @@ export async function getEvCalendarForecastForSite(
         lastSyncedAt: latestFetched,
         syncStatus,
         hasStaleTripEstimates,
-        calendarSummary: visible.length ? feedback.summary : undefined,
-        ...(visible.length && feedback.advice ? { calendarAdvice: feedback.advice } : {}),
+        calendarSummary: feedback?.summary,
+        ...(feedback?.advice ? { calendarAdvice: feedback.advice } : {}),
         detectedCharge,
         vehicles: vehicles.map(forForecastClients),
         billSummary: summarizeBillImpact(vehicles, currencyCode),

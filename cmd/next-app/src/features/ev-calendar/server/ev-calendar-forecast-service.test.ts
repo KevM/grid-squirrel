@@ -509,7 +509,7 @@ describe('calendar feedback', () => {
             .toBe('Check event locations and ignored places.');
 
         options.forceSync = true;
-        syncCalendars.mockResolvedValueOnce({ status: 'ok', subscriptions: [{ stats: { instances: 0, excluded: {} } }] });
+        syncCalendars.mockResolvedValueOnce({ status: 'ok', subscriptions: [{ subscriptionId: 'sub-1', stats: { instances: 0, excluded: {} } }] });
         expect(await getEvCalendarForecastForSite('site-1', options)).not.toHaveProperty('calendarAdvice');
         syncCalendars.mockResolvedValueOnce({ status: 'paused', subscriptions: [] });
         expect((await getEvCalendarForecastForSite('site-1', options))?.calendarAdvice).toBe('Calendar sync is paused.');
@@ -527,11 +527,33 @@ describe('calendar feedback', () => {
         options.forceSync = true;
         options.deps!.calendarRepo!.listTripForecasts = async () => [];
         syncCalendars.mockResolvedValueOnce({
-            status: 'ok', subscriptions: [{ stats: { instances: 1, excluded: { no_vehicle: 1 } } }],
+            status: 'ok', subscriptions: [{ subscriptionId: 'sub-1', stats: { instances: 1, excluded: { no_vehicle: 1 } } }],
         });
         const forecast = await getEvCalendarForecastForSite('site-1', options);
         expect(forecast?.calendarSummary).toContain('matching car tag');
         expect(forecast?.calendarSummary).not.toContain('ignored places');
+    });
+
+    it('ignores troubleshooting details for feeds no longer visible after sync', async () => {
+        const { options, syncCalendars } = scenario();
+        const [mine] = await options.deps!.calendarRepo!.listSubscriptions('site-1');
+        options.deps!.viewerRepo = {
+            listSubscriptions: vi.fn()
+                .mockResolvedValueOnce([mine, { ...mine, id: 'removed' }])
+                .mockResolvedValueOnce([mine]),
+        };
+        options.forceSync = true;
+        options.deps!.calendarRepo!.listTripForecasts = async () => [];
+        syncCalendars.mockResolvedValueOnce({
+            status: 'ok',
+            subscriptions: [
+                { subscriptionId: 'removed', stats: { instances: 1, excluded: { no_vehicle: 1 } } },
+                { subscriptionId: 'sub-1', stats: { instances: 0, excluded: {} } },
+            ],
+        });
+        const forecast = await getEvCalendarForecastForSite('site-1', options);
+        expect(forecast?.calendarSummary).toContain('No events found');
+        expect(forecast).not.toHaveProperty('calendarAdvice');
     });
 
     it('respects tagged-only calendars and ignores excluded or finished drives', async () => {
