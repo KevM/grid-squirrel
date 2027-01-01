@@ -71,6 +71,36 @@ struct TariffSheetTests {
 @MainActor
 @Suite("Tariff authorization")
 struct TariffAuthorizationTests {
+    @Test("A home or connection change during verification prevents the command", arguments: [true, false])
+    func changedDuringVerification(switchHome: Bool) async {
+        let api = TariffTestAPI()
+        let dashboard = DashboardCoordinator(siteID: "a", api: api, timerInterval: nil)
+        dashboard.verifyCommandAccess = { [weak dashboard] _ in
+            if switchHome { dashboard?.selectSite("b") } else { dashboard?.requiresTeslaReconnect = true }
+        }
+        await #expect(throws: CancellationError.self) {
+            try await dashboard.commitTeslaSync(fingerprint: "reviewed")
+        }
+        #expect(api.commits.isEmpty)
+    }
+
+    @Test("Preview is read-only and a failed commit is sent exactly once with the reviewed fingerprint")
+    func reviewedSync() async {
+        let api = TariffTestAPI()
+        let dashboard = DashboardCoordinator(siteID: "a", api: api, timerInterval: nil)
+        var verified: [String] = []
+        dashboard.verifyCommandAccess = { verified.append($0) }
+        _ = try? await dashboard.previewTeslaSync()
+        #expect(api.previews == ["a"])
+        #expect(verified.isEmpty)
+        #expect(api.commits.isEmpty)
+        await #expect(throws: PWUsageAPIError.invalidResponse) {
+            try await dashboard.commitTeslaSync(fingerprint: "reviewed")
+        }
+        #expect(verified == ["a"])
+        #expect(api.commits == ["a/reviewed"])
+    }
+
     @Test func requiresVerifiedSession() async throws {
         let api = TariffTestAPI()
         let coordinator = DashboardCoordinator(siteID: "a", api: api, timerInterval: nil)
@@ -104,7 +134,20 @@ struct TariffAuthorizationTests {
 }
 
 @MainActor
-private final class TariffTestAPI: MobileDashboardDataAPI, MobileTariffDataAPI {
+private final class TariffTestAPI: MobileDashboardDataAPI, MobileTeslaSyncAPI {
+    var commits: [String] = []
+    var previews: [String] = []
+
+    func previewTeslaSync(siteID: String) async throws -> TeslaSyncPreviewDTO {
+        previews.append(siteID)
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func commitTeslaSync(siteID: String, fingerprint: String) async throws -> TeslaSyncResultDTO {
+        commits.append("\(siteID)/\(fingerprint)")
+        throw PWUsageAPIError.invalidResponse
+    }
+
     var calls = 0
     var beforeReturn: (() -> Void)?
     var error: PWUsageAPIError?
