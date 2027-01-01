@@ -1,3 +1,4 @@
+import { periodIndex } from './period-usage';
 import { describe, expect, it } from 'vitest';
 import { buildSmartShiftPresentation } from './build-presentation';
 import { computeSmartShiftBarGeometry } from './bar-geometry';
@@ -182,4 +183,18 @@ describe('smart-shift-presentation & voice-and-terms lint', () => {
         const corpus = parts.join(' ');
         expect(corpus).not.toMatch(/!|\bLoad Timing\b|\bTOU\b|\btariff\b|\bexport cushion\b|\bimport gap\b/i);
     });
+});
+
+it('keeps source rates and chronological labels distinct without changing the source', () => {
+    const timing = makeViewModel().timing!;
+    const [segment] = timing.tariffTimeline;
+    const late = { ...segment, name: 'Later', buyRate: 0.33, start: segment.start + 60 };
+    timing.tariffTimeline = [late, { ...segment, name: 'Earlier' }];
+    const index = periodIndex(timing, [], 'USD');
+    expect(index.nameOf(segment.periodKey)).toBe('Earlier');
+    expect(index.rateText(segment.periodKey, false)).toBe('$0.33/kWh');
+    expect(index.rows[0].buy).toBe('$0.40/kWh');
+    expect(index.rateValue('OFF_PEAK', false)).toBe(0.12);
+    expect(index.rateText('absent', true)).toBe('—');
+    expect(timing.tariffTimeline[0]).toBe(late);
 });

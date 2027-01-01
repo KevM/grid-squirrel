@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { batteryCheckpoints, chartClock, chartRows, hourTicks } from './power-chart';
+import { allSeries, toggleSeries, batteryCheckpoints, chartClock, chartRows, hourTicks } from './power-chart';
 
 const point = (timestamp: string, batterySoc?: number) => ({ timestamp, powerWatts: 0, batterySoc });
 
@@ -28,4 +28,20 @@ it('aligns major ticks to site time in a fractional-offset zone', () => {
 it('retains each occurrence of the repeated hour', () => {
     const rows = chartRows([point('2026-11-01T06:00Z'), point('2026-11-01T07:00Z')]);
     expect(hourTicks(rows, chartClock('America/Chicago'))).toEqual(rows.map(row => row.time));
+});
+
+it('keeps the last visible trace enabled and allows a hidden trace back', () => {
+    const grid = toggleSeries(toggleSeries(toggleSeries(allSeries, 'battery'), 'solar'), 'load');
+    expect([...grid]).toEqual(['grid']);
+    expect(toggleSeries(grid, 'grid')).toBe(grid);
+    expect(toggleSeries(grid, 'load').size).toBe(2);
+    expect(allSeries.size).toBe(4);
+});
+
+it('uses the selected clock for both parts of a tooltip across midnight', () => {
+    const time = Date.parse('2026-01-01T02:30Z');
+    const clock = chartClock('America/Chicago');
+    expect(clock.tooltip(time).dateStr).toContain('2025');
+    expect(clock.tooltip(time).timeStr).toContain('30');
+    expect(chartClock('UTC').tooltip(time).dateStr).toContain('2026');
 });

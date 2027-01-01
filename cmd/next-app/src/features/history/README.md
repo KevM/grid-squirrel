@@ -14,7 +14,7 @@ The [History tab](components/HistoryTab.tsx) loads lazily. [Chart projection](do
 
 ## Power chart
 
-[Chart data](domain/power-chart.ts) uses the left-to-right mode of [shared battery smoothing](../../lib/soc-chart.ts) and shares one local clock between hourly ticks and battery checkpoints. The [chart](components/NILMChart.tsx) and [labels](components/HistoryChartLabels.tsx) use the same series definitions. Read watts by field name because the first visible trace changes when a series is hidden.
+[Chart data](domain/power-chart.ts) uses the left-to-right mode of [shared battery smoothing](../../lib/soc-chart.ts) and shares one local clock for hourly ticks, hover labels and battery checkpoints. Only the [compact battery view](components/BatteryCheckpoints.tsx) builds checkpoints. The [chart](components/NILMChart.tsx) and [labels](components/HistoryChartLabels.tsx) use the same series definitions. Read watts by field name because the first visible trace changes when a series is hidden.
 
 ## Day API
 

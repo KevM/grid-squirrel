@@ -1,7 +1,7 @@
 import { incompleteSlice, retryTime } from '../domain/onboarding-retry';
 import { siteHistoryStart } from '@/lib/site-history-start';
 import { randomUUID } from 'node:crypto';
-import { Temporal } from '@js-temporal/polyfill';
+import { daysBetween, historyRange, storedThrough } from '../domain/history-range';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
 import {
   HistoryOnboardingRepo,
@@ -17,17 +17,11 @@ import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
-import {
-  assessHistoryCheckpoint, priorAssessment, hasHighConfidenceLayout, hasUsableLocation,
-  RECENT_DAYS, INITIAL_CHECKPOINT_DAYS, COARSE_CHECKPOINTS,
-} from './history-checkpoint';
-export { RECENT_DAYS, INITIAL_CHECKPOINT_DAYS, COARSE_CHECKPOINTS };
+import { assessHistoryCheckpoint, priorAssessment } from './history-checkpoint';
 import { isTeslaAuthError, TeslaRateLimitError } from '@/lib/tesla-client';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 
-export const SLICE_DAYS = 3;
-export const MAX_DAYS_BACK = 365;
 export const FILL_BUDGET = { maxWindows: 3, maxTimeMs: 15_000 } as const;
 
 const DEFAULT_INTERACTIVE_LEASE_SECONDS = 45;
@@ -109,16 +103,6 @@ export interface OnboardSitesResult {
     outcome: OnboardingStepOutcome['outcome'];
   }>;
   stopped?: 'time-budget' | 'rate-limited';
-}
-
-function addDaysToDayString(day: string, delta: number): string {
-  return Temporal.PlainDate.from(day).add({ days: delta }).toString();
-}
-
-function daysBetween(fromDay: string, toDay: string): number {
-  const from = Temporal.PlainDate.from(fromDay);
-  const to = Temporal.PlainDate.from(toDay);
-  return from.until(to, { largestUnit: 'days' }).days;
 }
 
 function resolveStepDeps(deps: OnboardingServiceDeps) {
@@ -231,12 +215,8 @@ async function executeClaimedStep(params: {
   let layout = params.layout;
   const siteId = site.id;
 
-  const oneYearBound = addDaysToDayString(claimed.checkedUntil, -MAX_DAYS_BACK);
   let historyStartDay = claimed.historyStart;
-
-  const effectiveBound =
-    historyStartDay && historyStartDay > oneYearBound ? historyStartDay : oneYearBound;
-
+  let range = historyRange(claimed.checkedUntil, historyStartDay);
   let nextOldestChecked = claimed.oldestChecked;
   let failures = claimed.failures;
   let daysWithData = claimed.daysWithData;
@@ -252,95 +232,65 @@ async function executeClaimedStep(params: {
   }
 
   try {
-    if (claimed.oldestChecked > effectiveBound) {
+    if (claimed.oldestChecked > range.bound) {
       const boundaryDate = await deps.siteRepo.getHistoryBackfillFrom(siteId);
       historyStartDay = siteHistoryStart(site.installed, boundaryDate, timeZone).toString();
 
-      const updatedBound = historyStartDay > oneYearBound ? historyStartDay : oneYearBound;
-      const earliest = addDaysToDayString(claimed.oldestChecked, -SLICE_DAYS);
-      const fromDay = earliest > updatedBound ? earliest : updatedBound;
+      range = historyRange(claimed.checkedUntil, historyStartDay);
+      const fromDay = range.sliceStart(claimed.oldestChecked);
 
       if (fromDay < claimed.oldestChecked) {
-        let fetchedFromTesla = false;
-        if (claimed.oldestChecked > historyStartDay) {
-          const importFromDay = fromDay < historyStartDay ? historyStartDay : fromDay;
-          const start = parseSiteLocalDateToMidnight(importFromDay, timeZone);
-          const end = parseSiteLocalDateToMidnight(claimed.oldestChecked, timeZone);
-          const missing = await deps.planMissing(site, start, end);
+        const start = parseSiteLocalDateToMidnight(fromDay, timeZone);
+        const end = parseSiteLocalDateToMidnight(claimed.oldestChecked, timeZone);
+        const missing = await deps.planMissing(site, start, end);
 
-          if (missing.length > 0) {
-            fetchedFromTesla = true;
-            let client = await deps.createClient(siteId, { rateLimit: 'surface' });
-            if (!client) {
-              const repairedUserId = await deps.siteRepo.repairConnection(siteId);
-              if (repairedUserId) {
-                client = await deps.createClient(siteId, { rateLimit: 'surface' });
-              }
+        if (missing.length > 0) {
+          let client = await deps.createClient(siteId, { rateLimit: 'surface' });
+          if (!client) {
+            const repairedUserId = await deps.siteRepo.repairConnection(siteId);
+            if (repairedUserId) {
+              client = await deps.createClient(siteId, { rateLimit: 'surface' });
             }
-            if (!client) {
-              const paused = await deps.onboardingRepo.pauseForAuth(siteId, lockId, 'reconnect_tesla');
-              return {
-                outcome: 'paused',
-                reason: 'reconnect_tesla',
-                onboarding: paused ?? claimed,
-                layout,
-              };
-            }
+          }
+          if (!client) {
+            const paused = await deps.onboardingRepo.pauseForAuth(siteId, lockId, 'reconnect_tesla');
+            return {
+              outcome: 'paused',
+              reason: 'reconnect_tesla',
+              onboarding: paused ?? claimed,
+              layout,
+            };
+          }
 
-            const fillResult = deps.ensureDataForRange
-              ? await deps.ensureDataForRange(client, siteId, start, end)
-              : await new Importer(client).ensureDataForRange(siteId, start, end, undefined, FILL_BUDGET);
+          const fillResult = deps.ensureDataForRange
+            ? await deps.ensureDataForRange(client, siteId, start, end)
+            : await new Importer(client).ensureDataForRange(siteId, start, end, undefined, FILL_BUDGET);
 
-            if (!fillResult.complete) {
-              failures += 1;
-              const retry = incompleteSlice(deps.now(), failures, fillResult.totalWindows);
-              const onboarding = await saveRetry(retry?.reason ?? null, retry?.until ?? null);
-              if (retry) return { outcome: 'waiting', ...retry, onboarding, layout };
-              return { outcome: 'partial', onboarding, layout };
-            }
+          if (!fillResult.complete) {
+            failures += 1;
+            const retry = incompleteSlice(deps.now(), failures, fillResult.totalWindows);
+            const onboarding = await saveRetry(retry?.reason ?? null, retry?.until ?? null);
+            if (retry) return { outcome: 'waiting', ...retry, onboarding, layout };
+            return { outcome: 'partial', onboarding, layout };
           }
         }
 
         nextOldestChecked = fromDay;
         failures = 0;
 
-        // Fast-forward through consecutive already-stored days (0 Tesla fetches) up to the
-        // next coarse checkpoint so sites with existing EnergyDayArchive history detect immediately.
-        const currentChecked = daysBetween(nextOldestChecked, claimed.checkedUntil);
-        const nextCheckpointDays = hasHighConfidenceLayout(layout)
-          ? RECENT_DAYS
-          : !hasUsableLocation(layout)
-            ? INITIAL_CHECKPOINT_DAYS
-            : (COARSE_CHECKPOINTS.find(cp => cp > currentChecked) ?? MAX_DAYS_BACK);
-        const checkpointDay = addDaysToDayString(claimed.checkedUntil, -nextCheckpointDays);
-        const fastForwardTarget = checkpointDay > updatedBound ? checkpointDay : updatedBound;
-
-        if (!fetchedFromTesla && fastForwardTarget < nextOldestChecked && nextOldestChecked > historyStartDay) {
-          const ffFromDay = fastForwardTarget < historyStartDay ? historyStartDay : fastForwardTarget;
-          const ffStart = parseSiteLocalDateToMidnight(ffFromDay, timeZone);
-          const ffEnd = parseSiteLocalDateToMidnight(nextOldestChecked, timeZone);
-          const ffMissing = await deps.planMissing(site, ffStart, ffEnd);
-          if (ffMissing.length === 0) {
-            nextOldestChecked = fastForwardTarget;
-          } else {
-            // Skip any stored days strictly newer than the newest missing window.
-            const newestMissingEnd = ffMissing.reduce(
-              (latest, win) => (win.end > latest ? win.end : latest),
-              ffMissing[0].end,
-            );
-            const newestMissingEndDay = formatSiteDate(newestMissingEnd, timeZone);
-            if (newestMissingEndDay < nextOldestChecked && newestMissingEndDay >= fastForwardTarget) {
-              nextOldestChecked = newestMissingEndDay;
-            }
-          }
+        // After a fetch, defer any further planning to the next leased step.
+        const target = missing.length ? null : range.archiveTarget(fromDay, layout);
+        if (target) {
+          const archiveStart = parseSiteLocalDateToMidnight(target, timeZone);
+          const gaps = await deps.planMissing(site, archiveStart, start);
+          nextOldestChecked = storedThrough(target, fromDay, gaps, date => formatSiteDate(date, timeZone));
         }
       }
     }
 
     const checkedDays = daysBetween(nextOldestChecked, claimed.checkedUntil);
-    const finalBound =
-      historyStartDay && historyStartDay > oneYearBound ? historyStartDay : oneYearBound;
-    const atBound = nextOldestChecked <= finalBound;
+    const { oneYearBound } = range;
+    const atBound = nextOldestChecked <= range.bound;
     async function readCheckpointDays() {
       const solarDays = await deps.readSolarDays({
         siteId, timeZone, fromDay: nextOldestChecked, endDay: claimed.checkedUntil,

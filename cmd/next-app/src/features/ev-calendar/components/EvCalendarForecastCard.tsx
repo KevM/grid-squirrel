@@ -3,16 +3,14 @@
 import { CROSSOVER_MI_PER_KWH, formatEfficiency } from '@/features/load-planning/domain/efficiency-units';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { confirmCharge, dismissCharge, syncCalendar } from './forecast-client';
 import { UpcomingTrips } from './UpcomingTrips';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { EvCalendarForecastDTO } from '../contracts/forecast';
 import {
-    formatCharge1Summary,
-    needsSeparateStopWarning,
-    formatCharge2Summary,
+    chargeSummaries,
     formatDetectedChargeBanner,
 } from '../presentation/forecast-presentation';
 import { siteSettingsHref } from '@/lib/site-settings';
@@ -75,7 +73,7 @@ function CurrentEvCalendarForecastCard({
     onForecastUpdated,
 }: EvCalendarForecastCardProps) {
     const vehiclePlan = forecast.vehicles.find(v => v.vehicleJobId === selectedJobId) ?? null;
-    const firstCharge = vehiclePlan?.charge1 ?? vehiclePlan?.stopCharge;
+    const charges = useMemo(() => vehiclePlan ? chargeSummaries(forecast)(vehiclePlan) : null, [forecast, vehiclePlan]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [detectedCarOverride, setDetectedCarOverride] = useState<{ endedAt: string; carId: string } | null>(null);
@@ -254,7 +252,7 @@ function CurrentEvCalendarForecastCard({
                             </Button>
                         ) : null}
 
-                        {!vehiclePlan || vehiclePlan.status === 'missing_efficiency' ? null : vehiclePlan.status === 'covered' ? (
+                        {!vehiclePlan || !charges || vehiclePlan.status === 'missing_efficiency' ? null : vehiclePlan.status === 'covered' ? (
                             <p className="text-sm text-slate-700 dark:text-slate-200">
                                 Enough charge for the next 10 days without dipping below your comfort floor.
                             </p>
@@ -270,20 +268,15 @@ function CurrentEvCalendarForecastCard({
                             <p className="text-sm text-amber-800 dark:text-amber-300">
                                 Not enough time to charge before your next trip at this charging level. Start charging now if you can.
                             </p>
-                        ) : vehiclePlan.status === 'exceeds_capacity' && !firstCharge ? (
+                        ) : vehiclePlan.status === 'exceeds_capacity' && !charges.first ? (
                             <p className="text-sm text-amber-800 dark:text-amber-300">
                                 Planned driving on your next trip day exceeds a full battery charge above your comfort floor. Plan a public fast charge along the way.
                             </p>
                         ) : (
                             <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/60">
-                                {firstCharge ? (
+                                {charges.first ? (
                                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                                        {formatCharge1Summary(
-                                            firstCharge,
-                                            forecast.generatedAt,
-                                            forecast.timeZone,
-                                            forecast.currencyCode,
-                                        )}
+                                        {charges.first}
                                     </p>
                                 ) : null}
                                 {vehiclePlan.avoidedChargeNote ? (
@@ -291,14 +284,14 @@ function CurrentEvCalendarForecastCard({
                                         {vehiclePlan.avoidedChargeNote}
                                     </p>
                                 ) : null}
-                                {[vehiclePlan.charge2, ...vehiclePlan.additionalCharges ?? []].map(charge => charge && (
+                                {charges.later.map(charge => (
                                     <p key={charge.startAt} className="text-xs text-slate-700 dark:text-slate-300">
-                                        {formatCharge2Summary(charge, forecast.generatedAt, forecast.timeZone)}
+                                        {charge.text}
                                     </p>
                                 ))}
-                                {needsSeparateStopWarning(vehiclePlan) && (
+                                {charges.warning && (
                                     <p className="text-sm text-amber-800 dark:text-amber-300">
-                                        Plan a charging stop along the way.
+                                        {charges.warning}
                                     </p>
                                 )}
                             </div>

@@ -181,6 +181,11 @@ Foreground and background refreshes use `AutomaticSolarSite` for the provider in
 
 `SolarForecastModel` in `PWUsage/State/Solar` owns the foreground forecast shared by Home, Day, Bill, Smart Shift and solar settings. It tracks the current account and site, resolves layout eligibility, gathers measured actuals and requests a corrected publication from the core service. The dashboard supplies the bill and mirrors changed intervals to the widget. `PlanningContextStore` in `PWUsage/State/Home` shares household profile requests by home across Bill and Smart Shift. It revalidates cached responses for up to 24 hours, cancels outstanding requests on a failed site check and clears the cache on sign-out. Changing sites or signing out invalidates pending work before another response can publish.
 
+Solar System uses a single sheet route for location, panel, health and savings actions.
+`SolarSystemSession` in `PWUsage/State/Solar` scopes panel reads and edits to the home that opened them.
+The three editors own in-flight work and retry state. Panel defaults, normalization and cost validation
+run in PWUsageCore and are tested without the simulator.
+
 `ServerSolarLayoutRecords` (`PWUsage/State/Solar`) is the layout record source for the server's per-site solar setup. Reads never touch the network: they decode the last `/api/site/<id>/solar-system` body that `ServerSolarSystemCache` keeps on the device (one backup-excluded file per account and site, with its `ETag`). Writes and refreshes go through `SolarSetupAPI`, store the answer and notify its observers (`addOnChange`: the progress model, the app model, which has the dashboard look its layout up again through `DashboardCoordinator.solarSetupChanged(scope:)`, each of which lives as long as the app, or the demo's model with its own offline instance); a response for an account that is no longer active is dropped, a body stored as the account signs out is removed, a read that was in flight while a write stored its body does not overwrite it, and a cached body that no longer decodes is refetched without its `ETag`. The server body is the only source: the phone keeps no layout record of its own and no longer syncs one through iCloud. `SolarForecastModel`, `DashboardCoordinator` and the background forecast read through `SolarLayoutRecordSource`; the coordinator writes the home location and manual layout through `ServerSolarLayoutRecords` and the foreground forecast refreshes it at most every five minutes (immediately after an invalidation). Opening Solar System revalidates that site's cached setup with its ETag and then rereads the manual layout for the screen. The phone never runs layout detection: `SolarHistorySync` only brings the last 365 days of history to the device for the forecast. The demo seeds its own instance from the bundled `Resources/demo-solar-system.json` with no API.
 
 `FullHistorySession` tracks activity and response ordering for the selected home. An opt-in supersedes earlier reads. `FullHistoryPoller` keeps one 90-second loop while the server loads history and stops on a site change or sign-out.
@@ -289,6 +294,16 @@ A site's bill start day defaults to 1 on the server, so a stored 1 cannot say wh
 ## Demo mode
 
 **Try the demo** on the signed-out sign-in screen opens a read-only tour of a home named "Sample home" on "Hill Country Electric" (On-peak $0.31, Off-peak $0.10), for App Review and anyone without a Tesla account. The fixtures in `PWUsage/Demo/` ship in Release and are built relative to the real "now", so at any day or hour On-peak is active, Off-peak starts in three hours and is cheaper, and the bill cycle ends ten days out. The home has two cars and ten days of made-up trips around Austin (`DemoCalendar`), so Smart Shift shows its battery card, trips and map: Family SUV should charge at the next Off-peak and Commuter needs no charge, both worked out from the car and trips as the person changes them. Pins, home included, are public places. Linking a real calendar is refused, and no charging reminder is scheduled. `DemoSession` builds a second `PWUsageAppModel` (`isDemo`) on `DemoAPI`, which answers from memory and simulates the battery hold; it uses its own `pwusage.demo` defaults suite, a temporary folder, and no Control Center site store or Live Activity, and the real model is never touched. The In Demo Mode bar opens a sheet with Sign in and Keep exploring. Sign in returns to the Grid Squirrel email and passkey screen with the Frankie artwork. With accounts off, Sign in with Tesla opens the original Tesla flow. Settings shows Exit Demo instead of Sign Out, and any external launch (control, App Intent, link) shows that sheet rather than a real site. The demo lives only in memory: a relaunch returns to sign-in.
+
+## Public rate setup
+
+Home, Bill, Solar System and Rate Plans open the same `RateEstimatesSetupSheet`. Its model creates
+only the active country, utility or plan picker. `PickerSubmission` tracks the selected row through
+saving, confirmation and dismissal. `UtilitySearchModel` manages debounce and cancellation while
+the utility picker keeps the selected result visible during a save.
+
+The core BillPricing domain decides which step to suggest. The SiteCountry domain builds the
+localized country list and suggestions on the device. Only the selected country code is saved.
 
 ## Tariff sheet
 

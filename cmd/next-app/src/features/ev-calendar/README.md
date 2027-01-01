@@ -34,7 +34,7 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Finished drives](domain/finished-drives.ts) groups trips by vehicle and applies driving deductions from the latest battery reading. Routing, sync and deductions use the same [trip identity](domain/trip-key.ts) so a shared event stays distinct for each car.
 
-[Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
+[Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. The forecast reads current snapshots, confirmed anchors and the optional charge dismissal in one database round trip. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
 
 [Calendar transactions](server/calendar-transaction.ts) lock feeds in ID order. Replacement locks active feeds and rolls back stale forecasts. Edits and retention lock all feeds, including suspended ones.
 
@@ -42,13 +42,17 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Calendar cars](domain/calendar-cars.ts) adapts Smart Shift jobs for routing and finished trips. Choose the fallback for missing creation dates explicitly when adding a caller.
 
-[Forecast orchestration](server/ev-calendar-forecast-service.ts) loads battery readings after sync or pruning, and skips them for homes without cars. Charge prompts can still appear without calendar feeds.
+[Forecast orchestration](server/ev-calendar-forecast-service.ts) starts the 48-hour meter history read before calendar reconciliation when charge detection is enabled and the home has a configured car. Battery readings still wait for sync or pruning. The energyMs and vehicleMs timers can overlap. Charge prompts can still appear without calendar feeds.
+
+Forecasts read household feed presence and viewer-owned subscriptions in one query. Headless reads receive only the presence flag. Blocking sync repeats the query before showing any feedback.
 
 [Calendar refresh](domain/calendar-refresh.ts) selects cached, background or blocking reads for visible feeds. Sync uses the same site-local date rule to decide when fetch validators are safe.
 
 [Calendar feedback](presentation/calendar-feedback.ts) formats advice from visible trips and diagnostics. After a refresh, filter sync results against the viewer’s current feeds before passing them to presentation.
 
 [Forecast charges](domain/forecast-charges.ts) orders planner sessions for the timeline and bill. Calculate totals before moving stop-dependent sessions into fields understood by newer clients.
+
+[Charge summaries](presentation/forecast-presentation.ts) supplies Smart Shift and Estimated Bill with first and later sessions and a separate stop warning only when needed. Use one formatter per forecast.
 
 ## Charge planning
 

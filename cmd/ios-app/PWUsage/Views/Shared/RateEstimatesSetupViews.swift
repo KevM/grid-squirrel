@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 /// Bill's setup card for an estimate step. Choosing a utility also offers adding a rate plan.
