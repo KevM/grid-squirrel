@@ -1,23 +1,21 @@
+import { ensureSite } from './ensure-site';
+import { planMissingWindows } from './missing-windows';
 import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { SiteWithTariffs } from '../db';
 import { fetchHistoryRange } from './history-range';
-import { TeslaClient, EnergySiteInfo, isTeslaAuthError, TeslaRateLimitError } from '../tesla-client';
-import { EnergyRepo, type DailyCoverageStat } from '../energy-repo';
+import { TeslaClient, isTeslaAuthError, TeslaRateLimitError } from '../tesla-client';
+import { EnergyRepo } from '../energy-repo';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { SiteRepo } from '../site-repo';
 import { UserRepo } from '../user-repo';
-import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
-import { parseTariffContent, buildDefaultTariff } from './tariff-parser';
 import type { EnergyDataRow } from './energy-transformer';
-import { planImport, selectWindows, splitAtSiteMidnight, auditDays, type DateWindow, type PlannedWindow } from './import-planner';
+import { selectWindows, splitAtSiteMidnight, auditDays, type DateWindow } from './import-planner';
 import { addDaysInSiteTimezone, getSiteMidnight } from '../date-utils';
 import { withImportLock } from '../import-lock';
 import { pool } from '../db';
 import { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { fetchDayForWrite } from '../energy-history/compact-day-fetch';
-import { isDayFetchFinal } from '../tesla-sample-timing';
-import { DAY_GAP_HEAL_DAYS } from '../energy-history/day-attribution';
-import { settleTeslaSyncAttempts } from '@/features/rate-plans/server/settle-tesla-sync';
+import { SAMPLE_INTERVAL_MS, isDayFetchFinal } from '../tesla-sample-timing';
 
 function logSync(msg: string) {
     const ts = new Date().toISOString();
@@ -25,67 +23,7 @@ function logSync(msg: string) {
 }
 
 export type { EnergyDataRow } from './energy-transformer';
-
-
-
-
-/**
- * Audit stored coverage for [site midnight of `start`, `end`) and return the
- * day windows planImport says must be fetched. Needs no Tesla client, so a
- * caller can skip token and site loads when nothing is missing. Empty day
- * records (`getEmptyDays`) are looked up once something is planned: settled
- * ones are skipped unless forced, the rest carry their check time so a window
- * cap rotates through them (`selectWindows`).
- */
-export async function planMissingWindows(
-    site: { id: string; timezone: string; installed: Date | string; fresh_history_start?: Date | null; auth_restored_at?: Date | null },
-    start: Date,
-    end: Date,
-    force = false,
-    emptyDays: Pick<CompactHistoryStore, 'getEmptyDays'> = new CompactHistoryStore(pool),
-    now = new Date()
-): Promise<PlannedWindow[]> {
-    const floor = site.fresh_history_start;
-    if (floor && end <= floor) return [];
-    const auditStartTime = getSiteMidnight(floor && floor > start ? floor : start, site.timezone);
-    const existingCoverage = await createEnergyRepo(site.timezone).getDailyCoverage(
-        site.id,
-        auditStartTime,
-        end,
-        site.timezone
-    );
-    const options = {
-        requestedRange: { start: auditStartTime, end },
-        existingCoverage,
-        timezone: site.timezone,
-        installationDate: new Date(site.installed),
-        freshHistoryStart: floor,
-        forceRefetch: force,
-        refetchOpenDays: true,
-        reachableSince: await reachableSince(site, existingCoverage, auditStartTime, now),
-        now,
-    };
-    const windows = planImport(options);
-    // An empty record has no samples, so it plans like a missing day; only those need the lookup.
-    if (force || !windows.some(w => w.fetchedAt === undefined && !w.openRetry)) return windows;
-    const empty = await emptyDays.getEmptyDays(site.id, windows[0].start, windows[windows.length - 1].end, now);
-    return empty.length === 0 ? windows : planImport({ ...options, emptyDays: empty });
-}
-
-/**
- * The site's last Tesla access restore, for aging open days. Only an open day that
- * ended over a gap-heal window ago can age, so other ranges skip the lookup.
- */
-async function reachableSince(
-    site: { id: string; auth_restored_at?: Date | null },
-    coverage: DailyCoverageStat[],
-    rangeStart: Date,
-    now: Date
-): Promise<Date | null> {
-    if (site.auth_restored_at !== undefined) return site.auth_restored_at;
-    const ageable = coverage.some(c => c.open) && now.getTime() - rangeStart.getTime() > (DAY_GAP_HEAL_DAYS + 1) * 24 * 3600000;
-    return ageable ? new UserRepo().getAuthRestoredAtForSite(site.id) : null;
-}
+export { planMissingWindows } from './missing-windows';
 
 /** Where the importer writes v2 day records and finds days Tesla settled as empty. */
 export type DayRecordStore = Pick<CompactHistoryStore, 'writeDay' | 'getDayRecordState' | 'getEmptyDays'>;
@@ -116,32 +54,18 @@ export class Importer {
     private readonly refreshRepo = new SiteRefreshRepo();
     private siteRepo: SiteRepo;
     private userRepo: UserRepo;
-    private tariffRepo: TariffRepo;
     private dayStore?: DayRecordStore;
-
 
     // Prevent multiple simultaneous syncs (persist across HMR in dev)
     private static get pendingSyncs(): Set<string> {
         return (global as unknown as { importerPendingSyncs?: Set<string> }).importerPendingSyncs ??= new Set<string>();
     }
 
-
-
     constructor(client: TeslaClient, dayStore?: DayRecordStore) {
         this.client = client;
         this.dayStore = dayStore;
         this.siteRepo = new SiteRepo();
         this.userRepo = new UserRepo();
-        this.tariffRepo = new TariffRepo();
-    }
-
-
-    private previousDayTailStart(latestTimestamp: Date | null | undefined, todayMidnight: Date, timezone: string): Date | null {
-        if (!latestTimestamp) return null;
-        // The last 5-minute sample of a day is 23:55, so a row within 5 min of midnight means the tail is complete.
-        if (latestTimestamp.getTime() + 5 * 60 * 1000 >= todayMidnight.getTime()) return null;
-        const yesterdayMidnight = EnergyRepo.getSiteMidnight(new Date(todayMidnight.getTime() - 1), timezone);
-        return latestTimestamp > yesterdayMidnight ? latestTimestamp : yesterdayMidnight;
     }
 
     /**
@@ -160,7 +84,7 @@ export class Importer {
         const state = await this.getDayStore().getDayRecordState(siteId, yesterday);
         const fetchYesterday = state
             ? state.status !== 'complete' && !isDayFetchFinal(state.fetchedAt, today)
-            : this.previousDayTailStart(latestTimestamp, today, site.timezone) !== null;
+            : latestTimestamp !== null && +latestTimestamp + SAMPLE_INTERVAL_MS < +today;
         const days = fetchYesterday && (!site.fresh_history_start || site.fresh_history_start < today) ? [yesterday, today] : [today];
         // Fetch together; a failed day (SOE included) writes nothing, so every stored day stays as it was.
         const fetched = await Promise.all(days.map(start => this.fetchDay(site, start)));
@@ -394,85 +318,8 @@ export class Importer {
         return fetchHistoryRange(this.client, site, start, end, period, options);
     }
 
-    async ensureSite(siteId: string, createdByUserId?: string, teslaId = siteId): Promise<SiteWithTariffs | undefined> {
-        try {
-            const info = await this.client.getEnergySiteInfo(teslaId);
-
-            // Update last_checked_at since we successfully called the API
-            const siteForUser = await this.siteRepo.getSite(siteId);
-            if (siteForUser?.user_id) {
-                await this.userRepo.updateLastChecked(siteForUser.user_id);
-            }
-
-            const existingJson = await this.siteRepo.getSiteJson(siteId);
-            let tariffsChanged = true;
-
-            if (existingJson) {
-                try {
-                    const existingInfo = existingJson as EnergySiteInfo;
-
-                    // Use canonical stringify to prevent flapping on key order differences
-                    const canonicalize = (obj: unknown): string => {
-                        if (obj === null || typeof obj !== 'object') {
-                            return JSON.stringify(obj);
-                        }
-                        if (Array.isArray(obj)) {
-                            return '[' + obj.map(canonicalize).join(',') + ']';
-                        }
-                        const keys = Object.keys(obj as object).sort();
-                        return '{' + keys.map(k => JSON.stringify(k) + ':' + canonicalize((obj as Record<string, unknown>)[k])).join(',') + '}';
-                    };
-
-                    if (canonicalize(existingInfo.tariff_content_v2) === canonicalize(info.tariff_content_v2)) {
-                        tariffsChanged = false;
-                    }
-                } catch {
-                    // ignore
-                }
-            }
-
-            const storedTimezone = await this.siteRepo.upsertSite({
-                createdByUserId,
-                id: siteId,
-                name: info.site_name,
-                utility: info.tariff_content_v2?.utility ?? null,
-                installed: info.installation_date,
-                timezone: info.installation_time_zone,
-                json: info,
-            });
-            // Kept back while the site has day records (see UPSERT_SITE_SQL); an operator re-keys them.
-            if (storedTimezone && info.installation_time_zone && info.installation_time_zone !== 'UTC' && storedTimezone !== info.installation_time_zone) {
-                console.warn(`[Import] Site ${siteId} reports timezone ${info.installation_time_zone} but keeps ${storedTimezone}: its day records are keyed to the stored timezone`);
-            }
-
-            // Equal (or absent) tariff content proves nothing when no tariff was ever stored: a fresh
-            // placeholder has json = {}, and a failed first import leaves json current without a tariff.
-            if (!tariffsChanged && await this.siteRepo.needsInitialImport(siteId)) {
-                tariffsChanged = true;
-            }
-
-            if (tariffsChanged) {
-                console.log(`Tariff content changed for site ${siteId}, updating tariffs...`);
-                const parsed = info.tariff_content_v2
-                    ? parseTariffContent(info.tariff_content_v2, info.site_name ?? 'Utility Tariff')
-                    : buildDefaultTariff('Default Rate');
-                await this.tariffRepo.addTariffVersion(siteId, parsed, info.tariff_content_v2 ? { name: info.tariff_content_v2.name ?? null, code: info.tariff_content_v2.code ?? null } : undefined);
-            } else {
-                console.log(`Tariff content unchanged for site ${siteId}, skipping tariff update.`);
-            }
-
-            // Runs on every import: a plan imported while its attempt was still sending, or after a failed
-            // settle, arrives as unchanged content and must still settle.
-            await settleTeslaSyncAttempts(siteId, info);
-
-            // Invalidate cache to ensure subsequent fetches get the new/confirmed schema/json
-            this.siteRepo.invalidateCache(siteId);
-
-            return this.siteRepo.getSite(siteId);
-        } catch (e: unknown) {
-            console.error(`Error ensuring site ${siteId}`, e);
-            throw e;
-        }
+    ensureSite(siteId: string, createdByUserId?: string, teslaId = siteId) {
+        return ensureSite(this.client, this.siteRepo, this.userRepo, siteId, createdByUserId, teslaId);
     }
 
     async auditRange(siteId: string, start: Date, end: Date) {
@@ -490,8 +337,9 @@ export class Importer {
             now,
         });
 
+        const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: site.timezone });
         return days.map(d => ({
-            date: new Intl.DateTimeFormat('en-CA', { timeZone: site.timezone }).format(d.windowStart),
+            date: formatter.format(d.windowStart),
             isToday: d.isToday,
             count: d.count,
             first: d.firstInWindow ? new Date(d.firstInWindow).toISOString() : null,
