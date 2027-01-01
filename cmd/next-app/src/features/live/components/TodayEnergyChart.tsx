@@ -1,5 +1,5 @@
 import type { EnergyData } from '@/lib/db-types';
-import { energyToAveragePower, wattsToKilowatts } from '@/lib/energy-utils';
+import { todayPowerPlot } from '@/lib/today-power-plot';
 import { energyColors } from '@/lib/energy-colors';
 import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 import { buildTodayForecast } from '@/lib/today-chart-forecast';
@@ -51,45 +51,9 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
         ? buildTodayForecast(solarForecast.intervals, todayStart, dayEnd, now)
         : null;
     const endTime = forecast ? forecast.axisEnd.getTime() : now.getTime();
-    const duration = Math.max(1, endTime - startTime);
-
-    // Convert 5-min Wh → average kW for plotting.
-    const series = rows.map((r) => ({
-        t: r.timestamp.getTime(),
-        solarKw: wattsToKilowatts(energyToAveragePower(r.solar_power)),
-        gridKw: wattsToKilowatts(energyToAveragePower(r.grid_power)),
-        batteryKw: wattsToKilowatts(energyToAveragePower(r.battery_power)),
-        loadKw: wattsToKilowatts(energyToAveragePower(r.load_power))
-    }));
-
-    let maxKw = 1;
-    let minKw = 0;
-    for (const p of series) {
-        maxKw = Math.max(maxKw, p.solarKw, p.gridKw, p.batteryKw, p.loadKw);
-        minKw = Math.min(minKw, p.solarKw, p.gridKw, p.batteryKw, p.loadKw);
-    }
-    if (forecast) maxKw = Math.max(maxKw, forecast.peakKw);
-    const yMax = Math.max(1, Math.ceil(maxKw * 1.10));
-    const yMin = minKw < 0 ? Math.max(-10, Math.floor(minKw * 1.15)) : 0;
-    const yRange = Math.max(0.1, yMax - yMin);
-
-    const plotW = WIDTH - PADDING.left - PADDING.right;
-    const plotH = HEIGHT - PADDING.top - PADDING.bottom;
-    const getX = (ts: number) => PADDING.left + ((ts - startTime) / duration) * plotW;
-    const getY = (kw: number) => PADDING.top + ((yMax - kw) / yRange) * plotH;
-
-    const buildPath = (key: 'solarKw' | 'gridKw' | 'batteryKw' | 'loadKw') =>
-        series.map((p, i) => `${i === 0 ? 'M' : 'L'} ${getX(p.t).toFixed(2)} ${getY(p[key]).toFixed(2)}`).join(' ');
-
-    const forecastPath = forecast
-        ? forecast.points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${getX(p.t).toFixed(2)} ${getY(p.kw).toFixed(2)}`).join(' ')
-        : null;
-    const showNowMarker = forecast !== null && endTime > now.getTime();
-
-    // Y-axis grid lines / labels: include zero when negatives are present.
-    const yTicks: number[] = yMin < 0
-        ? (yMax >= 2 ? [yMin, 0, Math.round(yMax / 2), yMax] : [yMin, 0, yMax])
-        : (yMax >= 2 ? [0, Math.round(yMax / 2), yMax] : [0, yMax]);
+    const { getX, getY, yTicks, forecastPath, nowX, homePath, solarPath, batteryPath, gridPath } = todayPowerPlot({
+        display: 'live', rows, width: WIDTH, height: HEIGHT, padding: PADDING, startTime, endTime, forecast, now,
+    });
 
     // X-axis labels at every 6h boundary in the site's local timezone.
     const hourLabels: { x: number; label: string }[] = [];
@@ -173,32 +137,32 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
                         vectorEffect="non-scaling-stroke" />
                 )}
 
-                {showNowMarker && (
+                {nowX !== null && (
                     <line
                         data-marker="now"
-                        x1={getX(now.getTime())} y1={PADDING.top}
-                        x2={getX(now.getTime())} y2={HEIGHT - PADDING.bottom}
+                        x1={nowX} y1={PADDING.top}
+                        x2={nowX} y2={HEIGHT - PADDING.bottom}
                         className="stroke-slate-300 dark:stroke-slate-600"
                         strokeWidth={1}
                         vectorEffect="non-scaling-stroke" />
                 )}
 
-                <path d={buildPath('solarKw')} fill="none"
+                <path d={solarPath} fill="none"
                     className={energyColors.solar.stroke}
                     strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
                     vectorEffect="non-scaling-stroke" />
 
-                <path d={buildPath('gridKw')} fill="none"
+                <path d={gridPath} fill="none"
                     className={energyColors.grid.stroke}
                     strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"
                     vectorEffect="non-scaling-stroke" />
 
-                <path d={buildPath('loadKw')} fill="none"
+                <path d={homePath} fill="none"
                     className={energyColors.load.stroke}
                     strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"
                     vectorEffect="non-scaling-stroke" />
 
-                <path d={buildPath('batteryKw')} fill="none"
+                <path d={batteryPath} fill="none"
                     className={energyColors.battery.stroke}
                     strokeWidth={1.75} strokeDasharray="4 4" strokeLinecap="round" strokeLinejoin="round"
                     vectorEffect="non-scaling-stroke" />

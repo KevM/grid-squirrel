@@ -5,3 +5,5 @@ The [page](../../app/site/%5Bid%5D/live/page.tsx) checks access and supplies the
 [LiveDetailClient](components/LiveDetailClient.tsx) subscribes to the shared site store. [Live detail presentation](presentation/live-detail-view.ts) selects the reading and derives totals, period rows and flow diagrams. Keep polling and cache ownership outside the view.
 
 Run the feature tests with the Live page tests to cover both the initial render and subsequent store updates.
+
+[Today’s power plot](../../lib/today-power-plot.ts) shares five-minute conversion, chart scales and SVG path generation with TRMNL. Live includes the grid and keeps its own axis limits and coordinate precision.

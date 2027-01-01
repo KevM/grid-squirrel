@@ -1,6 +1,6 @@
 import { whToKilowatts } from '@/lib/energy-utils';
 import { escapeHtml } from '@/lib/escape-html';
-import { powerSeries } from './power-series';
+import { powerSeries } from '@/lib/today-power-plot';
 import { buildHourTicks, type HourTick } from './chart-axis';
 import type { RenderContext } from './types';
 
