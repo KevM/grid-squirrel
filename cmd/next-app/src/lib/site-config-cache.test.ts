@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { queryMock, dataCacheStore, taggedKeys, revalidateTagMock, unstableCacheImpl } = vi.hoisted(() => {
     const queryMock = vi.fn();
@@ -43,6 +43,7 @@ vi.mock('./db', () => ({
     pool: { query: queryMock },
 }));
 
+import { withRequestContext } from './request-context';
 import { SiteRepo } from './site-repo';
 
 function makeSiteRow() {
@@ -109,7 +110,31 @@ describe('SiteRepo Vercel Data Cache backing', () => {
         revalidateTagMock.mockClear();
     });
 
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('discards only the changed site across request, process and tagged caches', async () => {
+        const repo = new SiteRepo();
+        repo.invalidateCache('site-2');
+        await withRequestContext(async () => {
+            mockSiteLoad();
+            await repo.getSite('site-1');
+            queryMock.mockResolvedValueOnce({ rows: [{ ...makeSiteRow(), id: 'site-2' }] });
+            queryMock.mockResolvedValueOnce({ rows: [] });
+            const other = await repo.getSite('site-2');
+
+            repo.invalidateCache('site-1');
+            queryMock.mockResolvedValueOnce({ rows: [{ ...makeSiteRow(), name: 'Updated' }] });
+            queryMock.mockResolvedValueOnce({ rows: [] });
+            expect((await repo.getSite('site-1'))?.name).toBe('Updated');
+            expect(await repo.getSite('site-2')).toBe(other);
+            expect(queryMock).toHaveBeenCalledTimes(6);
+        });
+        repo.invalidateCache('site-2');
+    });
+
     it('serves cold-instance getSite from unstable_cache and rehydrates Date fields', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-10-28T12:00:00Z'));
         mockSiteLoad();
         const repo = new SiteRepo();
         const first = await repo.getSite('site-1');
@@ -121,14 +146,12 @@ describe('SiteRepo Vercel Data Cache backing', () => {
             expect.objectContaining({ tags: ['site-config:site-1'] }),
         );
 
-        // Clear only L1 (without firing revalidateTag) to simulate a cold serverless instance.
-        queryMock.mockReset();
-        await repo.updateLiveStatusCache('site-1', { solar_power: 100 }, Date.now());
-        expect(revalidateTagMock).not.toHaveBeenCalled();
-
+        // Expire the process entry without crossing site-local midnight.
+        vi.setSystemTime(new Date('2026-10-28T12:16:00Z'));
         queryMock.mockReset();
         const second = await repo.getSite('site-1');
         expect(queryMock).not.toHaveBeenCalled();
+        expect(second).not.toBe(first);
         expect(second?.updated).toBeInstanceOf(Date);
         expect(second?.installed).toBeInstanceOf(Date);
         expect(second?.fresh_history_start).toEqual(makeSiteRow().fresh_history_start);
@@ -198,10 +221,10 @@ describe('SiteRepo Vercel Data Cache backing', () => {
             expect(queryMock).toHaveBeenCalledTimes(4);
 
             // Simulate a cold instance on the same new day: served from the date-keyed Data Cache entry.
-            queryMock.mockReset();
-            await repo.updateLiveStatusCache('site-1', { solar_power: 0 }, Date.now());
+            vi.setSystemTime(new Date('2026-10-28T05:21:00Z'));
             queryMock.mockReset();
             const coldAfterMidnight = await repo.getSite('site-1');
+            expect(coldAfterMidnight).not.toBe(afterMidnight);
             expect(coldAfterMidnight?.tariffs[0].name).toBe('Winter-TOU');
             expect(queryMock).not.toHaveBeenCalled();
         } finally {
