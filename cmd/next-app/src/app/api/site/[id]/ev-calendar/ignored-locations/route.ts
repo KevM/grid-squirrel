@@ -1,31 +1,22 @@
+import { json, calendarMemberId, rejectCalendarWrite } from '../calendar-http';
 import { Temporal } from '@js-temporal/polyfill';
-import { after, NextRequest, NextResponse } from 'next/server';
-import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
+import { after, NextRequest } from 'next/server';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
 import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-    NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
-
-function isJsonContentType(req: NextRequest): boolean {
-    const contentType = req.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-    return contentType === 'application/json';
-}
-
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
     return observeRoute('/api/site/[id]/ev-calendar/ignored-locations', async () => {
-        if (isCrossOriginRequest(req)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
-        if (!isJsonContentType(req)) return json({ error: 'Content-Type must be application/json' }, 415);
+        const rejected = rejectCalendarWrite(req, 'json');
+        if (rejected) return rejected;
 
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        const user = await getCurrentUser();
-        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
+        const memberId = await calendarMemberId(siteId);
+        if (!memberId) return json({ error: 'Unauthorized' }, 401);
 
         const body = (await req.json().catch(() => null)) as {
             tripId?: unknown;
@@ -34,7 +25,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         } | null;
         if (!body || typeof body !== 'object') return json({ error: 'Invalid request body' }, 400);
 
-        const repo = new EvCalendarRepo(undefined, undefined, user.id);
+        const repo = new EvCalendarRepo(undefined, undefined, memberId);
         const label = typeof body.label === 'string' ? body.label : '';
         try {
             let ignored;
@@ -47,7 +38,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 return json({ error: 'Provide tripId or location.' }, 400);
             }
 
-            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
+            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(memberId), { force: true }).catch(() => null);
 
             const siteContext = await repo.getSiteContext(siteId);
             const today = siteContext
@@ -57,7 +48,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 repo.listIgnoredLocations(siteId),
                 repo.listTripForecasts(siteId, today),
                 getEvCalendarForecastForSite(siteId, {
-                    memberId: user.id,
+                    memberId,
                     syncIfStale: false,
                     scheduleBackground: fn => {
                         try { after(fn); } catch { /* Outside request lifecycle */ }
