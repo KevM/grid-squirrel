@@ -88,7 +88,9 @@ interface RawSubscriptionRow {
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
-function mapSubscription(row: RawSubscriptionRow): CalendarSubscription {
+type SubscriptionSummary = Omit<RawSubscriptionRow, 'encrypted_url' | 'etag' | 'last_modified'>;
+
+function mapSubscription(row: SubscriptionSummary): CalendarSubscription {
     return {
         id: row.id,
         siteId: row.site_id,
@@ -146,6 +148,22 @@ export class EvCalendarRepo {
                 input.taggedOnly ?? false, maxRoundTripMiles],
         );
         return mapSubscription(res.rows[0]);
+    }
+
+    /** A hidden feed contributes demand, but only the viewer's rows may leave PostgreSQL. */
+    async forecastSubscriptions(siteId: string, memberId?: string) {
+        const result = await this.db.query<SubscriptionSummary | { id: null }>(
+            `WITH active AS (${activeFeeds()})
+             SELECT s.id, s.site_id, s.label, s.color, s.matched_tags, s.url_host, s.tagged_only,
+                    s.max_round_trip_miles, s.last_fetched_at, s.last_parsed_at, s.last_status, s.created_at, s.updated_at
+             FROM (SELECT 1 FROM active LIMIT 1) household
+             LEFT JOIN "SiteCalendarSubscription" s
+               ON s.site_id = $1 AND s.created_by_user_id = $2 AND s.id IN (SELECT id FROM active)
+             ORDER BY s.created_at, s.id`,
+            [siteId, memberId || null],
+        );
+        // No active feeds produce zero rows. A household with no visible feeds produces one null row.
+        return { hasCalendars: result.rows.length > 0, visible: result.rows.flatMap(row => row.id === null ? [] : [mapSubscription(row)]) };
     }
 
     async listSubscriptions(siteId: string): Promise<CalendarSubscription[]> {

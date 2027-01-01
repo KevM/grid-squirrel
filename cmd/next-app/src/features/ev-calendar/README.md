@@ -44,6 +44,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Forecast orchestration](server/ev-calendar-forecast-service.ts) starts the 48-hour meter history read before calendar reconciliation when charge detection is enabled and the home has a configured car. Battery readings still wait for sync or pruning. The energyMs and vehicleMs timers can overlap. Charge prompts can still appear without calendar feeds.
 
+Forecasts read household feed presence and viewer-owned subscriptions in one query. Headless reads receive only the presence flag. Blocking sync repeats the query before showing any feedback.
+
 [Calendar refresh](domain/calendar-refresh.ts) selects cached, background or blocking reads for visible feeds. Sync uses the same site-local date rule to decide when fetch validators are safe.
 
 [Calendar feedback](presentation/calendar-feedback.ts) formats advice from visible trips and diagnostics. After a refresh, filter sync results against the viewer’s current feeds before passing them to presentation.

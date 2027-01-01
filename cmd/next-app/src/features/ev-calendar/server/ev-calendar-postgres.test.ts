@@ -123,6 +123,9 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const fetchedAt = new Date();
         await repo.recordFetch(sub.id, { status: 'ok', fetchedAt, matchedTags: ['m3'] });
         expect(await other.listSubscriptions('s1')).toEqual([]);
+        expect(await repo.forecastSubscriptions('s1', 'u1')).toEqual({ hasCalendars: true, visible: await repo.listSubscriptions('s1') });
+        expect(await other.forecastSubscriptions('s1', 'u2')).toEqual({ hasCalendars: true, visible: [] });
+        expect(await repo.forecastSubscriptions('s1')).toEqual({ hasCalendars: true, visible: [] });
         await repo.recordFetch(sub.id, { status: 'not_modified', fetchedAt });
         await repo.recordFetch(sub.id, { status: 'fetch_failed', fetchedAt });
         expect(await repo.listSubscriptions('s1')).toMatchObject([{ color: 'pink', label: 'B', matchedTags: ['m3'] }]);
@@ -143,6 +146,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             await suspend(true);
             expect((await repo.listSubscriptionsForSync('s1')).length).toBe(0);
             expect((await aggregate.listSubscriptions('s1')).length).toBe(0);
+            expect(await aggregate.forecastSubscriptions('s1', 'u1')).toEqual({ hasCalendars: false, visible: [] });
             expect((await aggregate.listTripForecasts('s1')).length).toBe(0);
             const stale = await repo.replaceSiteTripForecasts('s1', basis, [{ subscriptionId: sub.id, trips: [] }]);
             expect(stale === null).toBe(true);

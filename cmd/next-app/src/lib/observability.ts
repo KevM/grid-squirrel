@@ -222,7 +222,7 @@ type PageStage =
     | 'memberMs' | 'tabMs' | 'billPricingMs' | 'billOutlookMs' | 'currentBillingMs'
     | 'patternMs' | 'solarForecastMs' | 'jobsMs' | 'smartShiftMs' | 'evForecastMs';
 
-type EvStage = 'subscriptionsMs' | 'jobsMs' | 'viewerMs' | 'syncMs' | 'pruneMs'
+type EvStage = 'subscriptionsMs' | 'jobsMs' | 'syncMs' | 'pruneMs'
     | 'energyMs' | 'vehicleMs' | 'tripsMs' | 'unavailabilityMs' | 'billingMs' | 'patternMs' | 'solarMs' | 'planMs';
 
 /** Keep the EV breakdown in one map so it cannot crowd out other page fields. */
