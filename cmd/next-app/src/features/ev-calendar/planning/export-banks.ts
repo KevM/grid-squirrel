@@ -1,3 +1,4 @@
+import { intervalSweep } from './interval-sweep';
 import { Temporal } from '@js-temporal/polyfill';
 import type {
     SmartShiftLoadTimingDTO,
@@ -89,15 +90,18 @@ export function projectPeriodBanks(params: {
     const first = Math.ceil(params.nowSec / HALF_HOUR_SECONDS) * HALF_HOUR_SECONDS;
     for (let t = first; t < projectionEndSec; t += HALF_HOUR_SECONDS) edges.add(t);
     const times = [...edges].filter(t => t >= params.nowSec && t <= projectionEndSec).sort((a, b) => a - b);
+    const tariffsAt = intervalSweep(params.timeline, row => row.start, row => row.end);
+    const solarAt = intervalSweep(intervals, row => row.periodStart, row => row.periodEnd);
     for (let i = 0; i + 1 < times.length; i++) {
         const t = times[i];
-        const seg = params.timeline.find(s => s.start <= t && t < s.end);
+        // Every start and end is an edge, so coverage is constant within this span.
+        const [seg] = tariffsAt(t, times[i + 1]);
         if (!seg) continue;
         const zdt = Temporal.Instant.fromEpochMilliseconds(t * 1000).toZonedDateTimeISO(params.timeZone);
         const slot = slotByMinute.get(zdt.hour * 60 + Math.floor(zdt.minute / 30) * 30);
         if (!slot) continue;
 
-        const solar = intervals.find(iv => iv.periodStart <= t && t < iv.periodEnd);
+        const [solar] = solarAt(t, times[i + 1]);
         const netExportKw = solar && slot.homeKw != null
             ? solar.powerKw - slot.homeKw - (slot.batteryNetChargeKw ?? 0)
             : slot.gridNetExportKw ?? 0;
