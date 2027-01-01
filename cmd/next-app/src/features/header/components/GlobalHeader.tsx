@@ -6,8 +6,9 @@ import { getImageProps } from 'next/image';
 import { useParams, usePathname } from 'next/navigation';
 import { HeaderLiveStats } from '@/components/HeaderLiveStats';
 import { useHeaderNews } from '../use-header-news';
-import { NewsNotificationIcon } from './NewsNotificationIcon';
-import { Button } from '@/components/ui/Button';
+import { useSessionPresence } from '../use-session-presence';
+import { AccountControls } from './AccountControls';
+import { isValidSiteId } from '@/features/site-state/site-live-data-client';
 import { BRAND_NAME } from '@/lib/brand';
 import iconLight from '../../../../public/brand/icon-light.png';
 import iconDark from '../../../../public/brand/icon-dark.png';
@@ -18,48 +19,13 @@ const LOGO = { alt: '', width: 40, height: 40, loading: 'eager' } as const;
 const { props: { srcSet: logoDarkSrcSet } } = getImageProps({ ...LOGO, src: iconDark });
 const { props: logoLightProps } = getImageProps({ ...LOGO, src: iconLight });
 
-type SessionPresence = 'unknown' | 'signed-in' | 'signed-out';
-
-/**
- * Whether this browser has a session, from /api/auth/status (site_auth is httpOnly, and
- * reading cookies in the layout would make cached pages dynamic). Only a definite
- * signed-out answer hides the account controls: an expired session still has a cookie
- * for Sign out to clear, and a failed check fails open.
- *
- * Email and passkey sign-in finish with a client-side navigation, so the header (mounted
- * once in the root layout) asks again on each navigation until it learns there is a
- * session. In development, recheck on navigation even after sign-in. Sign out everywhere
- * can switch accounts without remounting the header, so discard the old guide permission
- * before rendering the new page.
- */
-function useSessionPresence(enabled: boolean, pathname: string | null) {
-    const [presence, setPresence] = useState<SessionPresence>('unknown');
-    const [guidePath, setGuidePath] = useState<string | null>(null);
-    if (guidePath !== null && guidePath !== pathname) setGuidePath(null);
-    const known = useRef<SessionPresence>('unknown');
-    useEffect(() => {
-        if (!enabled || (known.current === 'signed-in' && process.env.NODE_ENV !== 'development')) return;
-        let live = true;
-        const settle = (value: SessionPresence, allowGuide = false) => {
-            if (!live) return;
-            known.current = value;
-            setPresence(value);
-            setGuidePath(allowGuide ? pathname : null);
-        };
-        fetch('/api/auth/status', { cache: 'no-store' })
-            .then(async response => {
-                if (response.status === 204 && response.headers.get('X-Style-Guide') === 'on') {
-                    return settle('signed-in', true);
-                }
-                if (response.status !== 401) return settle('signed-in');
-                const body: unknown = await response.json().catch(() => null);
-                const signedOut = typeof body === 'object' && body !== null && 'reason' in body && body.reason === 'signed-out';
-                settle(signedOut ? 'signed-out' : 'signed-in');
-            })
-            .catch(() => settle('signed-in'));
-        return () => { live = false; };
-    }, [enabled, pathname]);
-    return { session: presence, showStyleGuide: guidePath !== null && guidePath === pathname };
+function hideMenu(menu: HTMLDivElement | null) {
+    if (!menu?.hidePopover) return;
+    try {
+        if (menu.matches(':popover-open')) menu.hidePopover();
+    } catch {
+        // Already closed or unsupported by this browser.
+    }
 }
 
 export function GlobalHeader() {
@@ -69,7 +35,7 @@ export function GlobalHeader() {
     const currentSiteIdParam = params?.id;
     const currentSiteId = Array.isArray(currentSiteIdParam) ? currentSiteIdParam[0] : currentSiteIdParam;
     const onLiveDetail = Boolean(currentSiteId && pathname === `/site/${currentSiteId}/live`);
-    const showLiveStats = Boolean(currentSiteId && currentSiteId !== 'undefined' && !onLiveDetail);
+    const showLiveStats = isValidSiteId(currentSiteId) && !onLiveDetail;
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const { session, showStyleGuide } = useSessionPresence(!onHome, pathname);
@@ -78,28 +44,11 @@ export function GlobalHeader() {
     const menuRef = useRef<HTMLDivElement>(null);
 
     const closeMenu = () => {
-        const menu = menuRef.current;
-        if (menu && typeof menu.hidePopover === 'function') {
-            try {
-                if (menu.matches(':popover-open')) menu.hidePopover();
-            } catch {
-                // Ignore if already closed or unsupported in test DOM.
-            }
-        }
+        hideMenu(menuRef.current);
         setIsMenuOpen(false);
     };
 
-    // Close menu when navigating
-    useEffect(() => {
-        const menu = menuRef.current;
-        if (menu && typeof menu.hidePopover === 'function') {
-            try {
-                if (menu.matches(':popover-open')) menu.hidePopover();
-            } catch {
-                // Ignore if already closed.
-            }
-        }
-    }, [pathname]);
+    useEffect(() => { hideMenu(menuRef.current); }, [pathname]);
 
     return (
         <header data-site-chrome className="w-full bg-white dark:bg-slate-900 p-4 max-[23rem]:px-2 md:px-8 shadow-sm relative">
@@ -170,47 +119,7 @@ export function GlobalHeader() {
 
                             {/* Nav Icons Group (always visible when no chip; md+ only when chip is shown) */}
                             <div className={`flex ${showLiveStats ? 'max-md:hidden' : ''} justify-end gap-3 items-center`}>
-                                {showStyleGuide && (
-                                    <Link
-                                        tabIndex={0}
-                                        href="/styleguide"
-                                        title="Style Guide" aria-label="Style Guide"
-                                    >
-                                        <Button appearance="glyph" renderAs="span" className="hover:text-indigo-600 dark:hover:text-indigo-400">
-                                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                                                <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 4.5l7.5 7.5-7.5 7.5m-6-15l7.5 7.5-7.5 7.5" />
-                                            </svg>
-                                        </Button>
-                                    </Link>
-                                )}
-
-                                <Link
-                                    tabIndex={0}
-                                    href="/account"
-                                    title="Account" aria-label="Account"
-                                >
-                                    <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">
-                                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-                                        </svg>
-                                    </Button>
-                                </Link>
-
-                                <NewsNotificationIcon {...news} />
-
-                                <form action="/logout" method="POST">
-                                    <Button
-                                        type="submit"
-                                        appearance="glyph"
-                                        className="hover:text-red-600 dark:hover:text-red-400"
-                                        title="Logout"
-                                        aria-label="Logout"
-                                    >
-                                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
-                                        </svg>
-                                    </Button>
-                                </form>
+                                <AccountControls showStyleGuide={showStyleGuide} news={news} />
                             </div>
                         </nav>
                     )}
@@ -228,49 +137,7 @@ export function GlobalHeader() {
                         }}
                         className="mobile-menu-popover bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 shadow-lg p-1.5 rounded-2xl flex-col gap-1.5 items-center"
                     >
-                        {showStyleGuide && (
-                            <Link
-                                tabIndex={0}
-                                href="/styleguide"
-                                title="Style Guide" aria-label="Style Guide"
-                                onClick={closeMenu}
-                            >
-                                <Button appearance="glyph" renderAs="span" className="hover:text-indigo-600 dark:hover:text-indigo-400">
-                                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 4.5l7.5 7.5-7.5 7.5m-6-15l7.5 7.5-7.5 7.5" />
-                                    </svg>
-                                </Button>
-                            </Link>
-                        )}
-
-                        <Link
-                            tabIndex={0}
-                            href="/account"
-                            title="Account" aria-label="Account"
-                            onClick={closeMenu}
-                        >
-                            <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">
-                                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-                                </svg>
-                            </Button>
-                        </Link>
-
-                        <NewsNotificationIcon {...news} onClick={closeMenu} />
-
-                        <form action="/logout" method="POST" onSubmit={closeMenu}>
-                            <Button
-                                type="submit"
-                                appearance="glyph"
-                                className="hover:text-red-600 dark:hover:text-red-400"
-                                title="Logout"
-                                aria-label="Logout"
-                            >
-                                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
-                                </svg>
-                            </Button>
-                        </form>
+                        <AccountControls showStyleGuide={showStyleGuide} news={news} closeMenu={closeMenu} />
                     </div>
                 )}
             </div>
