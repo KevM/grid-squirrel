@@ -17,7 +17,7 @@ function PanelLoading() {
  * forms. The server renders only the selected tab, so each chunk loads only
  * when its tab is shown.
  */
-export const LazyHistoryTab = dynamic(() => import('./HistoryTab'), { loading: PanelLoading });
+export const LazyHistoryTab = dynamic(() => import('@/features/history/components/HistoryTab'), { loading: PanelLoading });
 
 export const LazySettingsView = dynamic(
     () => import('./SettingsView').then(module => module.SettingsView),

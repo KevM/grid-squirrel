@@ -36,7 +36,7 @@ import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/componen
 import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
-import { historyEarliestDate } from '@/lib/history-days-urls';
+import { historyEarliestDate } from '@/features/history/domain/history-days-urls';
 import { touchSiteActivity } from '@/lib/full-history/site-activity';
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 import { FullHistoryCard } from '@/components/site/full-history/FullHistoryCard';

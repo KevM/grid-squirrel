@@ -1,18 +1,18 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import NILMChart, { type HistoryPowerPoint } from '@/components/NILMChart';
+import NILMChart from '@/features/history/components/NILMChart';
 import { DateNavigator, DateNavigatorButton, DateNavigatorContent } from '@/components/ui/DateNavigator';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Alert, AlertDescription } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
-import { DateField } from './ui/DateField';
+import { DateField } from '@/components/ui/DateField';
 import { subscribeToHistoryChanges } from '@/features/site-state/history-events';
 import { changedDaysTouchDate } from '@/features/history/domain/day-ranges';
-import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
-import { energyToAveragePower } from '@/lib/energy-utils';
+import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/features/history/domain/history-days-urls';
+import { mapDaysToHistoryView, type HistoryPowerPoint } from '../domain/history-chart';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
@@ -37,138 +37,6 @@ interface SiteDaysResponse {
     nextFrom: string | null;
     /** First site-local day that can hold data; Tesla has nothing before it. */
     historyStart?: string;
-}
-
-const SLOT_MS = 5 * 60 * 1000;
-
-function mapDayRecordToPowerPoints(day: DayRecordJson | undefined): HistoryPowerPoint[] {
-    if (!day) return [];
-    const startMs = Date.parse(day.dayStart);
-    if (!Number.isFinite(startMs)) return [];
-    const loadWh = day.loadWh ?? [];
-    const solarWh = day.solarWh ?? [];
-    const gridWh = day.gridWh ?? [];
-    const batteryWh = day.batteryWh ?? [];
-    const batterySoc = day.batterySoc ?? [];
-    const slotCount = Math.max(loadWh.length, solarWh.length, gridWh.length, batteryWh.length);
-    const points: HistoryPowerPoint[] = [];
-
-    for (let i = 0; i < slotCount; i++) {
-        const load = loadWh[i] ?? null;
-        const solar = solarWh[i] ?? null;
-        const grid = gridWh[i] ?? null;
-        const battery = batteryWh[i] ?? null;
-        if (load === null && solar === null && grid === null && battery === null) continue;
-        points.push({
-            timestamp: new Date(startMs + i * SLOT_MS).toISOString(),
-            powerWatts: energyToAveragePower(load ?? 0, 5),
-            solarWatts: energyToAveragePower(solar ?? 0, 5),
-            gridWatts: energyToAveragePower(grid ?? 0, 5),
-            batteryWatts: energyToAveragePower(battery ?? 0, 5),
-            batterySoc: batterySoc[i] ?? null,
-        });
-    }
-
-    return points;
-}
-
-function roundTenths(value: number): number {
-    return Math.round(value * 10) / 10;
-}
-
-function browserDayBoundsMs(date: string): { startMs: number; endMs: number } | null {
-    const parts = date.split('-').map(Number);
-    if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
-    const [y, m, d] = parts;
-    return {
-        startMs: new Date(y, m - 1, d, 0, 0, 0, 0).getTime(),
-        endMs: new Date(y, m - 1, d + 1, 0, 0, 0, 0).getTime(),
-    };
-}
-
-function mapDaysToHistoryView(
-    days: DayRecordJson[],
-    date: string,
-    displayMode: 'SITE' | 'BROWSER',
-): { points: HistoryPowerPoint[]; status: DayRecordJson['status'] | null; totals: DayEnergyTotals | null } {
-    if (displayMode === 'SITE') {
-        const day = days.find(d => d.day === date) ?? days[0];
-        return {
-            points: mapDayRecordToPowerPoints(day),
-            status: day?.status ?? null,
-            totals: day?.totals ?? null,
-        };
-    }
-
-    const bounds = browserDayBoundsMs(date);
-    if (!bounds) {
-        return { points: [], status: null, totals: null };
-    }
-
-    const points: HistoryPowerPoint[] = [];
-    let solarWh = 0;
-    let loadWh = 0;
-    let importWh = 0;
-    let exportWh = 0;
-    let chargeWh = 0;
-    let dischargeWh = 0;
-
-    for (const day of days) {
-        const startMs = Date.parse(day.dayStart);
-        if (!Number.isFinite(startMs)) continue;
-        const loadArr = day.loadWh ?? [];
-        const solarArr = day.solarWh ?? [];
-        const gridArr = day.gridWh ?? [];
-        const batteryArr = day.batteryWh ?? [];
-        const socArr = day.batterySoc ?? [];
-        const slotCount = Math.max(loadArr.length, solarArr.length, gridArr.length, batteryArr.length);
-
-        for (let i = 0; i < slotCount; i++) {
-            const slotMs = startMs + i * SLOT_MS;
-            if (slotMs < bounds.startMs || slotMs >= bounds.endMs) continue;
-            const load = loadArr[i] ?? null;
-            const solar = solarArr[i] ?? null;
-            const grid = gridArr[i] ?? null;
-            const battery = batteryArr[i] ?? null;
-            if (load === null && solar === null && grid === null && battery === null) continue;
-            points.push({
-                timestamp: new Date(slotMs).toISOString(),
-                powerWatts: energyToAveragePower(load ?? 0, 5),
-                solarWatts: energyToAveragePower(solar ?? 0, 5),
-                gridWatts: energyToAveragePower(grid ?? 0, 5),
-                batteryWatts: energyToAveragePower(battery ?? 0, 5),
-                batterySoc: socArr[i] ?? null,
-            });
-            solarWh += solar ?? 0;
-            loadWh += load ?? 0;
-            if (grid !== null) {
-                if (grid >= 0) importWh += grid;
-                else exportWh += -grid;
-            }
-            if (battery !== null) {
-                if (battery >= 0) chargeWh += battery;
-                else dischargeWh += -battery;
-            }
-        }
-    }
-
-    points.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
-
-    const centerDay = days.find(d => d.day === date) ?? days[0];
-    const hasGapped = days.some(d => d.status === 'gapped');
-    const status: DayRecordJson['status'] | null = hasGapped ? 'gapped' : (centerDay?.status ?? null);
-    const totals: DayEnergyTotals | null = points.length > 0
-        ? {
-            solarWh: roundTenths(solarWh),
-            loadWh: roundTenths(loadWh),
-            importWh: roundTenths(importWh),
-            exportWh: roundTenths(exportWh),
-            chargeWh: roundTenths(chargeWh),
-            dischargeWh: roundTenths(dischargeWh),
-        }
-        : (centerDay?.totals ?? null);
-
-    return { points, status, totals };
 }
 
 /**

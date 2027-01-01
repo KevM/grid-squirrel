@@ -30,7 +30,7 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalHeader } from './GlobalHeader';
 import { LiveStatsShell } from './HeaderLiveStats';
 import { LoginAnnouncement } from './LoginAnnouncement';
-import NILMChart from './NILMChart';
+import NILMChart from '@/features/history/components/NILMChart';
 import { SankeyRendererForm } from './SankeyRendererForm';
 import { SiteSetup } from './SiteSetup';
 import { TimezoneDisplayForm } from './TimezoneDisplayForm';
