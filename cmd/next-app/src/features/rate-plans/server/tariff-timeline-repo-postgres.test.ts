@@ -34,7 +34,7 @@ import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-pl
 import { siteLocalDateString, addCalendarDays } from '@/lib/calendar-day';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from '@/features/rate-plans/server/urdb/estimate-job';
-import type { UrdbApi } from '@/features/rate-plans/server/urdb/estimate-job';
+import type { UrdbApi } from './urdb/memoised-api';
 import type { UrdbRate } from '@/lib/urdb/types';
 
 vi.mock('@/lib/energy-repo-factory', () => ({

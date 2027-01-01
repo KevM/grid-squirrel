@@ -29,7 +29,8 @@ import { TariffRepo } from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { addCalendarDays } from '@/lib/calendar-day';
 import { TariffTimelineRepo } from './tariff-timeline-repo';
-import { runUrdbEstimatesForSite, type UrdbApi } from '@/features/rate-plans/server/urdb/estimate-job';
+import type { UrdbApi } from './urdb/memoised-api';
+import { runUrdbEstimatesForSite } from '@/features/rate-plans/server/urdb/estimate-job';
 import type { UrdbRate } from '@/lib/urdb/types';
 
 /**

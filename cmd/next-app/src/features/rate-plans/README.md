@@ -6,6 +6,13 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 - `domain/rate-plan-editor.ts` owns editing and review decisions. Use `domain/rate-plan-eligibility.ts` to determine available sources.
 - `presentation/rate-plan-presentation.ts` formats plan dates, ranges and sync status.
 
+## Restoring Tesla rates
+
+[Selection spans](server/selection-spans.ts) split a displayed plan at saved original boundaries.
+[Restoration](server/tariff-restoration.ts) records the covered parts of each original and resolves
+them when the owner restores a plan. Both use [inclusive site dates](domain/period-dates.ts).
+Preserve the distinction between the selection that replaced a plan and the original Tesla selection.
+
 ## History and selection
 
 - [Effective period selection](domain/effective-period.ts) selects the covering plan, then the nearest prior or earliest plan for gaps. Billing, display and export-rate comparisons share this choice. [Timeline response assembly](server/timeline-response.ts) maps loaded rows to the timeline and review snapshots without querying the database.
@@ -33,7 +40,7 @@ Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site
 
 ## Utility estimates
 
-[Conversion and matching](domain/urdb) translate utility rates into tariff seasons and compare revisions. [Estimate jobs](server/urdb/estimate-job.ts) coordinate history reads and writes. [History candidates](server/urdb/history-candidates.ts) and [expansion](server/urdb/history-expand.ts) serve selection previews. The [URDB client](../../lib/urdb/client.ts), provider types, utility aliases and recorded fixtures stay shared.
+[Conversion and matching](domain/urdb) translate utility rates into tariff seasons and compare revisions. [Public plan conversion](server/public-rate-conversion.ts) records currency checks, approximations and export provenance. Selection, history and estimates share [revision rules](server/urdb/revisions.ts), [monthly usage](server/urdb/monthly-usage.ts) and a [request-local client](server/urdb/memoised-api.ts). [Estimate previews](server/urdb/estimate-preview.ts) read a snapshot and calculate proposed changes. Only the [job](server/urdb/estimate-job.ts) claims work and applies those changes. [History candidates](server/urdb/history-candidates.ts) and [expansion](server/urdb/history-expand.ts) serve selection previews. The [URDB client](../../lib/urdb/client.ts), provider types, utility aliases and recorded fixtures stay shared.
 
 [History input rules](domain/urdb/history-periods.ts) validate dates and fixed comparisons before
 any provider requests. The [history service](server/urdb/history-service.ts) loads the same eligible

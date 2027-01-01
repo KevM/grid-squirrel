@@ -27,7 +27,9 @@ vi.mock('@/lib/observability', () => ({
 
 import { buildSiteTariffsTimelineResponse } from './timeline-response';
 import { TariffRepo } from './tariff-repo';
-import { applyTariffSelectionOnClient, loadRestorationTargets, loadScopeSelectionSpans, TariffTimelineRepo } from './tariff-timeline-repo';
+import { loadRestorationTargets } from './tariff-restoration';
+import { loadScopeSelectionSpans } from './selection-spans';
+import { applyTariffSelectionOnClient, TariffTimelineRepo } from './tariff-timeline-repo';
 import { recomputeIsCurrentTariff } from './tariff-period-store';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { buildTariffSelectionPreview } from './tariff-selection';

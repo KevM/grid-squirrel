@@ -1,3 +1,4 @@
+import { cmpEnd, spansOverlap } from './period-dates';
 import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
 import { addCalendarDays } from '@/lib/calendar-day';
 import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
@@ -389,19 +390,6 @@ export function tariffHasDaySpecificSchedules(tariff: Tariff): boolean {
     const saturday = day(6);
     return [2, 3, 4, 5].some(d => !same(day(d), monday)) || !same(day(0), saturday);
   });
-}
-
-function cmpEnd(a: string | null, b: string | null): number {
-  if (a === b) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return a < b ? -1 : 1;
-}
-
-function spansOverlap(aFrom: string, aTo: string | null, bFrom: string, bTo: string | null): boolean {
-  if (aTo !== null && aTo < bFrom) return false;
-  if (bTo !== null && bTo < aFrom) return false;
-  return true;
 }
 
 export function computeSpanMutations(
