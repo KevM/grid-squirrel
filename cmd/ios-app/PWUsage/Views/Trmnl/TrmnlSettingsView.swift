@@ -10,7 +10,8 @@ struct TrmnlSettingsAccess {
 /// live preview of each. A site with no device gets the explainer and a way to add one.
 struct TrmnlSettingsView: View {
     @Bindable var model: TrmnlSettingsModel
-    @State private var editor: TrmnlScreensEditorModel?
+    @State private var session = TrmnlEditorSession()
+    private var editor: TrmnlScreensEditorModel? { session.current(in: model) }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -21,23 +22,17 @@ struct TrmnlSettingsView: View {
             .toolbar { toolbarItems }
             // A phone in landscape has little height, and the preview wants all of it.
             .toolbarVisibility(verticalSizeClass == .compact ? .hidden : .automatic, for: .tabBar)
-            .task { await model.load() }
-            .task(id: model.selectedDeviceID) { await openEditor() }
+            .task(id: ObjectIdentifier(model)) { await model.load() }
+            .task(id: model.editorKey) { await session.open(in: model) }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     // Back from trmnl.com, where a device may have just been added.
-                    Task { await model.reloadDevices() }
+                    Task { await model.load() }
                 } else {
-                    flushEdits()
+                    session.flush()
                 }
             }
-            .onDisappear { flushEdits() }
-    }
-
-    /// Saves any edits still waiting for their quiet moment: the app is leaving the screen or the foreground.
-    private func flushEdits() {
-        guard let editor else { return }
-        Task { _ = await editor.flush() }
+            .onDisappear { session.leave() }
     }
 
     // MARK: Content
@@ -126,26 +121,8 @@ struct TrmnlSettingsView: View {
         }
     }
 
-    // MARK: Switching devices
-
-    /// Switches device once the current one's edits are saved; if they cannot be, stays where they can be retried.
     private func requestSelect(_ id: Int) {
-        guard id != model.selectedDeviceID else { return }
-        guard let editor else {
-            model.selectedDeviceID = id
-            return
-        }
-        Task {
-            if await editor.flush() { model.selectedDeviceID = id }
-        }
-    }
-
-    private func openEditor() async {
-        guard !Task.isCancelled else { return }
-        let opened = model.selectedEditor(retaining: editor)
-        editor = opened
-        guard let opened else { return }
-        if opened.loadState == .ready { _ = await opened.flush() } else { await opened.load() }
+        Task { await session.select(id, in: model) }
     }
 }
 

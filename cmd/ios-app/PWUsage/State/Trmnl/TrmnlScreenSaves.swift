@@ -19,6 +19,7 @@ final class TrmnlScreenSaves {
     private var draft: [TrmnlManagedScreen] = []
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var writer: Task<Bool, Never>?
+    private var invalidated = false
     private let delay: Duration
     private let sleep: TrmnlScreensEditorModel.Sleep
     private let write: @MainActor ([TrmnlManagedScreen]) async throws -> Void
@@ -36,6 +37,13 @@ final class TrmnlScreenSaves {
     var hasChanges: Bool { draft != acknowledged }
     var needsRetention: Bool { hasChanges || writer != nil }
 
+    /// Removal can race an acknowledged write. Stop any later snapshots going to the old installation.
+    func invalidate() {
+        invalidated = true
+        pending?.cancel()
+        writer?.cancel()
+    }
+
     func loaded(_ screens: [TrmnlManagedScreen]) {
         pending?.cancel()
         acknowledged = screens
@@ -44,6 +52,7 @@ final class TrmnlScreenSaves {
     }
 
     func stage(_ screens: [TrmnlManagedScreen], immediately: Bool) {
+        guard !invalidated else { return }
         draft = screens
         pending?.cancel()
         status = writer == nil ? .idle : .saving
@@ -62,6 +71,7 @@ final class TrmnlScreenSaves {
     }
 
     func save() async -> Bool {
+        guard !invalidated else { return false }
         if let writer { return await writer.value }
         guard hasChanges else { return true }
         let run = Task { await drain() }
@@ -72,10 +82,12 @@ final class TrmnlScreenSaves {
     private func drain() async -> Bool {
         defer { writer = nil }
         while hasChanges {
+            guard !invalidated else { return false }
             let sending = draft
             status = .saving
             do {
                 try await write(sending)
+                guard !invalidated else { return false }
                 acknowledged = sending
             } catch {
                 status = .failed
