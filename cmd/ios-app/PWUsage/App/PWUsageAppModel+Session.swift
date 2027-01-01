@@ -47,7 +47,7 @@ extension PWUsageAppModel {
         await expiryTask?.value
         await cleanupTask?.value
         await liveActivities?.signOut()
-        pendingBatteryHoldSiteID = nil
+        pendingNavigation = nil
         batteryHoldNavigationMessage = nil
         screenState = .signedOut
         signInMessage = nil

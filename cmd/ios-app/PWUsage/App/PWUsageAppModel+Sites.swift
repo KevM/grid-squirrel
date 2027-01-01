@@ -99,8 +99,7 @@ extension PWUsageAppModel {
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
         liveActivities?.sitesAuthorized(availableSites)
         guard !availableSites.isEmpty else {
-            pendingSmartShiftRoute = nil
-            resolveBatteryHoldNavigation()
+            resolvePendingNavigation()
             coordinatorAuthSubscription = nil
             coordinator?.authenticationInvalidated()
             coordinator?.scenePhaseChanged(isActive: false)
@@ -116,8 +115,7 @@ extension PWUsageAppModel {
         // reload keeps whatever is already on screen, so neither rewrites it.
         let savedID = userDefaults.string(forKey: Self.selectedSiteDefaultsKey)
         let defaultSite = availableSites.first(where: { $0.id == savedID }) ?? availableSites[0]
-        let chosen = availableSites.first(where: { $0.id == pendingBatteryHoldSiteID })
-            ?? availableSites.first(where: { $0.id == pendingSmartShiftRoute?.siteID })
+        let chosen = availableSites.first(where: { $0.id == pendingNavigation?.siteID })
             ?? availableSites.first(where: { $0.id == selectedSiteID })
             ?? defaultSite
         selectedSiteID = chosen.id
@@ -139,8 +137,7 @@ extension PWUsageAppModel {
         if networkPathAvailable == false, pathLossGeneration == siteInstallGeneration {
             enterOfflineMode()
         }
-        resolveBatteryHoldNavigation()
-        resolveSmartShiftNavigation()
+        resolvePendingNavigation()
         updateSiteHistory()
         warmSmartShift(siteID: chosen.id)
     }

@@ -61,8 +61,11 @@ final class PWUsageAppModel: ObservableObject {
     /// Replaced on each external route (widget, Battery Saver control) so every
     /// tab rebuilds its stack, dropping old paths and tab-local modals.
     @Published var externalNavigationID: UUID?
-    @Published var pendingBatteryHoldSiteID: String?
-    @Published var pendingSmartShiftRoute: SmartShiftLinkTarget?
+    @Published var pendingNavigation: PendingNavigation?
+    var pendingBatteryHoldSiteID: String? {
+        guard case .batteryHold(let id) = pendingNavigation else { return nil }
+        return id
+    }
     @Published var batteryHoldNavigationMessage: String?
     let controlSiteStore: BatteryHoldControlSiteStore?
     let liveActivities: BatteryHoldActivityCoordinator?
