@@ -30,6 +30,7 @@ import { TariffRepo } from './tariff-repo';
 import { loadRestorationTargets } from './tariff-restoration';
 import { loadScopeSelectionSpans } from './selection-spans';
 import { applyTariffSelectionOnClient } from './apply-selection';
+import { editPeriod } from './period-edit';
 import { TariffTimelineRepo } from './tariff-timeline-repo';
 import { recomputeIsCurrentTariff } from './tariff-period-store';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
@@ -54,6 +55,33 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
     clientQueries.length = 0;
     mocks.connectMock.mockResolvedValue(fakeClient);
     clientQueryHandler = async () => ({ rows: [], rowCount: 0 });
+  });
+
+  it.each([true, false])('preserves the period error and discards only a failed rollback (%s)', async fails => {
+    const error = new Error('period write failed');
+    clientQueryHandler = async sql => {
+      if (sql === 'ROLLBACK' && fails) throw new Error('rollback failed');
+      return { rows: [{ timezone: 'UTC' }] };
+    };
+    await expect(editPeriod('s1', async () => { throw error; })).rejects.toBe(error);
+    expect(clientQueries.at(-1)?.sql).toBe('ROLLBACK');
+    expect(fakeClient.release).toHaveBeenCalledExactlyOnceWith(fails);
+    expect(mocks.invalidateCacheMock).not.toHaveBeenCalled();
+  });
+
+  it('stamps the revision under the site lock and releases before invalidation', async () => {
+    const steps: string[] = [];
+    clientQueryHandler = async sql => {
+      steps.push(sql);
+      return { rows: [{ timezone: 'UTC', timeline_revision: 3 }] };
+    };
+    vi.mocked(fakeClient.release).mockImplementationOnce(() => { steps.push('release'); });
+    mocks.invalidateCacheMock.mockImplementationOnce(() => { steps.push('invalidate'); });
+    await editPeriod('s1', async () => { steps.push('edit'); });
+    expect(steps).toEqual([
+      'BEGIN', expect.stringContaining('FOR UPDATE'), 'edit', expect.stringContaining('SET timeline_revision'),
+      'COMMIT', 'release', 'invalidate',
+    ]);
   });
 
   it('recomputeIsCurrentTariff demotes old is_current rows before promoting the new target', async () => {
