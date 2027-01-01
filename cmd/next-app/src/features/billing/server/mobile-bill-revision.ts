@@ -7,8 +7,8 @@ import { readMobileHistoryRevision, type MobileHistoryRevision } from '@/lib/mob
 import { getRequestContext } from '@/lib/request-context';
 import type { SiteRepo } from '@/lib/site-repo';
 import type { Schedule } from '@/lib/schedule';
-import type { ReattributionStatusDTO } from '@/lib/tariff-contract';
-import { getSiteReattributionStatus } from '@/lib/tariff-reattribution';
+import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
+import { getSiteReattributionStatus } from '@/features/rate-plans/server/tariff-reattribution';
 
 const HOUR_NS = 3_600_000_000_000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;

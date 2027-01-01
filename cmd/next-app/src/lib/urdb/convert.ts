@@ -1,5 +1,5 @@
-import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '../tariff-contract';
-import { MAX_PLAN_NAME_LENGTH } from '../tariff-timeline';
+import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
+import { MAX_PLAN_NAME_LENGTH } from '@/features/rate-plans/domain/tariff-timeline';
 import type { UrdbRate, UrdbTier } from './types';
 export interface ConvertContext { medianMonthlyKwh: number | null; fallbackSellRate: number }
 export type ConvertResult = { ok: true; name: string; seasons: TariffSeasonInput[] } | { ok: false; reason: 'no_schedule' | 'too_many_seasons' | 'too_many_periods' | 'unsupported_tier_unit' };

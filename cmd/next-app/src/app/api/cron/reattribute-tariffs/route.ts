@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCron } from '@/lib/cron-auth';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, flushLogEvents, logEvent, observeRoute, setLogContext } from '@/lib/observability';
-import { REATTRIBUTION_MAX_TIME_MS, runPendingReattributionsCron } from '@/lib/tariff-reattribution';
+import { REATTRIBUTION_MAX_TIME_MS, runPendingReattributionsCron } from '@/features/rate-plans/server/tariff-reattribution';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';

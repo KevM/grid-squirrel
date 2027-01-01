@@ -6,7 +6,7 @@ import {
     type BillPricingFixtureCaseDef,
     type BillPricingFixtureDayDef,
 } from '../src/features/billing/test-support/bill-pricing-fixtures';
-import type { TariffSeasonInput, TimePeriodWindowInput } from '../src/lib/tariff-contract';
+import type { TariffSeasonInput, TimePeriodWindowInput } from '../src/features/rate-plans/contracts/tariff-contract';
 
 const FIXTURES_DIR = path.resolve(
     __dirname,

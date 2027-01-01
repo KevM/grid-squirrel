@@ -49,7 +49,7 @@ vi.mock('@/lib/history-onboarding-repo', () => ({
     getStoredHistorySummary = mocks.getStoredHistorySummary;
   },
 }));
-vi.mock('@/lib/tariff-timeline-repo', () => ({
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({
   TariffTimelineRepo: class {
     setSiteRateCountry = mocks.setSiteRateCountry;
   },

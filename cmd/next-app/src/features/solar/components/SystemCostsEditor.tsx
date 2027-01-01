@@ -2,12 +2,12 @@
 
 import { DateField } from '@/components/ui/DateField';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
-import { addCalendarDays } from '@/lib/tariff-timeline';
+import { addCalendarDays } from '@/features/rate-plans/domain/tariff-timeline';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
 import { SectionCard } from '@/components/ui/SectionCard';
-import type { SystemCostDTO, SystemCostsDTO } from '@/lib/tariff-contract';
+import type { SystemCostDTO, SystemCostsDTO } from '@/features/rate-plans/contracts/tariff-contract';
 
 type Component = 'solar' | 'powerwall';
 const components = ['solar', 'powerwall'] as const;

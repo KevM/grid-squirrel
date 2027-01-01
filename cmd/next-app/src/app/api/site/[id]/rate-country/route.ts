@@ -2,12 +2,12 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { IoDeadlineError, withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, flushLogEvents, observeRoute, setLogContext } from '@/lib/observability';
-import { validateSiteRateCountryInput } from '@/lib/rate-plan-eligibility';
+import { validateSiteRateCountryInput } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { jsonWithETag } from '@/lib/tariff-etag';
-import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/lib/tariff-reattribution';
-import { TariffValidationError } from '@/lib/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
+import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
+import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { startPendingEstimates } from '@/lib/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';

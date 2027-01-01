@@ -113,7 +113,7 @@ async function startMeasurement(args: Extract<typeof measurementArgs, { ok: true
 async function measure(siteId: string, now: Date, historical: boolean, pool: Pool): Promise<void> {
     const { EnergyRepo } = await import('../src/lib/energy-repo');
     const { createEnergyRepo } = await import('../src/lib/energy-repo-factory');
-    const { TariffRepo } = await import('../src/lib/tariff-repo');
+    const { TariffRepo } = await import('../src/features/rate-plans/server/tariff-repo');
     const { getCurrentCycleStart } = await import('../src/features/billing/domain/billing-cycle');
 
     const tariffRepo = new TariffRepo();

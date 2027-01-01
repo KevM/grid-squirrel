@@ -61,7 +61,7 @@ const returningMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { isReturningSetup = returningMock; } }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
-vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: currentSessionMock, getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/home-admin-request', () => ({
     readHomeAdminRequest: readHomeAdminRequestMock,

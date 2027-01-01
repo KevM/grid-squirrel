@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { withIoDeadline } from '../io-deadline';
 import { errorFields, flushLogEvents, logEvent } from '../observability';
-import type { SiteTariffsTimelineResponse } from '../tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import * as client from './client';
 import { runUrdbEstimatesForSite } from './estimate-job';
 

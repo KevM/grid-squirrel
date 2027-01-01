@@ -3,9 +3,9 @@ import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { previewAiRatePlanHandoff } from '@/lib/tariff-ai-handoff-service';
-import { TariffValidationError } from '@/lib/tariff-timeline';
-import { TariffNotFoundError } from '@/lib/tariff-timeline-repo';
+import { previewAiRatePlanHandoff } from '@/features/rate-plans/server/tariff-ai-handoff-service';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
 

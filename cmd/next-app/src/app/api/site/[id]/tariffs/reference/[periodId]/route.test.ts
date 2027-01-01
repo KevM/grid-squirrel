@@ -34,13 +34,13 @@ vi.mock('@/lib/observability', () => ({
   errorFields: (err: unknown) => ({ errorName: err instanceof Error ? err.name : 'Error' }),
 }));
 
-vi.mock('@/lib/tariff-reattribution', () => ({
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   enqueueTariffReattribution: enqueueMock,
   runSiteReattribution: vi.fn(),
 }));
 
-vi.mock('@/lib/tariff-timeline-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
   return {
     ...actual,
     TariffTimelineRepo: class {
@@ -51,8 +51,8 @@ vi.mock('@/lib/tariff-timeline-repo', async (importOriginal) => {
 });
 
 import { DELETE, PATCH } from './route';
-import { TariffNotFoundError } from '@/lib/tariff-timeline-repo';
-import { TariffValidationError } from '@/lib/tariff-timeline';
+import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const timelineStub = {
   version: 2 as const,

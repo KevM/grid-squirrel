@@ -1,3 +1,5 @@
+import { embeddedRules } from './embedded-rules';
+import artifact from './day-totals.generated.json';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from './date-utils';
 import { flowSlots } from './energy-flow-slots';
@@ -45,24 +47,38 @@ function offGridSamples(day: EnergyHistoryDay): ExtraDaySampleJson[] | undefined
     return extras.length > 0 ? extras : undefined;
 }
 
-/** A day's totals from its 5-minute samples; an empty day is all zero. */
-export function dayTotals(day: EnergyHistoryDay): DayEnergyTotals {
-    const totals = { solarWh: 0, loadWh: 0, importWh: 0, exportWh: 0, chargeWh: 0, dischargeWh: 0 };
-    for (const sample of day.samples) {
-        totals.solarWh += sample.solarWh;
-        totals.loadWh += sample.loadWh;
-        totals.importWh += Math.max(sample.gridWh, 0);
-        totals.exportWh += Math.max(-sample.gridWh, 0);
-        totals.chargeWh += Math.max(sample.batteryWh, 0);
-        totals.dischargeWh += Math.max(-sample.batteryWh, 0);
+const energy = embeddedRules<{
+    memory: WebAssembly.Memory;
+    __heap_base: WebAssembly.Global;
+    accumulate(ptr: number, count: number): void;
+}>(artifact);
+
+// Reuse one bounded buffer per worker. A normal day (including DST) fits in one call.
+const offset = Number(energy.__heap_base.value);
+const batchSize = 512;
+const words = 6 + batchSize * 4;
+if (energy.memory.buffer.byteLength < offset + words * 8) energy.memory.grow(1);
+const buffer = new Float64Array(energy.memory.buffer, offset, words);
+
+/** Include off-grid samples and round only after every batch has contributed. */
+export function dayTotals({ samples }: EnergyHistoryDay): DayEnergyTotals {
+    buffer.fill(0, 0, 6);
+    for (let start = 0; start < samples.length; start += batchSize) {
+        const count = Math.min(batchSize, samples.length - start);
+        let slot = 6;
+        for (let i = 0; i < count; i++) {
+            const sample = samples[start + i];
+            buffer[slot++] = sample.solarWh;
+            buffer[slot++] = sample.loadWh;
+            buffer[slot++] = sample.gridWh;
+            buffer[slot++] = sample.batteryWh;
+        }
+        energy.accumulate(offset, count);
     }
     return {
-        solarWh: round1(totals.solarWh),
-        loadWh: round1(totals.loadWh),
-        importWh: round1(totals.importWh),
-        exportWh: round1(totals.exportWh),
-        chargeWh: round1(totals.chargeWh),
-        dischargeWh: round1(totals.dischargeWh),
+        solarWh: round1(buffer[0]), loadWh: round1(buffer[1]),
+        importWh: round1(buffer[2]), exportWh: round1(buffer[3]),
+        chargeWh: round1(buffer[4]), dischargeWh: round1(buffer[5]),
     };
 }
 

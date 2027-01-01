@@ -13,7 +13,7 @@ import {
     type SavingsCycleResult,
 } from './savings-wasm';
 import type { SavingsWasmResult } from '../contracts/solar-analysis-contract';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 
 /*
  * Savings priced one billing cycle at a time and cached per cycle. A cycle's result depends on its days,

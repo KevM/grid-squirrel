@@ -20,7 +20,7 @@ vi.mock('@/lib/db', async importOriginal => ({
         : projectionQuery(sql, args) },
 }));
 vi.mock('@/lib/mobile-history-revision', () => ({ readMobileHistoryRevision: historyRevision }));
-vi.mock('@/lib/tariff-reattribution', () => ({ getSiteReattributionStatus: reattributionMock }));
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({ getSiteReattributionStatus: reattributionMock }));
 vi.mock('@/lib/energy-repo', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/energy-repo')>();
     return { ...actual, EnergyRepo: class extends actual.EnergyRepo {

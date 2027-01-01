@@ -6,7 +6,7 @@ import type { SiteUtilityRow, SiteUtilityStatus, Tariff } from '../db-types';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { checkIoDeadline } from '../io-deadline';
 import { logEvent } from '../observability';
-import { enqueueReattributionOnClient } from '../tariff-reattribution-queue';
+import { enqueueReattributionOnClient } from '@/features/rate-plans/server/tariff-reattribution-queue';
 import {
   actualSellRateForDate,
   applyEstimatesOnClient,
@@ -17,18 +17,18 @@ import {
   insertTariffGraph,
   loadExistingSpans,
   upsertUrdbEstimateSourceOnClient,
-} from '../tariff-timeline-repo';
-import { addCalendarDays, compileSeasonsToParsedTariff, isProtectedSpan, siteLocalDateString, validateTariffPlanInput } from '../tariff-timeline';
+} from '@/features/rate-plans/server/tariff-timeline-repo';
+import { addCalendarDays, compileSeasonsToParsedTariff, isProtectedSpan, siteLocalDateString, validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { buildDefaultTariff, parseTariffContent, tariffContentHash, type ParsedTariff } from '../importer/tariff-parser';
 import type { TariffV2 } from '../tesla-client';
-import { layoutTimeline } from '../tariff-estimates';
+import { layoutTimeline } from '@/features/rate-plans/domain/tariff-estimates';
 import * as client from './client';
 import { isFixedRate, urdbRateToSeasons } from './convert';
 import { anchorStart, newerRevision, pickTeslaMatch, referenceSpans, urdbStartDate, walkSupersedes, type RevisionSpan } from './match';
 import { normalizeUtilityName, resolveUtility } from './utility-lookup';
-import { deriveRatePlanEligibility, US_ELIGIBLE_COUNTRY_LIST } from '../rate-plan-eligibility';
+import { deriveRatePlanEligibility, US_ELIGIBLE_COUNTRY_LIST } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import type { UrdbRate } from './types';
-import type { TariffSeasonInput } from '../tariff-contract';
+import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 
 export interface UrdbApi { ratesEffectiveOn: typeof client.ratesEffectiveOn; rateByLabel: typeof client.rateByLabel; defaultRates: typeof client.defaultRates; utilityNames: typeof client.utilityNames }
 type Snapshot = { site: { id: string; utility: string | null; grid_utility: string | null; timezone: string; rate_country: string | null; history_start: string | null; tariff_content: TariffV2 | null; site_name: string | null }; utility: SiteUtilityRow | undefined; spans: Awaited<ReturnType<typeof loadExistingSpans>>; tariffs: Tariff[]; allTariffs: Tariff[]; sources: Array<{ tariff_id: number; role: string; urdb_label: string | null; content_hash: string | null }> };

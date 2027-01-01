@@ -6,13 +6,13 @@ import { buildMobileLoadTiming, summarizeBillUsage, type MobileLoadTimingWithTim
 import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 import { priceBillUsage } from '../domain/bill-pricing';
 import { Schedule } from '@/lib/schedule';
-import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/lib/tariff-contract';
-import { compileSeasonsToParsedTariff, siteLocalDateString } from '@/lib/tariff-timeline';
+import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
+import { compileSeasonsToParsedTariff, siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
 import {
     buildSiteTariffsTimelineResponse,
     pickActivePeriodForDate,
     type PeriodQueryRow,
-} from '@/lib/tariff-timeline-repo';
+} from '@/features/rate-plans/server/tariff-timeline-repo';
 
 const MONTH_MAX_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const FIVE_MIN_MS = 5 * 60 * 1000;

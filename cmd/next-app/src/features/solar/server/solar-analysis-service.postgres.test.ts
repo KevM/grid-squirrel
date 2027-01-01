@@ -23,8 +23,8 @@ vi.mock('@/lib/history-archive/config', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/history-archive/config')>(),
     objectStoreFromEnv: () => h.objects,
 }));
-vi.mock('@/lib/tariff-timeline-repo', async importOriginal => {
-    const original = await importOriginal<typeof import('@/lib/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => {
+    const original = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
     return { ...original, TariffTimelineRepo: class extends original.TariffTimelineRepo {
         override async getTimeline() { return timeline; }
     } };
@@ -40,7 +40,7 @@ import { CompactHistoryStore } from '@/lib/energy-history/compact-history-store'
 import { evaluateSavingsWasm, makeSavingsWasmInput } from './savings-wasm';
 import { AnalysisYearLoader } from './solar-analysis-history';
 import { refreshNextSolarAnalysis } from './solar-analysis-service';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../../../db-migrations/', import.meta.url);

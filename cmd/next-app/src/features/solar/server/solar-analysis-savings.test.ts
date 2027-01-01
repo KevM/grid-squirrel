@@ -10,7 +10,7 @@ vi.mock('./savings-wasm', () => ({
 
 import { evaluateSavingsIncremental, type SavingsCycleCache, type WorkBudget } from './solar-analysis-savings';
 import type { SavingsBatteryCarry, SavingsCycle } from './savings-wasm';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 
 const tz = 'UTC';
 const timeline = {

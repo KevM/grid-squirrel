@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { anchorStart, buyRateDistance, estimateFreshness, estimateMayBeOutdated, newerRevision, pickTeslaMatch, planKind, referenceSpans, teslaMatchesUrdb, teslaShape, walkSupersedes } from './match';
-import { compileSeasonsToParsedTariff } from '../tariff-timeline';
-import type { TariffSeasonInput, TimePeriodWindowInput } from '../tariff-contract';
+import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
+import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { urdbRateToSeasons } from './convert';
 import type { UrdbRate } from './types';
 import type { Tariff } from '../db-types';
