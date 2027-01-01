@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Pure classification of `SolarHealthResult` into plain-language findings and health stats.
 public enum SolarHealthClassifier {
@@ -124,8 +128,12 @@ public enum SolarHealthClassifier {
             else { return nil }
             confidence = clearDays >= 20 ? .confident : .initial
         }
-        let percentStyle = FloatingPointFormatStyle<Double>.Percent.percent.precision(.fractionLength(0))
-        let rating = score.ratedEfficiency.formatted(percentStyle)
+        #if os(WASI)
+            let rating = String(Int((score.ratedEfficiency * 100).rounded(.toNearestOrEven))) + "%"
+        #else
+            let percentStyle = FloatingPointFormatStyle<Double>.Percent.percent.precision(.fractionLength(0))
+            let rating = score.ratedEfficiency.formatted(percentStyle)
+        #endif
         let low = Int((healthyEfficiencyRange.lowerBound * 100).rounded())
         let high = Int((healthyEfficiencyRange.upperBound * 100).rounded())
         return SolarHealthFinding(

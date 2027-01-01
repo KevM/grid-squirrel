@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Current-vs-baseline performance ratio for a site and its separated faces.
 struct SolarHealthBaselineScore: Equatable, Sendable {

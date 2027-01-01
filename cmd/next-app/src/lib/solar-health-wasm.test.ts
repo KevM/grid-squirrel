@@ -52,3 +52,10 @@ describe('Solar Health year input from flow slots', () => {
         expect(fromSamples.timestamps.length).toBeGreaterThan(400);
     });
 });
+
+it.runIf(shouldTestWasm)('splits the Solar Health year at Chicago midnight, six hours after UTC', async () => {
+    const fixture = JSON.parse(readFileSync(fixtureUrl, 'utf8')) as Parameters<typeof evaluateSolarHealthWasm>[0];
+    const midnight = Date.parse('2026-01-01T06:00:00Z') / 1000;
+    const result = await evaluateSolarHealthWasm({ ...fixture, timestamps: [midnight - 300, midnight] });
+    expect(result.inspection?.years).toMatchObject([{ year: 2025 }, { year: 2026 }]);
+});
