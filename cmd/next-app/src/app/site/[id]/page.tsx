@@ -445,7 +445,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         <PageShell maxWidth="7xl" padding="compact">
             <PageHeader
                 title={site.name}
-                description="Estimated bill, energy history, Smart Shift, and settings."
+                description={<span className="hidden sm:inline">Estimated bill, energy history, Smart Shift, and settings.</span>}
                 className="mb-4"
             />
             {connection === undefined ? <Alert className="mb-4">

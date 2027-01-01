@@ -139,7 +139,7 @@ export function BillSummary({ usage, activeTariffId, activeTouName, currencySymb
     const tariffGroups = groupUsageByTariff(usage);
 
     return (
-        <div className="grid gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6">
             {tariffGroups.map((tariff) => {
                 const isActiveTariff = activeTariffId !== undefined && tariff.tariffId === activeTariffId;
                 const totals = getTariffTotals(tariff.periods);
@@ -148,11 +148,7 @@ export function BillSummary({ usage, activeTariffId, activeTouName, currencySymb
                     <SectionCard
                         key={`${tariff.tariffId}-${tariff.tariffName}`}
                         density="compact"
-                        title={(
-                            <div className="flex items-center gap-2 min-w-0">
-                                <span className="truncate">{tariff.tariffName}</span>
-                            </div>
-                        )}
+                        title={<span className="wrap-anywhere">{tariff.tariffName}</span>}
                         description="Estimated bill for this billing cycle, by rate period"
                     >
                         <div className="space-y-3">
