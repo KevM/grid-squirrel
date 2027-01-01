@@ -8,7 +8,7 @@ import { UserRepo, UserAuthState } from './user-repo';
 import { createEnergyRepo } from './energy-repo-factory';
 import { EnergyRepo, UsageData } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { TrmnlService } from './trmnl-service';
+import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import { Importer } from './importer';
 import { logSessionRejection } from './observability';
 import { Schedule } from './schedule';

@@ -10,7 +10,7 @@ import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
-import { memberInstallations } from '@/lib/trmnl-devices';
+import { memberDevices } from '@/features/trmnl/server/trmnl-devices';
 import { UserRepo } from '@/lib/user-repo';
 import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
@@ -264,7 +264,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 showTesla={accountsSignInEnabled()}
                 section={settingsSection}
                 date={queryDate}
-                installations={memberInstallations(installations ?? [], (await getCurrentUser())?.id)}
+                devices={memberDevices(installations ?? [], (await getCurrentUser())?.id)}
                 memberEmails={memberEmails}
                 tariffTimeline={tariffTimeline}
                 historyAccess={historyAccess}

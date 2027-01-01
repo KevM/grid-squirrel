@@ -2,16 +2,16 @@ import { TokenCryptoError } from '@/lib/token-crypto';
 import { logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
-import { TrmnlService } from '@/lib/trmnl-service';
+import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import {
     coercePositiveInt,
     extractTrmnlComponentScreens,
     extractTrmnlCarouselIndex,
     mergeTrmnlComponentScreensIntoInstallationJson
 } from '@/features/trmnl/domain/trmnl-component-config';
-import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from '@/lib/trmnl-auth';
+import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from '@/features/trmnl/server/trmnl-auth';
 import type { TrmnlInstallation } from '@/lib/db';
-import { LOOSE_PENDING_MAX_AGE_MS, type LoosePendingClaim } from '@/lib/trmnl-installation-repo';
+import { LOOSE_PENDING_MAX_AGE_MS, type LoosePendingClaim } from '@/features/trmnl/server/trmnl-installation-repo';
 
 // plugin_setting_id is a PostgreSQL INTEGER. Reject overflow before any UUID-dependent lookup.
 const MAX_PLUGIN_ID = 2_147_483_647;

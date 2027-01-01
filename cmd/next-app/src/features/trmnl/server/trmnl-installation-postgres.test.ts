@@ -7,17 +7,17 @@ import { TrmnlInstallationRepo, TrmnlPluginConflictError } from './trmnl-install
 import { GET as manage, POST as saveSettings } from '@/app/api/trmnl/manage/route';
 import { POST as uninstall } from '@/app/api/trmnl/uninstall/route';
 import { POST as webhook } from '@/app/api/trmnl/webhook/route';
-import { loadManageInitialData } from './trmnl-manage-client';
+import { loadManageInitialData } from '../components/trmnl-manage-client';
 
-vi.mock('./emergency-controls', () => ({ isPaused: async () => false }));
-vi.mock('./auth-checks', () => ({
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: async () => false }));
+vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: async () => ({ id: 'installer' }),
     getAuthorizedSiteIds: async () => ['home'],
 }));
 
 const { query, connect } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn() }));
-vi.mock('./db', async importOriginal => ({
-    ...await importOriginal<typeof import('./db')>(),
+vi.mock('@/lib/db', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/db')>(),
     pool: { query, connect },
 }));
 

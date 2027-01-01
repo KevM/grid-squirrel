@@ -3,3 +3,9 @@
 [Screen configuration](domain/trmnl-component-config.ts) normalizes stored selections and rotation. [Rendering](presentation/renderer.ts) uses a [render context](presentation/types.ts) for full, half and quadrant layouts. Keep rendering independent of database access, requests and Tesla refreshes.
 
 The [preview document](presentation/trmnl-preview-document.ts) wraps the same markup for the [live preview](components/TrmnlLivePreview.tsx) and [demo](presentation/demo-screen.ts). Run the renderer tests and compare the full-screen snapshot when changing markup.
+
+## Installations and settings
+
+[Device projection](server/trmnl-devices.ts) filters by installer and supplies the same [device contract](contracts/devices.ts) to web settings and the devices API. Client components only need the current screen, connection date and identifiers. Keep pending rows, credentials and provider JSON on the server.
+
+[Authentication](../../../../../Authentication.md#workflow-2-trmnl-install-and-configuration) covers setup and callback verification. The [repository](server/trmnl-installation-repo.ts) owns atomic installation claims. Preserve the [loose pending flow](../../../../../DesignDecisions.md#3-loose-pending-trmnl-installation-flow) across webhook retries.

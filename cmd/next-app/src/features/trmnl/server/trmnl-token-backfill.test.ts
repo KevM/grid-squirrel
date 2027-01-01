@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { backfillTrmnlTokens } from './trmnl-token-backfill';
-import { decryptSecret, encryptSecret } from './token-crypto';
+import { decryptSecret, encryptSecret } from '@/lib/token-crypto';
 
 describe('TRMNL token backfill', () => {
     afterEach(() => vi.unstubAllEnvs());

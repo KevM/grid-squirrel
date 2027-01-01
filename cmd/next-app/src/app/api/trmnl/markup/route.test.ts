@@ -49,7 +49,7 @@ vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: mocks.verifySiteAccess
 }));
 
-vi.mock('@/lib/trmnl-installation-repo', () => ({
+vi.mock('@/features/trmnl/server/trmnl-installation-repo', () => ({
     TrmnlInstallationRepo: class {
         findByUuidWithSite = mocks.findByUuidWithSite;
         updateCarouselIndex = mocks.updateCarouselIndex;

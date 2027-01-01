@@ -5,7 +5,7 @@ const { queryMock, connect } = vi.hoisted(() => ({
     queryMock: vi.fn()
 }));
 
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
     pool: {
         connect,
         query: queryMock
@@ -93,7 +93,7 @@ describe('TrmnlInstallationRepo', () => {
     });
 
     it('reads encrypted and legacy credentials and hides the fingerprint', async () => {
-        const { encryptSecret } = await import('./token-crypto');
+        const { encryptSecret } = await import('@/lib/token-crypto');
         const encrypted = encryptSecret('secret', 'TrmnlInstallation:access_token');
         queryMock.mockResolvedValueOnce({ rows: [{ id: 1, access_token: encrypted, refresh_token: 'legacy', access_token_fp: 'digest' }] });
         expect(await new TrmnlInstallationRepo().findByUuid('uuid')).toEqual({ id: 1, access_token: 'secret', refresh_token: 'legacy' });

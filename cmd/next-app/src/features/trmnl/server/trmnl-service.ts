@@ -1,4 +1,4 @@
-import { TrmnlInstallation } from './db';
+import { TrmnlInstallation } from '@/lib/db';
 import { TrmnlInstallationRepo, type LoosePendingClaim, type PendingLookup } from './trmnl-installation-repo';
 
 export class TrmnlService {

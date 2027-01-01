@@ -28,7 +28,7 @@ import {
     createManageLaunchController,
     ManageAccessError,
     stripManageCredentialsFromUrl
-} from '@/lib/trmnl-manage-client';
+} from '@/features/trmnl/components/trmnl-manage-client';
 
 interface ScreenPreviewState {
     html: string;

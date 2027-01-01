@@ -1,13 +1,13 @@
-import { mappedHomeGuard } from './home-membership-access';
+import { mappedHomeGuard } from '@/lib/home-membership-access';
 import type { PoolClient } from 'pg';
 import { safeTimingSafeEqual } from './trmnl-auth';
-import { logEvent } from './observability';
-import { tryRollback } from './pg-transaction';
-import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
-import { pool, TrmnlInstallation } from './db';
-import { siteMembershipEnabled } from './site-membership-flag';
-import { SiteRepo } from './site-repo';
-import { decryptSecret, encryptSecret, isEncryptedToken, tokenFingerprint } from './token-crypto';
+import { logEvent } from '@/lib/observability';
+import { tryRollback } from '@/lib/pg-transaction';
+import { PAUSED_SITE_IDS } from '@/lib/history-archive/paused-alias';
+import { pool, TrmnlInstallation } from '@/lib/db';
+import { siteMembershipEnabled } from '@/lib/site-membership-flag';
+import { SiteRepo } from '@/lib/site-repo';
+import { decryptSecret, encryptSecret, isEncryptedToken, tokenFingerprint } from '@/lib/token-crypto';
 
 const context = (column: string) => `TrmnlInstallation:${column}`;
 const fingerprint = (token: string) => tokenFingerprint(`TrmnlInstallation:access_token:${token}`);
@@ -116,7 +116,7 @@ export class TrmnlInstallationRepo {
     async findByUuidWithSite(
         uuid: string,
         options: { includeTokens?: false } | { includeTokens: true; deviceToken: string } = {}
-    ): Promise<{ installation: TrmnlInstallation; site: import('./db').SiteWithTariffs; installerEmailVerified: boolean | null } | undefined> {
+    ): Promise<{ installation: TrmnlInstallation; site: import('@/lib/db').SiteWithTariffs; installerEmailVerified: boolean | null } | undefined> {
         const { rows } = await pool.query(`
             SELECT t.id, t.uuid, t.site_id, t.installed_by_user_id, t.plugin_setting_id,
                    t.created_at, t.json, t.access_token,

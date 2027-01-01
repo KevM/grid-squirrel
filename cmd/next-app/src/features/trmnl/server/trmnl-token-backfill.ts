@@ -1,5 +1,5 @@
-import { activeKeyId, decryptSecret, encryptSecret, isEncryptedToken, tokenFingerprint } from './token-crypto';
-import type { BackfillOptions, BackfillQueryable, BackfillResult } from './tesla-token-backfill';
+import { activeKeyId, decryptSecret, encryptSecret, isEncryptedToken, tokenFingerprint } from '@/lib/token-crypto';
+import type { BackfillOptions, BackfillQueryable, BackfillResult } from '@/lib/tesla-token-backfill';
 
 export async function backfillTrmnlTokens(db: BackfillQueryable, options: BackfillOptions = {}): Promise<BackfillResult> {
     const batchSize = options.batchSize ?? 100;
