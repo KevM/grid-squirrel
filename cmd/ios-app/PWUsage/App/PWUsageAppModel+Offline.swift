@@ -39,18 +39,19 @@ extension PWUsageAppModel {
     /// Losing the path suspends polling immediately. A path returning is only a
     /// reason to verify access, never permission to resume account requests.
     func networkPathChanged(available: Bool) {
-        let previous = networkPathAvailable
-        networkPathAvailable = available
-        // The monitor's initial snapshot can arrive after a successful request.
-        // Only a transition from a working path can invalidate that verification.
-        if previous == true, !available { pathLossGeneration = siteInstallGeneration }
-        guard previous != available, !isDemo, screenState == .signedIn, !isSigningOut else { return }
-        guard available else {
-            if previous == true || !sessionVerified { enterOfflineMode() }
+        let change = networkPath.record(available: available, generation: siteInstallGeneration)
+        guard !isDemo, screenState == .signedIn, !isSigningOut else { return }
+        switch change {
+        case .none: return
+        case .initialOffline:
+            if !sessionVerified { enterOfflineMode() }
             return
+        case .lost:
+            enterOfflineMode()
+            return
+        case .restored:
+            guard sceneIsActive, !sessionVerified, !isSigningIn else { return }
         }
-        // Initial launch and foreground transitions already run their own checks.
-        guard previous == false, sceneIsActive, !sessionVerified, !isSigningIn else { return }
         let generation = siteInstallGeneration
         Task { [weak self] in
             guard let self, networkPathAvailable == true, sceneIsActive, screenState == .signedIn,

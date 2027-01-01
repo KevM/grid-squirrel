@@ -5,6 +5,7 @@ and the WebAuthn JSON for passkeys. Foundation only; no networking, UI or platfo
 
 - `OfflineAccess` bounds cached home viewing and widget timelines after a successful site check.
 - `OfflineGrantDecision` distinguishes a locked grant from invalid account data at launch and during use.
+- `HomeNetworkPath` tracks connection changes that can invalidate a site check.
 - `AuthGate` and `AuthStatus` map a status response to where the owner goes next. The
   `X-Accounts-Sign-In` header, not the body's `reason`, says whether accounts are on.
 - `OneTimeCode` normalizes the typed six-digit code.
