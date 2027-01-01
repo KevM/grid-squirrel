@@ -11,6 +11,7 @@ import type {
 } from '../smart-shift-wasm';
 import type { SolarForecastIntervalDTO } from '../solar-forecast-wasm';
 import type { TimelineTrace } from './timeline-projection';
+import { tripEnergy, type DrivingAdjustments } from './driving-temperature';
 import type { TripForecast } from './ev-calendar-repo';
 import type { VehicleCurrentSoc } from './vehicle-soc-repo';
 
@@ -70,6 +71,7 @@ export type VehicleChargePlanStatus =
 
 export interface VehicleChargePlanDTO {
     availabilityRevision?: string;
+    temperatureAdjusted?: boolean;
     vehicleJobId: string;
     vehicleName: string;
     capacityKwh: number;
@@ -265,8 +267,9 @@ function buildDailyDemands(params: {
     dailyBaselineMiles: number;
     /** Confirmed non-drift anchor (`source !== 'estimated_drift'`) so mid-trip corrections exclude the outbound leg. */
     confirmedAnchorMs?: number;
+    adjustments?: DrivingAdjustments;
     trace?: TimelineTrace;
-}): { coverage: Pick<DayDemand, 'date' | 'totalBatteryKwh'>[]; planningDemands: DayDemand[]; dailyTotals: DailyDrivingTotalDTO[] } {
+}) {
     const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
     const today = nowZdt.toPlainDate();
     const todayStr = today.toString();
@@ -274,7 +277,10 @@ function buildDailyDemands(params: {
     const nowMs = params.now.epochMilliseconds;
     const nowSec = Math.floor(nowMs / 1000);
     const confirmedMs = params.confirmedAnchorMs ?? Number.NaN;
+    const energy = new Map<TripForecast, ReturnType<typeof tripEnergy>>();
     const effectiveTripWallKwh = (trip: TripForecast): number => {
+        const cached = energy.get(trip);
+        if (cached) return cached.wallKwh;
         const wallKwh = trip.estimatedWallKwh ?? drivingWallKwh(trip.distanceMiles ?? 0, params);
         const eventStartMs = Date.parse(trip.startAt);
         const isMidTripCorrection =
@@ -282,11 +288,9 @@ function buildDailyDemands(params: {
             && Number.isFinite(eventStartMs)
             && confirmedMs > eventStartMs
             && confirmedMs <= tripAwayEndSec(trip) * 1000;
-        if (!isMidTripCorrection) return wallKwh;
-        if (trip.returnWallKwh !== undefined && trip.returnWallKwh !== null) {
-            return Math.min(wallKwh, Math.max(0, trip.returnWallKwh));
-        }
-        return wallKwh * 0.5;
+        const adjusted = tripEnergy(trip, wallKwh, isMidTripCorrection, params.adjustments);
+        energy.set(trip, adjusted);
+        return adjusted.wallKwh;
     };
 
     // Separate the viewer's daily breakdown from household demand. Appointment
@@ -349,12 +353,14 @@ function buildDailyDemands(params: {
                 const startsChain = owned && visible[++nextVisible]?.chainedFromPrevious;
                 const sharedAt = departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null
                     ? departure : nowMs;
+                const batteryKwh = effectiveTripWallKwh(trip) * params.chargingEfficiency;
                 trace.consumption.push({
                     tripId: owned ? trip.id : undefined,
                     start: owned ? tripAwayStartSec(trip) * 1000 : sharedAt,
                     end: owned ? tripAwayEndSec(trip) * 1000 : sharedAt,
                     endpoint: owned && trip.returnAt ? (startsChain ? 'stop' : 'home') : 'unknown',
-                    batteryKwh: effectiveTripWallKwh(trip) * params.chargingEfficiency,
+                    batteryKwh,
+                    temperatureAdjusted: owned && energy.get(trip)?.material ? true : undefined,
                 });
             });
         }
@@ -479,7 +485,15 @@ function buildDailyDemands(params: {
             });
         }
     }
-    return { coverage, planningDemands, dailyTotals };
+    // A resync can replace trip IDs without changing the driving plan.
+    const temperatureExtras: [number, number][] = [];
+    let temperatureAdjusted = false;
+    for (const [trip, { extra, material }] of energy) {
+        if (material && params.visibleSubscriptionIds?.has(trip.subscriptionId)) temperatureAdjusted = true;
+        if (extra > 0) temperatureExtras.push([tripAwayEndSec(trip), extra]);
+    }
+    temperatureExtras.sort(([a, x], [b, y]) => a - b || x - y);
+    return { coverage, planningDemands, dailyTotals, temperatureExtras, temperatureAdjusted };
 }
 
 function findFirstDeadline(
@@ -770,6 +784,7 @@ export function planVehicleCharges(params: {
     now: Date;
     billingCycleEndSec: number;
     timeZone: string;
+    adjustments?: DrivingAdjustments;
     trace?: TimelineTrace;
     scenario?: Scenario;
     /** Optional mutable ref carrying remaining site export-cushion banks across multiple cars. */
@@ -808,7 +823,7 @@ export function planVehicleCharges(params: {
         }
         return Number.NaN;
     })();
-    const { coverage, planningDemands: demands, dailyTotals } = buildDailyDemands({
+    const { coverage, planningDemands: demands, dailyTotals, temperatureExtras, temperatureAdjusted } = buildDailyDemands({
         now: nowInstant,
         timeZone: params.timeZone,
         trips: params.trips,
@@ -818,9 +833,11 @@ export function planVehicleCharges(params: {
         chargingEfficiency: driving.chargingEfficiency,
         dailyBaselineMiles: driving.dailyBaselineMiles,
         confirmedAnchorMs,
+        adjustments: params.adjustments,
         trace: params.trace,
     });
 
+    if (temperatureAdjusted) basePlan.temperatureAdjusted = true;
     if (params.trace) {
         params.trace.expectedKwh = demands.reduce((sum, demand) => sum + demand.totalBatteryKwh, 0);
     }
@@ -917,6 +934,7 @@ export function planVehicleCharges(params: {
         rawAway, params.unavailableUntil ?? null, settings.chargingLevel, driving.chargingEfficiency,
         driving.efficiencyMiPerKwh, driving.dailyBaselineMiles, versions[0]?.[1], switches,
         process.env.EV_TIMELINE_ENABLED === '1',
+        ...temperatureExtras,
     ])).digest('hex');
     const awayIntervals: AwayInterval[] = [];
     if (params.unavailableUntil && params.unavailableUntil > params.now) {

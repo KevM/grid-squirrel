@@ -27,6 +27,7 @@ public struct EvTimeline: Decodable, Equatable, Sendable {
         public let afterPct: Double?
         public let endpoint: Endpoint
         public let quality: Quality
+        public internal(set) var temperatureAdjusted: Bool?
     }
 
     public struct Session: Decodable, Equatable, Sendable {

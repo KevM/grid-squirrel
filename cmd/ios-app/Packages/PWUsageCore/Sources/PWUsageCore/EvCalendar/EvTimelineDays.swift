@@ -35,7 +35,8 @@ extension EvTimeline {
                 return Point(key: key, kind: point.kind, tripId: currentID,
                              sessionKey: point.sessionKey, startAt: point.startAt, endAt: point.endAt,
                              beforePct: point.beforePct, afterPct: point.afterPct,
-                             endpoint: point.endpoint, quality: point.quality)
+                             endpoint: point.endpoint, quality: point.quality,
+                             temperatureAdjusted: point.temperatureAdjusted)
             }
             return OutlookDay(id: day.id, date: day.date, events: events, low: day.low,
                               end: day.end, needsStop: day.needsStop)

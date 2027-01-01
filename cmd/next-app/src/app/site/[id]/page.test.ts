@@ -235,6 +235,26 @@ describe('site page tabs', () => {
         expect(evaluateSmartShiftMock).not.toHaveBeenCalled();
     });
 
+    it('shares a baseline forecast when the Smart Shift weather read rejects', async () => {
+        getSolarForecastMock.mockRejectedValueOnce(new Error('cache unavailable'));
+        await render('smart-shift');
+        const shared = evaluateSmartShiftMock.mock.calls[0][1].solarForecast;
+        expect(getEvForecastMock.mock.calls[0][1].solarForecast).toBe(shared);
+        await expect(shared).resolves.toEqual({ status: 'none' });
+    });
+
+    it('keeps Bill Outlook and the calendar available when the weather read rejects', async () => {
+        getSolarForecastMock.mockRejectedValueOnce(new Error('cache unavailable'));
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            outlook: { points: [], observedThrough: '2026-11-19T00:00:00Z', complete: true, tariffTimeline: [] },
+            billingStatus: 'complete',
+        });
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(loadBillOutlookMock).toHaveBeenCalledWith(expect.objectContaining({ solarForecast: null }));
+        await expect(getEvForecastMock.mock.calls[0][1].solarForecast).resolves.toEqual({ status: 'none' });
+    });
+
     it('current cycle with outlook loads BillOutlookViewModel without double-reading usage', async () => {
         const forecastIntervals = [{ periodStart: 1000, periodEnd: 4600, powerKw: 2.5 }];
         const forecastAttribution = { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' };

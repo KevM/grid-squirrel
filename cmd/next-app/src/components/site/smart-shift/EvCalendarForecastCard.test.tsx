@@ -110,6 +110,15 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         vi.unstubAllGlobals();
     });
 
+    it('explains the home forecast only for adjusted estimates', () => {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ trips: [] }))));
+        const forecast = makeForecast();
+        forecast.vehicles[0].temperatureAdjusted = true;
+        render(<EvCalendarForecastCard siteId="s1" selectedJobId="car-1" forecast={forecast}
+            onEditEfficiency={vi.fn()} onForecastUpdated={vi.fn()} />);
+        expect(screen.getByText(/forecast temperature at home/)).toBeTruthy();
+    });
+
     it('withholds stale household guidance and bill totals until a fresh forecast arrives', () => {
         const fetchMock = vi.fn(async () => new Response(JSON.stringify({ trips: [] })));
         vi.stubGlobal('fetch', fetchMock);

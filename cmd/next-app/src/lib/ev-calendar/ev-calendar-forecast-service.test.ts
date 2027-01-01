@@ -548,6 +548,11 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
     const { jobs, options, now, syncCalendars, pruneFinishedTrips } = scenario();
     const deps = options.deps!;
     jobs.push({ ...jobs[0], id: 'car-2' });
+    deps.getForecast = async () => ({
+        status: 'ready', fetchedAtSec: +now / 1000, intervals: [],
+        attribution: { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' },
+        temperatureC: { [Date.parse('2026-12-08T17:00Z') / 1000]: -10 },
+    });
     const [trip] = await deps.calendarRepo!.listTripForecasts('site-1');
     deps.calendarRepo!.listTripForecasts = async () => [trip, { ...trip, id: 2, vehicleJobId: 'car-2' }];
     const legacy = await getEvCalendarForecastForSite('site-1', { ...options, syncIfStale: false });
@@ -589,5 +594,31 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         expect(await loadTimelineInputs('site-1', 'member', 'car-1', now)).toBe('unavailable');
     } finally {
         vi.restoreAllMocks();
+    }
+});
+
+it('uses baseline demand on failed, stale, future or legacy weather reads', async () => {
+    const { options, now } = scenario();
+    const read = () => getEvCalendarForecastForSite('site-1', { ...options, syncIfStale: false });
+    const baseline = await read();
+    options.deps!.getForecast = async () => { throw new Error('Weather unavailable'); };
+    expect(await read()).toEqual(baseline);
+    const weather = {
+        status: 'ready' as const, intervals: [], fetchedAtSec: +now / 1000,
+        attribution: { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' },
+    };
+    options.deps!.getForecast = async () => weather;
+    expect(await read()).toEqual(baseline);
+    for (const age of [-1, 21601, 0]) {
+        options.deps!.getForecast = async () => ({
+            ...weather, fetchedAtSec: weather.fetchedAtSec - age,
+            temperatureC: { [Date.parse('2026-12-08T17:00Z') / 1000]: -10 },
+        });
+        const plan = await read();
+        if (age) expect(plan).toEqual(baseline);
+        else {
+            expect(plan?.vehicles[0].total10DayWallKwh).toBeGreaterThan(baseline!.vehicles[0].total10DayWallKwh);
+            expect(plan?.vehicles[0].availabilityRevision).not.toBe(baseline?.vehicles[0].availabilityRevision);
+        }
     }
 });

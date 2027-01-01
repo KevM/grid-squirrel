@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { OpenMeteoClient, OpenMeteoClientError } from './open-meteo-client';
 import type { SolarForecastCacheRow, SolarForecastRepo } from './solar-forecast-repo';
 import {
+  hourlyTemperatureC,
   computeForecastConfiguration,
   getSolarForecastForSite,
   OPEN_METEO_ATTRIBUTION,
@@ -119,7 +120,16 @@ describe('solar-forecast-service', () => {
         refreshOwner: null,
         updatedAt: row.fetchedAt,
       }));
-    const fetchImpl = vi.fn().mockResolvedValue(Response.json(fixture.weather));
+    if (samples === 1) {
+      fixture.weather.hourly.temperature_2m = [-10];
+      fixture.weather.hourly_units.temperature_2m = '°C';
+    }
+    const weather = samples === 5 ? {
+      ...fixture.weather,
+      hourly_units: { ...fixture.weather.hourly_units, temperature_2m: null },
+      hourly: { ...fixture.weather.hourly, temperature_2m: [12] },
+    } : fixture.weather;
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json(weather));
     const deps: SolarForecastServiceDeps = {
       layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(makeLayoutRow({
         ...fixture.location, result: null, manualLayout: fixture.manualLayout,
@@ -141,6 +151,12 @@ describe('solar-forecast-service', () => {
     );
     expect(result.status).toBe('ready');
     const [cached] = upsertCache.mock.calls[0];
+    if (samples === 5) expect(cached.correctionSummary.temperatureC).toBeUndefined();
+    if (samples === 1) {
+      const temperatureC = { [fixture.weather.hourly.time[0]]: -10 };
+      expect(cached.correctionSummary.temperatureC).toEqual(temperatureC);
+      expect(result).toMatchObject({ temperatureC });
+    }
     expect(cached.coverageStart.getTime() / 1000).toBe(fixture.coverageStart);
     expect(cached.coverageEnd.getTime() / 1000).toBe(fixture.coverageEnd);
     expect(cached.rawIntervals).toHaveLength(97);
@@ -619,4 +635,16 @@ it('reads solar for a timeline without registering demand or scheduling a refres
   expect(result.status).toBe('ready');
   expect(touchForecastDemand).not.toHaveBeenCalled();
   expect(scheduleBackground).not.toHaveBeenCalled();
+});
+
+it('keeps valid UTC temperature hours independently of solar fields and ignores absent or wrong units', () => {
+  const weather: OpenMeteoWeatherDTO = {
+    utc_offset_seconds: 0, hourly_units: { temperature_2m: '°C' },
+    hourly: { time: [0, 3600, 7200, 10800, 14401], temperature_2m: [-12, null, 200, 0, 10],
+      shortwave_radiation: [], direct_normal_irradiance: [], diffuse_radiation: [] },
+  };
+  expect(hourlyTemperatureC(weather)).toEqual({ 0: -12, 10800: 0 });
+  expect(hourlyTemperatureC({ ...weather, hourly_units: { temperature_2m: '°F' } })).toBeUndefined();
+  delete weather.hourly.temperature_2m;
+  expect(hourlyTemperatureC(weather)).toBeUndefined();
 });

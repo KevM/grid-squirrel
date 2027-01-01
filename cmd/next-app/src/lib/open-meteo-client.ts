@@ -92,7 +92,8 @@ export function buildOpenMeteoForecastUrl(
   const url = new URL(`https://${expectedHost}/v1/forecast`);
   url.searchParams.set('latitude', formatOpenMeteoCoord(location.latitude));
   url.searchParams.set('longitude', formatOpenMeteoCoord(location.longitude));
-  url.searchParams.set('hourly', 'shortwave_radiation,direct_normal_irradiance,diffuse_radiation');
+  url.searchParams.set('hourly', 'shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m');
+  url.searchParams.set('temperature_unit', 'celsius');
   url.searchParams.set('timezone', 'GMT');
   url.searchParams.set('timeformat', 'unixtime');
   // Whole UTC days, with padding for yesterday and an extra forecast day in the site's time zone.
@@ -186,6 +187,10 @@ function validateWeatherDto(parsed: unknown): OpenMeteoWeatherDTO {
   ) {
     throw new OpenMeteoClientError('invalidResponse', 'Open-Meteo hourly arrays missing.');
   }
+  // Swift decodes the complete units dictionary as strings, even for fields
+  // it doesn't consume. A malformed optional unit must not discard radiation.
+  const units = obj.hourly_units as Record<string, unknown>;
+  if (typeof units.temperature_2m !== 'string') delete units.temperature_2m;
   return parsed as OpenMeteoWeatherDTO;
 }
 

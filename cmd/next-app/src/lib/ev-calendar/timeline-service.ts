@@ -73,7 +73,7 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
             t.departAt, t.returnAt, t.chainedFromPrevious, t.excluded, t.skipReason,
             t.distanceMiles, t.estimatedWallKwh, t.returnWallKwh]).sort(([a], [b]) => Number(a) - Number(b)),
         periods: timing?.periods, pricingPeriods: timing?.pricingPeriods, tariffs,
-        intervals, slots: context?.slots,
+        intervals, adjustments: inputs[index].adjustments, slots: context?.slots,
     })).digest('hex');
     return {
         version: 1, vehicleJobId: jobId, timeZone, currencyCode, revision,

@@ -13,6 +13,7 @@ import {
 import {
   computeOpenMeteoForecastWasm,
   correctSolarForecastWasm,
+  type OpenMeteoWeatherDTO,
   type SolarActualsHourDTO,
   type SolarForecastIntervalDTO,
   type SolarHomeLocationDTO,
@@ -41,6 +42,7 @@ export interface SolarForecastConfiguration {
 export type SolarForecastResult =
   | {
       status: 'ready';
+      temperatureC?: Record<number, number>;
       intervals: SolarForecastIntervalDTO[];
       fetchedAtSec: number;
       attribution: { label: string; url: string };
@@ -189,10 +191,23 @@ async function touchDemandIfDue(
   });
 }
 
+export function hourlyTemperatureC(weather: OpenMeteoWeatherDTO): Record<number, number> | undefined {
+  const { time, temperature_2m: values } = weather.hourly;
+  if (weather.hourly_units.temperature_2m !== '°C' || !Array.isArray(values)) return;
+  const hours: Record<number, number> = {};
+  time.forEach((second, i) => {
+    const value = values[i];
+    if (Number.isSafeInteger(second) && second % 3600 === 0 && typeof value === 'number'
+        && Number.isFinite(value) && value >= -90 && value <= 60) hours[second] = value;
+  });
+  return hours;
+}
+
 function toReadyResult(cached: SolarForecastCacheRow): SolarForecastResult {
   return {
     status: 'ready',
     intervals: cached.correctedIntervals,
+    temperatureC: cached.correctionSummary?.temperatureC,
     fetchedAtSec: Math.floor(cached.fetchedAt.getTime() / 1000),
     attribution: OPEN_METEO_ATTRIBUTION,
   };
@@ -413,6 +428,7 @@ export async function refreshSolarForecastForSite(
         rawIntervals,
         correctedIntervals: corrected.intervals,
         correctionSummary: {
+          temperatureC: hourlyTemperatureC(weather),
           sameDay: corrected.sameDay,
           dayAhead: corrected.dayAhead,
           laterDays: corrected.laterDays,

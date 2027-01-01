@@ -371,6 +371,12 @@ function CurrentEvCalendarForecastCard({
                                         ? `Next 10 days: about ${Math.round(vehiclePlan.total10DayWallKwh)} kWh planned`
                                         : null}
                                 </p>
+                                {vehiclePlan?.temperatureAdjusted && (
+                                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                                        The forecast temperature at home raises estimated battery use.{' '}
+                                        <a tabIndex={0} className="underline" href="https://open-meteo.com/">Forecast by Open-Meteo</a>
+                                    </p>
+                                )}
                             </div>
                             <div className="flex items-center gap-2">
                                 <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleSyncNow()}>

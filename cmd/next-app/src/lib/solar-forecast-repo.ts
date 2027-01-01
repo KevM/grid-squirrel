@@ -14,6 +14,8 @@ export type CompactIntervalTuple =
   | [number, number, number, number];
 
 export interface SolarForecastCorrectionSummary {
+  /** Optional weather snapshot keyed by UTC hour start in epoch seconds. */
+  temperatureC?: Record<number, number>;
   sameDay?: SolarForecastCorrectionDTO;
   dayAhead?: SolarForecastCorrectionDTO;
   laterDays?: SolarForecastCorrectionDTO;

@@ -375,10 +375,10 @@ export async function getEvCalendarForecastForSite(
             needRecentEnergy ? socRepo.getDismissedChargeEndedAt(siteId) : Promise.resolve(null),
             options.billing ?? readBilling(siteId, EV_FORECAST_BILLING_OPTIONS),
             options.householdPattern ?? loadPattern({ id: site.id, timezone: site.timezone }, now),
-            options.solarForecast ?? getForecast(
+            (options.solarForecast ?? getForecast(
                 { id: site.id, timezone: site.timezone },
                 { now, allowBlockingRefresh: false, scheduleBackground: options.scheduleBackground },
-            ),
+            )).catch(() => ({ status: 'none' as const })),
             needRecentEnergy
                 ? readRecentEnergy(siteId, site.timezone, new Date(now.getTime() - DETECT_LOOKBACK_MS), now).catch(() => [])
                 : Promise.resolve([]),
@@ -401,7 +401,7 @@ export async function getEvCalendarForecastForSite(
         })
         : null;
 
-    const { currencyCode, ...pricing } = planningRates(site.timezone, now, billingResult, patternEntry, forecastResult);
+    const { currencyCode, ...pricing } = planningRates(trips, site.timezone, now, billingResult, patternEntry, forecastResult);
     const visibleIds = new Set(visible.map(sub => sub.id));
     const vehicles = subscriptions.length > 0 ? planHousehold(carJobs.map(car => ({
         car, estimatedSoc: socByJob.get(car.id)!, trips, visibleSubscriptionIds: visibleIds,

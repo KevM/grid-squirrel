@@ -3,6 +3,7 @@ import type { PlannedChargeSessionDTO, VehicleChargePlanDTO } from './charge-pla
 
 interface Consumption {
     tripId?: number;
+    temperatureAdjusted?: boolean;
     start: number;
     end: number;
     endpoint: 'home' | 'stop' | 'unknown';
@@ -98,6 +99,7 @@ export function projectTimeline(plan: VehicleChargePlanDTO, trace: TimelineTrace
         const kind = c.sessionKey ? 'charge' : c.tripId !== undefined ? 'trip' : 'other';
         points.push({
             key: c.sessionKey ?? (kind === 'trip' ? 'trip-' + c.tripId : 'other-' + index),
+            temperatureAdjusted: c.temperatureAdjusted,
             kind, tripId: c.tripId, sessionKey: c.sessionKey, endpoint: c.endpoint,
             startAt: iso(c.start), endAt: iso(c.end),
             beforePct: c.start >= unknownFrom ? null : pct(before),

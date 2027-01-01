@@ -48,8 +48,25 @@ timely push notifications).
   later as an alternate calendar source.
 - Public fast-charging / road-trip route planning (e.g., ABRP-style en-route Supercharger stops).
   Trips beyond a home-charging driving radius are excluded by default.
-- Weather/temperature efficiency adjustments. (Open-Meteo temperatures are already fetched for
-  solar forecasts and can be layered in later.)
+
+## Temperature adjustment
+
+Smart Shift uses hourly outdoor temperature at home as a proxy for each drive. This can
+be inaccurate for distant destinations. On-device destination weather is independent.
+Use departure time (event start if missing), event end for the return, and event start
+for later chained stops because the stored departure is shared. Split older estimates
+without a return portion equally. Leave undated daily miles unchanged.
+
+[AAA's efficiency research, page 4](https://newsroom.aaa.com/wp-content/uploads/2026/05/Research-Report_EV-vs-Hybrid-Efficiency_17-Apr-26_FINAL_HQ-2-1-2.pdf#page=4)
+reports average combined MPGe losses with HVAC of 39% at 20°F and 17% at 95°F
+relative to 75°F. Use a neutral 60–75°F band, interpolate linearly to those measured
+losses and hold the endpoints beyond them. Reject readings outside −90 to 60°C.
+The band and interpolation are modeling choices. Divide each leg's baseline energy
+by the remaining efficiency fraction. The measurements include cabin conditioning.
+Charging efficiency stays separate. A custom mi/kWh value is treated as mild-weather
+efficiency and may overstate consumption if it already reflects winter driving.
+Saved settings and trip estimates stay unchanged. See the [planner notes](../../../cmd/next-app/src/lib/ev-calendar/README.md#temperature-and-driving-energy)
+for cache, privacy and reconciliation behavior.
 
 ## Anti-goals
 

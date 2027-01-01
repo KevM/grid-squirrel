@@ -10,6 +10,17 @@ struct EvTimelineTests {
         return try Data(contentsOf: url)
     }
 
+    @Test func homeTemperatureIsOptionalAndDoesNotRescaleBatteryLevels() throws {
+        let data = try fixture()
+        let original = try JSONDecoder().decode(EvTimeline.self, from: data)
+        #expect(original.points.first?.temperatureAdjusted == nil)
+        let updated = try #require(String(data: data, encoding: .utf8))
+            .replacingOccurrences(of: #""tripId": 1"#, with: #""tripId": 1, "temperatureAdjusted": true"#)
+        let timeline = try JSONDecoder().decode(EvTimeline.self, from: Data(updated.utf8))
+        #expect(timeline.points.first?.temperatureAdjusted == true)
+        #expect(timeline.points.first?.afterPct == original.points.first?.afterPct)
+    }
+
     @Test func malformedOptionDoesNotHideTheRecommendation() throws {
         let wire = try JSONSerialization.jsonObject(with: fixture())
         let body: [String: Any] = ["timeline": wire, "options": [
