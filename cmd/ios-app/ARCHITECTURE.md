@@ -11,10 +11,11 @@
 - `Models/<Feature>/` — App-side feature types: presentation, copy and observable editor models. Value types
   and contracts go in `PWUsageCore` (see [Where code goes](#where-code-goes)).
 - `Networking/` — API clients and network policy.
-- `Authentication/` — Auth service and session handling: `MobileAuthService` (Tesla `ASWebAuthenticationSession` login and
-  the connect ticket flow), `EmailCodeModel` (email + one-time code), `PasskeyService` (WebAuthn through
-  `ASAuthorization`), `PresentationAnchor` (the stable window the sheets present over). Accounts-on only; with the switch
-  off the app keeps today's Tesla sign-in.
+- `Authentication/` — Tesla browser sessions, the system passkey sheet, its presentation anchor and
+  the server-specific passkey preference. The app supplies these adapters to the account flows.
+- [Accounts presentation](Packages/PWUsageCore/Sources/PWUsagePresentation/Accounts/) — email and code
+  entry, passkey offers, account actions, screen copy and sign-in eligibility. Native tests use fake
+  account clients and passkey authorizers. Cookie handling and HTTP requests stay in the app.
 - `Views/Auth/` — Accounts-on sign-in screens: `SignInView`/`AccountSignInView` (email, code, passkey),
   `ConfirmEmailView`, `ConnectTeslaView`, `PasskeyOfferView`, with `SignInPresentation` for copy and state.
 - `Shared/` — Cross-target code shared by app and widget.

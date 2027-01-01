@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// Records the email calls and answers from settable results. Everything else is unused here.
@@ -13,8 +13,8 @@ actor AccountsAPIEmailFake: AccountsAPI {
 
     func setStartError(_ error: (any Error)?) { startError = error }
     func setVerifyError(_ error: (any Error)?) { verifyError = error }
-    func setVerifyDelay(_ enabled: Bool) { delayVerify = enabled }
-    private var delayVerify = false
+    private var verificationGate: AsyncStream<Void>?
+    func pauseNextVerification(_ gate: AsyncStream<Void>) { verificationGate = gate }
     private var offerPasskey = true
     func setOfferPasskey(_ value: Bool) { offerPasskey = value }
 
@@ -35,9 +35,9 @@ actor AccountsAPIEmailFake: AccountsAPI {
     func verifyEmailSignIn(challengeID: String, code: String) async throws -> Bool {
         var failure: (any Error)?
         do { try verify("verifySignIn", challengeID, code) } catch { failure = error }
-        if delayVerify {
-            delayVerify = false
-            try? await Task.sleep(for: .milliseconds(150))
+        if let gate = verificationGate {
+            verificationGate = nil
+            for await _ in gate {}
         }
         if let failure { throw failure }
         return offerPasskey
@@ -82,6 +82,17 @@ struct EmailCodeModelTests {
 
     private func enterCodeStep(_ model: EmailCodeModel) async {
         await model.sendCode()
+    }
+
+    @Test("The keyboard and send button both reject blank addresses")
+    func blankEmail() async {
+        let api = AccountsAPIEmailFake()
+        let model = makeModel(api: api)
+        model.email = "  \n"
+        #expect(!model.canSendCode)
+        await model.sendCode()
+        #expect(await api.calls.isEmpty)
+        #expect(model.step == .enterEmail)
     }
 
     @Test func testSendCodeMovesToEnterCode() async {
@@ -241,17 +252,20 @@ struct EmailCodeModelTests {
         #expect(model.message == "Something went wrong. Try again.")
     }
 
-    @Test func testCodeChangedDuringVerifyIsSubmittedAfterwards() async {
+    @Test func testCodeChangedDuringVerifyIsSubmittedAfterwards() async throws {
         let api = AccountsAPIEmailFake()
         await api.setVerifyError(AccountsAPIError.wrongCode)
-        await api.setVerifyDelay(true)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        await api.pauseNextVerification(gate)
         let model = makeModel(api: api)
         await enterCodeStep(model)
         model.code = "111111"
         let first = Task { await model.codeChanged() }
-        while await api.verifiedCodes.isEmpty { await Task.yield() }
+        try await eventually { model.isWorking }
         model.code = "222222"
         await model.codeChanged()
+        release.finish()
         await first.value
         #expect(await api.verifiedCodes == ["111111", "222222"])
     }

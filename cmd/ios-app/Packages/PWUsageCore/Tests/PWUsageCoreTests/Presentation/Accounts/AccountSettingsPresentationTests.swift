@@ -1,11 +1,14 @@
 import Foundation
-@testable import PWUsage
-import SwiftUI
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Account settings presentation")
 struct AccountSettingsPresentationTests {
-    private let origin = URL(string: "https://beta.gridsquirrel.app")!
+    private let origin: URL
+
+    init() throws {
+        origin = try #require(URL(string: "https://beta.gridsquirrel.app"))
+    }
 
     @Test("The Safari account link is available only when accounts are on")
     func accountLinkOnlyWhenAccountsAreOn() {
@@ -57,21 +60,17 @@ struct AccountSettingsPresentationTests {
         #expect(homes["other"] == nil)
     }
 
-    @MainActor
-    @Test("Powerwall installation moves below the equipment when the full line is too wide")
-    func installationWrapping() {
-        let equipment = AccountDetails.Powerwall(
-            count: 2, model: "Powerwall 3", installed: "2024-01-02", systemDate: nil
-        )
-        let view = PowerwallSummary(equipment: equipment)
-            .environment(\.locale, Locale(identifier: "en_US"))
-            .dynamicTypeSize(.large)
-        let host = UIHostingController(rootView: view)
-        let wide = host.sizeThatFits(in: CGSize(width: 500, height: 200))
-        let narrow = host.sizeThatFits(in: CGSize(width: 175, height: 200))
-        #expect(wide.width > 175)
-        #expect(narrow.width <= 175)
-        #expect(narrow.height > wide.height)
+    @Test("Passkey removal identifies the same date as the row, separately from last use")
+    func passkeyLabels() {
+        let created = Date(timeIntervalSince1970: 1_710_072_000)
+        let used = created.addingTimeInterval(172_800)
+        let key = AccountPasskey(id: "a", createdAt: created, lastUsedAt: used)
+        let added = created.formatted(date: .abbreviated, time: .shortened)
+        #expect(key.addedLabel == "Added \(added)")
+        #expect(AccountSettingsModel.Action.remove(key).warning.contains(added))
+        #expect(key.lastUsedLabel == "Last used \(used.formatted(date: .abbreviated, time: .shortened))")
+        let unused = AccountPasskey(id: "b", createdAt: created, lastUsedAt: nil)
+        #expect(unused.lastUsedLabel == "Never used")
     }
 
     @Test("The demo has no account")

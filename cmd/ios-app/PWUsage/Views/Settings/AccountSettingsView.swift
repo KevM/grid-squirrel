@@ -198,9 +198,8 @@ struct AccountSettingsView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Added \(key.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                        Text(key.lastUsedAt.map { "Last used \($0.formatted(date: .abbreviated, time: .shortened))" }
-                            ?? "Never used")
+                        Text(key.addedLabel)
+                        Text(key.lastUsedLabel)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -211,7 +210,7 @@ struct AccountSettingsView: View {
                             .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityHint("Added \(key.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    .accessibilityHint(key.addedLabel)
                 }
             }
             Button { run(.add) } label: {
@@ -268,51 +267,6 @@ private struct AccountDangerZone: View {
                 }
             }
             DeleteAccountButton()
-        }
-    }
-}
-
-extension AccountDetails.TeslaStatus {
-    var showsReconnect: Bool { self != .connected }
-
-    var statusSymbol: String {
-        switch self {
-        case .connected: "checkmark.circle.fill"
-        case .disconnected: "xmark.circle.fill"
-        case .reconnect: "exclamationmark.triangle.fill"
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .connected: "Connected"
-        case .disconnected: "Disconnected"
-        case .reconnect: "Reconnect required"
-        }
-    }
-}
-
-extension AccountSettingsModel.Action {
-    var title: String {
-        switch self {
-        case .add: "Add Passkey"
-        case .remove: "Remove Passkey"
-        case .disconnect: "Disconnect Tesla"
-        case .signOut: "Sign Out Everywhere"
-        }
-    }
-
-    var warning: String {
-        switch self {
-        case .add: ""
-        case .remove(let key):
-            "The passkey added \(key.createdAt.formatted(date: .abbreviated, time: .shortened)) will stop working. "
-                + "You can still sign in with email. Your password manager may keep a copy."
-        case .disconnect:
-            "Homes that rely on this connection will stop updating. You can still browse homes you keep access to."
-        case .signOut:
-            "This signs you out on every device, including this one, disconnects all connected apps "
-                + "and revokes all integration tokens."
         }
     }
 }

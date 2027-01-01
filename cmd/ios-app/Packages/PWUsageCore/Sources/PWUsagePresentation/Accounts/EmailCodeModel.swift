@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import PWUsageCore
 
@@ -61,8 +62,12 @@ final class EmailCodeModel: ObservableObject {
         await codeChanged()
     }
 
+    var canSendCode: Bool {
+        !isWorking && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func sendCode() async {
-        guard !isWorking else { return }
+        guard canSendCode else { return }
         isWorking = true
         defer { isWorking = false }
         message = nil
