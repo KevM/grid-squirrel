@@ -27,6 +27,20 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 - [Planning](planning) uses household demand to schedule charging. Its server inputs include billing, solar forecasts and vehicle state. Keep the viewer’s calendar labels separate from private demands.
 - [Domain rules](domain), [presentation](presentation) and [components](components) cover charge detection, units, forecast formatting, settings, maps and the Smart Shift forecast card.
 
+## Charge planning
+
+[planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
+
+| Decision | Owner |
+| --- | --- |
+| Which trips affect the battery and which dates can the viewer see? | [Driving demand](planning/driving-demand.ts) builds separate planning blocks and visible daily totals. It orders consumption events once per plan for battery and headroom queries. |
+| When is the car at home with a known price? | [Availability](planning/availability.ts) combines absences with tariff gaps. The reminder revision uses stable inputs even while an absence is in progress. |
+| How much export credit is available? | [Export banks](planning/export-banks.ts) projects each rate period using the solar and household inputs. |
+| Which session is cheapest? | [Charge windows](planning/charge-windows.ts) prices each candidate against its own copy of the banks. Only the chosen plan updates the shared balance. |
+| What happens after skipping or moving a charge? | [Scenario replay](planning/replay-scenario.ts) keeps fixed sessions and rechecks later windows using unrounded battery gains. |
+
+Run `npm test -- --run src/features/ev-calendar/planning` for scheduling, timeline and boundary tests.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with

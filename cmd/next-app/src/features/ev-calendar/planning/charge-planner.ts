@@ -1,31 +1,38 @@
-import type { DailyDrivingTotalDTO, PlannedChargeSessionDTO, VehicleChargePlanDTO } from '../contracts/forecast';
-import { createHash } from 'node:crypto';
-import { Conflict, gaps, optionsFor, type Scenario } from './timeline-alternatives';
-import { priceSlice, preferred, projectBattery } from './charge-window-rules';
+import type { PlannedChargeSessionDTO, VehicleChargePlanDTO } from '../contracts/forecast';
+import { buildAvailability } from './availability';
+import type { Scenario } from './timeline-alternatives';
+import { replayScenario } from './replay-scenario';
 import { jobRules } from '@/lib/job-rules';
 import { CROSSOVER_MI_PER_KWH } from '../domain/efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
-import { formatTouName } from '@/lib/format-utils';
-import { drivingWallKwh, resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import type {
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningContextDTO,
-    SmartShiftTariffSegmentDTO,
 } from '@/features/smart-shift/contracts';
 import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 import type { TimelineTrace } from './timeline-projection';
-import { tripEnergy, type DrivingAdjustments } from './driving-temperature';
+import type { DrivingAdjustments } from './driving-temperature';
 import type { TripForecast } from '../contracts/calendar';
 import type { VehicleCurrentSoc } from '../contracts/vehicle';
+
+import { roundOne } from './planning-units';
+import { extendTariffTimeline, projectPeriodBanks } from './export-banks';
+import {
+    batteryAtTime, buildDailyDemands, collectConsumptionEvents, earliestStartWithHeadroomSec,
+    findFirstDeadline, type DayDemand,
+} from './driving-demand';
+import {
+    findBestWindow, formatChargeSession, maxContiguousHomeDurationSec, overlapsAway, scoreWindow,
+    maxWallForHomeDuration as wallCapacity,
+    type ScoredWindow,
+} from './charge-windows';
 
 // Rolling charge optimizer for one EV job over a 10-day calendar lookahead.
 // Outputs per-charge and per-day totals only (never per-trip distances, addresses, or
 // coordinates) so headless surfaces (Bill Outlook, notifications, TRMNL, MCP) stay compliant
 // with DPLA Attachment 6 §2.4.
 
-export const FORECAST_HORIZON_DAYS = 10;
-const HALF_HOUR_SECONDS = 30 * 60;
-const DAY_MS = 86_400_000;
 const LEVEL1_POWER_KW = jobRules.power(1);
 const LEVEL2_POWER_KW = jobRules.power(2);
 /** Extra battery buffer added above the strict D1 reserve requirement when splitting an urgent charge. */
@@ -37,35 +44,6 @@ const MIN_SPLIT_REMAINING_BATTERY_KWH = 1.0;
  * into an urgent top-up plus a later cheaper session, preventing extra plug-ins for tiny savings.
  */
 const MIN_SPLIT_SAVINGS = 0.5;
-
-interface ConsumptionEvent {
-    atSec: number;
-    batteryKwh: number;
-}
-
-interface DayDemand {
-    date: string;
-    dayStartSec: number;
-    dayEndSec: number;
-    tripCount: number;
-    totalBatteryKwh: number;
-    totalWallKwh: number;
-    firstDepartureSec: number;
-    consumptionEvents: ConsumptionEvent[];
-}
-
-interface ScoredWindow {
-    startSec: number;
-    endSec: number;
-    cost: number;
-    exportCushionKwh: number;
-    gridKwh: number;
-    periodName: string;
-    remainingBanks: Map<string, number>;
-}
-
-const roundOne = (n: number) => Math.round(n * 10) / 10;
-const roundTwo = (n: number) => Math.round(n * 100) / 100;
 
 function formatShortDay(isoDate: string, timeZone: string): string {
     const [year, month, day] = isoDate.split('-').map(Number);
@@ -82,597 +60,6 @@ function formatClock(epochSec: number, timeZone: string): string {
         hour: 'numeric',
         minute: '2-digit',
     }).format(new Date(epochSec * 1000));
-}
-
-/**
- * Extends the tariff timeline out to `targetEndSec` if `timing.tariffTimeline` stops earlier
- * (e.g. 7-day lookahead), wrapping by 7-day cycles to preserve weekday/weekend structure.
- */
-function extendTariffTimeline(
-    segments: readonly SmartShiftTariffSegmentDTO[],
-    targetEndSec: number,
-): SmartShiftTariffSegmentDTO[] {
-    if (segments.length === 0) return [];
-    const sorted = [...segments].sort((a, b) => a.start - b.start);
-    const maxEnd = sorted[sorted.length - 1].end;
-    if (maxEnd >= targetEndSec) return sorted;
-
-    const weekSeconds = 7 * 86_400;
-    const extended = [...sorted];
-    const windowStart = Math.max(sorted[0].start, maxEnd - weekSeconds);
-    const template = sorted.filter(s => s.end > windowStart);
-    if (template.length === 0) return sorted;
-
-    let shift = weekSeconds;
-    while (maxEnd + shift - weekSeconds < targetEndSec && shift <= weekSeconds * 3) {
-        for (const seg of template) {
-            const start = Math.max(maxEnd + shift - weekSeconds, seg.start + shift);
-            const end = Math.min(targetEndSec, seg.end + shift);
-            if (end > start) {
-                extended.push({ ...seg, start, end });
-            }
-        }
-        shift += weekSeconds;
-    }
-    return extended.sort((a, b) => a.start - b.start);
-}
-
-function bankKey(tariffName: string | undefined, periodKey: string): string {
-    return `${tariffName || 'Unknown'}\u0000${periodKey}`;
-}
-
-/** Projects period net-export banks forward from `nowSec` using the household pattern and solar forecast. */
-function projectPeriodBanks(params: {
-    timing: SmartShiftLoadTimingDTO;
-    timeline: readonly SmartShiftTariffSegmentDTO[];
-    context: SmartShiftPlanningContextDTO | null;
-    intervals: readonly SolarForecastIntervalDTO[] | null;
-    nowSec: number;
-    billingCycleEndSec: number;
-    timeZone: string;
-}): Map<string, number> {
-    const banks = new Map<string, number>();
-    const activeSeg = params.timeline.find(s => s.start <= params.nowSec && params.nowSec < s.end)
-        ?? params.timeline[0];
-    const activeTariffName = activeSeg?.tariffName || 'Unknown';
-    for (const p of params.timing.pricingPeriods) {
-        banks.set(bankKey(activeTariffName, p.name), p.cycleNetExportKwh);
-    }
-    for (const p of params.timing.periods) {
-        const key = bankKey(activeTariffName, p.name);
-        if (!banks.has(key)) banks.set(key, p.cycleNetExportKwh);
-    }
-
-    if (!params.context || params.context.slots.length === 0) return banks;
-
-    const slotByMinute = new Map(params.context.slots.map(s => [s.localMinute, s]));
-    const projectionEndSec = Math.min(
-        params.billingCycleEndSec > params.nowSec ? params.billingCycleEndSec : params.nowSec + 7 * 86_400,
-        params.nowSec + FORECAST_HORIZON_DAYS * 86_400,
-    );
-
-    // Integrate each span once. Solar, local usage slots and tariffs can change
-    // at different times, including partway through the final billing slot.
-    const intervals = params.intervals ?? [];
-    const edges = new Set([params.nowSec, projectionEndSec]);
-    for (const { periodStart, periodEnd } of intervals) {
-        edges.add(periodStart);
-        edges.add(periodEnd);
-    }
-    for (const { start, end } of params.timeline) {
-        edges.add(start);
-        edges.add(end);
-    }
-    const first = Math.ceil(params.nowSec / HALF_HOUR_SECONDS) * HALF_HOUR_SECONDS;
-    for (let t = first; t < projectionEndSec; t += HALF_HOUR_SECONDS) edges.add(t);
-    const times = [...edges].filter(t => t >= params.nowSec && t <= projectionEndSec).sort((a, b) => a - b);
-    for (let i = 0; i + 1 < times.length; i++) {
-        const t = times[i];
-        const seg = params.timeline.find(s => s.start <= t && t < s.end);
-        if (!seg) continue;
-        const zdt = Temporal.Instant.fromEpochMilliseconds(t * 1000).toZonedDateTimeISO(params.timeZone);
-        const slot = slotByMinute.get(zdt.hour * 60 + Math.floor(zdt.minute / 30) * 30);
-        if (!slot) continue;
-
-        const solar = intervals.find(iv => iv.periodStart <= t && t < iv.periodEnd);
-        const netExportKw = solar && slot.homeKw != null
-            ? solar.powerKw - slot.homeKw - (slot.batteryNetChargeKw ?? 0)
-            : slot.gridNetExportKw ?? 0;
-        const key = bankKey(seg.tariffName, seg.periodKey);
-        banks.set(key, (banks.get(key) ?? 0) + netExportKw * (times[i + 1] - t) / 3600);
-    }
-
-    return banks;
-}
-
-/** Travel-adjusted departure time (seconds); falls back to event start when `departAt` is absent. */
-function tripAwayStartSec(trip: TripForecast): number {
-    const startSec = Math.floor(Date.parse(trip.startAt) / 1000);
-    if (!trip.departAt) return startSec;
-    const departSec = Math.floor(Date.parse(trip.departAt) / 1000);
-    return Number.isFinite(departSec) ? Math.min(departSec, startSec) : startSec;
-}
-
-/** Travel-adjusted home return time (seconds); falls back to event end when `returnAt` is absent. */
-function tripAwayEndSec(trip: TripForecast): number {
-    const endSec = Math.floor(Date.parse(trip.endAt) / 1000);
-    if (!trip.returnAt) return endSec;
-    const returnSec = Math.floor(Date.parse(trip.returnAt) / 1000);
-    return Number.isFinite(returnSec) ? Math.max(returnSec, endSec) : endSec;
-}
-
-function buildDailyDemands(params: {
-    now: Temporal.Instant;
-    timeZone: string;
-    trips: readonly TripForecast[];
-    visibleSubscriptionIds?: ReadonlySet<string>;
-    vehicleJobId: string;
-    efficiencyMiPerKwh: number;
-    chargingEfficiency: number;
-    dailyBaselineMiles: number;
-    /** Confirmed non-drift anchor (`source !== 'estimated_drift'`) so mid-trip corrections exclude the outbound leg. */
-    confirmedAnchorMs?: number;
-    adjustments?: DrivingAdjustments;
-    trace?: TimelineTrace;
-}) {
-    const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
-    const today = nowZdt.toPlainDate();
-    const todayStr = today.toString();
-    const horizonEnd = today.add({ days: FORECAST_HORIZON_DAYS }).toString();
-    const nowMs = params.now.epochMilliseconds;
-    const nowSec = Math.floor(nowMs / 1000);
-    const confirmedMs = params.confirmedAnchorMs ?? Number.NaN;
-    const energy = new Map<TripForecast, ReturnType<typeof tripEnergy>>();
-    const effectiveTripWallKwh = (trip: TripForecast): number => {
-        const cached = energy.get(trip);
-        if (cached) return cached.wallKwh;
-        const wallKwh = trip.estimatedWallKwh ?? drivingWallKwh(trip.distanceMiles ?? 0, params);
-        const eventStartMs = Date.parse(trip.startAt);
-        const isMidTripCorrection =
-            Number.isFinite(confirmedMs)
-            && Number.isFinite(eventStartMs)
-            && confirmedMs > eventStartMs
-            && confirmedMs <= tripAwayEndSec(trip) * 1000;
-        const adjusted = tripEnergy(trip, wallKwh, isMidTripCorrection, params.adjustments);
-        energy.set(trip, adjusted);
-        return adjusted.wallKwh;
-    };
-
-    // Separate the viewer's daily breakdown from household demand. Appointment
-    // dates are private even when a shared departure is just before midnight.
-    // Ongoing or undated shared demand still affects range, but has no public
-    // calendar day. Reserve that energy immediately instead of exposing a date.
-    let reservedWallKwh = 0;
-    const visibleByDate = new Map<string, TripForecast[]>();
-    const activeTripsByDate = new Map<string, TripForecast[]>();
-    for (const trip of params.trips) {
-        if (trip.vehicleJobId !== params.vehicleJobId) continue;
-        if (trip.excluded || trip.skipReason !== null || (trip.estimatedWallKwh === null && trip.distanceMiles === null)) continue;
-        if (tripAwayEndSec(trip) * 1000 <= nowMs) continue;
-        // Carry unfinished trips that started before today onto today's forecast demand.
-        const effectiveDate = trip.date < todayStr ? todayStr : trip.date;
-        const list = activeTripsByDate.get(effectiveDate) ?? [];
-        list.push(trip);
-        activeTripsByDate.set(effectiveDate, list);
-
-        let visibleDate = effectiveDate;
-        if (!params.visibleSubscriptionIds?.has(trip.subscriptionId)) {
-            const departure = Date.parse(trip.departAt ?? '');
-            if (!(departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null)) {
-                if (effectiveDate < horizonEnd) {
-                    reservedWallKwh += effectiveTripWallKwh(trip);
-                }
-                continue;
-            }
-            visibleDate = Temporal.Instant.fromEpochMilliseconds(departure)
-                .toZonedDateTimeISO(params.timeZone).toPlainDate().toString();
-        }
-        const visible = visibleByDate.get(visibleDate) ?? [];
-        visible.push(trip);
-        visibleByDate.set(visibleDate, visible);
-    }
-
-    const dailyTotals: DailyDrivingTotalDTO[] = [];
-    const coverage: Pick<DayDemand, 'date' | 'totalBatteryKwh'>[] = [];
-    const planningDemands: DayDemand[] = [];
-    for (let offset = 0; offset < FORECAST_HORIZON_DAYS; offset += 1) {
-        const plainDate = today.add({ days: offset });
-        const date = plainDate.toString();
-        const dayStartZdt = plainDate.toZonedDateTime({ timeZone: params.timeZone });
-        const dayEndZdt = plainDate.add({ days: 1 }).toZonedDateTime({ timeZone: params.timeZone });
-        const dayStartSec = Math.floor(dayStartZdt.epochMilliseconds / 1000);
-        const dayEndSec = Math.floor(dayEndZdt.epochMilliseconds / 1000);
-
-        const dayTrips = [...(activeTripsByDate.get(date) ?? [])].sort(
-            (a, b) => tripAwayStartSec(a) - tripAwayStartSec(b) || tripAwayEndSec(a) - tripAwayEndSec(b),
-        );
-        // Trace once before block splitting. The planner still uses private
-        // return times internally, but the viewer can see only shared departures.
-        const trace = params.trace;
-        if (trace) {
-            const visible = dayTrips.filter(t => params.visibleSubscriptionIds?.has(t.subscriptionId));
-            let nextVisible = 0;
-            dayTrips.forEach(trip => {
-                const owned = params.visibleSubscriptionIds?.has(trip.subscriptionId);
-                const departure = Date.parse(trip.departAt ?? '');
-                const startsChain = owned && visible[++nextVisible]?.chainedFromPrevious;
-                const sharedAt = departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null
-                    ? departure : nowMs;
-                const batteryKwh = effectiveTripWallKwh(trip) * params.chargingEfficiency;
-                trace.consumption.push({
-                    tripId: owned ? trip.id : undefined,
-                    start: owned ? tripAwayStartSec(trip) * 1000 : sharedAt,
-                    end: owned ? tripAwayEndSec(trip) * 1000 : sharedAt,
-                    endpoint: owned && trip.returnAt ? (startsChain ? 'stop' : 'home') : 'unknown',
-                    batteryKwh,
-                    temperatureAdjusted: owned && energy.get(trip)?.material ? true : undefined,
-                });
-            });
-        }
-        const tripWallKwh = dayTrips.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
-        const tripBatteryKwh = tripWallKwh * params.chargingEfficiency;
-
-        const remainingDayFraction = offset === 0
-            ? Math.max(0, (dayEndZdt.epochMilliseconds - nowMs) / DAY_MS)
-            : 1;
-        const baselineBatteryKwh = params.dailyBaselineMiles > 0
-            ? (params.dailyBaselineMiles * remainingDayFraction) / params.efficiencyMiPerKwh
-            : 0;
-        const baselineWallKwh = baselineBatteryKwh / params.chargingEfficiency;
-        if (baselineBatteryKwh > 0) {
-            params.trace?.consumption.push({
-                start: dayEndSec * 1000 - 1, end: dayEndSec * 1000 - 1, endpoint: 'unknown', batteryKwh: baselineBatteryKwh,
-            });
-        }
-
-        let firstDepartureSec = dayStartSec + 8 * 3600;
-        if (dayTrips.length > 0) {
-            const futureStarts = dayTrips
-                .map(t => tripAwayStartSec(t))
-                .filter(startSec => startSec > nowSec);
-            firstDepartureSec = futureStarts.length > 0 ? Math.min(...futureStarts) : nowSec;
-        } else if (firstDepartureSec <= nowSec) {
-            // Remaining baseline-only driving today is spread across the rest of the day, so keep
-            // a future end-of-day deadline instead of collapsing the charging window to zero.
-            firstDepartureSec = Math.max(nowSec, dayEndSec);
-        }
-
-        const consumptionEvents: ConsumptionEvent[] = dayTrips.map(t => ({
-            atSec: tripAwayEndSec(t),
-            batteryKwh: effectiveTripWallKwh(t) * params.chargingEfficiency,
-        }));
-        if (baselineBatteryKwh > 0) {
-            consumptionEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
-        }
-        consumptionEvents.sort((a, b) => a.atSec - b.atSec);
-
-        const fullDay: DayDemand = {
-            date,
-            dayStartSec,
-            dayEndSec,
-            tripCount: dayTrips.length,
-            totalBatteryKwh: tripBatteryKwh + baselineBatteryKwh,
-            totalWallKwh: tripWallKwh + baselineWallKwh,
-            firstDepartureSec,
-            consumptionEvents,
-        };
-        const visible = visibleByDate.get(date) ?? [];
-        const visibleWallKwh = visible.reduce((sum, trip) => sum + effectiveTripWallKwh(trip), baselineWallKwh);
-        coverage.push({ date, totalBatteryKwh: (visibleWallKwh + (offset === 0 ? reservedWallKwh : 0)) * params.chargingEfficiency });
-        dailyTotals.push({
-            date,
-            totalWallKwh: roundOne(visibleWallKwh),
-            tripCount: visible.length,
-        });
-
-        // Split a day with multiple unchained trip blocks separated by an at-home gap so a
-        // same-day recharge between trips can satisfy demand without tripping exceeds_capacity.
-        const blocks: TripForecast[][] = [];
-        for (const trip of dayTrips) {
-            const currentBlock = blocks[blocks.length - 1];
-            const prevTrip = currentBlock?.[currentBlock.length - 1];
-            const prevEndSec = prevTrip ? tripAwayEndSec(prevTrip) : 0;
-            const startSec = tripAwayStartSec(trip);
-            if (currentBlock && (trip.chainedFromPrevious || startSec <= prevEndSec + 300)) {
-                currentBlock.push(trip);
-            } else {
-                blocks.push([trip]);
-            }
-        }
-        if (blocks.length === 0) {
-            planningDemands.push(fullDay);
-            continue;
-        }
-        const splitPostTripBaseline = baselineBatteryKwh > 0 && dayEndSec > nowSec;
-        if (blocks.length === 1 && !splitPostTripBaseline) {
-            planningDemands.push(fullDay);
-            continue;
-        }
-        for (let b = 0; b < blocks.length; b += 1) {
-            const block = blocks[b];
-            const isLast = b === blocks.length - 1;
-            const includeBaseline = isLast && !splitPostTripBaseline && baselineBatteryKwh > 0;
-            const blockWallKwh = block.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
-            const blockBatteryKwh = blockWallKwh * params.chargingEfficiency;
-            const blockFutureStarts = block
-                .map(t => tripAwayStartSec(t))
-                .filter(s => s > nowSec);
-            const blockDepartureSec = blockFutureStarts.length > 0 ? Math.min(...blockFutureStarts) : nowSec;
-            const blockEvents: ConsumptionEvent[] = block.map(t => ({
-                atSec: tripAwayEndSec(t),
-                batteryKwh: effectiveTripWallKwh(t) * params.chargingEfficiency,
-            }));
-            if (includeBaseline) {
-                blockEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
-            }
-            blockEvents.sort((a, bEv) => a.atSec - bEv.atSec);
-            planningDemands.push({
-                date,
-                dayStartSec,
-                dayEndSec,
-                tripCount: block.length,
-                totalBatteryKwh: blockBatteryKwh + (includeBaseline ? baselineBatteryKwh : 0),
-                totalWallKwh: blockWallKwh + (includeBaseline ? baselineWallKwh : 0),
-                firstDepartureSec: blockDepartureSec,
-                consumptionEvents: blockEvents,
-            });
-        }
-        if (splitPostTripBaseline) {
-            planningDemands.push({
-                date,
-                dayStartSec,
-                dayEndSec,
-                tripCount: 0,
-                totalBatteryKwh: baselineBatteryKwh,
-                totalWallKwh: baselineWallKwh,
-                firstDepartureSec: dayEndSec,
-                consumptionEvents: [{ atSec: dayEndSec, batteryKwh: baselineBatteryKwh }],
-            });
-        }
-    }
-    // A resync can replace trip IDs without changing the driving plan.
-    const temperatureExtras: [number, number][] = [];
-    let temperatureAdjusted = false;
-    for (const [trip, { extra, material }] of energy) {
-        if (material && params.visibleSubscriptionIds?.has(trip.subscriptionId)) temperatureAdjusted = true;
-        if (extra > 0) temperatureExtras.push([tripAwayEndSec(trip), extra]);
-    }
-    temperatureExtras.sort(([a, x], [b, y]) => a - b || x - y);
-    return { coverage, planningDemands, dailyTotals, temperatureExtras, temperatureAdjusted };
-}
-
-function findFirstDeadline(
-    demands: readonly Pick<DayDemand, 'totalBatteryKwh'>[],
-    startIndex: number,
-    startingBatteryKwh: number,
-    floorKwh: number,
-): number | null {
-    let running = startingBatteryKwh;
-    for (let i = startIndex; i < demands.length; i += 1) {
-        running -= demands[i].totalBatteryKwh;
-        if (running < floorKwh - 1e-6) {
-            return i;
-        }
-    }
-    return null;
-}
-
-function scoreWindow(params: {
-    startSec: number;
-    wallKwh: number;
-    durationSec: number;
-    timeline: readonly SmartShiftTariffSegmentDTO[];
-    initialBanks: ReadonlyMap<string, number>;
-    ratesByKey: ReadonlyMap<string, { buyRate: number; sellRate: number; name: string }>;
-    billingCycleEndSec: number;
-}): ScoredWindow | null {
-    if (params.wallKwh <= 0 || params.durationSec <= 0) return null;
-    const endSec = params.startSec + params.durationSec;
-    const banks = new Map(params.initialBanks);
-    const powerKw = params.wallKwh / (params.durationSec / 3600);
-
-    let pricedSeconds = 0;
-    let cost = 0;
-    let exportCushionKwh = 0;
-    let gridKwh = 0;
-    const kwhByPeriod = new Map<string, number>();
-
-    for (const seg of params.timeline) {
-        if (seg.end <= params.startSec || seg.start >= endSec) continue;
-        const overlapStart = Math.max(seg.start, params.startSec);
-        const overlapEnd = Math.min(seg.end, endSec);
-        const overlapSec = overlapEnd - overlapStart;
-        if (overlapSec <= 0) continue;
-
-        pricedSeconds += overlapSec;
-
-        const key = bankKey(seg.tariffName, seg.periodKey);
-        const bank = banks.get(key) ?? 0;
-        const slice = priceSlice(overlapStart, overlapEnd, params.billingCycleEndSec,
-            powerKw, bank, seg.buyRate, seg.sellRate);
-        if (slice.current > 0) banks.set(key, bank - slice.current);
-        cost += slice.cost;
-        exportCushionKwh += slice.cushion;
-        gridKwh += slice.current - slice.cushion + slice.later;
-        kwhByPeriod.set(seg.name, (kwhByPeriod.get(seg.name) ?? 0) + slice.current + slice.later);
-    }
-
-    // A partial tariff window would make missing energy look free.
-    if (pricedSeconds !== params.durationSec) return null;
-
-    let dominantPeriod = '';
-    let maxKwh = -1;
-    for (const [name, kwh] of kwhByPeriod.entries()) {
-        if (kwh > maxKwh) {
-            maxKwh = kwh;
-            dominantPeriod = name;
-        }
-    }
-
-    return {
-        startSec: params.startSec,
-        endSec,
-        // Splitting a price across midnight can put an exact half-cent just below the tie.
-        cost: roundTwo(cost + 1e-10),
-        exportCushionKwh: roundOne(exportCushionKwh),
-        gridKwh: roundOne(gridKwh),
-        periodName: formatTouName(dominantPeriod),
-        remainingBanks: banks,
-    };
-}
-
-interface AwayInterval {
-    startSec: number;
-    endSec: number;
-}
-
-function overlapsAway(startSec: number, endSec: number, awayIntervals: readonly AwayInterval[]): boolean {
-    return awayIntervals.some(away => away.startSec < endSec && away.endSec > startSec);
-}
-
-function maxContiguousHomeDurationSec(
-    earliestStartSec: number,
-    deadlineSec: number,
-    awayIntervals: readonly AwayInterval[],
-): number {
-    if (deadlineSec <= earliestStartSec) return 0;
-    const clamped = awayIntervals
-        .filter(interval => interval.endSec > earliestStartSec && interval.startSec < deadlineSec)
-        .map(interval => ({
-            startSec: Math.max(earliestStartSec, interval.startSec),
-            endSec: Math.min(deadlineSec, interval.endSec),
-        }))
-        .sort((a, b) => a.startSec - b.startSec);
-
-    let maxGap = 0;
-    let cursor = earliestStartSec;
-    for (const interval of clamped) {
-        if (interval.startSec > cursor) {
-            maxGap = Math.max(maxGap, interval.startSec - cursor);
-        }
-        cursor = Math.max(cursor, interval.endSec);
-    }
-    if (deadlineSec > cursor) {
-        maxGap = Math.max(maxGap, deadlineSec - cursor);
-    }
-    return maxGap;
-}
-
-function findBestWindow(params: {
-    earliestStartSec: number;
-    deadlineSec: number;
-    wallKwh: number;
-    powerKw: number;
-    timeline: readonly SmartShiftTariffSegmentDTO[];
-    initialBanks: ReadonlyMap<string, number>;
-    ratesByKey: ReadonlyMap<string, { buyRate: number; sellRate: number; name: string }>;
-    billingCycleEndSec: number;
-    awayIntervals?: readonly AwayInterval[];
-}): { best: ScoredWindow; baseline: ScoredWindow } | null {
-    const durationSec = Math.max(300, Math.round((params.wallKwh / params.powerKw) * 3600));
-    const latestStartSec = params.deadlineSec - durationSec;
-    if (latestStartSec < params.earliestStartSec) return null;
-
-    const away = params.awayIntervals ?? [];
-    const firstGrid = Math.ceil(params.earliestStartSec / HALF_HOUR_SECONDS) * HALF_HOUR_SECONDS;
-    const candidateSet = new Set<number>([params.earliestStartSec, latestStartSec]);
-    for (let t = firstGrid; t <= latestStartSec; t += HALF_HOUR_SECONDS) {
-        candidateSet.add(t);
-    }
-    // Rate changes do not always coincide with the half-hour sampling grid.
-    for (const { start } of params.timeline) {
-        if (start >= params.earliestStartSec && start <= latestStartSec) candidateSet.add(start);
-    }
-    for (const trip of away) {
-        if (trip.endSec >= params.earliestStartSec && trip.endSec <= latestStartSec) {
-            candidateSet.add(trip.endSec);
-        }
-        const beforeTrip = trip.startSec - durationSec;
-        if (beforeTrip >= params.earliestStartSec && beforeTrip <= latestStartSec) {
-            candidateSet.add(beforeTrip);
-        }
-    }
-    const candidates = [...candidateSet]
-        .filter(startSec => !overlapsAway(startSec, startSec + durationSec, away))
-        .sort((a, b) => a - b);
-    let baseline: ScoredWindow | null = null;
-    let best: ScoredWindow | null = null;
-    for (const startSec of candidates) {
-        const scored = scoreWindow({
-            startSec,
-            wallKwh: params.wallKwh,
-            durationSec,
-            timeline: params.timeline,
-            initialBanks: params.initialBanks,
-            ratesByKey: params.ratesByKey,
-            billingCycleEndSec: params.billingCycleEndSec,
-        });
-        if (!scored) continue;
-        // Candidates are chronological, so the last complete price is the baseline.
-        baseline = scored;
-        // Earliest start wins ties within $0.005.
-        if (!best || preferred(scored.cost, best.cost)) {
-            best = scored;
-        }
-    }
-
-    return best && baseline ? { best, baseline } : null;
-}
-
-function formatChargeSession(params: {
-    result: { best: ScoredWindow; baseline: ScoredWindow };
-    deadlineSec: number;
-    wallKwh: number;
-    fromSocPct: number;
-    toSocPct: number;
-    coveredThroughDate: string;
-}): PlannedChargeSessionDTO {
-    const { best, baseline } = params.result;
-    return {
-        startAt: new Date(best.startSec * 1000).toISOString(),
-        endAt: new Date(best.endSec * 1000).toISOString(),
-        deadlineAt: new Date(params.deadlineSec * 1000).toISOString(),
-        wallKwh: roundOne(params.wallKwh),
-        fromSocPct: Math.round(params.fromSocPct),
-        toSocPct: Math.round(params.toSocPct),
-        periodName: best.periodName,
-        estimatedCost: best.cost,
-        baselineCost: baseline.cost,
-        estimatedSavings: Math.max(0, roundTwo(baseline.cost - best.cost)),
-        usesExportCushion: best.exportCushionKwh >= 0.1,
-        exportCushionKwh: best.exportCushionKwh,
-        gridKwh: best.gridKwh,
-        coveredThroughDate: params.coveredThroughDate,
-    };
-}
-
-function collectConsumptionEvents(demands: readonly DayDemand[]): ConsumptionEvent[] {
-    return demands
-        .flatMap(day => day.consumptionEvents)
-        .sort((a, b) => a.atSec - b.atSec);
-}
-
-function batteryAtTime(
-    demands: readonly DayDemand[],
-    initialBatteryKwh: number,
-    atSec: number,
-): number {
-    return projectBattery(collectConsumptionEvents(demands), initialBatteryKwh, atSec);
-}
-
-/**
- * Earliest timestamp `>= earliestSec` when enough intervening driving has occurred that adding
- * `addBatteryKwh` fits within `headroomCeilingKwh` (never exceeding battery capacity).
- */
-function earliestStartWithHeadroomSec(
-    demands: readonly DayDemand[],
-    earliestSec: number,
-    batteryAfterCharge1Kwh: number,
-    addBatteryKwh: number,
-    headroomCeilingKwh: number,
-): number {
-    return projectBattery(collectConsumptionEvents(demands), batteryAfterCharge1Kwh, earliestSec,
-        addBatteryKwh, headroomCeilingKwh);
 }
 
 /**
@@ -795,12 +182,6 @@ export function planVehicleCharges(params: {
 
     const horizonEndSec = demands[demands.length - 1].dayEndSec;
     const timeline = extendTariffTimeline(params.timing.tariffTimeline, horizonEndSec);
-    const ratesByKey = new Map<string, { buyRate: number; sellRate: number; name: string }>();
-    for (const seg of timeline) {
-        if (!ratesByKey.has(seg.periodKey)) {
-            ratesByKey.set(seg.periodKey, { buyRate: seg.buyRate, sellRate: seg.sellRate, name: seg.name });
-        }
-    }
     const initialBanks = params.sharedBanksRef?.current
         ? new Map(params.sharedBanksRef.current)
         : projectPeriodBanks({
@@ -818,147 +199,32 @@ export function planVehicleCharges(params: {
         }
     };
     const powerKw = settings.chargingLevel === 'level1' ? LEVEL1_POWER_KW : LEVEL2_POWER_KW;
-    const rawAway = params.trips
-        .filter(t => t.vehicleJobId === params.car.id && !t.excluded && t.skipReason === null)
-        .map(t => ({
-            startSec: tripAwayStartSec(t),
-            endSec: tripAwayEndSec(t),
-            knownReturn: Boolean(t.returnAt),
-            chainedFromPrevious: t.chainedFromPrevious,
-        }))
-        .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec)
-        .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
-    // Tariff versions are immutable. Record the active version and actual switches,
-    // omitting rolling query edges, live export balances and relative time labels.
-    const today = nowInstant.toZonedDateTimeISO(params.timeZone).toPlainDate();
-    const lastDay = today.add({ days: FORECAST_HORIZON_DAYS - 1 }).toString();
-    const versions = [...params.tariffVersions ?? []]
-        .filter(([date]) => date >= today.toString() && date <= lastDay)
-        .sort(([a], [b]) => a.localeCompare(b));
-    const switches = versions.filter(([, id], i) => i > 0 && id !== versions[i - 1][1]);
-    // Bind local reminders to availability without sending other members' appointments.
-    // Use schedule inputs, never the moving "now" boundary of an active absence.
-    basePlan.availabilityRevision = createHash('sha256').update(JSON.stringify([
-        rawAway, params.unavailableUntil ?? null, settings.chargingLevel, driving.chargingEfficiency,
-        driving.efficiencyMiPerKwh, driving.dailyBaselineMiles, versions[0]?.[1], switches,
-        process.env.EV_TIMELINE_ENABLED === '1',
-        ...temperatureExtras,
-    ])).digest('hex');
-    const awayIntervals: AwayInterval[] = [];
-    if (params.unavailableUntil && params.unavailableUntil > params.now) {
-        awayIntervals.push({ startSec: nowSec, endSec: Math.ceil(params.unavailableUntil.getTime() / 1000) });
-    }
-    for (const interval of rawAway) {
-        const prev = awayIntervals[awayIntervals.length - 1];
-        if (prev && (interval.chainedFromPrevious || interval.startSec <= prev.endSec)) {
-            prev.endSec = Math.max(prev.endSec, interval.endSec);
-        } else if (!prev && interval.chainedFromPrevious && interval.startSec > nowSec) {
-            awayIntervals.push({ startSec: nowSec, endSec: interval.endSec });
-        } else {
-            awayIntervals.push({ startSec: interval.startSec, endSec: interval.endSec });
-        }
-    }
+    const { unavailable, revision } = buildAvailability({
+        vehicleJobId: params.car.id,
+        trips: params.trips,
+        now: params.now,
+        today: nowInstant.toZonedDateTimeISO(params.timeZone).toPlainDate(),
+        unavailableUntil: params.unavailableUntil,
+        chargingLevel: settings.chargingLevel,
+        driving,
+        tariffVersions: params.tariffVersions,
+        temperatureExtras,
+        timeline,
+        horizonEndSec,
+        trace: params.trace,
+    });
+    basePlan.availabilityRevision = revision;
+    // Every candidate uses the same ordered driving events, including edited sessions.
+    const events = collectConsumptionEvents(demands);
+    const maxWallForHomeDuration = (homeSec: number) => wallCapacity(homeSec, powerKw);
 
-    // Use the same priced home intervals for recovery, split sessions and later
-    // top-ups. A change of rate alone does not interrupt a charging window.
-    const unavailable = [...awayIntervals];
-    let cursor = nowSec;
-    for (const segment of timeline) {
-        if (segment.start > cursor) unavailable.push({ startSec: cursor, endSec: segment.start });
-        cursor = Math.max(cursor, segment.end);
-    }
-    if (cursor < horizonEndSec) unavailable.push({ startSec: cursor, endSec: horizonEndSec });
-    const maxWallForHomeDuration = (homeSec: number) => (
-        homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
-    );
-
-    if (params.trace) {
-        // An appointment end alone does not establish a safe return time.
-        const uncertain = params.trips.filter(t => t.vehicleJobId === params.car.id && !t.excluded
-            && t.skipReason === null && !t.returnAt);
-        params.trace.rateChanges = timeline.map(segment => segment.start);
-        params.trace.blocked = [...unavailable, ...uncertain.map(t => ({
-            startSec: tripAwayStartSec(t), endSec: horizonEndSec,
-        }))];
-    }
     const scenario = params.scenario;
     if (scenario && params.trace && scenario.edits.length) {
-        const trace = params.trace;
-        trace.keys = new Map();
-        const sessions: PlannedChargeSessionDTO[] = [];
-        let added = 0;
-        let originalAdded = 0;
-        let earliest = nowSec;
-        let changed = false;
-        let banks = initialBanks;
-        for (const [index, original] of scenario.sessions.entries()) {
-            const { key, charge, gain } = original;
-            const edit = scenario.edits.find((e) => e.sessionKey === key);
-            const start = Date.parse(charge.startAt) / 1000;
-            const end = Date.parse(charge.endAt) / 1000;
-            const deadline = Date.parse(charge.deadlineAt) / 1000;
-            // Recover the unrounded target at this opportunity, even after an earlier skip.
-            const originalLevel = batteryAtTime(demands, currentBatteryKwh + originalAdded, start);
-            originalAdded += gain;
-            if (edit?.kind === 'skip') {
-                earliest = Math.max(earliest, end);
-                changed = true;
-                continue;
-            }
-            const gap =
-                edit && optionsFor(scenario, index, nowSec, trace.blocked ?? []).find((g) => g.gapKey === edit.gapKey);
-            if (edit && !gap) throw new Conflict(key);
-            const fixed = !changed && !edit;
-            const lower = fixed ? start : Math.max(earliest, gap?.start ?? nowSec);
-            const upper = fixed ? end : (gap?.end ?? deadline);
-            const ceiling = Math.min(settings.capacityKwh, originalLevel + gain);
-            const windows = fixed ? [[start, end]] : gaps(lower, upper, trace.blocked ?? []);
-            const choices = windows
-                .flatMap(([from, to]) => {
-                    const level = batteryAtTime(demands, currentBatteryKwh + added, from);
-                    const amount = fixed
-                        ? gain
-                        : Math.min(
-                              Math.max(0, ceiling - level),
-                              maxWallForHomeDuration(to - from) * driving.chargingEfficiency,
-                          );
-                    if (amount < 1e-6) return [];
-                    const wallKwh = amount / driving.chargingEfficiency;
-                    const result = findBestWindow({
-                        earliestStartSec: from,
-                        deadlineSec: to,
-                        wallKwh,
-                        powerKw,
-                        timeline,
-                        initialBanks: banks,
-                        ratesByKey,
-                        billingCycleEndSec: params.billingCycleEndSec,
-                    });
-                    return result ? [{ result, amount, wallKwh }] : [];
-                })
-                .sort((a, b) => b.amount - a.amount || a.result.best.cost - b.result.best.cost);
-            if (!choices.length) throw new Conflict(key);
-            const { result, amount, wallKwh } = choices[0];
-            const before = batteryAtTime(demands, currentBatteryKwh + added, result.best.startSec);
-            added += amount;
-            const session = fixed
-                ? charge
-                : formatChargeSession({
-                      result,
-                      wallKwh,
-                      deadlineSec: deadline,
-                      fromSocPct: (before * 100) / settings.capacityKwh,
-                      toSocPct: ((before + amount) * 100) / settings.capacityKwh,
-                      coveredThroughDate: coveredThrough(added),
-                  });
-            if (charge.needsChargingStop) session.needsChargingStop = true;
-            trace.gains.set(session, amount);
-            trace.keys.set(session, key);
-            sessions.push(session);
-            banks = result.best.remainingBanks;
-            earliest = result.best.endSec;
-            changed ||= !!edit;
-        }
+        const { sessions, banks } = replayScenario({
+            scenario, trace: params.trace, nowSec, events, currentBatteryKwh, initialBanks, powerKw,
+            timeline, billingCycleEndSec: params.billingCycleEndSec, capacityKwh: settings.capacityKwh,
+            chargingEfficiency: driving.chargingEfficiency, coveredThrough,
+        });
         commitBanks(banks);
         return {
             ...basePlan,
@@ -1026,9 +292,9 @@ export function planVehicleCharges(params: {
             const ceiling = Math.min(settings.capacityKwh, Math.max(targetKwh, before + desired));
             const deadlineSec = block.firstDepartureSec;
             const fit = (amount: number) => {
-                const start = earliestStartWithHeadroomSec(demands, earliest, available, amount, ceiling);
+                const start = earliestStartWithHeadroomSec(events, earliest, available, amount, ceiling);
                 const gap = maxContiguousHomeDurationSec(start, deadlineSec, unavailable);
-                const room = Math.max(0, ceiling - batteryAtTime(demands, available, start));
+                const room = Math.max(0, ceiling - batteryAtTime(events, available, start));
                 const wall = Math.min(room / driving.chargingEfficiency, maxWallForHomeDuration(gap));
                 return { start, wall };
             };
@@ -1041,7 +307,6 @@ export function planVehicleCharges(params: {
             // Work backwards from departure. The cumulative charge before any
             // boundary must fit even if all later charging is still outstanding.
             const homeSlots = (startAt: number, alreadyAdded: number) => {
-                const events = collectConsumptionEvents(demands);
                 const boundaries = new Set([startAt, deadlineSec]);
                 const rescheduling = startAt < earliest;
                 const earlierDays = demands.slice(0, index);
@@ -1086,11 +351,11 @@ export function planVehicleCharges(params: {
                 for (const window of windows) {
                     const result = findBestWindow({
                         earliestStartSec: window.start, deadlineSec: window.end, wallKwh: window.wallKwh,
-                        powerKw, timeline, initialBanks: balance, ratesByKey,
+                        powerKw, timeline, initialBanks: balance,
                         billingCycleEndSec: params.billingCycleEndSec, awayIntervals: unavailable,
                     });
                     if (!result) continue;
-                    const atStart = batteryAtTime(demands, currentBatteryKwh + prior, result.best.startSec);
+                    const atStart = batteryAtTime(events, currentBatteryKwh + prior, result.best.startSec);
                     const gain = window.wallKwh * driving.chargingEfficiency;
                     const due = findFirstDeadline(demands, 0, currentBatteryKwh + prior, floorKwh);
                     if (due !== null && due < index && earlierDeadline(demands[due]) < result.best.endSec) {
@@ -1171,7 +436,7 @@ export function planVehicleCharges(params: {
         Math.max(targetKwh, Math.max(0, batteryBeforeD1) + bigAddBatteryKwh),
     );
     let charge1EarliestSec = earliestStartWithHeadroomSec(
-        demands,
+        events,
         nowSec,
         currentBatteryKwh,
         bigAddBatteryKwh,
@@ -1188,7 +453,7 @@ export function planVehicleCharges(params: {
                 Math.max(targetKwh, Math.max(0, batteryBeforeD1) + minNeededForD1Battery),
             );
             const minEarliestSec = earliestStartWithHeadroomSec(
-                demands,
+                events,
                 nowSec,
                 currentBatteryKwh,
                 minNeededForD1Battery,
@@ -1201,7 +466,7 @@ export function planVehicleCharges(params: {
                 if (retryMaxWall >= minNeededWallForD1 - 1e-6) {
                     const headroomAtRetry = Math.max(
                         minNeededForD1Battery,
-                        minHeadroomCeiling - batteryAtTime(demands, currentBatteryKwh, minEarliestSec),
+                        minHeadroomCeiling - batteryAtTime(events, currentBatteryKwh, minEarliestSec),
                     );
                     charge1EarliestSec = minEarliestSec;
                     maxFeasibleWallKwhBeforeD1 = Math.min(
@@ -1236,7 +501,6 @@ export function planVehicleCharges(params: {
         powerKw,
         timeline,
         initialBanks,
-        ratesByKey,
         billingCycleEndSec: params.billingCycleEndSec,
         awayIntervals: unavailable,
     });
@@ -1256,7 +520,7 @@ export function planVehicleCharges(params: {
 
     // Account for driving that completes before Charge 1 starts so Charge 1 is sized and labeled
     // against the battery level when the car actually plugs in.
-    let batteryAtCharge1Start = batteryAtTime(demands, currentBatteryKwh, bigWindow.best.startSec);
+    let batteryAtCharge1Start = batteryAtTime(events, currentBatteryKwh, bigWindow.best.startSec);
     if (batteryAtCharge1Start < currentBatteryKwh - 0.1) {
         const desiredAtStart = Math.min(
             settings.capacityKwh - batteryAtCharge1Start,
@@ -1271,7 +535,6 @@ export function planVehicleCharges(params: {
                 powerKw,
                 timeline,
                 initialBanks,
-                ratesByKey,
                 billingCycleEndSec: params.billingCycleEndSec,
                 awayIntervals: unavailable,
             });
@@ -1279,7 +542,7 @@ export function planVehicleCharges(params: {
                 bigWindow = resized;
                 bigAddBatteryKwh = desiredAtStart;
                 bigWallKwh = desiredWallAtStart;
-                batteryAtCharge1Start = batteryAtTime(demands, currentBatteryKwh, bigWindow.best.startSec);
+                batteryAtCharge1Start = batteryAtTime(events, currentBatteryKwh, bigWindow.best.startSec);
             }
         }
     }
@@ -1297,7 +560,7 @@ export function planVehicleCharges(params: {
         if (needed > bigAddBatteryKwh + 1e-6 && batteryAtCharge1Start + needed <= targetKwh
             && endSec <= tomorrow.dayEndSec && !overlapsAway(startSec, endSec, unavailable)) {
             const extended = scoreWindow({
-                startSec, durationSec, wallKwh, timeline, initialBanks, ratesByKey,
+                startSec, durationSec, wallKwh, timeline, initialBanks,
                 billingCycleEndSec: params.billingCycleEndSec,
             });
             if (extended) {
@@ -1375,7 +638,7 @@ export function planVehicleCharges(params: {
             Math.max(targetKwh, Math.max(0, batteryBeforeD1) + small1BatteryKwh),
         );
         const small1EarliestSec = earliestStartWithHeadroomSec(
-            demands,
+            events,
             nowSec,
             currentBatteryKwh,
             small1BatteryKwh,
@@ -1388,7 +651,6 @@ export function planVehicleCharges(params: {
             powerKw,
             timeline,
             initialBanks,
-            ratesByKey,
             billingCycleEndSec: params.billingCycleEndSec,
             awayIntervals: unavailable,
         });
@@ -1432,7 +694,7 @@ export function planVehicleCharges(params: {
             Math.max(targetKwh, Math.max(0, batteryAtD2Small ?? batteryAfterCover) + small2BatteryKwh),
         );
         let small2EarliestSec = earliestStartWithHeadroomSec(
-            demands,
+            events,
             small2BaseEarliestSec,
             currentBatteryKwh + small1BatteryKwh,
             small2BatteryKwh,
@@ -1449,7 +711,7 @@ export function planVehicleCharges(params: {
                     Math.max(targetKwh, Math.max(0, batteryAtD2Small ?? batteryAfterCover) + minNeededForD2Small),
                 );
                 const minEarliestSmall2 = earliestStartWithHeadroomSec(
-                    demands,
+                    events,
                     small2BaseEarliestSec,
                     currentBatteryKwh + small1BatteryKwh,
                     minNeededForD2Small,
@@ -1463,7 +725,7 @@ export function planVehicleCharges(params: {
                         const headroomAtRetrySmall2 = Math.max(
                             minNeededForD2Small,
                             minHeadroomCeilingSmall2
-                                - batteryAtTime(demands, currentBatteryKwh + small1BatteryKwh, minEarliestSmall2),
+                                - batteryAtTime(events, currentBatteryKwh + small1BatteryKwh, minEarliestSmall2),
                         );
                         small2EarliestSec = minEarliestSmall2;
                         maxFeasibleWallForSmall2 = Math.min(
@@ -1488,7 +750,6 @@ export function planVehicleCharges(params: {
             powerKw,
             timeline,
             initialBanks: small1Window.best.remainingBanks,
-            ratesByKey,
             billingCycleEndSec: params.billingCycleEndSec,
             awayIntervals: unavailable,
         });
@@ -1497,7 +758,7 @@ export function planVehicleCharges(params: {
         // Account for driving that completes after `coverIndex` but before Charge 2 starts so
         // Charge 2 still reaches the target when its cheapest window is later (e.g. Sunday).
         const batteryAtSmall2Start = batteryAtTime(
-            demands,
+            events,
             currentBatteryKwh + small1BatteryKwh,
             small2Window.best.startSec,
         );
@@ -1520,7 +781,6 @@ export function planVehicleCharges(params: {
                         powerKw,
                         timeline,
                         initialBanks: small1Window.best.remainingBanks,
-                        ratesByKey,
                         billingCycleEndSec: params.billingCycleEndSec,
                         awayIntervals: unavailable,
                     });
@@ -1553,7 +813,6 @@ export function planVehicleCharges(params: {
                     durationSec: extraDurationSec,
                     timeline,
                     initialBanks: bigWindow.best.remainingBanks,
-                    ratesByKey,
                     billingCycleEndSec: params.billingCycleEndSec,
                 });
                 const extraAtEnd = scoreWindow({
@@ -1562,7 +821,6 @@ export function planVehicleCharges(params: {
                     durationSec: extraDurationSec,
                     timeline,
                     initialBanks: bigWindow.best.remainingBanks,
-                    ratesByKey,
                     billingCycleEndSec: params.billingCycleEndSec,
                 });
                 const extraCandidates = [extraAtStart, extraAtEnd].filter((w): w is ScoredWindow => w !== null);
@@ -1594,11 +852,11 @@ export function planVehicleCharges(params: {
     }
 
     if (bestSplit && bestSplit.splitSavings >= MIN_SPLIT_SAVINGS) {
-        const batteryAtSmall1Start = batteryAtTime(demands, currentBatteryKwh, bestSplit.small1Window.best.startSec);
+        const batteryAtSmall1Start = batteryAtTime(events, currentBatteryKwh, bestSplit.small1Window.best.startSec);
         const fromSoc1Small = Math.max(0, (batteryAtSmall1Start / settings.capacityKwh) * 100);
         const toSoc1Small = Math.min(100, fromSoc1Small + (bestSplit.small1BatteryKwh / settings.capacityKwh) * 100);
         const batteryAtSmall2Start = batteryAtTime(
-            demands,
+            events,
             currentBatteryKwh + bestSplit.small1BatteryKwh,
             bestSplit.small2Window.best.startSec,
         );
