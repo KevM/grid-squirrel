@@ -4,7 +4,7 @@ import { IcsFetchError, type fetchIcs, type IcsFetchErrorCode } from './ics-fetc
 import { parseIcs } from './ics-parse';
 import { expandEvents, type forecastWindow } from './ics-recurrence';
 
-export type Fetched =
+type Fetched =
     | { kind: 'body'; body: string; etag: string | null; lastModified: string | null }
     | { kind: 'not_modified' }
     | { kind: 'failed'; status: IcsFetchErrorCode | 'not_calendar' };
@@ -49,4 +49,32 @@ export function attributeFeed(
             : basis.ignoredLocationHashes,
         ownerEmails: subscription.createdByEmail ? [subscription.createdByEmail] : memberEmails,
     });
+}
+
+// Chaining spans feeds. Once any body changes, every unchanged feed must
+// supply its events too. Keep the original order even when reads finish out of order.
+export async function fetchCalendarBatch(
+    deps: { fetchIcs: typeof fetchIcs },
+    subscriptions: readonly CalendarSubscriptionForSync[],
+    parsedToday: (subscription: CalendarSubscriptionForSync) => boolean,
+    force: boolean,
+) {
+    const feeds = await Promise.all(subscriptions.map(async subscription => {
+        const current = parsedToday(subscription);
+        const result = await fetchCalendar(deps, subscription, current && !force);
+        return { subscription, current, result };
+    }));
+    if (!feeds.some(feed => feed.result.kind === 'body')) {
+        return { feeds, action: 'unchanged' as const };
+    }
+
+    await Promise.all(feeds.map(async feed => {
+        if (feed.result.kind === 'not_modified') {
+            feed.result = await fetchCalendar(deps, feed.subscription, false);
+        }
+    }));
+    // A failed current feed is part of today's chain. Preserve the whole
+    // forecast. A failed older feed can be cleared without freezing the rest.
+    const blocked = feeds.some(feed => feed.current && feed.result.kind === 'failed');
+    return { feeds, action: blocked ? 'wait' as const : 'plan' as const };
 }
