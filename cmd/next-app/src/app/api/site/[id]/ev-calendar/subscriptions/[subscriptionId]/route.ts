@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
+import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
 import { isCalendarColor } from '@/features/ev-calendar/contracts/calendar';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
@@ -56,7 +56,6 @@ export function PATCH(
                     : undefined,
             });
             if (!updated) return json({ error: 'Calendar subscription not found.' }, 404);
-            clearTransientMapStops(siteId);
             await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
             const subscriptions = await repo.listSubscriptions(siteId);
             return json({
@@ -91,7 +90,6 @@ export function DELETE(
         const deleted = await repo.deleteSubscription(siteId, subscriptionId, { now: new Date(), cars: pruneCars });
         if (!deleted) return json({ error: 'Calendar subscription not found.' }, 404);
 
-        clearTransientMapStops(siteId);
         if (await repo.hasSubscriptions(siteId)) {
             await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
         }

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
 import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { AppleMapsError } from './apple-maps-client';
-import { getTransientMapStops, syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
+import { getTransientMapStops } from './transient-map-stops';
+import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
 import type { CalendarFetchRecord, CalendarSubscriptionForSync } from './ev-calendar-repo';
 import type { TripForecast } from '../contracts/calendar';
 import { IcsFetchError, type IcsFetchResult } from './ics-fetch';
@@ -464,4 +465,16 @@ it('applies subscription-specific ignored locations to both saved trips and map 
     expect((await getTransientMapStops('s1', null, deps)).stops).toHaveLength(0);
     await syncSiteCalendars('s1', deps);
     expect(saved.get('family')?.some(t => t.locationHash === trip.locationHash)).toBe(false);
+});
+
+it('skips geocoding trips outside the requested map date', async () => {
+    const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(FAMILY_ICS));
+    await syncSiteCalendars('s1', deps);
+    const active = saved.get('family')!.map(trip => ({ ...trip, endAt: trip.end.toInstant().toString() } as unknown as TripForecast));
+    deps.repo.listTripForecasts = async () => active;
+    const locate = vi.fn(ROUTER.locate);
+    deps.createRouter = () => ({ ...ROUTER, locate });
+    const result = await getTransientMapStops('s1', '2026-12-08', deps);
+    expect(result.stops).toHaveLength(1);
+    expect(locate.mock.calls).toEqual([['Field']]);
 });

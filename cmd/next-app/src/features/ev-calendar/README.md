@@ -3,7 +3,7 @@
 Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, rolling charge planner, MapKit JS presentation helpers, and API routes). Design:
 [`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
 
-The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
+The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. [Transient map stops](server/transient-map-stops.ts) use the requesting member’s feeds, filter by date before geocoding and recheck current trips before returning coordinates. Coordinates live only during the request.
 
 Routed trips and maps are independent of charge plans. Missing driving efficiency uses the crossover estimate (3.3 mi/kWh) for calculations only, including saved routes and baseline miles. The job stays unset until the owner supplies a value. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
 Energy is recalculated from distance using the current or estimated efficiency, preserving the estimated

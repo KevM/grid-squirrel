@@ -78,12 +78,14 @@ vi.mock('@/features/ev-calendar/server/ev-calendar-repo', async () => {
         },
     };
 });
+vi.mock('@/features/ev-calendar/server/transient-map-stops', () => ({
+    getTransientMapStops: getTransientMapStopsMock,
+}));
 vi.mock('@/features/ev-calendar/server/calendar-sync-service', async () => {
     const actual = await vi.importActual<typeof import('@/features/ev-calendar/server/calendar-sync-service')>('@/features/ev-calendar/server/calendar-sync-service');
     return {
         ...actual,
         syncSiteCalendars: syncSiteCalendarsMock,
-        getTransientMapStops: getTransientMapStopsMock,
     };
 });
 vi.mock('@/features/ev-calendar/server/ev-calendar-forecast-service', () => ({

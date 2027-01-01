@@ -1,7 +1,4 @@
-import { tripKey } from '../domain/trip-key';
-import type { TransientMapStop, LatLng } from '../contracts/map';
-import { locatePlaces } from './route-lookups';
-import { weatherArea } from './weather-area';
+import type { LatLng } from '../contracts/map';
 import { isPaused } from '@/lib/emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
 import { parsedOnSiteDay } from '../domain/calendar-refresh';
@@ -83,10 +80,6 @@ export interface CalendarSyncDeps {
     now(): Temporal.Instant;
 }
 
-export function clearTransientMapStops(siteId: string): void {
-    inFlightMapStops.delete(siteId);
-}
-
 export interface CalendarSyncOptions {
     /** Ignore the conditional-GET validators (for example after a car's tags change). */
     force?: boolean;
@@ -111,14 +104,9 @@ export function defaultCalendarSyncDeps(memberId?: string): CalendarSyncDeps {
 
 const globalForSync = globalThis as unknown as {
     __evCalendarInFlightSyncs?: Map<string, Promise<SiteCalendarSyncResult>>;
-    __evCalendarInFlightMapStops?: Map<string, Promise<{ home: LatLng | null; stops: TransientMapStop[] }>>;
 };
 const inFlightCalendarSyncs = globalForSync.__evCalendarInFlightSyncs ?? new Map<string, Promise<SiteCalendarSyncResult>>();
 globalForSync.__evCalendarInFlightSyncs = inFlightCalendarSyncs;
-const inFlightMapStops = globalForSync.__evCalendarInFlightMapStops
-    ?? new Map<string, Promise<{ home: LatLng | null; stops: TransientMapStop[] }>>();
-globalForSync.__evCalendarInFlightMapStops = inFlightMapStops;
-
 /**
  * Syncs every calendar on a site. Every stored trip comes from one route calculation: when a
  * calendar read earlier today fails, the previous forecast is kept and retried; when one not read
@@ -194,8 +182,8 @@ async function runSyncSiteCalendars(
         ),
     );
 
-    const loaded = () => subscriptions.filter(s => fetched.get(s.id)!.kind === 'body');
-    if (loaded().length === 0) {
+    const hasBody = (feed: CalendarSubscriptionForSync) => fetched.get(feed.id)!.kind === 'body';
+    if (!subscriptions.some(hasBody)) {
         const outcomes: SubscriptionSyncOutcome[] = [];
         for (const subscription of subscriptions) {
             const result = fetched.get(subscription.id)!;
@@ -238,7 +226,7 @@ async function runSyncSiteCalendars(
     }
 
     const window = forecastWindow(now, context.timeZone);
-    const expanded = loaded().flatMap(subscription => {
+    const expanded = subscriptions.flatMap(subscription => {
         const result = fetched.get(subscription.id)!;
         if (result.kind !== 'body') return [];
         return [{ subscription, expansion: expandFeed(result.body, window) }];
@@ -341,130 +329,4 @@ async function runSyncSiteCalendars(
         await pruneCachedFinished();
         return { status, subscriptions: outcomes };
     }
-}
-
-/**
- * Returns transient geocoded stop coordinates for the active MapKit / MapKit JS map (never stored
- * in Postgres). Only concurrent requests share a lookup.
- */
-function haversineMiles(a: LatLng, b: LatLng): number {
-    const toRad = (deg: number) => (deg * Math.PI) / 180;
-    const dLat = toRad(b.latitude - a.latitude);
-    const dLon = toRad(b.longitude - a.longitude);
-    const lat1 = toRad(a.latitude);
-    const lat2 = toRad(b.latitude);
-    const sinLat = Math.sin(dLat / 2);
-    const sinLon = Math.sin(dLon / 2);
-    const h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLon * sinLon;
-    return 2 * 3958.7613 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-function activeMapKeys(trips: readonly TripForecast[], nowMs: number): Set<string> {
-    return new Set(trips.filter(t =>
-        !t.excluded && t.skipReason === null && Date.parse(t.endAt) > nowMs,
-    ).map(tripKey));
-}
-
-export async function getTransientMapStops(
-    siteId: string,
-    date: string | null,
-    deps?: CalendarSyncDeps,
-): Promise<{ home: LatLng | null; stops: TransientMapStop[] }> {
-    if (await isPaused('calendars_paused')) return { home: null, stops: [] };
-    const resolvedDeps = deps ?? defaultCalendarSyncDeps();
-    const nowMs = resolvedDeps.now().epochMilliseconds;
-    // Recheck after geocoding, including for callers sharing an in-flight load.
-    // A trip may have ended or been removed on another instance while waiting.
-    const filterResult = async (result: { home: LatLng | null; stops: TransientMapStop[] }) => {
-        const current = await resolvedDeps.repo.listTripForecasts?.(siteId) ?? [];
-        const active = activeMapKeys(current, resolvedDeps.now().epochMilliseconds);
-        return {
-            home: result.home,
-            stops: result.stops.filter(s => (!date || s.date === date) && active.has(tripKey(s))),
-        };
-    };
-
-    if (deps !== undefined) {
-        return filterResult(await loadTransientMapStops(siteId, resolvedDeps, nowMs));
-    }
-    let pending = inFlightMapStops.get(siteId);
-    if (!pending) {
-        pending = loadTransientMapStops(siteId, resolvedDeps, nowMs).finally(() => {
-            if (inFlightMapStops.get(siteId) === pending) {
-                inFlightMapStops.delete(siteId);
-            }
-        });
-        inFlightMapStops.set(siteId, pending);
-    }
-    return filterResult(await pending);
-}
-
-async function loadTransientMapStops(
-    siteId: string,
-    deps: CalendarSyncDeps,
-    nowMs: number,
-): Promise<{ home: LatLng | null; stops: TransientMapStop[] }> {
-    const [context, subscriptions, jobs, basis, persisted] = await Promise.all([
-        deps.repo.getSiteContext(siteId),
-        deps.repo.listSubscriptionsForSync(siteId),
-        deps.listJobs(siteId),
-        deps.repo.forecastBasis(siteId),
-        deps.repo.listTripForecasts ? deps.repo.listTripForecasts(siteId) : Promise.resolve([]),
-    ]);
-    if (!context?.home) return { home: null, stops: [] };
-    if (subscriptions.length === 0) return { home: context.home, stops: [] };
-    const cars = calendarCars(jobs, 'updatedAt');
-    if (cars.length === 0) return { home: context.home, stops: [] };
-    const router = deps.createRouter(context.home);
-    if (!router) return { home: context.home, stops: [] };
-
-    const active = activeMapKeys(persisted, nowMs);
-    if (active.size === 0) return { home: context.home, stops: [] };
-    const window = forecastWindow(deps.now(), context.timeZone);
-    const fetchedCalendars = await Promise.all(
-        subscriptions.map(async subscription => ({
-            subscription,
-            fetched: await fetchCalendar(deps, subscription, false),
-        })),
-    );
-    const candidateTrips: Array<{
-        subscription: CalendarSubscriptionForSync;
-        trip: CalendarTrip;
-    }> = [];
-    for (const { subscription, fetched } of fetchedCalendars) {
-        if (fetched.kind !== 'body') continue;
-        const expansion = expandFeed(fetched.body, window);
-        const attribution = attributeFeed(siteId, subscription, expansion, cars, basis, context.memberEmails);
-        for (const trip of attribution.trips) {
-            const key = tripKey(trip);
-            if (basis.excludedKeys.has(key) || !active.has(key)) continue;
-            if (trip.end.epochMilliseconds <= nowMs) continue;
-            candidateTrips.push({ subscription, trip });
-        }
-    }
-
-    const coordsByLocation = await locatePlaces(
-        candidateTrips.map(item => item.trip.location),
-        location => router.locate(location).catch(() => null),
-    );
-
-    const stops: TransientMapStop[] = [];
-    for (const { subscription, trip } of candidateTrips) {
-        const coords = coordsByLocation.get(trip.location);
-        if (!coords) continue;
-        if (2 * haversineMiles(context.home, coords) > subscription.maxRoundTripMiles) continue;
-        const weatherLocation = trip.weatherLocation ?? weatherArea(trip.location);
-        stops.push({
-            eventUidHash: trip.eventUidHash,
-            vehicleJobId: trip.vehicleJobId,
-            date: trip.localDate,
-            title: trip.displayTitle,
-            ...(weatherLocation ? { weatherLocation } : {}),
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-            ...(coords.applePlaceId ? { applePlaceId: coords.applePlaceId } : {}),
-            ...(coords.applePlaceName ? { applePlaceName: coords.applePlaceName } : {}),
-        });
-    }
-    return { home: context.home, stops };
 }

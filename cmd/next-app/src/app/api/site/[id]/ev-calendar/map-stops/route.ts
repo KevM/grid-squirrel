@@ -1,7 +1,8 @@
+import { getTransientMapStops } from '@/features/ev-calendar/server/transient-map-stops';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { defaultCalendarSyncDeps, getTransientMapStops } from '@/features/ev-calendar/server/calendar-sync-service';
+import { defaultCalendarSyncDeps } from '@/features/ev-calendar/server/calendar-sync-service';
 
 export const dynamic = 'force-dynamic';
 
