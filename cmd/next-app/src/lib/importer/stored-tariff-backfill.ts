@@ -1,5 +1,5 @@
 import type { TariffV2 } from '../tesla-client';
-import { parseTariffContent, type ParsedTariff } from './tariff-parser';
+import { siteTariff, type ParsedTariff } from './tariff-parser';
 
 /**
  * Stores the Tesla rate plan already saved in `Site.json.tariff_content_v2` for sites that have no
@@ -56,9 +56,7 @@ export async function backfillStoredTariffs(
       results.push({ siteId: site.id, outcome: 'no_plan' });
       continue;
     }
-    // Same inputs as Importer.ensureSite, so the content hash matches a later Tesla sync.
-    const parsed = parseTariffContent(content, site.json?.site_name ?? 'Utility Tariff');
-    const metadata = { name: content.name ?? null, code: content.code ?? null };
+    const { parsed, metadata } = siteTariff(content, site.json?.site_name);
     const summary = {
       planName: metadata.name,
       seasons: parsed.seasons.length,

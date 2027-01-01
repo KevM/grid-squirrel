@@ -1,5 +1,4 @@
-import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
-import { createHash } from 'node:crypto';
+import { expiredMembership } from './site-membership-expiry';
 import { isDevDatabase } from './history-archive/bucket-guard';
 import { pool } from './db';
 import { withIoDeadline, checkIoDeadline, IoDeadlineError } from './io-deadline';
@@ -95,27 +94,7 @@ export async function reconcileDueMemberships(deadlineMs: number, mode: 'daily' 
             FROM "SiteMember" m
             JOIN "Site" s ON s.id = m.site_id
             JOIN "User" u ON u.id = m.user_id
-            WHERE m.last_seen_in_tesla_at < now() - interval '14 days'
-              AND m.access_suspended_at IS NULL AND m.site_id NOT IN (${PAUSED_SITE_IDS})
-              AND u.auth_lost_at < now() - interval '14 days'
-              AND (u.is_active IS NOT TRUE OR NULLIF(u.refresh_token, '') IS NULL
-                   OR u.auth_status = 'revoked'
-                   OR u.tesla_refresh_state IN ('uncertain', 'reconnect_required'))
-              -- Same survivor rule as removeDeadMember, applied before LIMIT so memberships it would
-              -- refuse (sole members) cannot fill the batch; removeDeadMember still rechecks transactionally.
-              -- A survivor on another site with the same hardware counts too: a buyer's new Site
-              -- proves the previous owner's membership is gone.
-              AND EXISTS (SELECT 1 FROM "Site" other_site
-                  JOIN "SiteMember" other ON other.site_id = other_site.id
-                  JOIN "User" survivor ON survivor.id = other.user_id
-                  WHERE (other_site.id = m.site_id
-                         OR (s.tesla_hardware_id IS NOT NULL AND other_site.tesla_hardware_id = s.tesla_hardware_id))
-                    AND other.user_id <> m.user_id AND other.access_suspended_at IS NULL
-                    AND other.last_seen_in_tesla_at >= now() - interval '2 days'
-                    AND survivor.is_active = true AND NULLIF(survivor.refresh_token, '') IS NOT NULL
-                    AND survivor.auth_status IS DISTINCT FROM 'revoked'
-                    AND survivor.tesla_refresh_state IS DISTINCT FROM 'uncertain'
-                    AND survivor.tesla_refresh_state IS DISTINCT FROM 'reconnect_required')
+            WHERE ${expiredMembership}
             ORDER BY m.last_seen_in_tesla_at LIMIT 50`);
         const sites = new SiteRepo();
         for (const member of stale.rows) {
@@ -126,7 +105,7 @@ export async function reconcileDueMemberships(deadlineMs: number, mode: 'daily' 
                 failed++;
                 logEvent('warn', 'site.member.dead-cleanup-failed', {
                     siteId: member.site_id,
-                    accountId: createHash('sha256').update(member.user_id).digest('hex').slice(0, 16), error,
+                    accountId: accountFingerprint(member.user_id), error,
                 });
             }
         }

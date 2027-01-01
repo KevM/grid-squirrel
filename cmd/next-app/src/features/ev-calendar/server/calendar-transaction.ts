@@ -43,3 +43,22 @@ export async function withLockedCalendars<T>(
         client.release();
     }
 }
+
+/**
+ * Runs a change that affects the site's plan (an exclusion, ignored place, or calendar setting or
+ * deletion) holding the site's calendar rows, so it serializes with `replaceSiteTripForecasts`.
+ * It clears only the editor's validators, so the next sync re-reads their calendars
+ * and re-chains the site instead of keeping trips routed around the old plan.
+ */
+export async function withSiteEditLock<T>(
+    db: Pool,
+    memberId: string | undefined,
+    siteId: string,
+    edit: (client: PoolClient, earliestCreated: Date | null) => Promise<T>,
+): Promise<T> {
+    return withLockedCalendars(db, siteId, 'all', async (client, _feeds, earliestCreated) => {
+        const value = await edit(client, earliestCreated);
+        await client.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL WHERE site_id = $1 AND created_by_user_id = $2', [siteId, memberId]);
+        return { value };
+    });
+}

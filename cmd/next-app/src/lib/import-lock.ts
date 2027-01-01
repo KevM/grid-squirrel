@@ -1,7 +1,7 @@
 import { withIoDeadline } from './io-deadline';
-import type { SiteRepo } from './site-repo';
+import type { SiteRefreshRepo } from './site-refresh-repo';
 
-type ImportLockRepo = Pick<SiteRepo, 'acquireImportLock' | 'acquireImportLockWithPrevious' | 'releaseImportLock'>;
+type ImportLockRepo = Pick<SiteRefreshRepo, 'acquireImportLock' | 'acquireImportLockWithPrevious' | 'releaseImportLock'>;
 
 /** Bounds the release, which must outlive the request deadline that ended the import. */
 const LOCK_RELEASE_TIMEOUT_MS = 3000;
@@ -25,7 +25,7 @@ export type ImportLockResult<T> =
     | { status: 'acquired'; value: T };
 
 export async function withImportLock<T>(
-    siteRepo: ImportLockRepo,
+    refreshRepo: ImportLockRepo,
     options: ImportLockOptions<T>,
     callback: () => Promise<T>
 ): Promise<ImportLockResult<T>> {
@@ -39,8 +39,8 @@ export async function withImportLock<T>(
         minIntervalMs: options.minIntervalMs,
     };
     const acquired = restoreLastImportOn
-        ? await siteRepo.acquireImportLockWithPrevious(claim)
-        : await siteRepo.acquireImportLock(claim) ? { previousImportAt: null } : null;
+        ? await refreshRepo.acquireImportLockWithPrevious(claim)
+        : await refreshRepo.acquireImportLock(claim) ? { previousImportAt: null } : null;
     if (!acquired) {
         return { status: 'not-acquired' };
     }
@@ -53,8 +53,8 @@ export async function withImportLock<T>(
     } finally {
         try {
             await withIoDeadline(LOCK_RELEASE_TIMEOUT_MS, () => restoreImportAt
-                ? siteRepo.releaseImportLock(options.siteId, lockId, acquired.previousImportAt)
-                : siteRepo.releaseImportLock(options.siteId, lockId), null);
+                ? refreshRepo.releaseImportLock(options.siteId, lockId, acquired.previousImportAt)
+                : refreshRepo.releaseImportLock(options.siteId, lockId), null);
         } catch (error) {
             console.error(`[${options.logLabel}] Failed to release DB import lock for site ${options.siteId}:`, error);
         }

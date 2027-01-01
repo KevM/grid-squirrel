@@ -1,3 +1,4 @@
+import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encryptToken } from './token-crypto';
 
@@ -73,7 +74,7 @@ describe('SiteRepo site payload selection', () => {
 
     it('reads one small cache row without rate plans for foreground power', async () => {
         queryMock.mockResolvedValue({ rows: [{ id: 'site-1', last_live_refresh_at: 123, live_status_cache: null }] });
-        const result = await new SiteRepo().getLiveRefreshState('site-1');
+        const result = await new SiteRefreshRepo().getLiveRefreshState('site-1');
         expect(result?.id).toBe('site-1');
         expect(queryMock).toHaveBeenCalledTimes(1);
         const [sql, params] = queryMock.mock.calls[0] as [string, unknown[]];
@@ -594,7 +595,7 @@ describe('SiteRepo new commands and queries', () => {
         const loadCalls = queryMock.mock.calls.length;
 
         queryMock.mockResolvedValueOnce({ rows: [], rowCount: 1 });
-        await repo.updateLiveStatusCache('site-1', { percentage_charged: 55 }, 42);
+        await new SiteRefreshRepo().updateLiveStatusCache('site-1', { percentage_charged: 55 }, 42);
 
         const cached = await repo.getSite('site-1');
         expect(queryMock.mock.calls.length).toBe(loadCalls + 1);
@@ -605,7 +606,7 @@ describe('SiteRepo new commands and queries', () => {
 
     it('updateLiveStatusCache updates the live status columns', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new SiteRepo();
+        const repo = new SiteRefreshRepo();
         const testStatus = { percentage_charged: 80 };
         await repo.updateLiveStatusCache('site-1', testStatus, 1234567890);
         
@@ -639,7 +640,7 @@ describe('SiteRepo live refresh claim', () => {
 
     it('claimLiveRefresh returns true when the conditional update wins the row', async () => {
         queryMock.mockResolvedValueOnce({ rowCount: 1 });
-        const repo = new SiteRepo();
+        const repo = new SiteRefreshRepo();
 
         const claimed = await repo.claimLiveRefresh('site-1', 1_000_000, 60_000);
 
@@ -653,14 +654,14 @@ describe('SiteRepo live refresh claim', () => {
 
     it('claimLiveRefresh returns false when another instance holds a fresh claim', async () => {
         queryMock.mockResolvedValueOnce({ rowCount: 0 });
-        const repo = new SiteRepo();
+        const repo = new SiteRefreshRepo();
 
         await expect(repo.claimLiveRefresh('site-1', 1_000_000, 60_000)).resolves.toBe(false);
     });
 
     it('releaseLiveRefreshClaim restores the previous value only while our claim is still on the row', async () => {
         queryMock.mockResolvedValueOnce({ rowCount: 1 });
-        const repo = new SiteRepo();
+        const repo = new SiteRefreshRepo();
 
         await repo.releaseLiveRefreshClaim('site-1', 1_000_000, 900_000);
 
@@ -672,7 +673,7 @@ describe('SiteRepo live refresh claim', () => {
 
     it('releaseLiveRefreshClaim restores NULL when there was no previous refresh', async () => {
         queryMock.mockResolvedValueOnce({ rowCount: 1 });
-        const repo = new SiteRepo();
+        const repo = new SiteRefreshRepo();
 
         await repo.releaseLiveRefreshClaim('site-1', 1_000_000, null);
 
@@ -781,12 +782,12 @@ describe('SiteRepo history migration status', () => {
     });
 });
 
-describe('SiteRepo releaseImportLock', () => {
+describe('SiteRefreshRepo releaseImportLock', () => {
     beforeEach(() => queryMock.mockReset());
 
     it('leaves last_import_at alone on a plain release', async () => {
         queryMock.mockResolvedValue({ rowCount: 1 });
-        await new SiteRepo().releaseImportLock('site-1', 'lock-1');
+        await new SiteRefreshRepo().releaseImportLock('site-1', 'lock-1');
         const [sql, params] = queryMock.mock.calls[0] as [string, unknown[]];
         expect(sql).not.toContain('last_import_at');
         expect(params).toEqual(['site-1', 'lock-1']);
@@ -794,7 +795,7 @@ describe('SiteRepo releaseImportLock', () => {
 
     it('restores last_import_at only while this lock is still held', async () => {
         queryMock.mockResolvedValue({ rowCount: 1 });
-        await new SiteRepo().releaseImportLock('site-1', 'lock-1', null);
+        await new SiteRefreshRepo().releaseImportLock('site-1', 'lock-1', null);
         const [sql, params] = queryMock.mock.calls[0] as [string, unknown[]];
         expect(sql).toContain('last_import_at = $3');
         expect(sql).toContain('import_lock_id = $2');

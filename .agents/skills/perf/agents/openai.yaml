@@ -1,0 +1,4 @@
+interface:
+  display_name: "Grid Squirrel Performance"
+  short_description: "Trace web latency and verify production changes"
+  default_prompt: "Use $perf to identify the main source of production latency in Smart Shift."

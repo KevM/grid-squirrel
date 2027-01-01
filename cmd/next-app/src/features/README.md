@@ -13,6 +13,8 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Reserve holds, restoration and Live Activities | [Battery Saver](battery-saver/README.md) |
 | Saved jobs, driving efficiency, load timing, cycle surplus and cost to run a job | [Load planning](load-planning/README.md) |
 | Site preferences, display modes and billing day | [Settings](settings/README.md) |
+| Fleet endpoints, retry limits and credential rotation | [Tesla client](../lib/tesla-client.ts), [transport](../lib/tesla-fleet-transport.ts), [calendar responses](../lib/tesla-calendar-history.ts) and [request tests](../lib/tesla-client.test.ts) |
+| Tesla site access, failover and removal | [Product reconciliation](../lib/site-membership-service.ts), [membership writes](../lib/site-membership-lifecycle.ts), [expiry rule](../lib/site-membership-expiry.ts) and [PostgreSQL tests](../lib/site-membership-postgres.test.ts) |
 | Authorized homes, vehicles and live product cards | [Products](products/README.md) |
 | Connected apps, integration tokens and session revocation | [Connections](connections/README.md) |
 | Account removal, shared-home retention and reserve restoration | [Account deletion](account-deletion/README.md) |
@@ -24,10 +26,12 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](ev-calendar/README.md) |
 | TRMNL screens, charts and preview markup | [TRMNL](trmnl/README.md) |
 | History chart and past-day fills | [History](history/README.md) |
+| Site import, missing-day planning and Tesla history reads | [Importer](../lib/importer/README.md) |
 | Day records, sample encoding and tariff attribution | [Energy history](../lib/energy-history/README.md) |
 | History access, opt-in and activity | [Full history](full-history/README.md) |
 | Publishing, news metadata and Discord notifications | [Announcements](announcements/README.md) |
 | Archive objects, backfill and rollups | [History archive](../lib/history-archive/README.md) |
+| Tesla sign-in, account matching and site discovery | [OAuth callback guide](../../../../Authentication.md#2-oauth-callback-processing) |
 | Sign-in challenges and account lifecycle | [Accounts](../lib/accounts/README.md) |
 | Shared interactive controls and styling | [UI](../components/ui) and the [style guide](../app/styleguide/page.tsx) |
 

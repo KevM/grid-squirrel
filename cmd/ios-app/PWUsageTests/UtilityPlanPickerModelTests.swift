@@ -73,8 +73,8 @@ struct UtilityPlanPickerModelTests {
         let model = stub.model()
         await model.select(residential)
         #expect(stub.selected == ["rs-plan-2026"])
-        #expect(model.isDone)
-        #expect(model.errorMessage == nil)
+        #expect(model.submission.isDone)
+        #expect(model.submission.errorMessage == nil)
     }
 
     @Test("A failed save shows a message and does not finish")
@@ -83,8 +83,8 @@ struct UtilityPlanPickerModelTests {
         stub.selectFailure = PlanStubFailure()
         let model = stub.model()
         await model.select(residential)
-        #expect(!model.isDone)
-        #expect(model.errorMessage != nil)
+        #expect(!model.submission.isDone)
+        #expect(model.submission.errorMessage != nil)
     }
 
     @Test("The chosen plan shows as saved for a moment before the picker finishes")
@@ -92,16 +92,16 @@ struct UtilityPlanPickerModelTests {
         let stub = PlanStub()
         let model = stub.model(confirmationHold: .milliseconds(300))
         var holdGate: CheckedContinuation<Void, Never>?
-        model.sleep = { _ in
+        model.submission.sleep = { _ in
             await withCheckedContinuation { holdGate = $0 }
         }
         let saving = Task { await model.select(residential) }
         try await eventually { holdGate != nil }
-        #expect(model.choice == .saved("rs-plan-2026"))
-        #expect(!model.isDone)
+        #expect(model.submission.choice == .saved("rs-plan-2026"))
+        #expect(!model.submission.isDone)
         holdGate?.resume()
         await saving.value
-        #expect(model.isDone)
+        #expect(model.submission.isDone)
     }
 
     @Test("A failed plan save clears the choice")
@@ -110,7 +110,7 @@ struct UtilityPlanPickerModelTests {
         stub.selectFailure = PlanStubFailure()
         let model = stub.model()
         await model.select(residential)
-        #expect(model.choice == nil)
+        #expect(model.submission.choice == nil)
     }
 
     @Test("Each plan reads Since with its start date in display form")

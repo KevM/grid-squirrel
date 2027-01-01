@@ -1,3 +1,4 @@
+import nodeProcess from 'node:process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { AxiomWithoutBatching } from '@axiomhq/js';
@@ -149,11 +150,19 @@ function splitFields(fields: Fields): Fields {
     return Object.keys(data).length ? { ...top, data } : top;
 }
 
+// A PID can repeat across containers. Share a random marker across module copies
+// using the same Node process object, without identifying a host or a visitor.
+const processKey = Symbol.for('pwusage.runtimeId');
+const runtime = nodeProcess as NodeJS.Process & { [processKey]?: string };
+
 /** Use fixed event names and explicit fields; never pass request objects or raw upstream bodies. */
 export function logEvent(level: Level, event: string, fields: Fields = {}): void {
     const scope = scopes.getStore();
     const safeFields = safeValue(fields) as Fields;
     const merged = { ...scope?.context, ...safeFields };
+    if (event === 'bill-pricing.wasm.initialized' || (event === 'page.completed' && merged.route === '/site/[id]')) {
+        merged.runtimeId = runtime[processKey] ??= randomUUID();
+    }
     const base = {
         _time: new Date().toISOString(), level, event,
         service: 'pwusage', environment: process.env.VERCEL_ENV ?? 'development',
@@ -222,8 +231,8 @@ type PageStage =
     | 'memberMs' | 'tabMs' | 'billPricingMs' | 'billOutlookMs' | 'currentBillingMs'
     | 'patternMs' | 'solarForecastMs' | 'jobsMs' | 'smartShiftMs' | 'evForecastMs';
 
-type EvStage = 'subscriptionsMs' | 'jobsMs' | 'viewerMs' | 'syncMs' | 'pruneMs'
-    | 'vehicleMs' | 'tripsMs' | 'unavailabilityMs' | 'billingMs' | 'patternMs' | 'solarMs' | 'planMs';
+type EvStage = 'subscriptionsMs' | 'jobsMs' | 'syncMs' | 'pruneMs'
+    | 'energyMs' | 'vehicleMs' | 'tripsMs' | 'unavailabilityMs' | 'billingMs' | 'patternMs' | 'solarMs' | 'planMs';
 
 /** Keep the EV breakdown in one map so it cannot crowd out other page fields. */
 export function recordEvStage(stage: EvStage, start: number): void {

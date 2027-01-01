@@ -2,150 +2,21 @@ import { pool } from './db';
 import { formatSiteDate } from './date-utils';
 import { siteConnectionUserSql } from './site-outage-sql';
 import { usableTeslaConnectionSql } from './tesla-refresh-outcome';
-import type { SiteHistoryTarget, SolarLayoutHistoryOutlook } from '@/features/solar/contracts/layout';
+import type {
+  OnboardingPauseReason, SaveOnboardingProgressInput, SiteHistoryOnboardingRow, StoredHistorySummary,
+} from '@/features/solar/contracts/history-onboarding';
+import { mapRow, toNullableDate, type RawOnboardingRow } from './history-onboarding-row';
 
-export interface StoredHistorySummary {
-  storedDays: number;
-  earliestDay: string | null;
-  latestDay: string | null;
-}
+// The interactive caller checks backoff before requesting a specific site.
+// Cron also checks deadlines and connection health inside its selection query.
+const claimable = "(o.status = 'active' OR (o.status = 'running' AND o.lock_expires_at < now()))";
 
-export type OnboardingStatus = 'active' | 'running' | 'paused' | 'finished';
-export type OnboardingPauseReason = 'reconnect_tesla' | 'sign_in';
-export type OnboardingFinishReason =
-  | 'layout_found'
-  | 'layout_already_usable'
-  | 'reached_history_start'
-  | 'reached_one_year'
-  | 'no_solar_production'
-  | 'location_needed'
-  | 'detector_needs_other_action'
-  | 'history_unavailable';
-export type OnboardingWaitReason = 'retrying' | 'busy' | 'tesla_limited';
-
-export interface SiteHistoryOnboardingRow {
-  siteId: string;
-  status: OnboardingStatus;
-  pauseReason: OnboardingPauseReason | null;
-  finishReason: OnboardingFinishReason | null;
-  checkedUntil: string;
-  oldestChecked: string;
-  historyStart: string | null;
-  lastAssessedCheckedDays: number;
-  detectedTargets: SiteHistoryTarget[] | null;
-  sortedCheckedDays: number | null;
-  producingDays: number | null;
-  clearDays: number | null;
-  lastOutlook: SolarLayoutHistoryOutlook | null;
-  daysWithData: number;
-  dayLedgerFirstDay: string | null;
-  dayLedgerTypes: string;
-  checkpointRanAt: Date | null;
-  checkpointAzimuthRange90: [number, number] | null;
-  failures: number;
-  nextAttemptAt: Date | null;
-  waitReason: OnboardingWaitReason | null;
-  lockId: string | null;
-  lockExpiresAt: Date | null;
-  updatedAt: Date;
-  createdAt: Date;
-}
-
-export interface SaveOnboardingProgressInput {
-  status: 'active' | 'finished';
-  finishReason?: OnboardingFinishReason | null;
-  oldestChecked: string;
-  historyStart: string | null;
-  lastAssessedCheckedDays: number;
-  detectedTargets: SiteHistoryTarget[] | null;
-  sortedCheckedDays: number | null;
-  producingDays: number | null;
-  clearDays: number | null;
-  lastOutlook: SolarLayoutHistoryOutlook | null;
-  daysWithData: number;
-  dayLedgerFirstDay: string | null;
-  dayLedgerTypes: string;
-  checkpointRanAt: Date | null;
-  checkpointAzimuthRange90: [number, number] | null;
-  failures: number;
-  nextAttemptAt: Date | null;
-  waitReason: OnboardingWaitReason | null;
-}
-
-interface RawOnboardingRow {
-  site_id: string;
-  status: OnboardingStatus;
-  pause_reason: OnboardingPauseReason | null;
-  finish_reason: OnboardingFinishReason | null;
-  checked_until: Date | string;
-  oldest_checked: Date | string;
-  history_start: Date | string | null;
-  last_assessed_checked_days: number;
-  detected_targets: string[] | null;
-  sorted_checked_days: number | null;
-  producing_days: number | null;
-  clear_days: number | null;
-  last_outlook: SolarLayoutHistoryOutlook | null;
-  days_with_data: number;
-  day_ledger_first_day: Date | string | null;
-  day_ledger_types: string;
-  checkpoint_ran_at: Date | string | null;
-  checkpoint_azimuth_range_90: unknown;
-  failures: number;
-  next_attempt_at: Date | string | null;
-  wait_reason: OnboardingWaitReason | null;
-  lock_id: string | null;
-  lock_expires_at: Date | string | null;
-  updated_at: Date | string;
-  created_at: Date | string;
-}
-
-function toDayString(value: Date | string): string {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  return String(value).slice(0, 10);
-}
-
-function toNullableDate(value: Date | string | null | undefined): Date | null {
-  if (!value) return null;
-  return value instanceof Date ? value : new Date(value);
-}
-
-function toAzimuthRange(value: unknown): [number, number] | null {
-  if (!Array.isArray(value) || value.length !== 2) return null;
-  const a = Number(value[0]);
-  const b = Number(value[1]);
-  return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
-}
-
-function mapRow(row: RawOnboardingRow): SiteHistoryOnboardingRow {
-  return {
-    siteId: row.site_id,
-    status: row.status,
-    pauseReason: row.pause_reason ?? null,
-    finishReason: row.finish_reason ?? null,
-    checkedUntil: toDayString(row.checked_until),
-    oldestChecked: toDayString(row.oldest_checked),
-    historyStart: row.history_start ? toDayString(row.history_start) : null,
-    lastAssessedCheckedDays: Number(row.last_assessed_checked_days ?? 0),
-    detectedTargets: (row.detected_targets as SiteHistoryTarget[] | null) ?? null,
-    sortedCheckedDays: row.sorted_checked_days === null ? null : Number(row.sorted_checked_days),
-    producingDays: row.producing_days === null ? null : Number(row.producing_days),
-    clearDays: row.clear_days === null ? null : Number(row.clear_days),
-    lastOutlook: row.last_outlook ?? null,
-    daysWithData: Number(row.days_with_data ?? 0),
-    dayLedgerFirstDay: row.day_ledger_first_day ? toDayString(row.day_ledger_first_day) : null,
-    dayLedgerTypes: row.day_ledger_types ?? '',
-    checkpointRanAt: toNullableDate(row.checkpoint_ran_at),
-    checkpointAzimuthRange90: toAzimuthRange(row.checkpoint_azimuth_range_90),
-    failures: Number(row.failures ?? 0),
-    nextAttemptAt: toNullableDate(row.next_attempt_at),
-    waitReason: row.wait_reason ?? null,
-    lockId: row.lock_id ?? null,
-    lockExpiresAt: toNullableDate(row.lock_expires_at),
-    updatedAt: toNullableDate(row.updated_at) ?? new Date(),
-    createdAt: toNullableDate(row.created_at) ?? new Date(),
-  };
-}
+const resumePaused = `status = 'active',
+           pause_reason = NULL,
+           failures = 0,
+           next_attempt_at = NULL,
+           wait_reason = NULL,
+           updated_at = now()`;
 
 export class HistoryOnboardingRepo {
   async getBySiteId(siteId: string): Promise<SiteHistoryOnboardingRow | null> {
@@ -204,16 +75,13 @@ export class HistoryOnboardingRepo {
 
   async claimLease(siteId: string, lockId: string, leaseSeconds: number): Promise<SiteHistoryOnboardingRow | null> {
     const res = await pool.query<RawOnboardingRow>(
-      `UPDATE "SiteHistoryOnboarding"
+      `UPDATE "SiteHistoryOnboarding" o
        SET status = 'running',
            lock_id = $2,
            lock_expires_at = now() + make_interval(secs => $3),
            updated_at = now()
        WHERE site_id = $1
-         AND (
-           status = 'active'
-           OR (status = 'running' AND lock_expires_at < now())
-         )
+         AND ${claimable}
        RETURNING *`,
       [siteId, lockId, leaseSeconds],
     );
@@ -232,10 +100,7 @@ export class HistoryOnboardingRepo {
          FROM "SiteHistoryOnboarding" o
          JOIN "Site" s ON s.id = o.site_id
          JOIN "User" u ON u.id = ${connUserSql}
-         WHERE (
-           o.status = 'active'
-           OR (o.status = 'running' AND o.lock_expires_at < now())
-         )
+         WHERE ${claimable}
            AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= now())
            AND ${usableTeslaConnectionSql()}
            AND (u.tesla_history_retry_after IS NULL OR u.tesla_history_retry_after <= now())
@@ -342,12 +207,7 @@ export class HistoryOnboardingRepo {
     const connUserSql = siteConnectionUserSql();
     const res = await pool.query(
       `UPDATE "SiteHistoryOnboarding" o
-       SET status = 'active',
-           pause_reason = NULL,
-           failures = 0,
-           next_attempt_at = NULL,
-           wait_reason = NULL,
-           updated_at = now()
+       SET ${resumePaused}
        FROM "Site" s
        WHERE o.site_id = s.id
          AND ${connUserSql} = $1
@@ -360,12 +220,7 @@ export class HistoryOnboardingRepo {
   async resumePausedForSite(siteId: string): Promise<number> {
     const res = await pool.query(
       `UPDATE "SiteHistoryOnboarding"
-       SET status = 'active',
-           pause_reason = NULL,
-           failures = 0,
-           next_attempt_at = NULL,
-           wait_reason = NULL,
-           updated_at = now()
+       SET ${resumePaused}
        WHERE site_id = $1 AND status = 'paused'`,
       [siteId],
     );
@@ -445,11 +300,11 @@ export class HistoryOnboardingRepo {
       latest_day: Date | string | null;
     }>(
       `SELECT
-         COUNT(*) FILTER (WHERE status IS NOT NULL AND status <> 'empty')::int AS stored_days,
-         MIN(day_start) FILTER (WHERE status IS NOT NULL AND status <> 'empty') AS earliest_day,
-         MAX(day_start) FILTER (WHERE status IS NOT NULL AND status <> 'empty') AS latest_day
+         COUNT(*)::int AS stored_days,
+         MIN(day_start) AS earliest_day,
+         MAX(day_start) AS latest_day
        FROM "EnergyDayArchive"
-       WHERE site_id = $1`,
+       WHERE site_id = $1 AND status <> 'empty'`,
       [siteId],
     );
     const row = res.rows[0];

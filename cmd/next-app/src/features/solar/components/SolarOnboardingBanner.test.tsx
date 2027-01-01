@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow } from '@/features/solar/contracts/history-onboarding';
 import { readStepResponse } from './onboarding-poller';
 import { shouldStepOnboardingOnLoad } from './SolarOnboardingBanner';
 
