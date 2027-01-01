@@ -234,6 +234,24 @@ describe('site page tabs', () => {
         expect(currentUserMock).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['bill', 'smart-shift'])('starts %s forecast work while the connection read is pending', async view => {
+        let release!: () => void;
+        connectionMock.mockReturnValueOnce(new Promise<void>(resolve => { release = resolve; }));
+        loadMock.mockResolvedValueOnce({
+            ...readyResult(view === 'bill' ? 'bill' : 'smart-shift'),
+            outlook: { points: [], observedThrough: '2026-11-19T00:00:00Z', complete: true, tariffTimeline: [] },
+            billingStatus: 'complete',
+        });
+        const page = SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({ view }) });
+        try {
+            await vi.waitFor(() => expect(getSolarForecastMock).toHaveBeenCalledTimes(1));
+            expect(connectionMock).toHaveBeenCalledTimes(1);
+        } finally {
+            release();
+            await page;
+        }
+    });
+
     it('a default visit warms Wasm and renders the bill with no Settings or Smart Shift reads', async () => {
         const { tabs, panelName } = await render();
         expect(warmWasmMock).toHaveBeenCalledTimes(1);

@@ -220,7 +220,8 @@ children and parallel reads overlap, so don't add the fields together.
   `usageMs` and the optional parallel `projectionScheduleMs`.
 - `dashboardMs` covers parallel `visitMs`, `connectionMs`, `settingsMs`,
   `homeAdminMs` and `returningSetupMs`. The lazy `memberMs` lookup can run here
-  or in a tab loader.
+  or in a tab loader. After site data is ready, `dashboardMs` and `tabMs`
+  overlap. Use the longer duration when estimating their combined latency.
 - `tabMs` covers Estimated Bill (`billPricingMs`, `billOutlookMs`) or Smart Shift
   (`currentBillingMs`, `jobsMs`, `smartShiftMs`). Both can share `patternMs`
   and `solarForecastMs` with `evForecastMs`. Forecast and recommendation
