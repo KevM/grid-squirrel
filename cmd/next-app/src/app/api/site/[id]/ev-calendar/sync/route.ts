@@ -1,5 +1,5 @@
-import { json, calendarMemberId, rejectCalendarWrite } from '../calendar-http';
-import { after, NextRequest } from 'next/server';
+import { scheduleBackground, json, calendarMemberId, rejectCalendarWrite } from '../calendar-http';
+import { NextRequest } from 'next/server';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 
@@ -22,9 +22,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             syncIfStale: true,
             forceSync: force,
             memberId,
-            scheduleBackground: fn => {
-                try { after(fn); } catch { /* Outside request lifecycle */ }
-            },
+            scheduleBackground,
         });
         if (!forecast) return json({ error: 'Site not found' }, 404);
         return json({ forecast }, 200);

@@ -2,7 +2,7 @@ import { json, calendarMemberId, rejectCalendarWrite } from '../../calendar-http
 import { calendarCars } from '@/features/ev-calendar/domain/calendar-cars';
 import { NextRequest } from 'next/server';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
+import { syncAfterCalendarEdit } from '@/features/ev-calendar/server/calendar-edit-refresh';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
 import { isCalendarColor } from '@/features/ev-calendar/contracts/calendar';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
@@ -47,7 +47,7 @@ export function PATCH(
                     : undefined,
             });
             if (!updated) return json({ error: 'Calendar subscription not found.' }, 404);
-            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(memberId), { force: true }).catch(() => null);
+            await syncAfterCalendarEdit(siteId, memberId);
             const subscriptions = await repo.listSubscriptions(siteId);
             return json({
                 subscription: subscriptions.find(s => s.id === subscriptionId) ?? updated,
@@ -83,7 +83,7 @@ export function DELETE(
         if (!deleted) return json({ error: 'Calendar subscription not found.' }, 404);
 
         if (await repo.hasSubscriptions(siteId)) {
-            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(memberId), { force: true }).catch(() => null);
+            await syncAfterCalendarEdit(siteId, memberId);
         }
         const subscriptions = await repo.listSubscriptions(siteId);
         return json({ subscriptions }, 200);
