@@ -18,6 +18,8 @@ on:
         required: false
       VERCEL_PROJECT_ID:
         required: false
+      DEV_DATABASE_URL:
+        required: false
       # Used only on direct main runs. The PR caller passes none of these.
       DATABASE_URL:
         required: false
@@ -440,15 +442,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pwusage-core-wasm
-          path: cmd/next-app/wasm
+          ref: refs/heads/main
       - name: Use Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - run: test -s cmd/next-app/wasm/pwusage-core.wasm
+      - name: Install migration dependencies from main
+        working-directory: cmd/next-app
+        run: npm ci --ignore-scripts --omit=dev
       # The event payload can be stale after checks, queueing, or a manual rerun.
       - name: Check preview is still requested for this commit
         id: request
@@ -461,6 +463,28 @@ jobs:
           requested=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
             jq -r '.state == "open" and .head.sha == env.HEAD_SHA and any(.labels[]; (.name | ascii_downcase) == "preview")')
           echo "requested=$requested" >> "$GITHUB_OUTPUT"
+      - name: Require the tested merge to use main's migration files
+        if: steps.request.outputs.requested == 'true'
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git diff --quiet --no-renames HEAD "$GITHUB_SHA" -- cmd/next-app/db-migrations cmd/next-app/supabase/migrations || {
+            echo "::error::Preview requires the same migrations as main. Merge schema changes first or test them locally."
+            exit 1
+          }
+          test "$(git rev-parse HEAD)" = "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+      - name: Apply and verify main migrations on shared Preview
+        if: steps.request.outputs.requested == 'true'
+        working-directory: cmd/next-app
+        env:
+          DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+        run: node scripts/manage-dev-database.mjs preview deploy
+      # Only now load the tested merge and its build artifact.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pwusage-core-wasm
+          path: cmd/next-app/wasm
+      - run: test -s cmd/next-app/wasm/pwusage-core.wasm
       - name: Deploy to Vercel
         if: steps.request.outputs.requested == 'true'
         id: deploy_preview

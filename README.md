@@ -30,14 +30,14 @@ The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, tes
 
 [PR checks](.github/workflows/pr.yml) calls CI for new commits, opened or reopened PRs, base branch changes and the `preview` label. Other labels and metadata edits skip the caller and leave existing checks alone.
 
-Add the `preview` label to a same-repository web PR to rerun CI and deploy it to both shared beta hostnames after checks pass. Further pushes refresh beta while the label stays on. Remove the label to stop future deployments. This leaves the current beta online. Anyone testing another labelled PR can replace it, so coordinate shared beta testing. PR migration checks use [disposable PostgreSQL](docs/dev-database-copy.md). They leave the shared beta database unchanged. Confirm schema compatibility before adding the label. See [production migrations and rollback](cmd/next-app/README.md#production-migrations) before dispatching CI on `main`.
+Add the `preview` label to a same-repository web PR to rerun CI and deploy it to both shared beta hostnames after checks pass. Further pushes refresh beta while the label stays on. Remove the label to stop future deployments. This leaves the current beta online. Anyone testing another labelled PR can replace it, so coordinate shared beta testing. PR migration checks use [disposable PostgreSQL](docs/dev-database-copy.md). Before deploying, CI [updates the shared Preview database](docs/dev-database-copy.md#update-preview-or-local-dev) from main. PRs with unmerged migration changes must test them locally. See [production migrations and rollback](cmd/next-app/README.md#production-migrations) before dispatching CI on `main`.
 
 To configure CI/CD, set the following secrets in your GitHub repository (**Settings > Secrets and variables > Actions**):
 
 | Secret Name | Required For | Description |
 |---|---|---|
 | `DATABASE_URL` | Production Migrations & Backups | The production PostgreSQL database connection string. Used to run migrations and perform backups before migrations. |
-| `DEV_DATABASE_URL` | Development & Previews | Used for the development database and preview deployments. PR migration verification runs locally on the runner. |
+| `DEV_DATABASE_URL` | Development & Previews | Shared Dev Supabase connection for the Preview migration step. Ordinary PR checks use disposable PostgreSQL. |
 | `DEV_CRON_SECRET`, `PROD_CRON_SECRET` | Manual cron provisioning | Scope each to its own GitHub environment. Follow the [cron rollout instructions](cmd/next-app/README.md#cron-authorization) before changing either value. |
 | `BACKUP_BLOB_READ_WRITE_TOKEN` | Database Backups | Read-write token for a **private** Vercel Blob store. Used to upload database backups before migrations run. Never use a public store: backups contain user data and Tesla tokens. |
 | `VERCEL_TOKEN` | Vercel Deployment | Vercel Personal Access Token used to authenticate deployments. |
