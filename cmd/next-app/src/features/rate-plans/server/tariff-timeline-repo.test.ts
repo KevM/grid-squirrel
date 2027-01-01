@@ -27,13 +27,8 @@ vi.mock('@/lib/observability', () => ({
 
 import { buildSiteTariffsTimelineResponse } from './timeline-response';
 import { TariffRepo } from './tariff-repo';
-import {
-  applyTariffSelectionOnClient,
-  loadRestorationTargets,
-  loadScopeSelectionSpans,
-  recomputeIsCurrentTariff,
-  TariffTimelineRepo,
-} from './tariff-timeline-repo';
+import { applyTariffSelectionOnClient, loadRestorationTargets, loadScopeSelectionSpans, TariffTimelineRepo } from './tariff-timeline-repo';
+import { recomputeIsCurrentTariff } from './tariff-period-store';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { buildTariffSelectionPreview } from './tariff-selection';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
@@ -1346,7 +1341,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       ])
     );
     expect(insertedPeriods).toHaveLength(1);
-    expect(insertedPeriods[0].params).toEqual(['s1', 91, '2025-01-01', '2025-08-31', 'u1', 'estimated', 402]);
+    expect(insertedPeriods[0].params).toEqual(['s1', 91, '2025-01-01', '2025-08-31', 'estimated', 'u1', 402]);
     expect(timeline.referencePeriods?.[0]).toMatchObject({
       periodId: 82,
       source: 'estimated',

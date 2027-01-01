@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { applyEstimatesOnClient } from './tariff-timeline-repo';
+import { applyEstimatesOnClient } from './tariff-estimate-store';
 import type { PoolClient } from 'pg';
 it('keeps the timeline unchanged when there are no estimates', async () => {
   const calls: string[] = [];
