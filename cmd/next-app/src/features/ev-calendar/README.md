@@ -113,7 +113,10 @@ injected dependencies. Read the active calendar revision before loading settings
    [Route lookups](server/route-lookups.ts) geocode each address once per batch with up to six
    workers. Cars visiting the same coordinates share the two home legs. A map lookup failure
    skips that pin, while a routing error during sync preserves the previous plan.
-6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
+6. **Store & prune**. [Forecast replacement](server/replace-forecasts.ts) checks the [planning inputs](server/forecast-basis.ts)
+   under the calendar locks before recording fetches or changing trips. [Trip storage](server/forecast-trips.ts)
+   maps readings and provides the energy fallback for older trips. [Pruning](server/prune-trips.ts)
+   shares the replacement or unsubscribe transaction and folds finished trips' wall kWh (and
    prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
    latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
    the rolling 10-day forecast. Only previously stored trips contribute to the estimate.
