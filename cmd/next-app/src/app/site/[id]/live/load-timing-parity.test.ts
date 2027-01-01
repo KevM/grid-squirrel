@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeLoadTiming } from '@/lib/load-timing';
-import { buildBillLoadTiming } from '@/lib/mobile-bill-summary';
+import { buildBillLoadTiming } from '@/features/billing/domain/mobile-bill-summary';
 import { findNextCheaperPeriod, findNextStartsByKey, formatRelativeStart } from '@/lib/next-cheaper-period';
 import { computeMarginalCost } from '@/lib/marginal-cost';
 import { Schedule } from '@/lib/schedule';

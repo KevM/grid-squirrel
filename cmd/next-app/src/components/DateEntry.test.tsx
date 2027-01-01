@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { BillDateNav } from './BillDateNav';
+import { BillDateNav } from '@/features/billing/components/BillDateNav';
 import LoadAnalysisClientPage from './LoadAnalysisClientPage';
 import { SystemCostsEditor } from './site/solar-analysis/SystemCostsEditor';
 import { DateField } from './ui/DateField';

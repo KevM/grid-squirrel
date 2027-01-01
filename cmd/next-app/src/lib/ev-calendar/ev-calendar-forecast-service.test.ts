@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadTimingHorizonEnd } from '../mobile-bill-summary';
+import { loadTimingHorizonEnd } from '@/features/billing/domain/mobile-bill-summary';
 import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { getEvCalendarForecastForSite, type EvCalendarForecastOptions } from './ev-calendar-forecast-service';
 
@@ -570,7 +570,7 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         vi.spyOn(EvCalendarRepo.prototype, 'pruneFinishedTrips').mockImplementation(pruneFinishedTrips);
         vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(deps.socRepo!.latestBySite);
         vi.spyOn(VehicleSocRepo.prototype, 'latestConfirmedAnchorsBySite').mockResolvedValue(new Map());
-        vi.spyOn(await import('../current-billing-service'), 'readCurrentBilling').mockImplementation(deps.readBilling!);
+        vi.spyOn(await import('@/features/billing/server/current-billing-service'), 'readCurrentBilling').mockImplementation(deps.readBilling!);
         vi.spyOn(await import('../household-pattern-service'), 'loadHouseholdPatternForSite').mockImplementation(deps.loadPattern!);
         const solar = vi.spyOn(await import('../solar-forecast-service'), 'getSolarForecastForSite').mockImplementation(deps.getForecast!);
         const baseline = await loadTimelineInputs('site-1', 'member', 'car-1', now);

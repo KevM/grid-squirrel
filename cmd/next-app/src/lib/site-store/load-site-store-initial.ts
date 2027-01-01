@@ -1,6 +1,6 @@
 import { cache } from 'react';
 import { Temporal } from '@js-temporal/polyfill';
-import { getCurrentCycleStart } from '../billing-cycle';
+import { getCurrentCycleStart } from '@/features/billing/domain/billing-cycle';
 import { getCachedCycleRollup } from '../cycle-rollup-cache';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '../date-utils';
 import { dayRecordJson } from '../day-records';

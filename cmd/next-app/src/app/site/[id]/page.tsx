@@ -20,18 +20,18 @@ import Link from 'next/link';
 import { after } from 'next/server';
 import type { ReactNode } from 'react';
 
-import { BillSummary } from '@/components/BillSummary';
+import { BillSummary } from '@/features/billing/components/BillSummary';
 import { loadBillTab } from '@/features/billing/server/load-bill-tab';
-import { warmPreviewBillPricing } from '@/lib/bill-pricing-wasm';
+import { warmPreviewBillPricing } from '@/features/billing/server/bill-pricing-wasm';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
 import { DataSyncer } from '@/components/DataSyncer';
 import { ReturningSetupNotice } from '@/components/site/ReturningSetupNotice';
 import { SiteSetup } from '@/components/SiteSetup';
-import { BillDateNav } from '@/components/BillDateNav';
+import { BillDateNav } from '@/features/billing/components/BillDateNav';
 
 import { SiteTabs } from '@/components/site/SiteTabs';
 import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
-import { EstimatedBillView } from '@/components/site/EstimatedBillView';
+import { EstimatedBillView } from '@/features/billing/components/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';

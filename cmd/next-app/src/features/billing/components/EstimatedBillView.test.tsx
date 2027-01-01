@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { EstimatedBillView } from '@/components/site/EstimatedBillView';
-import { BillEstimateHeaderCard } from '@/components/site/bill/BillEstimateHeaderCard';
-import { BillOutlookLanesCard, buildOutlookLanes, buildScrubberPoints } from '@/components/site/bill/BillOutlookLanesCard';
-import { BillSavingsCallout } from '@/components/site/bill/BillSavingsCallout';
+import { EstimatedBillView } from './EstimatedBillView';
+import { BillEstimateHeaderCard } from './BillEstimateHeaderCard';
+import { BillOutlookLanesCard } from './BillOutlookLanesCard';
+import { buildOutlookLanes, buildScrubberPoints } from '../presentation/outlook-lanes';
+import { BillSavingsCallout } from './BillSavingsCallout';
 import {
     buildBillSavingsPresentation,
     EMPTY_PROJECTION_MESSAGE,
@@ -11,8 +12,8 @@ import {
     getDaysLeft,
     getLaneSummary,
     INCOMPLETE_HISTORY_MESSAGE,
-} from '@/lib/bill-outlook-presentation';
-import type { BillOutlookViewModel } from '@/lib/bill-outlook-service';
+} from '../presentation/bill-outlook-presentation';
+import type { BillOutlookViewModel } from '../contracts';
 
 function makeModel(overrides: Partial<BillOutlookViewModel> = {}): BillOutlookViewModel {
     return {

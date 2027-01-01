@@ -8,7 +8,7 @@ import type { SiteWithTariffs } from '@/lib/db-types';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
-import { readCurrentBilling } from '@/lib/current-billing-service';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { LatestStoredReadingSeed } from '@/lib/site-store/live-detail-view';

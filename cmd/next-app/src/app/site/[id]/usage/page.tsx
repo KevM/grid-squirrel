@@ -1,17 +1,17 @@
 import type { Metadata } from 'next';
-import {readBillingAvailability} from '@/lib/billing-availability';
+import {readBillingAvailability} from '@/features/billing/server/billing-availability';
 import { Temporal } from '@js-temporal/polyfill';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
-import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
+import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
 import { getSiteLocalDate, addMonthsInSiteTimezone } from '@/lib/date-utils';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 
-import { BillSummary } from '@/components/BillSummary';
-import { BillDateNav } from '@/components/BillDateNav';
+import { BillSummary } from '@/features/billing/components/BillSummary';
+import { BillDateNav } from '@/features/billing/components/BillDateNav';
 import { DataSyncer } from '@/components/DataSyncer';
 
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';

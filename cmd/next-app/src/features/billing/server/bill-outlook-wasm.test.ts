@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { evaluateBillOutlookWasm } from './bill-outlook-wasm';
-import type { MobileBillOutlook } from './mobile-dashboard-contract';
+import type { MobileBillOutlook } from '@/lib/mobile-dashboard-contract';
 import type { SmartShiftPlanningSlotDTO } from '@/features/smart-shift/contracts';
 
 const shouldTestWasm = Boolean(process.env.CI) || existsSync('wasm/pwusage-core.wasm');

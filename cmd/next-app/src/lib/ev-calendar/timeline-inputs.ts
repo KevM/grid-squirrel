@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readCurrentBilling } from '../current-billing-service';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from '../household-pattern-service';
 import { SiteRepo } from '../site-repo';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';

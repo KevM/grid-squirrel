@@ -16,7 +16,7 @@ import {
     INCOMPLETE_HISTORY_MESSAGE,
     isFinalWeek,
 } from './bill-outlook-presentation';
-import type { BillOutlookViewModel } from './bill-outlook-service';
+import type { BillOutlookViewModel } from '../contracts';
 
 function makeModel(overrides: Partial<BillOutlookViewModel> = {}): BillOutlookViewModel {
     return {

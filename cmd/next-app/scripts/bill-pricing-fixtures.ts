@@ -5,7 +5,7 @@ import {
     buildBillPricingFixture,
     type BillPricingFixtureCaseDef,
     type BillPricingFixtureDayDef,
-} from '../src/lib/bill-pricing-fixtures';
+} from '../src/features/billing/test-support/bill-pricing-fixtures';
 import type { TariffSeasonInput, TimePeriodWindowInput } from '../src/lib/tariff-contract';
 
 const FIXTURES_DIR = path.resolve(

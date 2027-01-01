@@ -11,7 +11,7 @@ import {
     XAxis,
     YAxis,
 } from 'recharts';
-import type { OutlookLane } from './BillOutlookLanesCard';
+import type { OutlookLane } from '../presentation/outlook-lanes';
 
 interface BillOutlookLaneChartProps {
     lane: OutlookLane;

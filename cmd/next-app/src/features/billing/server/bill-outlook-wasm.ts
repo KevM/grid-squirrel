@@ -1,8 +1,9 @@
-import type { BillOutlookPoint } from './bill-outlook-history';
-import type { MobileBillOutlook } from './mobile-dashboard-contract';
-import { buildSiteTimeZone, callPWUsageCoreJson } from './pwusage-core-wasm';
+import type { BillOutlookPeriodDTO, BillOutlookShiftDTO, BillOutlookTariffDTO } from '../contracts';
+import type { BillOutlookPoint } from '../domain/bill-outlook-history';
+import type { MobileBillOutlook } from '@/lib/mobile-dashboard-contract';
+import { buildSiteTimeZone, callPWUsageCoreJson } from '@/lib/pwusage-core-wasm';
 import type { SmartShiftPlanningContextDTO } from '@/features/smart-shift/contracts';
-import type { SolarForecastIntervalDTO } from './solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
 
 export interface BillOutlookBucketDTO {
     tariffName: string;
@@ -10,12 +11,6 @@ export interface BillOutlookBucketDTO {
     netGridKwh: number;
     buyRate: number;
     sellRate: number;
-}
-
-export interface BillOutlookPeriodDTO {
-    tariffName: string;
-    periodName: string;
-    netGridKwh: number;
 }
 
 export interface BillOutlookPointWasmDTO {
@@ -38,24 +33,6 @@ export interface BillOutlookTariffWasmDTO {
     sellRate: number;
     tariffName: string;
     periodName: string;
-}
-
-export interface BillOutlookTariffDTO {
-    start: string;
-    end: string;
-    periodKey: string;
-    name: string;
-    buyRate: number;
-    sellRate: number;
-    tariffName: string;
-    periodName: string;
-}
-
-export interface BillOutlookShiftDTO {
-    cushion: BillOutlookTariffDTO;
-    gap: BillOutlookTariffDTO;
-    energyKwh: number;
-    savings: number;
 }
 
 export interface BillOutlookEvaluateInput {

@@ -16,7 +16,7 @@ vi.mock('@/lib/site-repo', () => ({
     },
 }));
 vi.mock('@/lib/today-refresh', () => ({ refreshLiveStatus: (...args: unknown[]) => mockRefreshLiveStatus(...args) }));
-vi.mock('@/lib/current-billing-service', () => ({ readCurrentBilling: (...args: unknown[]) => mockReadCurrentBilling(...args) }));
+vi.mock('@/features/billing/server/current-billing-service', () => ({ readCurrentBilling: (...args: unknown[]) => mockReadCurrentBilling(...args) }));
 vi.mock('@/lib/db', () => ({ pool: { query: (...args: unknown[]) => mockPoolQuery(...args) } }));
 vi.mock('@/lib/observability', () => ({ logEvent: vi.fn() }));
 

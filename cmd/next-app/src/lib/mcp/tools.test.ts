@@ -22,7 +22,7 @@ vi.mock('@/lib/today-refresh', () => ({
     refreshLiveStatus: (...args: unknown[]) => mockRefreshLiveStatus(...args),
 }));
 
-vi.mock('@/lib/current-billing-service', () => ({
+vi.mock('@/features/billing/server/current-billing-service', () => ({
     readCurrentBilling: (...args: unknown[]) => mockReadCurrentBilling(...args),
 }));
 

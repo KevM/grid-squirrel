@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BILL_PRICING_FIXTURE_CASES } from '../../scripts/bill-pricing-fixtures';
+import { BILL_PRICING_FIXTURE_CASES } from '../../../../scripts/bill-pricing-fixtures';
 import { buildBillPricingFixture } from './bill-pricing-fixtures';
 
 const FIXTURES_DIR = path.resolve(
   __dirname,
-  '../../../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/BillPricing'
+  '../../../../../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/BillPricing'
 );
 
 describe('bill-pricing-fixtures', () => {

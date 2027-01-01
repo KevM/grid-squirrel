@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { BillOutlookViewModel } from '@/lib/bill-outlook-service';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
 
 interface FeatureCardProps {
     title: string;

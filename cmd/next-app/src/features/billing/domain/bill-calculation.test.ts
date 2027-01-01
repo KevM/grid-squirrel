@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculate } from './test-support/bill-fixture';
+import { calculate } from '@/lib/test-support/bill-fixture';
 
 describe('cycle-wide bill netting across seasonal rates', () => {
     it('credits Oakridge’s 9.228 kWh surplus instead of charging $4.56', () => {

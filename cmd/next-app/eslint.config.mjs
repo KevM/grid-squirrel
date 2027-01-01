@@ -47,14 +47,14 @@ const eslintConfig = defineConfig([
     }
   },
   {
-    files: ["src/features/smart-shift/{components,domain,presentation}/**/*.{ts,tsx}", "src/features/smart-shift/*.ts"],
+    files: ["src/features/{smart-shift,billing}/{components,domain,presentation}/**/*.{ts,tsx}", "src/features/{smart-shift,billing}/*.ts"],
     ignores: ["**/*.test.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
         paths: [{ name: "react-markdown", message: "Use @/components/ui/Markdown." }],
         patterns: [{
           group: ["**/server/**", "**/lib/db", "pg", "node:*"],
-          message: "Keep Smart Shift client code independent of server modules. Use contracts or the view model for data types.",
+          message: "Keep browser-facing feature code independent of server modules. Use contracts or the view model for data types.",
         }],
       }],
     },
