@@ -6,10 +6,9 @@ import type { SiteUtilityRow, SiteUtilityStatus, Tariff } from '@/lib/db-types';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { logEvent } from '@/lib/observability';
 import { enqueueReattributionOnClient } from '@/features/rate-plans/server/tariff-reattribution-queue';
+import { actualSellRateForDate, averageSell } from '../../domain/effective-period';
 import {
-  actualSellRateForDate,
   applyEstimatesOnClient,
-  averageSell,
   bumpSiteTimelineRevisionOnClient,
   clearUnprotectedUrdbSourcesOnClient,
   hydrateTariffs,

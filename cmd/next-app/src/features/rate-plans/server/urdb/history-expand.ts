@@ -5,7 +5,7 @@ import { followedFixedRevisions, referenceDesiredSpans, type UrdbApi } from './e
 import { newerRevision, urdbStartDate, walkSupersedes } from '@/features/rate-plans/domain/urdb/match';
 import type { UrdbRate } from '@/lib/urdb/types';
 import { normalizeUtilityName } from '@/lib/urdb/utility-lookup';
-import { averageSell } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { averageSell } from '../../domain/effective-period';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 
 
