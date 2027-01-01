@@ -714,7 +714,7 @@ The site dashboard shows a full-history card below the solar setup banner: the o
 what is missing or becomes the Load action: the History day picker at the oldest stored day, the Savings
 and Payback panels when coverage starts after the install date, and the Full History site settings entry
 (which also gives the reason). The words live in `src/features/full-history/presentation/full-history-copy.ts`; the components
-are in `src/components/site/full-history/`.
+are in `src/features/full-history/components/`.
 
 ## Integration Tokens
 

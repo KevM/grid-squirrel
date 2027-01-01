@@ -1,32 +1,13 @@
 'use client';
 
+import { requestFullHistoryOptIn } from '../access-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { fullHistoryCopy, type FullHistoryAction } from '@/features/full-history/presentation/full-history-copy';
-import type { HistoryAccess, HistoryAccessBody } from '@/features/full-history/contracts/history-access-contract';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 import { siteSettingsHref } from '@/lib/site-settings';
-
-/** POSTs the opt-in for a site. True when the server accepted it. */
-export async function requestFullHistoryOptIn(
-  siteId: string,
-  send: (url: string, init: RequestInit) => Promise<Response> = fetch,
-): Promise<boolean> {
-  const res = await send(`/api/site/${encodeURIComponent(siteId)}/history/opt-in`, { method: 'POST', credentials: 'include' });
-  return res.ok;
-}
-
-/** Reads the site's access state. Null when the server refuses or the body has no access state. */
-export async function fetchFullHistoryAccess(
-  siteId: string,
-  send: (url: string, init: RequestInit) => Promise<Response> = fetch,
-): Promise<HistoryAccess | null> {
-  const res = await send(`/api/site/${encodeURIComponent(siteId)}/history/access`, { credentials: 'include' });
-  if (!res.ok) return null;
-  const body = (await res.json()) as HistoryAccessBody;
-  return body.access;
-}
 
 /** The "Load history" action: opts in, then refreshes the server-rendered page. */
 export function LoadHistoryButton({ siteId }: { siteId: string }) {

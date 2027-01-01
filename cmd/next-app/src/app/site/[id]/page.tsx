@@ -39,8 +39,8 @@ import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/lib/site-t
 import { historyEarliestDate } from '@/features/history/domain/history-days-urls';
 import { touchSiteActivity } from '@/features/full-history/server/site-activity';
 import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
-import { FullHistoryCard } from '@/components/site/full-history/FullHistoryCard';
-import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
+import { FullHistoryCard } from '@/features/full-history/components/FullHistoryCard';
+import { FullHistoryNote } from '@/features/full-history/components/FullHistoryNote';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';

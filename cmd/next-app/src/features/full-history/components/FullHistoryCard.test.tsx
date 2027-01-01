@@ -4,10 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
-import {
-  FullHistoryCard, HISTORY_POLL_MS, dismissOffer, doneNoticeKey, isOfferDismissed, offerDismissedKey, safeStorage,
-} from './FullHistoryCard';
-import { requestFullHistoryOptIn } from './FullHistoryNote';
+import { FullHistoryCard } from './FullHistoryCard';
+import { HISTORY_POLL_MS } from '../use-history-access';
+import { dismissOffer, doneNoticeKey, isOfferDismissed, offerDismissedKey, safeStorage } from '../notice-storage';
 
 const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: refreshMock }) }));
@@ -129,6 +128,13 @@ describe('FullHistoryCard in the browser', () => {
     expect(window.localStorage.getItem('pwusage:full-history-offer-dismissed:site-1')).toBe('1');
   });
 
+  it('shows the other site’s offer when the same card switches sites', () => {
+    const { rerender } = availableCard();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    rerender(<FullHistoryCard siteId="site-2" access={access({})} installed="2023-03-14" />);
+    expect(screen.getByRole('button', { name: 'Load history' })).toBeTruthy();
+  });
+
   it('keeps the dismissed offer hidden on the next render', () => {
     window.localStorage.setItem('pwusage:full-history-offer-dismissed:site-1', '1');
     availableCard();
@@ -153,19 +159,6 @@ describe('offer dismissal', () => {
     const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } } as unknown as Storage;
     expect(isOfferDismissed(broken, 'site-1')).toBe(false);
     expect(() => dismissOffer(broken, 'site-1')).not.toThrow();
-  });
-});
-
-describe('requestFullHistoryOptIn', () => {
-  it('posts the opt-in for the site and reports success', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ version: 1, access: null }), { status: 200 }));
-    await expect(requestFullHistoryOptIn('site-1', fetchMock)).resolves.toBe(true);
-    expect(fetchMock).toHaveBeenCalledWith('/api/site/site-1/history/opt-in', { method: 'POST', credentials: 'include' });
-  });
-
-  it('reports failure when the server refuses', async () => {
-    const fetchMock = vi.fn(async () => new Response('{}', { status: 500 }));
-    await expect(requestFullHistoryOptIn('site-1', fetchMock)).resolves.toBe(false);
   });
 });
 
@@ -203,6 +196,21 @@ describe('FullHistoryCard live refresh', () => {
     restore();
     restoreVisibility = () => undefined;
     restore = () => undefined;
+  });
+
+  it('does not overlap a visibility refresh with an unfinished poll', async () => {
+    const pending = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn(() => pending.promise);
+    vi.stubGlobal('fetch', fetchMock);
+    restoreVisibility = setVisibility('visible');
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'loading' })} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    pending.resolve(pollResponse({ state: 'loading' }));
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('polls the access state every 90 seconds while loading', async () => {
