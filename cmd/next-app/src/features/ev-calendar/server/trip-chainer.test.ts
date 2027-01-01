@@ -239,3 +239,22 @@ it('shares geocoding and both home legs without combining trips across cars', as
     expect(calls).toEqual({ locate: 1, leg: 2 });
     expect(planned.map(t => t.distanceMiles)).toEqual([20, 20]);
 });
+
+it('routes from a completed stop but skips finished days for other cars before geocoding', async () => {
+    const { router, calls } = fakeRouter();
+    const origin = trip('ioniq', 'A', '09:00', '10:00');
+    const planned = await chainDailyTrips([
+        trip('m3', 'C', '09:00', '10:00'),
+        trip('ioniq', 'D', '12:00', '13:00', '2026-12-07'),
+        origin,
+        trip('ioniq', 'B', '10:15', '11:00'),
+    ], {
+        home: HOME, router, maxRoundTripMiles: 300, drivingByJob: driving,
+        remainingAfterMs: origin.end.epochMilliseconds,
+    });
+    expect(calls.locate).toBe(2);
+    expect(summary(planned)).toEqual([
+        ['ioniq', 'At A', 10, false, null],
+        ['ioniq', 'At B', 20, true, null],
+    ]);
+});
