@@ -5,7 +5,7 @@
     /// Debug builds on Dev, Beta or a local server: sends a sample charging reminder, once notifications are on.
     struct ChargingReminderTestSection: View {
         @EnvironmentObject private var model: PWUsageAppModel
-        @ObservedObject var coordinator: DashboardCoordinator
+        let calendar: EvCalendarModel
         let siteID: String
 
         @State private var scheduling = false
@@ -13,14 +13,14 @@
         @State private var failed = false
 
         var body: some View {
-            if let scheduler = coordinator.evChargeNotificationScheduler, allowsTest {
+            if let scheduler = calendar.reminders.scheduler, allowsTest {
                 Section { button(scheduler) }
             }
         }
 
         private var allowsTest: Bool {
             !model.isDemo && EvChargeNotificationScheduler.canTestReminder(apiOrigin: model.apiOrigin)
-                && ChargingNotificationsPresentation.state(for: coordinator.evNotificationStatus) == .enabled
+                && ChargingNotificationsPresentation.state(for: calendar.reminders.status) == .enabled
         }
 
         private func button(_ scheduler: EvChargeNotificationScheduler) -> some View {
@@ -29,7 +29,7 @@
                 Task {
                     scheduled = await scheduler.scheduleTestReminder(
                         siteID: siteID, apiOrigin: model.apiOrigin,
-                        forecast: coordinator.evForecastRefreshFailed ? nil : coordinator.loadedEvForecast
+                        forecast: calendar.forecast.refreshFailed ? nil : calendar.forecast.live
                     )
                     scheduling = false
                     failed = !scheduled

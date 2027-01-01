@@ -47,7 +47,7 @@ extension LoadTimingView {
     }
 
     private func planContent(_ plan: EvVehicleChargePlan) -> SmartShiftDetailsSnapshot.Content {
-        let forecast = coordinator.evCalendarForecast
+        let forecast = evCalendar.displayedForecast
         return .plan(EvPlanDetails(
             plan: plan, timeZoneID: forecast?.timeZone ?? timeZone,
             currencyCode: forecast?.currencyCode ?? currencyCode))
@@ -81,7 +81,7 @@ extension LoadTimingView {
     func detailsFooter(forecastNotes: [SmartShiftVerdict.Note], usesSolar: Bool) -> SmartShiftDetailsFooter {
         var footer = SmartShiftDetailsFooter(
             lastCalendarSync: SmartShiftDetailsFooter.calendarSyncLine(
-                coordinator.evCalendarForecast?.lastSyncedAt, timeZoneID: timeZone),
+                evCalendar.displayedForecast?.lastSyncedAt, timeZoneID: timeZone),
             forecastNotes: forecastNotes,
             attribution: coordinator.attributionDescriptor(usesSolar: usesSolar).map {
                 .init(text: $0.attribution, url: $0.attributionURL)

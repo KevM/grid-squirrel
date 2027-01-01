@@ -43,10 +43,10 @@ struct EvTripsSessionTests {
         let coordinator = DashboardCoordinator(
             siteID: "site-1", api: NoCalendarAPI(), accountScopeID: "account", now: { Date() }, timerInterval: nil)
         let generation = coordinator.siteGeneration
-        #expect(coordinator.isCurrentEvSession(siteID: "site-1", generation: generation))
-        #expect(!coordinator.isCurrentEvSession(siteID: "site-2", generation: generation))
-        #expect(!coordinator.isCurrentEvSession(siteID: "site-1", generation: generation + 1))
+        #expect(coordinator.evCalendar.isCurrent(siteID: "site-1", generation: generation))
+        #expect(!coordinator.evCalendar.isCurrent(siteID: "site-2", generation: generation))
+        #expect(!coordinator.evCalendar.isCurrent(siteID: "site-1", generation: generation + 1))
         coordinator.requiresSignIn = true
-        #expect(!coordinator.isCurrentEvSession(siteID: "site-1", generation: generation))
+        #expect(!coordinator.evCalendar.isCurrent(siteID: "site-1", generation: generation))
     }
 }

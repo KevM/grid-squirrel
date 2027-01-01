@@ -65,16 +65,16 @@ struct EvForecastExpiryTests {
     ) -> DashboardCoordinator {
         let result = DashboardCoordinator(
             siteID: "site-1", api: api, accountScopeID: "account", now: { clock.date }, timerInterval: nil)
-        result.evChargeNotificationScheduler = nil
-        result.evPlanStore = store
-        result.restoreEvPlan()
+        result.evCalendar.reminders.scheduler = nil
+        result.evCalendar.store = store
+        result.evCalendar.restorePlan()
         return result
     }
 
     func source(_ coordinator: DashboardCoordinator, _ clock: TestClock) -> SmartShiftAnswerSource {
         SmartShiftAnswerSource.resolve(
-            job: Self.car, state: coordinator.evForecastState, now: clock.date,
-            refreshFailed: coordinator.evForecastRefreshFailed)
+            job: Self.car, state: coordinator.evCalendar.forecast.state, now: clock.date,
+            refreshFailed: coordinator.evCalendar.forecast.refreshFailed)
     }
 
     // MARK: - A loaded plan expires
@@ -84,20 +84,20 @@ struct EvForecastExpiryTests {
         let clock = TestClock("2026-12-10T02:00:00Z")
         let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         #expect(source(coordinator, clock) != .waiting)
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 1, "nothing has expired yet")
 
         clock.date = EvPlanFixtures.date("2026-12-10T11:00:00Z")
         #expect(source(coordinator, clock) == .waiting)
         let fresh = forecast(chargeEndAt: "2099-01-01T06:00:00Z", generatedAt: "2026-12-10T11:00:00Z")
         api.forecast = fresh
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 2)
-        #expect(coordinator.evForecastState == .loaded(fresh))
-        #expect(!coordinator.evForecastRefreshFailed)
-        await coordinator.refetchExpiredEvForecast()
+        #expect(coordinator.evCalendar.forecast.state == .loaded(fresh))
+        #expect(!coordinator.evCalendar.forecast.refreshFailed)
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 2)
     }
 
@@ -106,12 +106,12 @@ struct EvForecastExpiryTests {
         let clock = TestClock("2026-12-10T22:00:00Z")
         let api = EvCalendarCoordinatorAPIStub(forecast: made(nil, at: "2026-12-10T21:00:00Z"))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         #expect(source(coordinator, clock) != .waiting)
         clock.date = EvPlanFixtures.date("2026-12-11T00:30:00Z")
         #expect(source(coordinator, clock) == .waiting)
         api.forecast = forecast(chargeEndAt: nil, generatedAt: "2026-12-11T00:30:00Z")
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 2)
         #expect(source(coordinator, clock) != .waiting)
     }
@@ -121,15 +121,15 @@ struct EvForecastExpiryTests {
         let clock = TestClock("2026-12-10T02:00:00Z")
         let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         clock.date = EvPlanFixtures.date("2026-12-10T11:00:00Z")
         api.forecast = forecast(chargeEndAt: ended, generatedAt: "2026-12-10T10:59:00Z")
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 2)
-        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(source(coordinator, clock) == .estimate)
-        await coordinator.refetchExpiredEvForecast()
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 2)
     }
 
@@ -139,16 +139,16 @@ struct EvForecastExpiryTests {
         let old = made(ended)
         let api = EvCalendarCoordinatorAPIStub(forecast: old)
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         clock.date = EvPlanFixtures.date("2026-12-10T11:00:00Z")
         api.failure = PWUsageAPIError.invalidResponse
-        await coordinator.refetchExpiredEvForecast()
-        #expect(coordinator.evForecastRefreshFailed)
+        await coordinator.evCalendar.refreshExpiredForecast()
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(source(coordinator, clock) == .estimate)
         #expect(SmartShiftNotice.isOutOfDate(
-            state: coordinator.evForecastState, refreshFailed: coordinator.evForecastRefreshFailed))
+            state: coordinator.evCalendar.forecast.state, refreshFailed: coordinator.evCalendar.forecast.refreshFailed))
         // Notifications and Bill's planned-charge card read the loaded forecast, which expiry doesn't touch.
-        #expect(coordinator.loadedEvForecast == old)
+        #expect(coordinator.evCalendar.forecast.live == old)
     }
 
     @Test("Nothing is fetched while no plan has run out, or after sign-out")
@@ -156,12 +156,12 @@ struct EvForecastExpiryTests {
         let clock = TestClock("2026-12-10T02:00:00Z")
         let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         clock.date = EvPlanFixtures.date("2026-12-10T11:00:00Z")
         coordinator.authenticationInvalidated()
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 1)
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
     }
 
     // MARK: - Saving a car waits for the write
@@ -185,7 +185,7 @@ struct EvForecastExpiryTests {
         let gate = WriteGate()
         let store = try await makeJobsStore(gate: gate)
         try store.updateCarCharge(id: "car", current: 55, target: nil)
-        let refresh = Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: store, siteID: "site-1") }
+        let refresh = Task { await coordinator.evCalendar.refreshForecast(afterJobEditsIn: store, siteID: "site-1") }
         try await eventuallyAsync { await gate.arrivals == 1 }
         // The plan must not be fetched while the write is still on its way.
         try await staysTrue { api.fetchCount == 0 }
@@ -202,7 +202,7 @@ struct EvForecastExpiryTests {
         let gate = WriteGate()
         let store = try await makeJobsStore(gate: gate)
         try store.updateCarCharge(id: "car", current: 55, target: nil)
-        let refresh = Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: store, siteID: "site-1") }
+        let refresh = Task { await coordinator.evCalendar.refreshForecast(afterJobEditsIn: store, siteID: "site-1") }
         try await eventuallyAsync { await gate.arrivals == 1 }
         coordinator.selectSite("site-2")
         await gate.open()
@@ -220,12 +220,12 @@ struct EvForecastExpiryTests {
         coordinator.sessionVerified = false
         #expect(!coordinator.refreshSettled)
         coordinator.launchSiteCheckFailed()
-        #expect(coordinator.evForecastState == .failed(saved: nil))
-        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evCalendar.forecast.state == .failed(saved: nil))
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(coordinator.refreshSettled, "the estimate must not wait forever for observations that can't arrive")
         #expect(source(coordinator, clock) == .estimate)
         #expect(SmartShiftNotice.isOutOfDate(
-            state: coordinator.evForecastState, refreshFailed: coordinator.evForecastRefreshFailed))
+            state: coordinator.evCalendar.forecast.state, refreshFailed: coordinator.evCalendar.forecast.refreshFailed))
         #expect(api.fetchCount == 0)
     }
 
@@ -241,7 +241,7 @@ struct EvForecastExpiryTests {
         let coordinator = makeCoordinator(api, clock: clock, store: store)
         coordinator.sessionVerified = false
         coordinator.launchSiteCheckFailed()
-        #expect(coordinator.evForecastState == .failed(saved: saved))
+        #expect(coordinator.evCalendar.forecast.state == .failed(saved: saved))
         guard case .plan = source(coordinator, clock) else {
             Issue.record("expected the saved plan")
             return
@@ -255,8 +255,8 @@ struct EvForecastExpiryTests {
         let coordinator = makeCoordinator(api, clock: clock)
         coordinator.authenticationInvalidated()
         coordinator.launchSiteCheckFailed()
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
-        #expect(!coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
+        #expect(!coordinator.evCalendar.forecast.refreshFailed)
         #expect(!coordinator.refreshSettled)
     }
 
@@ -269,8 +269,8 @@ struct EvForecastExpiryTests {
         coordinator.launchSiteCheckFailed()
         coordinator.authenticationRestored()
         try await eventually { api.fetchCount == 1 }
-        try await eventually { coordinator.evForecastState == .loaded(api.forecast) }
-        #expect(!coordinator.evForecastRefreshFailed)
+        try await eventually { coordinator.evCalendar.forecast.state == .loaded(api.forecast) }
+        #expect(!coordinator.evCalendar.forecast.refreshFailed)
     }
 
     @Test("A page that opened before the site was verified fetches once it is")

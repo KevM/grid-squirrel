@@ -6,7 +6,8 @@ import SwiftUI
 struct EvCalendarEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
-    @ObservedObject var coordinator: DashboardCoordinator
+    let calendar: EvCalendarModel
+    let homeLocation: () -> HomeLocationSheet
     let model: EvCalendarSettingsModel
     let subscriptionID: String
 
@@ -58,7 +59,7 @@ struct EvCalendarEditView: View {
         .inlineNavigationTitle()
         .sheet(isPresented: $isHomeLocationPresented) {
             if model.canSync {
-                HomeLocationSheet(coordinator: coordinator) { _ in }
+                homeLocation()
             }
         }
         .confirmationDialog(
@@ -69,7 +70,7 @@ struct EvCalendarEditView: View {
         } message: {
             Text(EvCalendarSettingsView.removeMessage)
         }
-        .onChange(of: coordinator.evLocationSyncRevision) {
+        .onChange(of: calendar.locationSyncRevision) {
             Task { await model.load() }
         }
         .onDisappear {
@@ -100,7 +101,7 @@ struct EvCalendarEditView: View {
                 }
             }
             LabeledContent("Provider", value: CalendarProviderGuide.name(forHost: subscription.urlHost))
-            if coordinator.isUpdatingTrips {
+            if calendar.isUpdatingTrips {
                 TripUpdateStatus()
             } else {
                 status(of: subscription)
@@ -109,7 +110,7 @@ struct EvCalendarEditView: View {
                 CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
             }
             syncButton
-            if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
+            if calendar.forecast.refreshFailed, model.errorMessage == nil {
                 Text("Could not refresh calendar trips. Try syncing again.")
             }
         } footer: {
@@ -146,7 +147,7 @@ struct EvCalendarEditView: View {
                 Label(model.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
             }
         }
-        .disabled(!model.canSync || coordinator.isUpdatingTrips)
+        .disabled(!model.canSync || calendar.isUpdatingTrips)
         .allowsHitTesting(!model.isSyncing)
     }
 

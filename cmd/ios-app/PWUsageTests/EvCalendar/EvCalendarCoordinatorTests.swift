@@ -213,7 +213,7 @@ struct EvCalendarCoordinatorTests {
     func addReadsSavedTrips() async {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(siteID: "site-a"))
         let coordinator = DashboardCoordinator(siteID: "site-a", api: api, timerInterval: nil)
-        coordinator.evChargeNotificationScheduler = nil
+        coordinator.evCalendar.reminders.scheduler = nil
         let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
             .makeModel(generation: coordinator.siteGeneration)
         let error = await model.add(url: "https://example.org/calendar.ics", fields: .init())
@@ -221,9 +221,9 @@ struct EvCalendarCoordinatorTests {
         #expect(api.staleSyncRequests == [false])
         #expect(api.forcedSyncCount == 0)
         #expect(api.tripsFetchCount == 1)
-        #expect(coordinator.evTripsAreKnown)
+        #expect(coordinator.evCalendar.tripsAreKnown)
 
-        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        await coordinator.evCalendar.refreshForecast(bypassCooldown: true)
         #expect(api.staleSyncRequests == [false, true])
         await model.syncNow()
         #expect(api.forcedSyncCount == 1)
@@ -259,22 +259,22 @@ struct EvCalendarCoordinatorTests {
         )
         let api = EvCalendarCoordinatorAPIStub(forecast: forecast)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        coordinator.evChargeNotificationScheduler = nil
+        coordinator.evCalendar.reminders.scheduler = nil
 
         await coordinator.loadTimingDetailAppeared()
         #expect(api.fetchCount == 1)
-        #expect(coordinator.evCalendarForecast?.detectedCharge?.addedWallKwh == 16.5)
+        #expect(coordinator.evCalendar.displayedForecast?.detectedCharge?.addedWallKwh == 16.5)
 
-        await coordinator.confirmDetectedEvCharge(
+        await coordinator.evCalendar.confirmCharge(
             vehicleJobID: "car-1",
             socPct: 70,
             chargeEndedAt: "2026-12-07T08:00:00Z"
         )
         #expect(api.confirmCalls.count == 1)
-        #expect(coordinator.evCalendarForecast?.detectedCharge == nil)
+        #expect(coordinator.evCalendar.displayedForecast?.detectedCharge == nil)
 
         // Switching site resets the previous site's forecast.
         coordinator.selectSite("site-2")
-        #expect(coordinator.evCalendarForecast == nil)
+        #expect(coordinator.evCalendar.displayedForecast == nil)
     }
 }

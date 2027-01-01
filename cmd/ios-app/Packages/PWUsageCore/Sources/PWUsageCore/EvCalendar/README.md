@@ -14,15 +14,18 @@ Pure-Foundation domain for the calendar-driven EV charging forecast:
 - `EvTripSummary`: the next three planned trips and the planned / location-not-found counts, plus one calendar’s planned count.
 - `EvMapFit`: the map region that holds home and the trips' stops (35% around them, at least 0.02 degrees, the short way across the 180 degree meridian). Pure; points are never stored.
 - `EvTripForecast.stableKey`: the one trip-identity rule, shared by saved trips and the app's rows.
-- `CalendarLinkRules`: the phone's check of a pasted calendar link, mirroring the server's `normalizeCalendarUrl` (webcal → https, no username or password, not a provider's web page), and `isCalendar` for the start of a feed. The fetch (`CalendarLinkChecker`) and the problem lines (`CalendarLinkRules+Messages.swift`) stay in `PWUsage/State/EvCalendar/`.
+- `CalendarLinkRules`: the phone's check of a pasted calendar link, mirroring the server's `normalizeCalendarUrl` (webcal → https, no username or password, not a provider's web page), and `isCalendar` for the start of a feed. The fetch (`CalendarLinkChecker`) and the problem lines (`CalendarLinkRules+Messages.swift`) stay in `PWUsage/Features/EvCalendar/Settings/`.
 
 **App side**
 
 - `PWUsage/Networking/PWUsageAPI+EvCalendar.swift`: HTTP client over `EvCalendarAPI`.
-- `PWUsage/State/EvCalendar/EvChargeNotificationScheduler.swift` & `DashboardCoordinator+EvCalendar.swift`: `UNUserNotificationCenter` bridge and coordinator state (`evForecastState`, `evTrips`, `refreshEvTripsIfNeeded`). Notifications and the detected-charge prompt read only a loaded forecast, never a saved one.
-- `PWUsage/State/EvCalendar/EvMapStops.swift` & `DashboardCoordinator+EvMapStops.swift`: trip stops and home, in memory only (Apple Maps terms: not `Codable`, never saved or logged), dropped at sign-out and home switch. `refreshEvMapStopsIfNeeded(force:)` runs one request at a time, owned by the coordinator (a caller going away never cancels it, and a caller that finds one running waits for its answer; only sign-out, a home switch or losing the calendars cancel it), reuses an answer for 30 minutes, and fetches early only when a planned trip was not among the fetched ones or on `force` (a trip leaving the plan needs no fetch), and waits 5 minutes after a failure. `refreshEvTripsIfNeeded(force:)` owns its request the same way.
-- `PWUsage/State/EvCalendar/EvPlanStore.swift`: the `EvPlanSnapshot` on disk (`EvPlans/`, protected and excluded from backups). An empty marker per account and home hides a pre-move plan across restarts until a validated replacement is saved. Removed at sign-out by `SolarSessionCleanup`.
-- `PWUsage/Views/LoadTiming/`, `PWUsage/Views/Bill/BillPlannedEvCard.swift`, `PWUsage/Views/Settings/EvCalendarSettingsView.swift`: Smart Shift car timeline with inline stop maps, the full-screen week map and All Trips, Bill Outlook callout, and calendar settings.
+- [EV Calendar](../../../../../PWUsage/Features/EvCalendar/README.md) owns the app models, settings,
+  trip editor, location validation, in-memory map stops and notification scheduling.
+  `Forecast/EvPlanStore.swift` stores protected snapshots excluded from backup. The per-home marker
+  hides an old plan after a move until a validated replacement is saved. `SolarSessionCleanup`
+  removes the saved plans at sign-out.
+- `PWUsage/Views/LoadTiming/` and `PWUsage/Views/Bill/BillPlannedEvCard.swift` present the Smart Shift
+  car timeline, week map and Bill Outlook callout.
 - `PWUsage/Demo/DemoCalendar.swift`, `DemoCalendar+Plan.swift` and `DemoAPI+EvCalendar.swift`: the demo's trips and its small stand-in for the server's planner, in memory.
 
 **Tests:** `Tests/PWUsageCoreTests/EvCalendar/`.

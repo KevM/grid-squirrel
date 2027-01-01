@@ -17,7 +17,8 @@ extension EvForecastExpiryTests {
                   forecastFetchedAt: coordinator.publishedForecastFetchedAt, now: now),
             usesAutomaticForecast: coordinator.usesAutomaticSolarForecast,
             automaticStatus: coordinator.solarLayoutStatus)
-        let priced = Menu.pricing(state: coordinator.evForecastState, forecast: availability, now: now).price(job)
+        let priced = Menu.pricing(
+            state: coordinator.evCalendar.forecast.state, forecast: availability, now: now).price(job)
         return SmartShiftPageContent.resolve(
             priced, refreshSettled: coordinator.refreshSettled, billUnavailable: false)
     }
@@ -60,8 +61,8 @@ extension EvForecastExpiryTests {
         coordinator.sessionVerified = false
         coordinator.launchSiteCheckFailed()
         coordinator.selectSite("site-2")
-        #expect(coordinator.evForecastState == .failed(saved: nil))
-        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evCalendar.forecast.state == .failed(saved: nil))
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(coordinator.refreshSettled)
         #expect(coordinator.solarForecastConnection == .notConnected)
     }
@@ -73,20 +74,20 @@ extension EvForecastExpiryTests {
         let clock = TestClock("2026-12-10T02:00:00Z")
         let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         clock.date = EvPlanFixtures.date("2026-12-10T11:00:00Z")
         api.holdForecast = true
-        let first = Task { await coordinator.refetchExpiredEvForecast() }
+        let first = Task { await coordinator.evCalendar.refreshExpiredForecast() }
         try await eventually { api.forecastIsPending }
         first.cancel()
         api.releaseForecast()
         await first.value
-        #expect(coordinator.evForecast.handledExpiry == nil)
+        #expect(coordinator.evCalendar.forecast.handledExpiry == nil)
         api.holdForecast = false
         api.forecast = made("2099-01-01T06:00:00Z", at: "2026-12-10T11:00:00Z")
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(api.fetchCount == 3)
-        #expect(coordinator.evForecastState == .loaded(api.forecast))
+        #expect(coordinator.evCalendar.forecast.state == .loaded(api.forecast))
     }
 
     // MARK: - Trips known
@@ -97,19 +98,19 @@ extension EvForecastExpiryTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: made("2099-01-01T06:00:00Z"))
         api.trips = [EvPlanFixtures.trip("a")]
         let coordinator = makeCoordinator(api, clock: clock)
-        #expect(!coordinator.evTripsAreKnown)
-        await coordinator.refreshEvCalendarForecast()
-        #expect(!coordinator.evTripsAreKnown, "the forecast is here but its trips are not")
+        #expect(!coordinator.evCalendar.tripsAreKnown)
+        await coordinator.evCalendar.refreshForecast()
+        #expect(!coordinator.evCalendar.tripsAreKnown, "the forecast is here but its trips are not")
         api.holdTrips = true
-        let fetch = Task { await coordinator.refreshEvTripsIfNeeded(force: false) }
+        let fetch = Task { await coordinator.evCalendar.refreshTripsIfNeeded(force: false) }
         try await eventually { api.tripsArePending }
-        #expect(!coordinator.evTripsAreKnown)
+        #expect(!coordinator.evCalendar.tripsAreKnown)
         api.releaseTrips()
         await fetch.value
-        #expect(coordinator.evTripsAreKnown)
+        #expect(coordinator.evCalendar.tripsAreKnown)
         api.forecast = made("2099-01-01T06:00:00Z", at: "2026-12-10T02:30:00Z")
-        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
-        #expect(!coordinator.evTripsAreKnown, "a new forecast needs its trips again")
+        await coordinator.evCalendar.refreshForecast(bypassCooldown: true)
+        #expect(!coordinator.evCalendar.tripsAreKnown, "a new forecast needs its trips again")
     }
 
     @Test("A calendar the forecast hasn't seen has no trip count, not zero")
@@ -119,22 +120,22 @@ extension EvForecastExpiryTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(subscriptions: [first]))
         api.trips = [EvPlanFixtures.trip("a")]
         let coordinator = makeCoordinator(api, clock: clock)
-        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-1") == nil)
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: false)
-        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-1") == 1)
-        #expect(!coordinator.evForecastCovers(subscriptionID: "sub-2"))
-        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-2") == nil)
+        #expect(coordinator.evCalendar.plannedTripCount(subscriptionID: "sub-1") == nil)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
+        #expect(coordinator.evCalendar.plannedTripCount(subscriptionID: "sub-1") == 1)
+        #expect(!coordinator.evCalendar.covers(subscriptionID: "sub-2"))
+        #expect(coordinator.evCalendar.plannedTripCount(subscriptionID: "sub-2") == nil)
 
         api.forecast = EvPlanFixtures.forecast(
             generatedAt: "2026-12-10T02:00:00Z",
             subscriptions: [first, EvCalendarSettingsAPIStub.subscription(id: "sub-2")])
-        await coordinator.loadEvForecast(covering: [first])
+        await coordinator.evCalendar.loadForecast(covering: [first])
         #expect(api.fetchCount == 1, "the forecast already covers it")
-        await coordinator.loadEvForecast(covering: api.forecast.subscriptions)
+        await coordinator.evCalendar.loadForecast(covering: api.forecast.subscriptions)
         #expect(api.fetchCount == 2)
-        await coordinator.refreshEvTripsIfNeeded(force: false)
-        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-2") == 0)
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
+        #expect(coordinator.evCalendar.plannedTripCount(subscriptionID: "sub-2") == 0)
     }
 
     @Test("Looking for a missing calendar joins a running sync instead of cancelling it", arguments: [true, false])
@@ -144,15 +145,15 @@ extension EvForecastExpiryTests {
         let both = [first, EvCalendarSettingsAPIStub.subscription(id: "sub-2")]
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(subscriptions: [first]))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
 
         api.forecast = EvPlanFixtures.forecast(
             generatedAt: "2026-12-10T02:00:00Z", subscriptions: syncFindsIt ? both : [first])
         api.holdForecast = true
-        let sync = Task { await coordinator.refreshEvCalendarForecast(forceSync: true) }
+        let sync = Task { await coordinator.evCalendar.refreshForecast(forceSync: true) }
         try await eventually { api.forecastIsPending }
-        let running = try #require(coordinator.evForecast.task)
-        let cover = Task { await coordinator.loadEvForecast(covering: both) }
+        let running = try #require(coordinator.evCalendar.forecast.task)
+        let cover = Task { await coordinator.evCalendar.loadForecast(covering: both) }
         for _ in 0 ..< 20 { await Task.yield() }
         #expect(!running.isCancelled)
         #expect(api.fetchCount == 2)
@@ -163,7 +164,7 @@ extension EvForecastExpiryTests {
         #expect(await sync.value)
         await cover.value
         #expect(api.fetchCount == (syncFindsIt ? 2 : 3), "asks again only when the sync didn't find it")
-        #expect(coordinator.evForecastCovers(subscriptionID: "sub-2"))
+        #expect(coordinator.evCalendar.covers(subscriptionID: "sub-2"))
     }
 
     @Test("Looking for a missing calendar waits for a sync's trips too, so the sync succeeds")
@@ -173,14 +174,14 @@ extension EvForecastExpiryTests {
         let both = [first, EvCalendarSettingsAPIStub.subscription(id: "sub-2")]
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(subscriptions: [first]))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
 
         api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:00:00Z", subscriptions: [first])
         api.holdForecast = true
         api.holdTrips = true
-        let sync = Task { await coordinator.syncLinkedCalendars() }
+        let sync = Task { await coordinator.evCalendar.syncLinkedCalendars() }
         try await eventually { api.forecastIsPending }
-        let cover = Task { await coordinator.loadEvForecast(covering: both) }
+        let cover = Task { await coordinator.evCalendar.loadForecast(covering: both) }
         for _ in 0 ..< 20 { await Task.yield() }
         api.holdForecast = false
         api.releaseForecast()
@@ -194,7 +195,7 @@ extension EvForecastExpiryTests {
         #expect(await sync.value)
         await cover.value
         #expect(api.fetchCount == 3)
-        #expect(coordinator.evForecastCovers(subscriptionID: "sub-2"))
+        #expect(coordinator.evCalendar.covers(subscriptionID: "sub-2"))
     }
 
     @Test("A failed trips request leaves them unknown")
@@ -203,9 +204,9 @@ extension EvForecastExpiryTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: made("2099-01-01T06:00:00Z"))
         api.tripsFailure = PWUsageAPIError.invalidResponse
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: false)
-        #expect(!coordinator.evTripsAreKnown)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
+        #expect(!coordinator.evCalendar.tripsAreKnown)
     }
 
     // MARK: - Offline with no saved bill
@@ -250,12 +251,12 @@ extension EvForecastExpiryTests {
         let clock = TestClock("2026-12-10T02:00:00Z")
         let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         clock.date = EvPlanFixtures.date("2026-12-10T11:00:00Z")
-        await coordinator.refetchExpiredEvForecast()
+        await coordinator.evCalendar.refreshExpiredForecast()
         #expect(source(coordinator, clock) == .estimate)
-        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
-        #expect(coordinator.evForecastRefreshFailed)
+        await coordinator.evCalendar.refreshForecast(bypassCooldown: true)
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(source(coordinator, clock) == .estimate, "not waiting with nothing in flight")
     }
 
@@ -264,7 +265,7 @@ extension EvForecastExpiryTests {
         let clock = TestClock("2026-12-10T11:00:00Z")
         let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
         let coordinator = makeCoordinator(api, clock: clock)
-        await coordinator.refreshEvCalendarForecast()
-        #expect(!coordinator.evForecastRefreshFailed)
+        await coordinator.evCalendar.refreshForecast()
+        #expect(!coordinator.evCalendar.forecast.refreshFailed)
     }
 }

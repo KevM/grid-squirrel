@@ -1,51 +1,51 @@
 import Foundation
 import PWUsageCore
 
-extension DashboardCoordinator {
+extension EvCalendarModel {
     @discardableResult
-    func confirmDetectedEvCharge(
+    func confirmCharge(
         vehicleJobID: String, socPct: Double, chargeEndedAt: String, profileStore: LoadProfileStore? = nil
     ) async -> Bool {
-        guard canRequestAccountData, let evCalendarAPI else { return false }
+        guard canRequestAccountData, let api else { return false }
         let siteID = selectedSiteID
         let generation = siteGeneration
         do {
             await profileStore?.waitUntilIdle()
-            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData,
+            guard isCurrent(siteID: siteID, generation: generation),
                   profileStore == nil || profileStore?.siteID == siteID else { return false }
-            let revision = evLocationRevision
-            let confirmation = try await evCalendarAPI.confirmDetectedEvCharge(
+            let revision = locationRevision
+            let confirmation = try await api.confirmDetectedEvCharge(
                 siteID: siteID,
                 vehicleJobID: vehicleJobID,
                 socPct: socPct,
                 chargeEndedAt: chargeEndedAt
             )
-            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return false }
+            guard isCurrent(siteID: siteID, generation: generation) else { return false }
             profileStore?.applyConfirmedCharge(jobs: confirmation.jobs, siteID: siteID)
             await applyMutationForecast(confirmation.forecast, generation: generation, revision: revision)
             return true
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return false }
-            evForecast.errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not confirm charge."
+            forecast.errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not confirm charge."
             return false
         }
     }
 
-    func dismissDetectedEvCharge(chargeEndedAt: String) async {
-        guard canRequestAccountData, let evCalendarAPI else { return }
+    func dismissCharge(chargeEndedAt: String) async {
+        guard canRequestAccountData, let api else { return }
         let siteID = selectedSiteID
         let generation = siteGeneration
         do {
-            let revision = evLocationRevision
-            let forecast = try await evCalendarAPI.dismissDetectedEvCharge(
+            let revision = locationRevision
+            let forecast = try await api.dismissDetectedEvCharge(
                 siteID: siteID,
                 chargeEndedAt: chargeEndedAt
             )
-            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
+            guard isCurrent(siteID: siteID, generation: generation) else { return }
             await applyMutationForecast(forecast, generation: generation, revision: revision)
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
-            evForecast.errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not dismiss prompt."
+            forecast.errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not dismiss prompt."
         }
     }
 }

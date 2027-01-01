@@ -13,9 +13,9 @@ struct EvCalendarLocationTests {
         let coordinator = DashboardCoordinator(
             siteID: "site-a", api: api, accountScopeID: "account-a",
             records: harness.solarSetup, solarSetup: harness.solarSetup)
-        coordinator.evChargeNotificationScheduler = nil
-        coordinator.evPlanStore = EvPlanFixtures.makeStore()
-        coordinator.restoreEvPlan()
+        coordinator.evCalendar.reminders.scheduler = nil
+        coordinator.evCalendar.store = EvPlanFixtures.makeStore()
+        coordinator.evCalendar.restorePlan()
         return coordinator
     }
 
@@ -74,9 +74,9 @@ struct EvCalendarLocationTests {
         let subscription = EvCalendarSettingsAPIStub.subscription()
         api.settings.subscriptions = [subscription]
         await model.load()
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: false)
-        #expect(coordinator.evTrips.isEmpty)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
+        #expect(coordinator.evCalendar.trips.isEmpty)
         #expect(api.tripsFetchCount == 1)
 
         var edit = EvCalendarFields(subscription)
@@ -86,17 +86,17 @@ struct EvCalendarLocationTests {
         defer { api.releaseTrips() }
         let save = Task { await model.finishEditing(subscription.id, fields: edit) }
         try await eventually { api.tripsArePending }
-        #expect(coordinator.isUpdatingTrips)
+        #expect(coordinator.evCalendar.isUpdatingTrips)
         api.holdTrips = false
         api.releaseTrips()
         let error = await save.value
         #expect(error == nil)
-        #expect(!coordinator.isUpdatingTrips)
+        #expect(!coordinator.evCalendar.isUpdatingTrips)
         #expect(api.settings.subscriptions.first?.maxRoundTripMiles == edit.maxRoundTripMiles)
         // Switching tabs after the stepper already saved must not trigger another refresh.
         await model.finishEditing(subscription.id, fields: edit)
 
-        #expect(coordinator.evTrips.count == 1)
+        #expect(coordinator.evCalendar.trips.count == 1)
         #expect(api.tripsFetchCount == 2)
         #expect(api.forcedSyncCount == 0)
     }
@@ -127,7 +127,7 @@ struct EvCalendarLocationTests {
         _ = await first.value
         _ = await undo.value
         #expect(api.settings.subscriptions.first?.maxRoundTripMiles == 400)
-        #expect(coordinator.evTripsAreKnown)
+        #expect(coordinator.evCalendar.tripsAreKnown)
     }
 
     @Test("Distance changes during Sync Now preserve later tag edits", arguments: [false, true])
@@ -145,7 +145,7 @@ struct EvCalendarLocationTests {
         var edit = EvCalendarFields(sub)
         edit.maxRoundTripMiles += 10
         let save = Task { await model.saveDistanceAfterPause(sub.id, miles: 410) { edit } }
-        try await eventually { coordinator.isUpdatingTrips }
+        try await eventually { coordinator.evCalendar.isUpdatingTrips }
         var submitted = false
         let later = Task {
             var newest = edit
@@ -175,9 +175,9 @@ struct EvCalendarLocationTests {
         api.settings.subscriptions = [sub]
         await model.load()
         api.trips = [EvPlanFixtures.trip("excluded")]
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: false)
-        #expect(coordinator.evTrips.count == 1)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
+        #expect(coordinator.evCalendar.trips.count == 1)
         api.tripsFailure = URLError(.notConnectedToInternet)
         var edit = EvCalendarFields(sub)
         edit.maxRoundTripMiles -= 10
@@ -187,15 +187,15 @@ struct EvCalendarLocationTests {
             await model.finishEditing(sub.id, fields: edit)
         }
         let scope = try #require(coordinator.solarScope)
-        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.isEmpty == true)
-        #expect(coordinator.evTrips.isEmpty)
-        #expect(coordinator.evForecastRefreshFailed)
-        #expect(!coordinator.isUpdatingTrips)
+        #expect(coordinator.evCalendar.store.snapshot(for: scope)?.trips.isEmpty == true)
+        #expect(coordinator.evCalendar.trips.isEmpty)
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
+        #expect(!coordinator.evCalendar.isUpdatingTrips)
         api.tripsFailure = nil
         api.trips = []
         await model.syncNow()
-        #expect(coordinator.evTripsAreKnown)
-        #expect(!coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evCalendar.tripsAreKnown)
+        #expect(!coordinator.evCalendar.forecast.refreshFailed)
     }
 
     @Test("A failed forecast after a filter change cannot attach new trips to an old plan")
@@ -206,15 +206,15 @@ struct EvCalendarLocationTests {
         let sub = EvCalendarSettingsAPIStub.subscription()
         api.settings.subscriptions = [sub]
         await model.load()
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         api.failure = URLError(.notConnectedToInternet)
         var edit = EvCalendarFields(sub)
         edit.maxRoundTripMiles -= 10
         await model.finishEditing(sub.id, fields: edit)
-        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(api.tripsFetchCount == 0)
-        #expect(!coordinator.evTripsAreKnown)
-        #expect(!coordinator.isUpdatingTrips)
+        #expect(!coordinator.evCalendar.tripsAreKnown)
+        #expect(!coordinator.evCalendar.isUpdatingTrips)
     }
 
     @Test("Leaving during a pending tag reversal shows progress until refreshed")
@@ -232,13 +232,13 @@ struct EvCalendarLocationTests {
         let first = Task { await model.update(sub.id, to: edit) }
         try await eventually { api.settings.heldUpdate != nil }
         let leave = Task { await model.finishEditing(sub.id, fields: EvCalendarFields(sub)) }
-        try await eventually { coordinator.isUpdatingTrips }
+        try await eventually { coordinator.evCalendar.isUpdatingTrips }
         api.settings.releaseHeldUpdate()
         _ = await first.value
         _ = await leave.value
         #expect(api.settings.subscriptions.first?.taggedOnly == false)
-        #expect(!coordinator.isUpdatingTrips)
-        #expect(coordinator.evTripsAreKnown)
+        #expect(!coordinator.evCalendar.isUpdatingTrips)
+        #expect(coordinator.evCalendar.tripsAreKnown)
     }
 
     @Test("A failed filter save clears the shared trip progress")
@@ -254,7 +254,7 @@ struct EvCalendarLocationTests {
         edit.maxRoundTripMiles += 10
         let error = await model.finishEditing(subscription.id, fields: edit)
         #expect(error != nil)
-        #expect(!coordinator.isUpdatingTrips)
+        #expect(!coordinator.evCalendar.isUpdatingTrips)
     }
 
     @Test("Sync Now requests the saved filter even when Smart Shift is already syncing")
@@ -266,7 +266,7 @@ struct EvCalendarLocationTests {
         api.settings.subscriptions = [subscription]
         await model.load()
         api.holdForecast = true
-        let earlier = Task { await coordinator.refreshEvCalendarForecast(forceSync: true) }
+        let earlier = Task { await coordinator.evCalendar.refreshForecast(forceSync: true) }
         defer { api.releaseForecast() }
         try await eventually { api.forecastIsPending }
         api.holdForecast = false
@@ -289,8 +289,8 @@ struct EvCalendarLocationTests {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
         let coordinator = makeCoordinator(harness)
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: false)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
         api.trips = [EvPlanFixtures.trip("test")]
 
         let result = await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a")
@@ -299,8 +299,8 @@ struct EvCalendarLocationTests {
         #expect(api.forcedSyncCount == 1)
         #expect(api.fetchCount == 2)
         #expect(api.tripsFetchCount == 2)
-        #expect(coordinator.evTrips.count == 1)
-        #expect(coordinator.evLocationSyncRevision == 1)
+        #expect(coordinator.evCalendar.trips.count == 1)
+        #expect(coordinator.evCalendar.locationSyncRevision == 1)
     }
 
     @Test("Dismissing during trips still reloads the saved location status for this home")
@@ -314,7 +314,7 @@ struct EvCalendarLocationTests {
         save.cancel()
         api.releaseTrips()
         _ = await save.value
-        #expect(coordinator.evLocationSyncRevision == 1)
+        #expect(coordinator.evCalendar.locationSyncRevision == 1)
     }
 
     @Test("Wrong site and unverified sessions never sync")
@@ -333,7 +333,7 @@ struct EvCalendarLocationTests {
         let coordinator = makeCoordinator(harness)
         api.failure = URLError(.notConnectedToInternet)
         #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
-        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(api.tripsFetchCount == 0)
     }
 
@@ -343,7 +343,7 @@ struct EvCalendarLocationTests {
         let result = await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a")
         #expect(result == .failed)
         #expect(api.fetchCount == 0)
-        #expect(coordinator.evLocationSyncRevision == 0)
+        #expect(coordinator.evCalendar.locationSyncRevision == 0)
     }
 
     @Test("Switching homes during a sync drops the old answer and never requests the new home's trips")
@@ -358,7 +358,7 @@ struct EvCalendarLocationTests {
         api.releaseForecast()
         let result = await save.value
         #expect(result == .cancelled)
-        #expect(coordinator.evLocationSyncRevision == 0)
+        #expect(coordinator.evCalendar.locationSyncRevision == 0)
         #expect(api.tripsFetchCount == 0)
     }
 }

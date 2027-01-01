@@ -3,6 +3,8 @@
 ## Folder contract
 - `App/` — App entry point, commands, application API, root view, and `PWUsageAppModel`.
 - `Navigation/` — Tab definitions and `AppTabView`.
+- [`Features/EvCalendar/`](PWUsage/Features/EvCalendar/README.md) — EV Calendar state, screens,
+  storage, notifications and integration. Simulator tests mirror it in `PWUsageTests/EvCalendar/`.
 - `Views/<Feature>/` — Feature screens, sheets, and feature-specific views.
 - `Views/Shared/` — Cross-feature primitives (`CardContainer`, `SectionTheme`, `View+PortableModifiers`, `Clipboard`, `AvailabilityBanner`, `EmptyCard`, `LoadingCard`, `EmptyStateScreen`).
 - `State/<Feature>/` — Feature coordinators/stores/actors.
@@ -67,15 +69,10 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 ## Ownership
 - A file belongs to the feature whose screen or lifecycle consumes it.
 - Cross-target code lives in `Shared`.
-- `State` holds app coordinators, stores, and actors.
-- `State/EvCalendar/EvForecastModel.swift` owns charging plan state, persistence, shared refreshes,
-  cooldown and expiry. The dashboard verifies the session and location before applying a response.
-  `EvChargeReminders` reads permission and saved charge choices, scheduling only from a live forecast.
-  `EvChargeNotificationScheduler` serializes device notification changes and sign-out cleanup.
-- `State/EvCalendar/EvTripCache.swift` owns the shared trip list, its verification against the live
-  forecast and the in-flight read. It owns `EvMapStopsModel` so clearing trips also clears in-memory
-  pins. `EvForecastModel` saves the forecast and trips together through
-  `EvPlanStore`. The Trips editor keeps its own mutable list and publishes confirmed edits to the cache.
+- Keep EV Calendar implementation in its feature folder. Home owns site selection, access checks
+  and location saves. It supplies the current session to `EvCalendarModel`. Smart Shift and Bill
+  compose their own screens from the feature's observable state.
+- Other features keep their coordinators, stores and actors in `State`.
 - A declaration belongs in one place; access-level changes are only to promote `private`/`fileprivate` to `internal` for cross-file extensions.
 
 ## Dynamic entry points (retained)

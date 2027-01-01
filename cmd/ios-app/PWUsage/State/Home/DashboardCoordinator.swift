@@ -58,10 +58,9 @@ final class DashboardCoordinator: ObservableObject {
     /// Told about confirmed hold state only; it can never change the hold.
     var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
-    let evForecast: EvForecastModel
-    // A stepper save and the editor's final save can overlap across tabs.
-    @Published var calendarEditsInFlight = 0
-    var isUpdatingTrips: Bool { calendarEditsInFlight > 0 }
+    private(set) lazy var evCalendar = EvCalendarModel(
+        siteID: selectedSiteID, accountScopeID: accountScopeID, generation: siteGeneration,
+        api: api as? any EvCalendarAPI, now: now, hasAccess: { [weak self] in self?.canRequestAccountData == true })
     @Published var focusedEvVehicleJobID: String?
     @Published var solarForecastState: SolarForecastEnhancementState = .basic
     @Published var solarForecastConnection: SolarForecastConnectionState = .checking
@@ -173,9 +172,7 @@ final class DashboardCoordinator: ObservableObject {
     var siteGeneration = 0 {
         didSet {
             if siteGeneration != oldValue {
-                calendarEditsInFlight = 0
-                locationCalendarSync?.cancel()
-                locationCalendarSync = nil
+                evCalendar.sessionChanged(siteID: selectedSiteID, generation: siteGeneration)
             }
         }
     }
@@ -188,13 +185,6 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
-    /// Unlike in-flight reads, a saved location survives temporary loss of connectivity.
-    var awaitingLocationForecast = false
-    var locationCalendarSync: Task<Void, Never>?
-    let evCalendarReloads = EvCalendarReloads()
-    // Advances before the trip read. The published revision waits for the trip list too.
-    var evLocationRevision = 0
-    @Published var evLocationSyncRevision = 0
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
 
@@ -237,7 +227,6 @@ final class DashboardCoordinator: ObservableObject {
         self.planningAPI = planningAPI
         self.accountScopeID = accountScopeID
         self.now = now
-        evForecast = EvForecastModel(now: now)
         self.cadenceNow = cadenceNow
         self.timerInterval = timerInterval
         self.siteStore = siteStore
@@ -278,7 +267,7 @@ final class DashboardCoordinator: ObservableObject {
             holdStaleReadings(at: now(), seenUntil: leftForegroundAt)
             startTimer()
             // Notification permission can change in iOS Settings, where the Smart Shift bell sends people.
-            Task { await syncEvNotificationsIfNeeded() }
+            Task { await evCalendar.syncReminders() }
             startRaiseRefresh { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)
@@ -328,14 +317,12 @@ final class DashboardCoordinator: ObservableObject {
         sessionVerified = false
         forecastGeneration += 1
         siteGeneration += 1
-        awaitingLocationForecast = false
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        restoreEvPlan(loadSaved: false)
+        evCalendar.signOut()
         launchSiteCheckHasFailed = false
         focusedEvVehicleJobID = nil
-        evForecast.reminders.signOut()
         today.response = nil
         today.isRestored = false
         livePowerNeedsConnection = false

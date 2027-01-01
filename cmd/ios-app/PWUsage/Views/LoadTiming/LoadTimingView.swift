@@ -6,6 +6,7 @@ import UserNotifications
 struct LoadTimingView: View {
     @Environment(\.openURL) private var openURL
     @ObservedObject var coordinator: DashboardCoordinator
+    var evCalendar: EvCalendarModel { coordinator.evCalendar }
     let site: MobileSite
     let isSelected: Bool
 
@@ -113,7 +114,7 @@ struct LoadTimingView: View {
                 .homeRefreshable { await refreshAll() }
                 .background { SectionTheme.loadTiming.screenBackground.ignoresSafeArea() }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if coordinator.isUpdatingTrips {
+                    if evCalendar.isUpdatingTrips {
                         TripUpdateStatus()
                             .padding(.vertical, 8)
                             .frame(maxWidth: .infinity)
@@ -125,7 +126,7 @@ struct LoadTimingView: View {
                 .toolbar { toolbarContent }
                 .disabled(confirmingCharge)
         )
-        .environment(\.tripCalendars, coordinator.evCalendarForecast?.subscriptions ?? [])
+        .environment(\.tripCalendars, evCalendar.displayedForecast?.subscriptions ?? [])
         .task { await coordinator.loadTimingDetailAppeared() }
         .onChange(of: isSelected) { _, active in
             if !active {
@@ -139,17 +140,17 @@ struct LoadTimingView: View {
         .task(id: expiryWatch) { await watchPlanExpiry() }
         .task(id: tripsLoadKey) {
             guard tripsLoadKey != nil else { return }
-            await coordinator.refreshEvTripsIfNeeded(force: false)
+            await evCalendar.refreshTripsIfNeeded(force: false)
             // The wait outlives a switch to another job, which may have no map to fetch stops for.
             guard !Task.isCancelled else { return }
             // The stops wait for the trips: they are fetched for the planned ones.
-            await coordinator.refreshEvMapStopsIfNeeded(force: false)
+            await evCalendar.refreshMapStopsIfNeeded(force: false)
         }
         // Stops follow the planned trips while the page is open (a trip excluded in the sheet, say), through the
         // same gate as everywhere else rather than a forced fetch.
-        .task(id: EvMapStops.plannedKeys(of: coordinator.evTrips)) {
+        .task(id: EvMapStops.plannedKeys(of: evCalendar.trips)) {
             guard tripsLoadKey != nil else { return }
-            await coordinator.refreshEvMapStopsIfNeeded(force: false)
+            await evCalendar.refreshMapStopsIfNeeded(force: false)
         }
         .task(id: ReminderLinkKey(
             jobID: coordinator.focusedEvVehicleJobID, loadState: profileStore.loadState,
@@ -170,7 +171,7 @@ struct LoadTimingView: View {
         }
         .onChange(of: profileStore.lastLevelEdit) { _, edit in
             guard let edit else { return }
-            forecastsBeforeEdit[edit.jobID] = coordinator.evForecastState.forecast?.generatedAt
+            forecastsBeforeEdit[edit.jobID] = evCalendar.displayedForecast?.generatedAt
         }
         .onChange(of: isProfileSheetPresented) { wasPresented, isNowPresented in
             if wasPresented && !isNowPresented { refreshCalendarForecast() }
@@ -220,16 +221,16 @@ struct LoadTimingView: View {
 
     private var showsEvNotificationButton: Bool {
         selectedProfile?.kind == .car
-            && coordinator.loadedEvForecast?.hasCalendars == true
-            && coordinator.evChargeNotificationScheduler != nil
+            && evCalendar.forecast.live?.hasCalendars == true
+            && evCalendar.reminders.scheduler != nil
     }
 
     private var evNotificationButton: some View {
-        let status = coordinator.evNotificationStatus
+        let status = evCalendar.reminders.status
         let state = ChargingNotificationsPresentation.state(for: status)
         return Button {
             if status == .notDetermined {
-                Task { await coordinator.enableEvChargeNotifications() }
+                Task { await evCalendar.enableReminders() }
             } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 openURL(url)
             }
@@ -250,7 +251,7 @@ struct LoadTimingView: View {
             if let job = selectedProfile {
                 Button("Edit \(job.name)", systemImage: "pencil") { openJobEditor() }
             }
-            if selectedProfile?.kind == .car, coordinator.evCalendarAPI != nil {
+            if selectedProfile?.kind == .car, evCalendar.api != nil {
                 Button("EV Calendars", systemImage: "calendar") { isCalendarSettingsPresented = true }
             }
             Button(SmartShiftTitleMenu.manageTitle, systemImage: "gearshape") { isProfileSheetPresented = true }
@@ -266,8 +267,8 @@ struct LoadTimingView: View {
     func refreshAll() async {
         await coordinator.loadTimingDetailRefreshed()
         if tripsLoadKey != nil {
-            await coordinator.refreshEvTripsIfNeeded(force: true)
-            await coordinator.refreshEvMapStopsIfNeeded(force: true)
+            await evCalendar.refreshTripsIfNeeded(force: true)
+            await evCalendar.refreshMapStopsIfNeeded(force: true)
         }
         await coordinator.refreshBatteryHold()
         await profileStore.refresh()
@@ -277,19 +278,19 @@ struct LoadTimingView: View {
     /// task, because the page gives way to the loading page as the plan is judged expired and this one ends
     /// with the view's redraw. Until then it waits for the end of the soonest plan, and redraws to judge it.
     private var expiryWatch: SmartShiftExpiryWatch {
-        SmartShiftExpiryWatch(state: coordinator.evForecastState, isSelected: isSelected, now: coordinator.now())
+        SmartShiftExpiryWatch(state: evCalendar.forecast.state, isSelected: isSelected, now: coordinator.now())
     }
 
     private func watchPlanExpiry() async {
         let watch = expiryWatch
         if watch.expired != nil {
-            Task { await coordinator.refetchExpiredEvForecast() }
+            Task { await evCalendar.refreshExpiredForecast() }
             return
         }
         guard let next = watch.next else { return }
         let delay = max(0, next.timeIntervalSince(coordinator.now())) + 1
         do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-        Task { await coordinator.refetchExpiredEvForecast() }
+        Task { await evCalendar.refreshExpiredForecast() }
         staleRefreshes &+= 1
     }
 
@@ -297,7 +298,7 @@ struct LoadTimingView: View {
     /// shown. It changes with the plan, which fetches them again.
     var tripsLoadKey: String? {
         guard isSelected, let job = selectedProfile, job.kind == .car,
-              let forecast = coordinator.loadedEvForecast, forecast.hasCalendars else { return nil }
+              let forecast = evCalendar.forecast.live, forecast.hasCalendars else { return nil }
         return "\(job.id):\(forecast.generatedAt)"
     }
 
@@ -360,6 +361,6 @@ struct LoadTimingView: View {
     /// Fetches the plan again once the jobs store has sent the person's edits, so it answers from them.
     func refreshCalendarForecast() {
         let siteID = site.id
-        Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: profileStore, siteID: siteID) }
+        Task { await evCalendar.refreshForecast(afterJobEditsIn: profileStore, siteID: siteID) }
     }
 }

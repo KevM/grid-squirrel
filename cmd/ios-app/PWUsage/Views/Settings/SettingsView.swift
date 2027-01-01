@@ -121,7 +121,7 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.connections")
                 }
-                if coordinator.evCalendarAPI != nil {
+                if coordinator.evCalendar.api != nil {
                     NavigationLink(value: SettingsDestination.evCalendars) {
                         Label("EV Calendars", systemImage: "calendar.badge.clock")
                     }
@@ -202,7 +202,7 @@ struct SettingsView: View {
     func categories(deviceCount: Int? = nil, onSelect: @escaping () -> Void = {}) -> SettingsCategories {
         SettingsCategories(
             path: $path, integration: integration,
-            hasCalendars: coordinator.evCalendarAPI != nil,
+            hasCalendars: coordinator.evCalendar.api != nil,
             unread: solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding,
             exitDemo: onExitDemo, deviceCount: deviceCount, onSelect: onSelect)
     }

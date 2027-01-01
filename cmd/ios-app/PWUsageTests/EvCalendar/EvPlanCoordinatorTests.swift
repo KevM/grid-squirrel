@@ -15,9 +15,9 @@ struct EvPlanCoordinatorTests {
         let result = DashboardCoordinator(
             siteID: "site-1", api: api, accountScopeID: account, now: { launch }, timerInterval: nil
         )
-        result.evChargeNotificationScheduler = nil
-        result.evPlanStore = store
-        result.restoreEvPlan()
+        result.evCalendar.reminders.scheduler = nil
+        result.evCalendar.store = store
+        result.evCalendar.restorePlan()
         return result
     }
 
@@ -32,8 +32,8 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         let coordinator = DashboardCoordinator(
             siteID: "site-1", api: api, accountScopeID: "account", now: { launch }, timerInterval: nil)
-        guard case .waiting = coordinator.evForecastState else {
-            Issue.record("expected .waiting, got \(coordinator.evForecastState)")
+        guard case .waiting = coordinator.evCalendar.forecast.state else {
+            Issue.record("expected .waiting, got \(coordinator.evCalendar.forecast.state)")
             return
         }
     }
@@ -42,14 +42,14 @@ struct EvPlanCoordinatorTests {
     func refreshFailureFlagIsSeparateFromChargeErrors() async throws {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         let coordinator = makeCoordinator(api, store: EvPlanFixtures.makeStore())
-        await coordinator.refreshEvCalendarForecast()
-        #expect(!coordinator.evForecastRefreshFailed)
+        await coordinator.evCalendar.refreshForecast()
+        #expect(!coordinator.evCalendar.forecast.refreshFailed)
         api.failure = PWUsageAPIError.invalidResponse
-        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
-        #expect(coordinator.evForecastRefreshFailed)
+        await coordinator.evCalendar.refreshForecast(bypassCooldown: true)
+        #expect(coordinator.evCalendar.forecast.refreshFailed)
         api.failure = nil
-        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
-        #expect(!coordinator.evForecastRefreshFailed)
+        await coordinator.evCalendar.refreshForecast(bypassCooldown: true)
+        #expect(!coordinator.evCalendar.forecast.refreshFailed)
     }
 
     @Test("A saved plan is published before any request returns")
@@ -60,16 +60,16 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:00:00Z"))
         api.holdForecast = true
         let coordinator = makeCoordinator(api, store: store)
-        #expect(coordinator.evForecastState == .waiting(saved: saved))
-        #expect(coordinator.evTrips == saved.trips)
-        #expect(coordinator.evCalendarForecast == saved.forecast)
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: saved))
+        #expect(coordinator.evCalendar.trips == saved.trips)
+        #expect(coordinator.evCalendar.displayedForecast == saved.forecast)
 
-        let refresh = Task { await coordinator.refreshEvCalendarForecast() }
+        let refresh = Task { await coordinator.evCalendar.refreshForecast() }
         try await eventually { api.forecastIsPending }
-        #expect(coordinator.evForecastState == .waiting(saved: saved))
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: saved))
         api.releaseForecast()
         _ = await refresh.value
-        #expect(coordinator.evForecastState == .loaded(api.forecast))
+        #expect(coordinator.evCalendar.forecast.state == .loaded(api.forecast))
     }
 
     @Test("A saved plan belongs to one account and home")
@@ -77,14 +77,14 @@ struct EvPlanCoordinatorTests {
         let store = EvPlanFixtures.makeStore()
         try store.save(savedSnapshot(), for: scope)
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
-        #expect(makeCoordinator(api, store: store, account: "other").evForecastState == .waiting(saved: nil))
-        #expect(makeCoordinator(api, store: store, account: nil).evForecastState == .waiting(saved: nil))
+        #expect(makeCoordinator(api, store: store, account: "other").evCalendar.forecast.state == .waiting(saved: nil))
+        #expect(makeCoordinator(api, store: store, account: nil).evCalendar.forecast.state == .waiting(saved: nil))
         let coordinator = makeCoordinator(api, store: store)
         coordinator.selectSite("site-2")
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
-        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
+        #expect(coordinator.evCalendar.trips.isEmpty)
         coordinator.selectSite("site-1")
-        #expect(coordinator.evForecastState == .waiting(saved: savedSnapshot()))
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: savedSnapshot()))
     }
 
     @Test("A request failure keeps the saved plan as .failed(saved:)")
@@ -95,14 +95,14 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         api.failure = PWUsageAPIError.invalidResponse
         let coordinator = makeCoordinator(api, store: store)
-        await coordinator.refreshEvCalendarForecast()
-        #expect(coordinator.evForecastState == .failed(saved: saved))
-        #expect(coordinator.evCalendarError != nil)
+        await coordinator.evCalendar.refreshForecast()
+        #expect(coordinator.evCalendar.forecast.state == .failed(saved: saved))
+        #expect(coordinator.evCalendar.forecast.errorMessage != nil)
         #expect(store.snapshot(for: scope) == saved)
 
         let empty = makeCoordinator(api, store: EvPlanFixtures.makeStore())
-        await empty.refreshEvCalendarForecast()
-        #expect(empty.evForecastState == .failed(saved: nil))
+        await empty.evCalendar.refreshForecast()
+        #expect(empty.evCalendar.forecast.state == .failed(saved: nil))
     }
 
     @Test("A success saves, without the detected-charge prompt, and a prompt still shows while loaded")
@@ -110,13 +110,13 @@ struct EvPlanCoordinatorTests {
         let store = EvPlanFixtures.makeStore()
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(withDetectedCharge: true))
         let coordinator = makeCoordinator(api, store: store)
-        await coordinator.refreshEvCalendarForecast()
-        #expect(coordinator.evCalendarForecast?.detectedCharge != nil)
+        await coordinator.evCalendar.refreshForecast()
+        #expect(coordinator.evCalendar.displayedForecast?.detectedCharge != nil)
         let saved = try #require(store.snapshot(for: scope))
         #expect(saved.forecast.detectedCharge == nil)
         #expect(saved.forecast.vehicles == api.forecast.vehicles)
         #expect(saved.savedAt == launch)
-        #expect(makeCoordinator(api, store: store).evCalendarForecast?.detectedCharge == nil)
+        #expect(makeCoordinator(api, store: store).evCalendar.displayedForecast?.detectedCharge == nil)
     }
 
     @Test("A result with no calendars replaces the saved trips with none")
@@ -127,9 +127,9 @@ struct EvPlanCoordinatorTests {
             forecast: EvPlanFixtures.forecast(hasCalendars: false, vehicles: [])
         )
         let coordinator = makeCoordinator(api, store: store)
-        #expect(!coordinator.evTrips.isEmpty)
-        await coordinator.refreshEvCalendarForecast()
-        #expect(coordinator.evTrips.isEmpty)
+        #expect(!coordinator.evCalendar.trips.isEmpty)
+        await coordinator.evCalendar.refreshForecast()
+        #expect(coordinator.evCalendar.trips.isEmpty)
         let saved = try #require(store.snapshot(for: scope))
         #expect(saved.trips.isEmpty)
         #expect(!saved.forecast.hasCalendars)
@@ -141,11 +141,11 @@ struct EvPlanCoordinatorTests {
         try store.save(savedSnapshot(), for: scope)
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         let coordinator = makeCoordinator(api, store: store)
-        #expect(coordinator.loadedEvForecast == nil)
-        #expect(coordinator.evCalendarForecast != nil)
+        #expect(coordinator.evCalendar.forecast.live == nil)
+        #expect(coordinator.evCalendar.displayedForecast != nil)
         api.failure = PWUsageAPIError.invalidResponse
-        await coordinator.refreshEvCalendarForecast()
-        #expect(coordinator.loadedEvForecast == nil)
+        await coordinator.evCalendar.refreshForecast()
+        #expect(coordinator.evCalendar.forecast.live == nil)
     }
 
     @Test("A forecast that lands after sign-out is neither published nor saved")
@@ -154,13 +154,13 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         api.holdForecast = true
         let coordinator = makeCoordinator(api, store: store)
-        let refresh = Task { await coordinator.refreshEvCalendarForecast() }
+        let refresh = Task { await coordinator.evCalendar.refreshForecast() }
         try await eventually { api.forecastIsPending }
         coordinator.authenticationInvalidated()
         api.releaseForecast()
         _ = await refresh.value
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
-        #expect(coordinator.evCalendarForecast == nil)
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
+        #expect(coordinator.evCalendar.displayedForecast == nil)
         #expect(store.snapshot(for: scope) == nil)
     }
 
@@ -170,12 +170,12 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         api.holdForecast = true
         let coordinator = makeCoordinator(api, store: store)
-        let refresh = Task { await coordinator.refreshEvCalendarForecast() }
+        let refresh = Task { await coordinator.evCalendar.refreshForecast() }
         try await eventually { api.forecastIsPending }
         coordinator.selectSite("site-2")
         api.releaseForecast()
         _ = await refresh.value
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
         #expect(store.snapshot(for: scope) == nil)
         #expect(store.snapshot(for: SolarForecastSiteScope(accountScopeID: "account", siteID: "site-2")) == nil)
     }
@@ -187,13 +187,13 @@ struct EvPlanCoordinatorTests {
         api.holdForecast = true
         api.failure = PWUsageAPIError.invalidResponse
         let coordinator = makeCoordinator(api, store: store)
-        let refresh = Task { await coordinator.refreshEvCalendarForecast() }
+        let refresh = Task { await coordinator.evCalendar.refreshForecast() }
         try await eventually { api.forecastIsPending }
         coordinator.selectSite("site-2")
         api.releaseForecast()
         _ = await refresh.value
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
-        #expect(coordinator.evCalendarError == nil)
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
+        #expect(coordinator.evCalendar.forecast.errorMessage == nil)
     }
 
     @Test("Trips that land after sign-out or a home switch are neither published nor saved")
@@ -203,15 +203,15 @@ struct EvPlanCoordinatorTests {
             let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
             api.trips = [EvPlanFixtures.trip("a")]
             let coordinator = makeCoordinator(api, store: store)
-            await coordinator.refreshEvCalendarForecast()
+            await coordinator.evCalendar.refreshForecast()
             let before = try #require(store.snapshot(for: scope))
             api.holdTrips = true
-            let refresh = Task { await coordinator.refreshEvTripsIfNeeded(force: false) }
+            let refresh = Task { await coordinator.evCalendar.refreshTripsIfNeeded(force: false) }
             try await eventually { api.tripsArePending }
             if signOut { coordinator.authenticationInvalidated() } else { coordinator.selectSite("site-2") }
             api.releaseTrips()
             await refresh.value
-            #expect(coordinator.evTrips.isEmpty)
+            #expect(coordinator.evCalendar.trips.isEmpty)
             #expect(store.snapshot(for: scope) == before)
         }
     }
@@ -222,12 +222,12 @@ struct EvPlanCoordinatorTests {
         let coordinator = DashboardCoordinator(
             siteID: "site-1", api: NoCalendarAPI(), accountScopeID: "account", timerInterval: nil
         )
-        coordinator.evPlanStore = EvPlanStore(directory: directory)
-        coordinator.restoreEvPlan()
-        #expect(coordinator.evForecastState == .unsupported)
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: true)
-        #expect(coordinator.evForecastState == .unsupported)
+        coordinator.evCalendar.store = EvPlanStore(directory: directory)
+        coordinator.evCalendar.restorePlan()
+        #expect(coordinator.evCalendar.forecast.state == .unsupported)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: true)
+        #expect(coordinator.evCalendar.forecast.state == .unsupported)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
     }
 
@@ -237,20 +237,20 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         api.trips = [EvPlanFixtures.trip("a"), EvPlanFixtures.trip("b", job: "car-2")]
         let coordinator = makeCoordinator(api, store: store)
-        await coordinator.refreshEvTripsIfNeeded(force: false)
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
         #expect(api.tripsFetchCount == 0)
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: false)
-        await coordinator.refreshEvTripsIfNeeded(force: false)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
         #expect(api.tripsFetchCount == 1)
-        #expect(coordinator.evTrips.map(\.stableKey) == ["a:car-1", "b:car-2"])
-        #expect(store.snapshot(for: scope)?.trips == coordinator.evTrips)
-        await coordinator.refreshEvTripsIfNeeded(force: true)
+        #expect(coordinator.evCalendar.trips.map(\.stableKey) == ["a:car-1", "b:car-2"])
+        #expect(store.snapshot(for: scope)?.trips == coordinator.evCalendar.trips)
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: true)
         #expect(api.tripsFetchCount == 2)
 
         api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:00:00Z")
-        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
-        await coordinator.refreshEvTripsIfNeeded(force: false)
+        await coordinator.evCalendar.refreshForecast(bypassCooldown: true)
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
         #expect(api.tripsFetchCount == 3)
     }
 
@@ -258,8 +258,8 @@ struct EvPlanCoordinatorTests {
     func noCalendarsNoTrips() async throws {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(hasCalendars: false, vehicles: []))
         let coordinator = makeCoordinator(api, store: EvPlanFixtures.makeStore())
-        await coordinator.refreshEvCalendarForecast()
-        await coordinator.refreshEvTripsIfNeeded(force: true)
+        await coordinator.evCalendar.refreshForecast()
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: true)
         #expect(api.tripsFetchCount == 0)
     }
 
@@ -269,8 +269,8 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         let coordinator = makeCoordinator(api, store: store)
         coordinator.authenticationInvalidated()
-        await coordinator.applyEvCalendarForecast(EvPlanFixtures.forecast())
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        await coordinator.evCalendar.applyForecast(EvPlanFixtures.forecast())
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
         #expect(store.snapshot(for: scope) == nil)
     }
 
@@ -280,8 +280,8 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         let coordinator = makeCoordinator(api, store: store)
         coordinator.selectSite("site-2")
-        await coordinator.applyEvCalendarForecast(EvPlanFixtures.forecast(siteID: "site-1"))
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        await coordinator.evCalendar.applyForecast(EvPlanFixtures.forecast(siteID: "site-1"))
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
         #expect(store.snapshot(for: scope) == nil)
         #expect(store.snapshot(for: SolarForecastSiteScope(accountScopeID: "account", siteID: "site-2")) == nil)
     }
@@ -294,8 +294,8 @@ struct EvPlanCoordinatorTests {
         let earlier = coordinator.siteGeneration
         coordinator.authenticationInvalidated()
         coordinator.authenticationRestored()
-        await coordinator.applyEvCalendarForecast(EvPlanFixtures.forecast(), generation: earlier)
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        await coordinator.evCalendar.applyForecast(EvPlanFixtures.forecast(), generation: earlier)
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
         #expect(store.snapshot(for: scope) == nil)
     }
 
@@ -305,11 +305,11 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         let coordinator = makeCoordinator(api, store: store)
         coordinator.authenticationInvalidated()
-        let confirmed = await coordinator.confirmDetectedEvCharge(
+        let confirmed = await coordinator.evCalendar.confirmCharge(
             vehicleJobID: "car-1", socPct: 70, chargeEndedAt: "2026-12-10T01:00:00Z"
         )
         #expect(confirmed == false)
-        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        #expect(coordinator.evCalendar.forecast.state == .waiting(saved: nil))
         #expect(store.snapshot(for: scope) == nil)
     }
 
@@ -319,16 +319,16 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         api.trips = [EvPlanFixtures.trip("a")]
         let coordinator = makeCoordinator(api, store: store)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         api.holdTrips = true
-        let refresh = Task { await coordinator.refreshEvTripsIfNeeded(force: false) }
+        let refresh = Task { await coordinator.evCalendar.refreshTripsIfNeeded(force: false) }
         try await eventually { api.tripsArePending }
-        await coordinator.applyEvCalendarForecast(
+        await coordinator.evCalendar.applyForecast(
             EvPlanFixtures.forecast(hasCalendars: false, generatedAt: "2026-12-10T03:00:00Z", vehicles: [])
         )
         api.releaseTrips()
         await refresh.value
-        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evCalendar.trips.isEmpty)
         #expect(store.snapshot(for: scope)?.trips.isEmpty == true)
     }
 
@@ -338,19 +338,19 @@ struct EvPlanCoordinatorTests {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         api.trips = [EvPlanFixtures.trip("a")]
         let coordinator = makeCoordinator(api, store: store)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         api.holdTrips = true
-        let refresh = Task { await coordinator.refreshEvTripsIfNeeded(force: false) }
+        let refresh = Task { await coordinator.evCalendar.refreshTripsIfNeeded(force: false) }
         try await eventually { api.tripsArePending }
         let newer = EvPlanFixtures.forecast(generatedAt: "2026-12-10T03:00:00Z")
-        await coordinator.applyEvCalendarForecast(newer)
+        await coordinator.evCalendar.applyForecast(newer)
         api.releaseTrips()
         await refresh.value
-        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evCalendar.trips.isEmpty)
         api.holdTrips = false
-        await coordinator.refreshEvTripsIfNeeded(force: false)
+        await coordinator.evCalendar.refreshTripsIfNeeded(force: false)
         #expect(api.tripsFetchCount == 2)
-        #expect(coordinator.evTrips.map(\.stableKey) == ["a:car-1"])
+        #expect(coordinator.evCalendar.trips.map(\.stableKey) == ["a:car-1"])
     }
 
     @Test("Of two overlapping trips requests, the newest wins even if the older lands last")
@@ -358,19 +358,19 @@ struct EvPlanCoordinatorTests {
         let store = EvPlanFixtures.makeStore()
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
         let coordinator = makeCoordinator(api, store: store)
-        await coordinator.refreshEvCalendarForecast()
+        await coordinator.evCalendar.refreshForecast()
         api.holdTrips = true
         api.trips = [EvPlanFixtures.trip("old")]
-        let first = Task { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        let first = Task { await coordinator.evCalendar.refreshTripsIfNeeded(force: true) }
         try await eventually { api.pendingTripsCount == 1 }
         api.trips = [EvPlanFixtures.trip("new")]
-        let second = Task { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        let second = Task { await coordinator.evCalendar.refreshTripsIfNeeded(force: true) }
         try await eventually { api.pendingTripsCount == 2 }
         api.releaseTrips(at: 1)
         await second.value
         api.releaseTrips(at: 0)
         await first.value
-        #expect(coordinator.evTrips.map(\.stableKey) == ["new:car-1"])
+        #expect(coordinator.evCalendar.trips.map(\.stableKey) == ["new:car-1"])
         #expect(store.snapshot(for: scope)?.trips.map(\.stableKey) == ["new:car-1"])
     }
 }

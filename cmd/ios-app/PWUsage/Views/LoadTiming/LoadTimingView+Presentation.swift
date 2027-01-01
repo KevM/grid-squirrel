@@ -47,9 +47,9 @@ extension LoadTimingView {
             || pass.map(waitingForTimelineForecast) == true
         let scope = TimelineScope(job: pass?.job.id, site: coordinator.selectedSiteID,
                                   account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
-                                  location: coordinator.evLocationRevision)
+                                  location: evCalendar.locationRevision)
         let refreshing = waiting || content == .loading || profileStore.loadState == .loading
-        let canRetain = coordinator.canRequestAccountData && isSelected && !coordinator.awaitingLocationForecast
+        let canRetain = coordinator.canRequestAccountData && isSelected && !evCalendar.awaitingLocationForecast
             && (ready == nil || refreshing)
         let retained = canRetain ? batteryEdit ?? previousTimeline : nil
         let snapshot = retained?.snapshot(scope: scope, now: now, pending: refreshing)
@@ -201,8 +201,8 @@ extension LoadTimingView {
             currencyCode: currencyCode, timeZone: timeZone)
         let pricing = SmartShiftJobPricing(
             evaluate: evaluate, screen: screenInputs, refreshUnavailable: coordinator.bill.isUnavailable,
-            forecastState: coordinator.evForecastState, now: now, evTrips: coordinator.evTrips,
-            tripsAreKnown: coordinator.evTripsAreKnown, refreshFailed: coordinator.evForecastRefreshFailed)
+            forecastState: evCalendar.forecast.state, now: now, evTrips: evCalendar.trips,
+            tripsAreKnown: evCalendar.tripsAreKnown, refreshFailed: evCalendar.forecast.refreshFailed)
         let priced = pricing.priceAll(profileStore.profiles)
         guard let selected = priced[job.id] else { return nil }
         let refreshUnavailable = coordinator.bill.isUnavailable

@@ -12,10 +12,10 @@ extension LoadTimingView {
         simulation.reset()
         guard isSelected, let ready, let scope = coordinator.solarScope,
               scope.accountScopeID == ready.request.account, scope.siteID == ready.request.site,
-              let api = coordinator.evCalendarAPI as? any EvPreviewAPI else { return }
-        let store = coordinator.evPlanStore
-        simulation.persistChanges(store: store, scope: scope, now: coordinator.now) { [weak coordinator] in
-            Task { await coordinator?.syncEvNotificationsIfNeeded() }
+              let api = evCalendar.api as? any EvPreviewAPI else { return }
+        let store = evCalendar.store
+        simulation.persistChanges(store: store, scope: scope, now: coordinator.now) { [weak evCalendar] in
+            Task { await evCalendar?.syncReminders() }
         }
         await simulation.resumeSavedCharges(ready, store: store, scope: scope, api: api, now: coordinator.now)
     }

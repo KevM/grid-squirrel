@@ -7,11 +7,11 @@ extension EvMapStopsCoordinatorTests {
     func observesPins() async {
         let (coordinator, _) = await makeReady()
         await confirmation("Pins arrived") { changed in
-            _ = withObservationTracking { coordinator.evMapStops } onChange: { changed() }
-            await coordinator.refreshEvMapStopsIfNeeded(force: false)
+            _ = withObservationTracking { coordinator.evCalendar.mapStops } onChange: { changed() }
+            await coordinator.evCalendar.refreshMapStopsIfNeeded(force: false)
         }
         await confirmation("Pins cleared") { changed in
-            _ = withObservationTracking { coordinator.evMapStops } onChange: { changed() }
+            _ = withObservationTracking { coordinator.evCalendar.mapStops } onChange: { changed() }
             coordinator.authenticationInvalidated()
         }
     }

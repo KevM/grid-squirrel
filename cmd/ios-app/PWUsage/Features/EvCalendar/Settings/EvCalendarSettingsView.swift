@@ -1,72 +1,6 @@
 import PWUsageCore
 import SwiftUI
 
-/// Maps server-reported calendar sync statuses (`EvCalendarSubscription.lastStatus`) into
-/// calm, actionable user-facing copy shared by Settings and Smart Shift.
-enum EvCalendarSyncStatusPresentation {
-    struct Summary {
-        let label: String
-        let detail: String?
-        let systemImage: String
-        let color: Color
-        let isProblem: Bool
-    }
-
-    static func summary(for status: String?) -> Summary {
-        switch status {
-        case "ok", "not_modified":
-            Summary(label: "Synced", detail: nil, systemImage: "checkmark.circle.fill", color: .green, isProblem: false)
-        case "no_home_location":
-            warning("Home location needed", "Set your home location to calculate driving distances.")
-        case "no_cars":
-            warning("EV setup needed", "Add an electric car with driving efficiency in Smart Shift → Manage Jobs.")
-        case "maps_unavailable":
-            warning("Routing unavailable", "Apple Maps routing is not configured on this server.")
-        case "too_large":
-            failure("Calendar too large", "This feed exceeded the size limit. Try linking a smaller calendar.")
-        case "not_calendar":
-            failure("Not an .ics feed", "Link did not return a calendar file. Check that you copied the iCal link.")
-        case "http_error", "network", "timeout", "too_many_redirects", "blocked_address":
-            failure("Could not reach calendar", "Check that the link is still active and reachable via HTTPS.")
-        case "maps_rate_limited", "maps_error":
-            Summary(
-                label: "Routing temporarily busy", detail: "Will retry on the next refresh.",
-                systemImage: "clock.badge.exclamationmark", color: .orange, isProblem: true
-            )
-        case nil, "pending":
-            Summary(label: "Pending sync", detail: nil, systemImage: "clock", color: .secondary, isProblem: false)
-        default:
-            warning("Sync issue", "Try syncing again.")
-        }
-    }
-
-    private static func warning(_ label: String, _ detail: String) -> Summary {
-        Summary(
-            label: label, detail: detail,
-            systemImage: "exclamationmark.triangle.fill", color: .orange, isProblem: true
-        )
-    }
-
-    private static func failure(_ label: String, _ detail: String) -> Summary {
-        Summary(label: label, detail: detail, systemImage: "xmark.circle.fill", color: .red, isProblem: true)
-    }
-
-    /// A server timestamp as "Dec 12, 2026 at 3:30 PM", or nil when it doesn't parse.
-    static func lastChecked(_ iso: String, locale: Locale) -> String? {
-        let withFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        let plain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
-        guard let date = (try? withFrac.parse(iso)) ?? (try? plain.parse(iso)) else { return nil }
-        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
-    }
-
-    static func formatError(_ error: Error, fallback: String) -> String {
-        if case PWUsageAPIError.requestRejected(statusCode: 404, _) = error {
-            return "EV Calendar API (404) is not available on this server yet."
-        }
-        return (error as? PWUsageAPIError)?.errorDescription ?? fallback
-    }
-}
-
 /// Settings › EV Calendars: the linked calendars (tap to edit, swipe to delete, pull to sync) and, once there
 /// are any, the ignored places. Charging notifications belong to the Smart Shift bell.
 struct EvCalendarSettingsView: View {
@@ -87,9 +21,10 @@ struct EvCalendarSettingsView: View {
     var body: some View {
         if let generation = verifiedGeneration {
             EvCalendarSettingsContent(
-                coordinator: coordinator, siteID: siteID, model: makeModel(generation: generation)
-            )
-            .id(generation)
+                calendar: coordinator.evCalendar, siteID: siteID,
+                homeLocation: { HomeLocationSheet(coordinator: coordinator) { _ in } },
+                model: makeModel(generation: generation))
+                .id(generation)
         } else {
             ContentUnavailableView(
                 "Calendars unavailable", systemImage: "calendar",
@@ -100,30 +35,14 @@ struct EvCalendarSettingsView: View {
     }
 
     func makeModel(generation: Int) -> EvCalendarSettingsModel {
-        EvCalendarSettingsModel(
-            siteID: siteID, api: coordinator.evCalendarAPI,
-            refreshForecast: { [coordinator] in
-                guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
-                await coordinator.refreshAfterCalendarEdit(syncIfStale: false)
-            },
-            syncForecast: { await coordinator.syncLinkedCalendars(afterEdit: $0) },
-            isCurrent: { coordinator.isCurrentEvSession(siteID: siteID, generation: generation) },
-            tripProgress: { updating in
-                guard coordinator.siteGeneration == generation else { return }
-                coordinator.calendarEditsInFlight += updating ? 1 : -1
-            },
-            applyPlaceResult: { [coordinator, revision = coordinator.evLocationRevision] in
-                guard let forecast = $0.forecast else { return }
-                await coordinator.applyMutationForecast(forecast, generation: generation, revision: revision,
-                                                        trips: $0.trips)
-            }
-        )
+        coordinator.evCalendar.makeSettingsModel(siteID: siteID, generation: generation)
     }
 }
 
 private struct EvCalendarSettingsContent: View {
-    @ObservedObject var coordinator: DashboardCoordinator
+    let calendar: EvCalendarModel
     let siteID: String
+    let homeLocation: () -> HomeLocationSheet
 
     @State var model: EvCalendarSettingsModel
     @State private var isHomeLocationPresented = false
@@ -138,12 +57,12 @@ private struct EvCalendarSettingsContent: View {
                     .foregroundStyle(.red)
             }
             calendarsContent
-            if let account = coordinator.accountScopeID, account != DemoSession.accountScopeID {
+            if let account = calendar.scope?.accountScopeID, account != DemoSession.accountScopeID {
                 DestinationWeatherSetting(account: account, site: siteID)
             }
             if !model.ignoredLocations.isEmpty { ignoredPlacesSection }
             #if DEBUG
-                ChargingReminderTestSection(coordinator: coordinator, siteID: siteID)
+                ChargingReminderTestSection(calendar: calendar, siteID: siteID)
             #endif
         }
         .refreshable { await refresh() }
@@ -152,7 +71,7 @@ private struct EvCalendarSettingsContent: View {
         .sheet(isPresented: $isAddPresented) { EvCalendarAddSheet(model: model) }
         .sheet(isPresented: $isHomeLocationPresented) {
             if model.canSync {
-                HomeLocationSheet(coordinator: coordinator) { _ in }
+                homeLocation()
             }
         }
         .confirmationDialog(
@@ -166,19 +85,19 @@ private struct EvCalendarSettingsContent: View {
         } message: { _ in
             Text(EvCalendarSettingsView.removeMessage)
         }
-        .task(id: coordinator.evLocationSyncRevision) {
+        .task(id: calendar.locationSyncRevision) {
             await load()
         }
-        .task(id: coordinator.loadedEvForecast?.generatedAt) {
+        .task(id: calendar.forecast.live?.generatedAt) {
             adoptSyncStatus()
-            await coordinator.refreshEvTripsIfNeeded(force: false)
+            await calendar.refreshTripsIfNeeded(force: false)
         }
     }
 
     private func load() async {
         await model.load()
         adoptSyncStatus()
-        await coordinator.loadEvForecast(covering: model.subscriptions)
+        await calendar.loadForecast(covering: model.subscriptions)
     }
 
     /// Pulling syncs the calendars, or loads them when there are none to sync yet. It owns its task because
@@ -190,16 +109,16 @@ private struct EvCalendarSettingsContent: View {
     }
 
     private func adoptSyncStatus() {
-        model.adoptSyncStatus(from: coordinator.loadedEvForecast?.subscriptions ?? [])
+        model.adoptSyncStatus(from: calendar.forecast.live?.subscriptions ?? [])
     }
 
     @ViewBuilder private var calendarStatus: some View {
-        if model.isSyncing || coordinator.isUpdatingTrips {
+        if model.isSyncing || calendar.isUpdatingTrips {
             TripUpdateStatus()
         } else if model.errorMessage == nil {
-            if coordinator.evForecastRefreshFailed {
+            if calendar.forecast.refreshFailed {
                 Text("Could not refresh calendar trips. Try syncing again.")
-            } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
+            } else if let forecast = calendar.forecast.live, forecast.siteId == siteID,
                       let advice = forecast.calendarAdvice {
                 Text(advice)
             }
@@ -228,10 +147,13 @@ private struct EvCalendarSettingsContent: View {
                 }
                 ForEach(model.subscriptions) { subscription in
                     NavigationLink {
-                        EvCalendarEditView(coordinator: coordinator, model: model, subscriptionID: subscription.id)
+                        EvCalendarEditView(
+                            calendar: calendar, homeLocation: homeLocation,
+                            model: model, subscriptionID: subscription.id)
                     } label: {
                         EvCalendarRow(
-                            subscription, tripCount: coordinator.plannedEvTripCount(subscriptionID: subscription.id)
+                            subscription,
+                            tripCount: calendar.plannedTripCount(subscriptionID: subscription.id)
                         )
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
