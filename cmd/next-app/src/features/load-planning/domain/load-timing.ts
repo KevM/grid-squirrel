@@ -54,9 +54,9 @@ export function computeLoadTiming(
     cycle: UsageData[],
     now: Date,
     timezone: string,
-    activePeriod: LoadTimingActivePeriod | null
+    activePeriod: LoadTimingActivePeriod | null,
+    active = schedule.getTariffPeriod(now),
 ): LoadTimingView {
-    const active = schedule.getTariffPeriod(now);
     const hasTariff = active !== null || cycle.length > 0;
     const hasCycleData = cycle.length > 0;
 

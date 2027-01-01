@@ -1,8 +1,9 @@
 import type { UsageData } from '@/lib/energy-repo';
 import { wattsToKilowatts } from '@/lib/energy-utils';
 import { computeLoadTiming, type LoadTimingActivePeriod, type LoadTimingView } from '@/features/load-planning/domain/load-timing';
-import { buildLoadTimingTimeline, type LoadTimingTimelineSegment } from '@/features/load-planning/domain/load-timing-timeline';
-import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
+import { buildLoadTimingTimeline, mapLoadTimingTimeline, type LoadTimingTimelineSegment } from '@/features/load-planning/domain/load-timing-timeline';
+import type { BillOutlookHistory } from './bill-outlook-history';
+import type { MobileBillOutlook, MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 import type { Schedule, TariffPeriod } from '@/lib/schedule';
 
 /**
@@ -97,7 +98,7 @@ export function buildBillLoadTiming({ schedule, usage, now, timezone }: BillLoad
     // must stay separate even when it used the same TOU period name.
     const tariffName = active.tariff.name || 'Unknown';
     const activePlanUsage = usage.filter(item => (item.tariff?.name || 'Unknown') === tariffName);
-    return computeLoadTiming(schedule, activePlanUsage, now, timezone, activePeriod);
+    return computeLoadTiming(schedule, activePlanUsage, now, timezone, activePeriod, active);
 }
 
 /** Add the forward schedule that the iOS Smart Shift planner uses. */
@@ -130,6 +131,25 @@ export function buildMobileLoadTiming(params: BillLoadTimingParams & {
             timelineStart,
             loadTimingHorizonEnd(now, cycleEnd, hasRevision, lookaheadDays),
             sevenDaysOut
+        ),
+    };
+}
+
+export function buildMobileBillOutlook(
+    outlook: BillOutlookHistory,
+    schedule: Schedule,
+    cycleEnd: Date,
+    now: Date,
+): MobileBillOutlook {
+    return {
+        ...outlook,
+        tariffTimeline: mapLoadTimingTimeline(
+            schedule,
+            new Date(outlook.observedThrough),
+            cycleEnd,
+            new Date(Math.min(+now, +cycleEnd)),
+            // An unnamed period displays as Standard but nets under Unknown.
+            (segment, scheduleName) => ({ ...segment, periodName: scheduleName || 'Unknown' }),
         ),
     };
 }

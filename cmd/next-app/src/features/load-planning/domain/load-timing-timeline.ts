@@ -14,6 +14,7 @@ export interface LoadTimingTimelineSegment {
 
 interface ResolvedPeriod {
     scheduleId: number;
+    scheduleName: string | null;
     periodKey: string;
     tariffName: string;
     name: string;
@@ -62,6 +63,17 @@ export function buildLoadTimingTimeline(
     horizonEnd: Date,
     requiredEnd: Date = horizonEnd
 ): LoadTimingTimelineSegment[] {
+    return mapLoadTimingTimeline(schedule, now, horizonEnd, requiredEnd, segment => segment);
+}
+
+/** Project the original schedule name before the display fallback loses it. */
+export function mapLoadTimingTimeline<T>(
+    schedule: Schedule,
+    now: Date,
+    horizonEnd: Date,
+    requiredEnd: Date,
+    project: (segment: LoadTimingTimelineSegment, scheduleName: string | null) => T,
+): T[] {
     const startMs = now.getTime();
     const endMs = horizonEnd.getTime();
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
@@ -69,19 +81,19 @@ export function buildLoadTimingTimeline(
     const first = resolvePeriod(schedule, new Date(startMs));
     if (!first) return [];
 
-    const segments: LoadTimingTimelineSegment[] = [];
+    const segments: T[] = [];
     let segmentStart = startMs;
     let current = first;
     for (const at of candidateInstants(schedule, startMs, endMs)) {
         const resolved = resolvePeriod(schedule, new Date(at));
         if (resolved && samePeriod(current, resolved)) continue;
-        segments.push(toSegment(segmentStart, at, current));
+        segments.push(project(toSegment(segmentStart, at, current), current.scheduleName));
         if (!resolved) return at >= requiredEnd.getTime() ? segments : [];
         segmentStart = at;
         current = resolved;
     }
 
-    segments.push(toSegment(segmentStart, endMs, current));
+    segments.push(project(toSegment(segmentStart, endMs, current), current.scheduleName));
     return segments;
 }
 
@@ -93,6 +105,7 @@ function resolvePeriod(schedule: Schedule, at: Date): ResolvedPeriod | null {
     if (!Number.isFinite(buyRate) || !Number.isFinite(sellRate)) return null;
     return {
         scheduleId: match.schedule.id,
+        scheduleName: match.schedule.name,
         periodKey: periodKey(match.schedule.name || 'Standard'),
         tariffName: match.tariff.name || 'Unknown',
         name: match.schedule.name || 'Standard',
