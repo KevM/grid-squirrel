@@ -1,3 +1,5 @@
+import { validateTariffSelectionCommit, validateTariffSelectionRequest } from '../domain/selection-request';
+import { roundRate } from '../domain/rate-precision';
 import type {
   ExportRateProvenance,
   PublicUtilityPlanDTO,
@@ -14,8 +16,6 @@ import {
   buildTariffSelectionPreview,
   type CandidateRevision,
   type ConversionInputsRecord,
-  validateTariffSelectionCommit,
-  validateTariffSelectionRequest,
 } from './tariff-selection';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import {
@@ -70,11 +70,6 @@ export interface TariffSelectionServiceDeps {
 
 function round3(value: number): number {
   const rounded = Math.round(value * 1000) / 1000;
-  return Object.is(rounded, -0) ? 0 : rounded;
-}
-
-function round5(value: number): number {
-  const rounded = Math.round(value * 100_000) / 100_000;
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
@@ -296,7 +291,7 @@ function buildResolvedPublicPlan(ctx: {
 
   const conversionInputs: ConversionInputsRecord = {
     medianMonthlyKwh: ctx.medianMonthlyKwh,
-    fallbackSellRate: round5(ctx.fallbackSellRate),
+    fallbackSellRate: roundRate(ctx.fallbackSellRate),
     hasTeslaSellFallback: ctx.hasTeslaSellFallback,
     ...(ctx.hasActualSellFallback !== undefined ? { hasActualSellFallback: ctx.hasActualSellFallback } : {}),
     siteCurrency: ctx.siteCurrency,

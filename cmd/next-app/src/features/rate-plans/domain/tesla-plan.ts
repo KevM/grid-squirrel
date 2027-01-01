@@ -1,3 +1,5 @@
+import { roundRate } from './rate-precision';
+import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
 import type { TeslaRateAdjustment, TeslaSyncProblem } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from '@/lib/tesla-client';
@@ -13,13 +15,8 @@ export interface TeslaPlanMatchOptions {
   eitherDaySpecific?: boolean;
 }
 
-/** Rates are compared after rounding to 5 decimals. `+ 0` turns -0 into 0. */
-function round5(value: number): number {
-  return Math.round(value * 1e5) / 1e5 + 0;
-}
-
 function rate5(value: number): string {
-  return round5(value).toFixed(5);
+  return roundRate(value).toFixed(5);
 }
 
 /**
@@ -36,22 +33,22 @@ export function applyTeslaAdjustments(seasons: TariffSeasonInput[]): {
     seasonName: string,
     window: TimePeriodWindowInput,
   ): TimePeriodWindowInput => {
-    const sellRate = round5(window.sellRate) < 0 ? 0 : window.sellRate;
-    const clampedBuy = round5(window.buyRate) < 0 ? 0 : window.buyRate;
-    const buyRate = round5(clampedBuy) < round5(sellRate) ? sellRate : clampedBuy;
+    const sellRate = roundRate(window.sellRate) < 0 ? 0 : window.sellRate;
+    const clampedBuy = roundRate(window.buyRate) < 0 ? 0 : window.buyRate;
+    const buyRate = roundRate(clampedBuy) < roundRate(sellRate) ? sellRate : clampedBuy;
 
     // One entry per changed side: a negative buy that Tesla also raises to the export rate is a single raise.
-    if (round5(buyRate) !== round5(window.buyRate)) {
+    if (roundRate(buyRate) !== roundRate(window.buyRate)) {
       adjustments.push({
         season: seasonName,
         period: window.touName,
         side: 'buy',
         from: window.buyRate,
         to: buyRate,
-        reason: round5(clampedBuy) < round5(sellRate) ? 'raised_to_sell' : 'negative_to_zero',
+        reason: roundRate(clampedBuy) < roundRate(sellRate) ? 'raised_to_sell' : 'negative_to_zero',
       });
     }
-    if (round5(sellRate) !== round5(window.sellRate)) {
+    if (roundRate(sellRate) !== roundRate(window.sellRate)) {
       adjustments.push({
         season: seasonName,
         period: window.touName,
@@ -136,7 +133,6 @@ const PERIOD_DISPLAY_NAMES: Record<TariffPeriodName, string> = {
 const TESLA_CURRENCIES = ['USD', 'EUR', 'GBP'];
 const TESLA_ALL_GROUP = 'ALL';
 const MINUTES_PER_DAY = 1440;
-const MONTH_MAX_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -152,7 +148,7 @@ function labelRateConflicts(season: TariffSeasonInput): TeslaSyncProblem[] {
   const seen = new Map<TariffPeriodName, { buy: number; sell: number }>();
   const conflicts = new Map<TariffPeriodName, TeslaSyncProblem>();
   for (const window of [...season.weekdayPeriods, ...season.weekendPeriods]) {
-    const rates = { buy: round5(window.buyRate), sell: round5(window.sellRate) };
+    const rates = { buy: roundRate(window.buyRate), sell: roundRate(window.sellRate) };
     const previous = seen.get(window.touName);
     if (!previous) {
       seen.set(window.touName, rates);
@@ -236,13 +232,6 @@ function hourProblems(season: TariffSeasonInput): TeslaSyncProblem[] {
   return problems;
 }
 
-/** Day-of-year index on a 366-day year, as tariff-timeline counts them (Feb 29 included). */
-function dayOfYear(month: number, day: number): number {
-  let offset = 0;
-  for (let i = 0; i < month - 1; i++) offset += MONTH_MAX_DAYS[i];
-  return offset + day - 1;
-}
-
 function dayLabel(index: number): string {
   let remaining = index;
   for (let month = 0; month < 12; month++) {
@@ -258,8 +247,8 @@ function seasonCoverage(seasons: TariffSeasonInput[]): TeslaSyncProblem[] {
   const overlapPairs = new Set<string>();
 
   for (const season of seasons) {
-    const start = dayOfYear(season.fromMonth, season.fromDay ?? 1);
-    const end = dayOfYear(season.toMonth, season.toDay ?? MONTH_MAX_DAYS[season.toMonth - 1]);
+    const start = dayOfYear366(season.fromMonth, season.fromDay ?? 1);
+    const end = dayOfYear366(season.toMonth, season.toDay ?? MONTH_MAX_DAYS[season.toMonth - 1]);
     for (let day = start; ; day = (day + 1) % 366) {
       const owner = owners[day];
       if (owner !== null) {
@@ -373,8 +362,8 @@ export function buildTeslaTariff(base: TariffV2, plan: TeslaPlanPayloadInput): T
         toHour: schedule.to_hour,
         toMinute: schedule.to_minute,
       });
-      buyRates[schedule.name] = round5(schedule.buy_rate);
-      sellRates[schedule.name] = round5(schedule.sell_rate);
+      buyRates[schedule.name] = roundRate(schedule.buy_rate);
+      sellRates[schedule.name] = roundRate(schedule.sell_rate);
     }
     seasons[season.name] = {
       fromDay: season.from_day,
