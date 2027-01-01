@@ -515,9 +515,10 @@ describe('solar-forecast-service', () => {
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: { forecast: forecastMock } as unknown as SolarForecastServiceDeps['openMeteoClient'],
       readActuals: vi.fn().mockResolvedValue([]),
-      computeForecastWasm: vi.fn().mockResolvedValue([
-        { periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 },
-      ]),
+      computeForecastWasm: vi.fn().mockResolvedValue({
+        intervals: [{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 }],
+        rawHours: [{ hourStartSec: 1795867200, energyWh: 3200 }],
+      }),
       correctForecastWasm: vi.fn().mockResolvedValue({
         sameDay: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
         dayAhead: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
@@ -531,6 +532,10 @@ describe('solar-forecast-service', () => {
       refreshSolarForecastForSite(site, now, deps),
     ]);
 
+    expect(deps.forecastRepo?.upsertHistoryCohorts).toHaveBeenCalledWith(
+      site.id, config.fingerprint, now.getTime() / 1000, site.timezone,
+      [{ hourStartSec: 1795867200, energyWh: 3200 }],
+    );
     expect(forecastMock).toHaveBeenCalledTimes(1);
     expect(r1.status).toBe('ready');
     expect(r2.status).toBe('ready');
@@ -558,7 +563,10 @@ describe('solar-forecast-service', () => {
         }),
       } as unknown as SolarForecastServiceDeps['openMeteoClient'],
       readActuals: vi.fn().mockResolvedValue([]),
-      computeForecastWasm: vi.fn().mockResolvedValue([{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 }]),
+      computeForecastWasm: vi.fn().mockResolvedValue({
+        intervals: [{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 }],
+        rawHours: [{ hourStartSec: 1795867200, energyWh: 3200 }],
+      }),
       correctForecastWasm: vi.fn().mockResolvedValue({
         sameDay: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
         dayAhead: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
@@ -607,7 +615,10 @@ describe('solar-forecast-service', () => {
         }),
       } as unknown as SolarForecastServiceDeps['openMeteoClient'],
       readActuals: vi.fn().mockResolvedValue([]),
-      computeForecastWasm: vi.fn().mockResolvedValue([{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 }]),
+      computeForecastWasm: vi.fn().mockResolvedValue({
+        intervals: [{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 }],
+        rawHours: [{ hourStartSec: 1795867200, energyWh: 3200 }],
+      }),
       correctForecastWasm,
     };
 

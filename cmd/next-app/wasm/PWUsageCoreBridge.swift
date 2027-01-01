@@ -418,6 +418,11 @@ private struct OpenMeteoForecastRequest: Decodable {
 }
 
 private struct OpenMeteoForecastResponse: Encodable {
+    struct Hour: Encodable {
+        let hourStartSec: Double
+        let energyWh: Double
+    }
+    let rawHours: [Hour]
     let intervals: [SolarForecastInterval]
 }
 
@@ -440,7 +445,12 @@ func solarForecastOpenMeteo(
             siteTimeZone: req.siteTimeZone.siteTimeZone,
             retainingAdjacentDays: req.retainingAdjacentDays ?? false
         )
-        return OpenMeteoForecastResponse(intervals: intervals)
+        // Keep the existing Web history precision without rounding native history.
+        let rawHours = SolarForecast.utcHours(intervals).map {
+            OpenMeteoForecastResponse.Hour(hourStartSec: $0.hourStart.timeIntervalSince1970,
+                                          energyWh: ($0.energyWh * 10).rounded() / 10)
+        }
+        return OpenMeteoForecastResponse(rawHours: rawHours, intervals: intervals)
     }
 }
 

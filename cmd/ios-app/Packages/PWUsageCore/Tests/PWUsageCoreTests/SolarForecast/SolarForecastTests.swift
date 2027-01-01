@@ -83,6 +83,15 @@ struct SolarForecastTests {
         #expect(roundTrip.first?.cautiousPowerKw == 0.5)
     }
 
+    @Test("History skips partial, overlapping and gapped hours without losing adjacent complete hours")
+    func completeHours() {
+        let hours = SolarForecast.utcHours([
+            interval("14:30", "15:15", power: 3), interval("11:30", "12:30", power: 1),
+            interval("12:30", "13:15", power: 2), interval("13:10", "14:15", power: 4)
+        ])
+        #expect(hours == [.init(hourStart: date("12:00"), energyWh: 1500)])
+    }
+
     private func interval(
         _ start: String, _ end: String, power: Double, cautious: Double? = nil
     ) -> SolarForecastInterval {

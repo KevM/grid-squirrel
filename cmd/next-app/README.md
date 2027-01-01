@@ -79,6 +79,10 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
+The forecast bridge returns raw UTC history hours with the intervals in one call.
+Core excludes hours with gaps or overlaps. The Web bridge retains 0.1 Wh precision.
+CI caps the optimized server WASM at 49,000,000 bytes against a 48.5 MB baseline.
+
 The change classifier prepares Wasm on the same Linux runner for code changes.
 CI restores the shared Wasm binary before starting Swift.
 The key covers the Swift source tree, bridge, build script, Swift version, and

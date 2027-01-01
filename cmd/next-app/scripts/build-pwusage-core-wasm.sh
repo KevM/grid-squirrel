@@ -110,3 +110,12 @@ else
     cp "$wasm_in" "$wasm_out"
 fi
 rm -f "$app_dir/wasm/bill-pricing.wasm" "$app_dir/wasm/bill-pricing.wasm.gz"
+
+# The CI build always uses wasm-opt. Leave room above the ~48.5 MB production baseline.
+if [ "${CI:-}" = "true" ]; then
+    bytes=$(wc -c < "$wasm_out")
+    if [ "$bytes" -gt 49000000 ]; then
+        echo "error: optimized PWUsageCore is $bytes bytes (budget 49000000)" >&2
+        exit 1
+    fi
+fi
