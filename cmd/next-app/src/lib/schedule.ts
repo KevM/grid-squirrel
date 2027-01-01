@@ -1,5 +1,5 @@
 import type { Tariff, TariffSeason, TariffSchedule } from './db';
-import { isObservedHoliday, type HolidayRule } from './holidays';
+import { observedHolidayDates, type HolidayRule } from './holidays';
 
 export interface TariffPeriod {
     start: Date;
@@ -128,7 +128,8 @@ function getSortedSchedules(schedules: TariffSchedule[]): TariffSchedule[] {
 export class Schedule {
     private tariffs: Tariff[];
     private timeZone: string;
-    private holidayRules?: HolidayRule[];
+    private readonly holidayRules?: HolidayRule[];
+    private readonly holidaysByYear = new Map<number, ReadonlySet<string>>();
     private formatter: Intl.DateTimeFormat;
     private memo: Map<string, { month: number, day: number, hour: number, minute: number, weekday: number, year: number }> = new Map();
 
@@ -211,20 +212,17 @@ export class Schedule {
     }
 
     getTariffPeriodByComponents(month: number, day: number, hour: number, weekday: number, originalDate?: Date, year?: number, minute: number = 0): TariffPeriod | null {
-        // Check for holidays
-        // If year is provided, we can calculate dynamic holidays (Thanksgiving, Memorial Day, Labor Day)
-        // If not, we might miss them, but getTariffPeriod passes it.
-
-        let effectiveWeekday = weekday;
-
-        if (year) {
-            if (isObservedHoliday(year, month, day, this.holidayRules)) {
-                effectiveWeekday = 6; // Treat as Saturday (Weekend)
-            }
-        }
-
         const date = year === undefined ? undefined :
             `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        let effectiveWeekday = weekday;
+        if (year && date) {
+            let holidays = this.holidaysByYear.get(year);
+            if (!holidays) {
+                holidays = new Set(observedHolidayDates(year, this.holidayRules));
+                this.holidaysByYear.set(year, holidays);
+            }
+            if (holidays.has(date)) effectiveWeekday = 6; // Holiday rates use Saturday.
+        }
         const tariffs = (date && this.tariffsByDate?.get(date)) || this.tariffs;
         for (const tariff of tariffs) {
             if (!tariff.seasons) continue;
