@@ -33,7 +33,7 @@ import { EstimatedBillView } from '@/features/estimated-bill/components/Estimate
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/features/dashboard/components/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
-import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
+import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/features/dashboard/domain/site-tabs';
 import { historyEarliestDate } from '@/features/history/domain/history-days-urls';
 import { touchSiteActivity } from '@/features/full-history/server/site-activity';
 import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';

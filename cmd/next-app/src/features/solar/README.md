@@ -21,3 +21,5 @@ From the web app, run the feature tests with the current Swift Wasm build. The r
 - `npm test -- --run src/features/solar` checks the component, domain, service and Wasm behavior.
 - `npm run test:compact -- src/features/solar/server/solar-analysis-service.postgres.test.ts src/features/solar/server/solar-health-month.postgres.test.ts` exercises analysis and monthly storage.
 - `npm run test:hold:postgres` includes the forecast lease and cache tests.
+
+The location picker and initial dashboard setup use the [home location client](home-location-client.ts). Search labels remain local to the picker. Save the country code only when present.

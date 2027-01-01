@@ -3,11 +3,10 @@
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { ReactNode, useEffect, useRef, useState, useTransition } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
-import { isSiteTabId, LAST_SITE_TAB_COOKIE, rememberSiteTabCookie, type SiteTabId } from '@/lib/site-tabs';
+import { isSiteTabId, siteTabHref, type SiteTabId } from '../domain/site-tabs';
+import { readLastTab, rememberTab } from '../tab-preference';
 
 const tabClass = 'flex items-center justify-center gap-2 @max-xl:flex-col @max-xl:gap-1 @max-xl:rounded-xl @max-xl:px-1 @max-xl:text-xs';
-
-const LAST_TAB_KEY = LAST_SITE_TAB_COOKIE;
 
 interface SiteTabsProps {
     /** The tab the server rendered (from `?view=` or the remembered tab cookie). Only its content is passed in. */
@@ -15,24 +14,6 @@ interface SiteTabsProps {
     /** The active tab's content. */
     children: ReactNode;
     breadcrumbs?: ReactNode;
-}
-
-function readLastTab(): SiteTabId | null {
-    try {
-        const value = localStorage.getItem(LAST_TAB_KEY);
-        return isSiteTabId(value) ? value : null;
-    } catch {
-        return null;
-    }
-}
-
-function rememberTab(tab: SiteTabId) {
-    rememberSiteTabCookie(tab);
-    try {
-        localStorage.setItem(LAST_TAB_KEY, tab);
-    } catch {
-        // Private windows can refuse storage; the cookie still persists.
-    }
 }
 
 export function SiteTabs({ activeTab, children, breadcrumbs }: SiteTabsProps) {
@@ -58,13 +39,9 @@ export function SiteTabs({ activeTab, children, breadcrumbs }: SiteTabsProps) {
         // One-time migration for browsers that only had localStorage before the tab cookie existed.
         const lastTab = readLastTab();
         if (lastTab) {
-            rememberSiteTabCookie(lastTab);
+            rememberTab(lastTab);
             if (lastTab !== activeTab) {
-                const params = new URLSearchParams(searchParams);
-                params.set('view', lastTab);
-                startTabTransition(() => {
-                    router.replace(`${pathname}?${params.toString()}`);
-                });
+                startTabTransition(() => router.replace(siteTabHref(pathname, searchParams.toString(), lastTab)));
             }
         }
     }, [activeTab, pathname, router, searchParams]);
@@ -76,11 +53,7 @@ export function SiteTabs({ activeTab, children, breadcrumbs }: SiteTabsProps) {
         if (tab === activeTab && !isPending) return;
         rememberTab(tab);
         setPendingTab(tab);
-        const params = new URLSearchParams(searchParams);
-        params.set('view', tab);
-        startTabTransition(() => {
-            router.push(`${pathname}?${params.toString()}`);
-        });
+        startTabTransition(() => router.push(siteTabHref(pathname, searchParams.toString(), tab)));
     };
 
     const displayedTab = isPending && pendingTab ? pendingTab : activeTab;
