@@ -153,7 +153,7 @@ export function resendContactDeps(
         async addContact(email) {
             // Only create a new contact on an explicit miss. Linking by ID preserves opt-outs.
             // The SDK interpolates this value directly into the URL path.
-            const found = await request(() => contacts.get({ email: encodeURIComponent(email) }));
+            const found = await request(() => contacts.get({ email }));
             if (found.error && found.error.name !== 'not_found') throw new ContactRequestError(found.error.name);
             const { error } = found.data
                 ? await request(() => contacts.segments.add({ contactId: found.data.id, segmentId }))
