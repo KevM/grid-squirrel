@@ -9,7 +9,7 @@ Everything that prices a bill or edits a rate plan without touching the UI:
 - **Rate plans**: the timeline cache, tariff timeline validation, drafts and their write requests,
   schedule linking, season templates and pricing edits in `SeasonDraft+Editing.swift`,
   the rate plan history guide's walk-back, fixed comparison pairing and staging, Rate Plans polling
-  and scroll targets.
+  and scroll targets. `TariffDayStrip` resolves half-hour schedule cells for saved plans and drafts.
 - **Contracts**: tariff writes, public utility plans, Tesla Sync, rate plan reviews and selection
   (including 409 conflicts), AI handoff schema and pasted JSON validation.
 

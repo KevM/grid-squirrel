@@ -35,7 +35,7 @@ extension TariffSheet {
         if let billingCycle {
             VStack(alignment: .leading, spacing: 14) {
                 sectionHeading("Billing Cycle")
-                Button { activeModal = .billingDay } label: {
+                Button { route.activeModal = .billingDay } label: {
                     CardContainer(padding: 16, cornerRadius: 16) {
                         HStack {
                             Text(BillingDayPresentation.settingTitle).foregroundStyle(.primary)
