@@ -230,9 +230,9 @@ extension DashboardCoordinator {
                 throw CancellationError()
             }
             let validated = try response.validating(siteID: siteID)
-            let refreshesBill = (bill.response != nil || billTask != nil)
+            let refreshesBill = (bill.response != nil || scheduler[.bill] != nil)
                 && Self.billInputsChanged(from: previous, to: validated)
-            if refreshesBill, let running = billTask {
+            if refreshesBill, let running = scheduler[.bill] {
                 running.cancel()
                 await running.value
             }

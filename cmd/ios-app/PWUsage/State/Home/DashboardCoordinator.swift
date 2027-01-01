@@ -78,7 +78,7 @@ final class DashboardCoordinator: ObservableObject {
     /// Median home kWh over the last 28 complete days of on-device history; `nil` under seven days.
     @Published var usualDailyUseKwh: Double?
 
-    var pollingTimerIsActive: Bool { timerTask != nil }
+    var pollingTimerIsActive: Bool { scheduler.timer != nil }
     var livePowerIsUnavailable: Bool { power.isUnavailable }
     var canFetchTariffs: Bool { api is any MobileTariffDataAPI }
 
@@ -105,24 +105,11 @@ final class DashboardCoordinator: ObservableObject {
     var sceneIsActive = false
     /// When the app last left the foreground: the readings were on screen until then.
     var leftForegroundAt: Date?
-    var timerTask: Task<Void, Never>?
-    /// Identity of the running timer loop, so an exiting loop clears only its own handle.
-    var timerTaskToken: UUID?
-    var todayTask: Task<Void, Never>?
-    /// The refresh a raise, sign-in or site switch started, until it finishes (see `waitForPendingToday`).
-    var raiseRefreshTask: Task<Void, Never>?
-    /// Whether `todayTask` asked the server to import today's history (`force: true`).
-    var todayTaskImportsHistory = false
-    /// Counts Today requests sent, so a refresh can tell one landed while it waited.
-    var todayRequestsSent = 0
-    var manualRefreshCount = 0
+    let scheduler = DashboardRefreshScheduler()
     /// Waits before each read-only check on another request's import.
     var pendingHistoryCheckDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
-    var powerTask: Task<Void, Never>?
     /// Whether a selected screen shows live power. Not published: nothing draws from it.
     var livePowerIsVisible = true
-    var billTask: Task<Void, Never>?
-    var tariffsTask: Task<Void, Never>?
     var flowSyncTask: Task<Void, Never>?
     var siteGeneration = 0 {
         didSet {
@@ -132,11 +119,6 @@ final class DashboardCoordinator: ObservableObject {
         }
     }
     var billSuccessGeneration = 0
-    /// Counts bill launches so a refresh can tell whether another caller attempted the bill while it waited on live.
-    var billAttempts = 0
-    /// The local history generation available when the latest bill request began.
-    var latestBillHistoryGeneration = 0
-    var historyGeneration = 0
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
 
@@ -189,17 +171,7 @@ final class DashboardCoordinator: ObservableObject {
         restoreCachedReadings()
     }
 
-    /// Stops the polling timer. That cancel is the only one with any effect: the
-    /// timer loop captures `self` weakly, so it is the one task that can still be
-    /// running when the last strong reference goes away. `liveTask`/`billTask`
-    /// capture `self` strongly, so they keep the coordinator alive until they
-    /// finish — by the time `deinit` runs they are already complete or nil and
-    /// cancelling them would be a no-op. Dropping an in-flight authenticated
-    /// response after sign-out is prevented by `authenticationInvalidated()`,
-    /// which the app model calls explicitly; that, not this `deinit`, is what
-    /// delivers the backstop.
     deinit {
-        timerTask?.cancel()
         flowSyncTask?.cancel()
     }
 
@@ -215,9 +187,11 @@ final class DashboardCoordinator: ObservableObject {
             startTimer()
             // Notification permission can change in iOS Settings, where the Smart Shift bell sends people.
             Task { await evCalendar.syncReminders() }
-            startRaiseRefresh { [self] in
+            let generation = siteGeneration
+            scheduler.startRaise { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)
+                guard generation == siteGeneration, !Task.isCancelled else { return }
                 await refreshAll(trigger: .scheduled, revalidatingHistory: true)
             }
         } else {
@@ -250,7 +224,7 @@ final class DashboardCoordinator: ObservableObject {
         refreshSettled = false
         holdStaleReadings(at: now())
         startTimer()
-        startRaiseRefresh { [self] in await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
+        scheduler.startRaise { [self] in await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
         if solarAnalysis.usesServer { Task { await solarAnalysis.refresh() } }
     }
 

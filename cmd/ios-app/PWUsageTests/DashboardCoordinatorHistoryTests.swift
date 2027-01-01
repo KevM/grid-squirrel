@@ -101,7 +101,7 @@ extension DashboardCoordinatorTests {
         await api.base.waitUntilTodayRequestStarts()
 
         let pull = Task { await coordinator.refreshAll(trigger: .userGesture) }
-        try await eventually { coordinator.manualRefreshCount == 1 }
+        try await eventually { coordinator.scheduler.manualRefreshCount == 1 }
         api.base.resumeTodayRequests()
         await pull.value
 

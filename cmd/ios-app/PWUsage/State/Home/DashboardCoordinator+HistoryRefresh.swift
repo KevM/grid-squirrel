@@ -2,14 +2,16 @@ import Foundation
 import PWUsageCore
 
 extension DashboardCoordinator {
-    func performToday(siteID: String, generation: Int, mode: SiteTodayRefreshRequest.Mode) async {
-        defer {
-            if generation == siteGeneration {
-                todayTask = nil
-                todayTaskImportsHistory = false
-            }
+    @discardableResult
+    func requestToday(mode: SiteTodayRefreshRequest.Mode) -> Task<Void, Never> {
+        let siteID = selectedSiteID
+        let generation = siteGeneration
+        return scheduler.start(.today, importingHistory: mode == .force) { [self] in
+            await performToday(siteID: siteID, generation: generation, mode: mode)
         }
-        todayRequestsSent += 1
+    }
+
+    private func performToday(siteID: String, generation: Int, mode: SiteTodayRefreshRequest.Mode) async {
         do {
             let request = SiteTodayRefreshRequest(mode: mode, knownEtag: reusableTodayEtag(at: now()))
             let response = try await api.refreshToday(siteID: siteID, request: request)
@@ -86,7 +88,7 @@ extension DashboardCoordinator {
         let localDate = resolvedDay?.day ?? expectedLocalDate
 
         if historyDidAdvance(in: response, day: resolvedDay, etag: resolvedEtag, previous: previous) {
-            historyGeneration += 1
+            scheduler.historyAdvanced()
         }
 
         let isFirstToday = previous == nil || today.isRestored
