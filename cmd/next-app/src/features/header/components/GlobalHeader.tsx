@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { getImageProps } from 'next/image';
 import { useParams, usePathname } from 'next/navigation';
-import { HeaderLiveStats } from '@/components/HeaderLiveStats';
+import { HeaderLiveStats } from './HeaderLiveStats';
 import { useHeaderNews } from '../use-header-news';
 import { useSessionPresence } from '../use-session-presence';
 import { AccountControls } from './AccountControls';
