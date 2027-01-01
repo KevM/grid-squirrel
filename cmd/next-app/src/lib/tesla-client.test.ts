@@ -265,6 +265,21 @@ describe('TeslaClient.getSoeHistory', () => {
         vi.restoreAllMocks();
     });
 
+    it('inspects and normalizes one response using the current account mapping', async () => {
+        const response = { time_series: [{ timestamp: '2026-03-03T00:00:00Z', soe: 42 }] };
+        const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(makeJsonResponse({ response }));
+        const client = new TeslaClient({
+            accessToken: 'test', requireTeslaSiteMapping: true,
+            beforeRequest: async () => ({ tesla_energy_site_id: 'mapped' }),
+        });
+        const day = new Date('2026-03-03');
+        const result = await client.inspectSoeHistory('local', day, day, 'day', 'UTC');
+        expect(fetch).toHaveBeenCalledOnce();
+        expect(String(fetch.mock.calls[0][0])).toContain('/energy_sites/mapped/calendar_history?');
+        expect(result.response).toEqual(response);
+        expect(result.rows).toEqual([{ timestamp: '2026-03-03T00:00:00Z', percentage_charged: 42 }]);
+    });
+
     it('calls Tesla calendar_history with kind=soe and returns time_series', async () => {
         const fetchMock = vi
             .spyOn(globalThis, 'fetch')
