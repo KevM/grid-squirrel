@@ -3,24 +3,12 @@ import {
   buildBatchAiHandoffPreviewWithDetails,
   TariffAiHandoffConflictError,
 } from './tariff-ai-preview';
-import { estimateFreshness } from '@/features/rate-plans/domain/urdb/match';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
-import type {
-  RateCountrySource,
-  RatePlanEligibility,
-  SiteTariffReattributionRow,
-  Tariff,
-  TariffSchedule,
-  TariffSelectionOriginalRow,
-  TariffSelectionRow,
-  TariffSelectionScope,
-  TariffSelectionVerificationRow,
-  TariffSource,
-} from '@/lib/db-types';
+import type { RateCountrySource, RatePlanEligibility, Tariff, TariffSchedule, TariffSelectionScope, TariffSource } from '@/lib/db-types';
 import { buildDefaultTariff, tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
-import { SYSTEM_COST_COMPONENTS, type SystemCostRow, type SystemCostsInput } from '@/lib/system-costs';
+import { SYSTEM_COST_COMPONENTS, type SystemCostsInput } from '@/lib/system-costs';
 import { SiteRepo } from '@/lib/site-repo';
 import { fillWindowBounds, loadHistoryWindow, loadHistoryWindowInput, uncoveredPieces, type HistoryWindow } from '@/features/rate-plans/server/urdb/history-window';
 import type { ExpandedRevision } from '@/features/rate-plans/server/urdb/history-expand';
@@ -46,7 +34,6 @@ import type {
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 import {
   assertUsRatePlanEligibility,
   deriveRatePlanEligibility,
@@ -68,12 +55,7 @@ import {
   type TariffPlanWriteInput,
 } from '@/features/rate-plans/domain/tariff-timeline';
 import { actualSellRateForDate, averageSell, pickTariffIdForDate, type EffectivePeriodPick } from '../domain/effective-period';
-import {
-  buildSiteTariffsTimelineResponse,
-  parseSiteBattery,
-  toIsoOrNull,
-  type LatestTeslaTariffSummary,
-} from './timeline-response';
+import { toIsoOrNull } from './timeline-response';
 import { insertTariffGraph, hydrateTariffs } from './tariff-graph';
 import { loadExistingSpans, applySpanMutationPlan } from './tariff-period-store';
 import { clearUnprotectedUrdbSourcesOnClient, applyEstimatesOnClient } from './tariff-estimate-store';
@@ -106,6 +88,10 @@ import {
 import { createManualPeriod, updatePeriod, deleteManualPeriod } from './actual-period-edits';
 import { createReferencePeriod, updateReferencePeriod, deleteReferencePeriod } from './reference-period-edits';
 
+import { loadTimeline } from './load-timeline';
+import { loadSelectionAuditHistory, type SelectionAuditRecord } from './selection-audit';
+
+export type { SelectionAuditRecord } from './selection-audit';
 export { PublicPlansIneligibleError, UtilityChangedError };
 
 export { TariffNotFoundError };
@@ -148,12 +134,6 @@ async function setPlanLabelOnClient(client: PoolClient, siteId: string, userId: 
     return true;
   }
   return false;
-}
-
-export interface SelectionAuditRecord {
-  selection: TariffSelectionRow;
-  originals: TariffSelectionOriginalRow[];
-  verification: (TariffSelectionVerificationRow & { verifiedByEmail: string | null; verifiedByCurrentUser: boolean }) | null;
 }
 
 export interface SiteUtilityContextResult {
@@ -893,154 +873,7 @@ export class TariffTimelineRepo {
   }
 
   async getTimeline(siteId: string, viewerUserId: string | null): Promise<SiteTariffsTimelineResponse> {
-    const [
-      siteRes,
-      actualPeriodRows,
-      referencePeriodRows,
-      latestTeslaRes,
-      lastSync,
-      systemCostRes,
-      reattrRes,
-      utilityRes,
-      estimateSourceRes,
-    ] = await Promise.all([
-      pool.query<{
-        id: string;
-        timezone: string;
-        installed: Date | string;
-        currency: string | null;
-        rate_country?: string | null;
-        rate_country_source?: RateCountrySource | null;
-        rate_country_updated_at?: Date | string | null;
-        nameplate_energy: string | number | null;
-        nameplate_power: string | number | null;
-        backup_reserve_percent: string | number | null;
-        tou_capable: boolean | null;
-        has_tesla_content: boolean;
-      }>(
-        `SELECT id, timezone, installed,
-                COALESCE(json -> 'tariff_content_v2' ->> 'currency', json ->> 'currency', 'USD') AS currency,
-                rate_country,
-                rate_country_source,
-                rate_country_updated_at,
-                json ->> 'nameplate_energy' AS nameplate_energy,
-                json ->> 'nameplate_power' AS nameplate_power,
-                json ->> 'backup_reserve_percent' AS backup_reserve_percent,
-                (json -> 'components' ->> 'tou_capable') = 'true' AS tou_capable,
-                json ->> 'tariff_content_v2' IS NOT NULL AS has_tesla_content
-         FROM "Site" WHERE id = $1`,
-        [siteId]
-      ),
-      loadScopePeriodRows(pool, siteId, 'actual'),
-      loadScopePeriodRows(pool, siteId, 'reference'),
-      pool.query<LatestTeslaTariffSummary>(
-        `SELECT id, name, updated, content_hash
-         FROM "Tariff"
-         WHERE site_id = $1 AND source = 'tesla'
-         ORDER BY id DESC LIMIT 1`,
-        [siteId]
-      ),
-      new TeslaTariffSyncRepo(pool).latestForSite(siteId),
-      pool.query<SystemCostRow>(
-        `SELECT component, install_date::text, price::text, tax_credit_percent::text, incentives::text
-         FROM "SiteSystemCost" WHERE site_id = $1`,
-        [siteId]
-      ),
-      pool.query<SiteTariffReattributionRow>(
-        'SELECT * FROM "SiteTariffReattribution" WHERE site_id = $1',
-        [siteId]
-      ),
-      pool.query<{ status: string; choice: string; urdb_utility: string | null; newer_urdb_name: string | null; newer_urdb_start: string | null }>(
-        `SELECT u.status, u.choice, u.urdb_utility, (SELECT newer_urdb_name FROM "TariffUrdbSource" WHERE site_id = u.site_id AND role = 'tesla_anchor' AND newer_urdb_label IS NOT NULL AND tariff_id = (SELECT id FROM "Tariff" WHERE site_id = u.site_id AND source = 'tesla' ORDER BY id DESC LIMIT 1)) AS newer_urdb_name, (SELECT newer_urdb_start::text FROM "TariffUrdbSource" WHERE site_id = u.site_id AND role = 'tesla_anchor' AND newer_urdb_label IS NOT NULL AND tariff_id = (SELECT id FROM "Tariff" WHERE site_id = u.site_id AND source = 'tesla' ORDER BY id DESC LIMIT 1)) AS newer_urdb_start FROM "SiteUtility" u WHERE u.site_id = $1`, [siteId]
-      ),
-      pool.query<{ tariff_id: number; role: string; start_date: string; revision_start: string | null }>(
-        `SELECT tariff_id, role, start_date::text, revision_start::text FROM "TariffUrdbSource" WHERE site_id = $1 AND role IN ('estimated_actual', 'estimated_reference')`,
-        [siteId]
-      ),
-    ]);
-    const siteRow = siteRes.rows[0];
-    if (!siteRow) throw new TariffNotFoundError('Site not found');
-    const timezone = siteRow.timezone || 'UTC';
-    const currency = siteRow.currency || 'USD';
-    const today = siteLocalDateString(new Date(), timezone);
-    const siteInstalled = siteLocalDateString(new Date(siteRow.installed), timezone);
-    const battery = parseSiteBattery(siteRow);
-
-    const periodsRes = { rows: actualPeriodRows };
-    const referencePeriodsRes = { rows: referencePeriodRows };
-    const utility = utilityRes.rows[0];
-    const tariffIds = [...new Set([
-      ...periodsRes.rows.map(r => Number(r.tariff_id)),
-      ...referencePeriodsRes.rows.map(r => Number(r.tariff_id)),
-      ...(latestTeslaRes.rows[0] ? [Number(latestTeslaRes.rows[0].id)] : []),
-    ])];
-    const tariffMap = await hydrateTariffs(pool, tariffIds);
-
-    const timeline = buildSiteTariffsTimelineResponse({
-      siteId,
-      timezone,
-      currency,
-      today,
-      viewerUserId,
-      periodRows: periodsRes.rows,
-      referencePeriodRows: referencePeriodsRes.rows,
-      tariffMap,
-      siteInstalled,
-      battery,
-      systemCostRows: systemCostRes.rows,
-      reattribution: reattrRes.rows[0],
-      latestTesla: latestTeslaRes.rows[0],
-      touCapable: siteRow.tou_capable === true,
-      hasTeslaContent: siteRow.has_tesla_content === true,
-      lastSync,
-      rateCountry: siteRow.rate_country ?? null,
-      rateCountrySource: siteRow.rate_country_source ?? null,
-      rateCountryUpdatedAt: siteRow.rate_country_updated_at ?? null,
-    });
-    if (utility) {
-      const skipped = utility.choice === 'skipped';
-      const eligibility = timeline.rateCountry?.eligibility ?? deriveRatePlanEligibility(siteRow.rate_country ?? null);
-      const hasIneligiblePublicSelection = timeline.rateCountry?.hasIneligiblePublicSelection ?? false;
-      const freshness = skipped ? { newestRevisionStart: null, mayBeOutdated: false } : estimateFreshness({
-        today,
-        periodRows: periodsRes.rows.map(row => ({ tariff_id: Number(row.tariff_id), source: row.source, effective_from: row.effective_from, effective_to: row.effective_to })),
-        referencePeriodRows: referencePeriodsRes.rows.map(row => ({ tariff_id: Number(row.tariff_id), source: row.source, effective_from: row.effective_from, effective_to: row.effective_to })),
-        sources: estimateSourceRes.rows.map(row => ({ tariff_id: Number(row.tariff_id), role: row.role, start_date: row.start_date, revision_start: row.revision_start })),
-      });
-      if (eligibility === 'us') {
-        timeline.estimates = {
-          status: skipped ? 'skipped' : utility.status === 'running' ? 'pending' : utility.status as Exclude<import('@/features/rate-plans/contracts/tariff-contract').EstimatesStatusDTO['status'], 'skipped'>,
-          utilityName: utility.urdb_utility,
-          teslaPlanOutOfDate: !skipped && utility.newer_urdb_name !== null,
-          newerPlanName: skipped ? null : utility.newer_urdb_name,
-          newerPlanStart: skipped ? null : utility.newer_urdb_start,
-          ...freshness,
-          historyGuide: null,
-          eligibility,
-          needsCountryConfirmation: false,
-          hasIneligiblePublicSelection: false,
-        };
-        if (!skipped && utility.urdb_utility !== null && (utility.status === 'ready' || utility.status === 'needs_plan')) {
-          const window = await loadHistoryWindow(pool, siteId, today);
-          if (window) timeline.estimates.historyGuide = { historyStart: window.historyStart, fillThrough: window.fillThrough, unconfirmedDays: window.unconfirmedDays };
-        }
-      } else {
-        // Existing unresolved ('unknown') and 'outside_us' sites must not be routed to a US utility search.
-        timeline.estimates = {
-          status: skipped ? 'skipped' : 'ready',
-          utilityName: null,
-          teslaPlanOutOfDate: false,
-          newerPlanName: null,
-          newerPlanStart: null,
-          ...freshness,
-          historyGuide: null,
-          eligibility,
-          needsCountryConfirmation: eligibility === 'unknown',
-          hasIneligiblePublicSelection,
-        };
-      }
-    }
-    return timeline;
+    return loadTimeline(siteId, viewerUserId);
   }
 
   async createManualPeriod(
@@ -1513,90 +1346,7 @@ export class TariffTimelineRepo {
     scope: TariffSelectionScope,
     viewerUserId: string | null
   ): Promise<SelectionAuditRecord[]> {
-    const selectionsRes = await pool.query<TariffSelectionRow>(
-      `SELECT id, site_id, scope, tariff_id, effective_from::text, effective_to::text,
-              source, choice_kind, candidate_kind, selected_by_user_id,
-              urdb_label, utility_name, revision_start::text, export_rate_provenance,
-              holidays_use_weekend, approximation_notes, selected_content_hash,
-              restored_from_selection_id, created_at
-       FROM "TariffSelection"
-       WHERE site_id = $1 AND scope = $2
-       ORDER BY id ASC`,
-      [siteId, scope]
-    );
-    if (selectionsRes.rows.length === 0) return [];
-    const ids = selectionsRes.rows.map(r => Number(r.id));
-    const [origRes, verRes] = await Promise.all([
-      pool.query<TariffSelectionOriginalRow>(
-        `SELECT id, selection_id, site_id, scope, effective_from::text, effective_to::text,
-                original_tariff_id, original_selection_id, created_at
-         FROM "TariffSelectionOriginal"
-         WHERE selection_id = ANY($1::int[])
-         ORDER BY effective_from ASC, id ASC`,
-        [ids]
-      ),
-      pool.query<TariffSelectionVerificationRow & { verified_by_email: string | null }>(
-        `SELECT v.id, v.selection_id, v.site_id, v.scope, v.tariff_id, v.tariff_content_hash,
-                v.effective_from::text, v.effective_to::text, v.verified_by_user_id, v.verified_at,
-                COALESCE(u.email, u.tesla_email) AS verified_by_email
-         FROM "TariffSelectionVerification" v
-         LEFT JOIN "User" u ON u.id = v.verified_by_user_id
-         WHERE v.selection_id = ANY($1::int[])`,
-        [ids]
-      ),
-    ]);
-
-    const originalsBySel = new Map<number, TariffSelectionOriginalRow[]>();
-    for (const row of origRes.rows) {
-      const sid = Number(row.selection_id);
-      const list = originalsBySel.get(sid) ?? [];
-      list.push({
-        ...row,
-        id: Number(row.id),
-        selection_id: sid,
-        effective_from: row.effective_from.slice(0, 10),
-        effective_to: row.effective_to ? row.effective_to.slice(0, 10) : null,
-        original_tariff_id: Number(row.original_tariff_id),
-        original_selection_id: row.original_selection_id === null ? null : Number(row.original_selection_id),
-      });
-      originalsBySel.set(sid, list);
-    }
-
-    const verBySel = new Map<number, SelectionAuditRecord['verification']>();
-    for (const row of verRes.rows) {
-      const sid = Number(row.selection_id);
-      verBySel.set(sid, {
-        id: Number(row.id),
-        selection_id: sid,
-        site_id: row.site_id,
-        scope: row.scope,
-        tariff_id: Number(row.tariff_id),
-        tariff_content_hash: row.tariff_content_hash,
-        effective_from: row.effective_from.slice(0, 10),
-        effective_to: row.effective_to ? row.effective_to.slice(0, 10) : null,
-        verified_by_user_id: row.verified_by_user_id,
-        verified_at: row.verified_at,
-        verifiedByEmail: row.verified_by_email ?? null,
-        verifiedByCurrentUser: viewerUserId !== null && row.verified_by_user_id === viewerUserId,
-      });
-    }
-
-    return selectionsRes.rows.map(sel => {
-      const sid = Number(sel.id);
-      return {
-        selection: {
-          ...sel,
-          id: sid,
-          tariff_id: Number(sel.tariff_id),
-          effective_from: sel.effective_from.slice(0, 10),
-          effective_to: sel.effective_to ? sel.effective_to.slice(0, 10) : null,
-          revision_start: sel.revision_start ? sel.revision_start.slice(0, 10) : null,
-          restored_from_selection_id: sel.restored_from_selection_id === null ? null : Number(sel.restored_from_selection_id),
-        },
-        originals: originalsBySel.get(sid) ?? [],
-        verification: verBySel.get(sid) ?? null,
-      };
-    });
+    return loadSelectionAuditHistory(siteId, scope, viewerUserId);
   }
 
   async loadAiHandoffSpans(
