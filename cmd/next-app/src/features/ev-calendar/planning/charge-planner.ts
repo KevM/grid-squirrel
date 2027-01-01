@@ -1,3 +1,4 @@
+import { sizeCharge } from './charge-sizing';
 import { compareSplitCharge } from './split-charge';
 import { maxContiguousHomeDurationSec, overlapsAway } from './home-windows';
 import type { PlannedChargeSessionDTO, VehicleChargePlanDTO } from '../contracts/forecast';
@@ -417,86 +418,15 @@ export function planVehicleCharges(params: {
     // D1 is days away), so the planner waits until the car actually has meaningful headroom
     // instead of nagging to plug in tonight for a 10% top-up.
     const desiredTargetBeforeD1 = Math.max(0, targetKwh - Math.max(0, batteryBeforeD1));
-    let bigAddBatteryKwh = Math.min(
-        maxAddToFullBeforeD1,
-        Math.max(minNeededForD1Battery, desiredTargetBeforeD1),
-    );
-    let bigWallKwh = bigAddBatteryKwh / driving.chargingEfficiency;
-
-    const charge1HeadroomCeiling = Math.min(
-        settings.capacityKwh,
-        Math.max(targetKwh, Math.max(0, batteryBeforeD1) + bigAddBatteryKwh),
-    );
-    let charge1EarliestSec = earliestStartWithHeadroomSec(
-        events,
-        nowSec,
-        currentBatteryKwh,
-        bigAddBatteryKwh,
-        charge1HeadroomCeiling,
-    );
-    let maxFeasibleWallKwhBeforeD1 = maxWallForHomeDuration(
-        maxContiguousHomeDurationSec(charge1EarliestSec, d1DeadlineSec, unavailable),
-    );
-    const minNeededWallForD1 = minNeededForD1Battery / driving.chargingEfficiency;
-    if (bigWallKwh > maxFeasibleWallKwhBeforeD1) {
-        if (maxFeasibleWallKwhBeforeD1 < minNeededWallForD1 - 1e-6) {
-            const minHeadroomCeiling = Math.min(
-                settings.capacityKwh,
-                Math.max(targetKwh, Math.max(0, batteryBeforeD1) + minNeededForD1Battery),
-            );
-            const minEarliestSec = earliestStartWithHeadroomSec(
-                events,
-                nowSec,
-                currentBatteryKwh,
-                minNeededForD1Battery,
-                minHeadroomCeiling,
-            );
-            if (minEarliestSec < charge1EarliestSec) {
-                const retryMaxWall = maxWallForHomeDuration(
-                    maxContiguousHomeDurationSec(minEarliestSec, d1DeadlineSec, unavailable),
-                );
-                if (retryMaxWall >= minNeededWallForD1 - 1e-6) {
-                    const headroomAtRetry = Math.max(
-                        minNeededForD1Battery,
-                        minHeadroomCeiling - batteryAtTime(events, currentBatteryKwh, minEarliestSec),
-                    );
-                    charge1EarliestSec = minEarliestSec;
-                    maxFeasibleWallKwhBeforeD1 = Math.min(
-                        retryMaxWall,
-                        headroomAtRetry / driving.chargingEfficiency,
-                    );
-                }
-            }
-        }
-        if (maxFeasibleWallKwhBeforeD1 >= minNeededWallForD1 - 1e-6 && maxFeasibleWallKwhBeforeD1 > 0.1) {
-            bigWallKwh = maxFeasibleWallKwhBeforeD1;
-            bigAddBatteryKwh = bigWallKwh * driving.chargingEfficiency;
-        } else {
-            return {
-                ...basePlan,
-                status: 'insufficient_time',
-                mode: null,
-                avoidedChargeNote: null,
-                total10DayWallKwh,
-                coveredDays,
-                dailyTotals,
-                charge1: null,
-                charge2: null,
-            };
-        }
-    }
-
-    let bigWindow = findBestWindow({
-        earliestStartSec: charge1EarliestSec,
-        deadlineSec: d1DeadlineSec,
-        wallKwh: bigWallKwh,
-        powerKw,
-        timeline,
-        initialBanks,
-        billingCycleEndSec: params.billingCycleEndSec,
-        awayIntervals: unavailable,
+    const first = sizeCharge({
+        events, initialBatteryKwh: currentBatteryKwh, batteryBeforeDeadline: batteryBeforeD1,
+        capacityKwh: settings.capacityKwh, targetKwh, minimumKwh: minNeededForD1Battery,
+        desiredKwh: Math.min(maxAddToFullBeforeD1, Math.max(minNeededForD1Battery, desiredTargetBeforeD1)),
+        chargingEfficiency: driving.chargingEfficiency, earliestStartSec: nowSec, deadlineSec: d1DeadlineSec,
+        powerKw, timeline, initialBanks, billingCycleEndSec: params.billingCycleEndSec,
+        awayIntervals: unavailable, resize: { kind: 'first' },
     });
-    if (!bigWindow) {
+    if (!first) {
         return {
             ...basePlan,
             status: 'insufficient_time',
@@ -509,35 +439,10 @@ export function planVehicleCharges(params: {
             charge2: null,
         };
     }
-
-    // Account for driving that completes before Charge 1 starts so Charge 1 is sized and labeled
-    // against the battery level when the car actually plugs in.
-    let batteryAtCharge1Start = batteryAtTime(events, currentBatteryKwh, bigWindow.best.startSec);
-    if (batteryAtCharge1Start < currentBatteryKwh - 0.1) {
-        const desiredAtStart = Math.min(
-            settings.capacityKwh - batteryAtCharge1Start,
-            Math.max(minNeededForD1Battery, targetKwh - batteryAtCharge1Start),
-        );
-        const desiredWallAtStart = desiredAtStart / driving.chargingEfficiency;
-        if (desiredWallAtStart > bigWallKwh + 0.1 && desiredWallAtStart <= maxFeasibleWallKwhBeforeD1) {
-            const resized = findBestWindow({
-                earliestStartSec: bigWindow.best.startSec,
-                deadlineSec: d1DeadlineSec,
-                wallKwh: desiredWallAtStart,
-                powerKw,
-                timeline,
-                initialBanks,
-                billingCycleEndSec: params.billingCycleEndSec,
-                awayIntervals: unavailable,
-            });
-            if (resized) {
-                bigWindow = resized;
-                bigAddBatteryKwh = desiredAtStart;
-                bigWallKwh = desiredWallAtStart;
-                batteryAtCharge1Start = batteryAtTime(events, currentBatteryKwh, bigWindow.best.startSec);
-            }
-        }
-    }
+    const {
+        window: bigWindow, batteryKwh: bigAddBatteryKwh, wallKwh: bigWallKwh,
+        earliestStartSec: charge1EarliestSec, atStart: batteryAtCharge1Start,
+    } = first;
     // 8 AM is a proxy for usual driving, not a booked departure. Once tonight's
     // recovery is secured, keep the same plug-in going just long enough to cover
     // tomorrow's miles. Never delay the start or bridge an unpriced/away gap.
