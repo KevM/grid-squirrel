@@ -1,19 +1,22 @@
-import type { DayRecordJson } from '@/lib/day-records';
-import type { Tariff } from '@/lib/db-types';
+import type { SiteStoreInitialData, SiteStoreState } from './contracts/site-snapshot';
+import { acceptsBill, emptyState, mergeRefresh, mergeRender } from './domain/merge-snapshot';
+import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import {
   requestTodayRefresh,
   type TodayRefreshOutcome,
   type TodayRefreshRequest,
 } from './today-refresh-client';
-import type { MobileBillSummary, MobileLivePowerContract, MobileHistoryRefreshStatus } from '@/lib/mobile-dashboard-contract';
 import { fetchSitePower, SiteLiveDataFetchError } from './site-live-data-client';
 import { startVisiblePolling, type VisibilitySource } from '@/lib/use-visible-polling';
-import type { PriorCycleBalances } from './domain/derive';
 import {
     captureBillBaseline, shouldRefreshBill, intervalDue,
     POWER_POLL_INTERVAL_MS, TODAY_REFRESH_INTERVAL_MS, type BillBaseline,
 } from './domain/refresh-policy';
+
+export type {
+    BillSummaryError, SitePowerError, SiteStoreInitialData, SiteStoreSite, SiteStoreState,
+} from './contracts/site-snapshot';
 
 /**
  * The web SiteStore: one client-side owner per site of the primitives the
@@ -36,55 +39,6 @@ import {
  */
 export const HYDRATION_WAIT_MS = 3 * 1000;
 
-export interface SiteStoreSite {
-    id: string;
-    name: string;
-    timezone: string;
-    billingStartDay: number;
-    sankeyRenderer?: string | null;
-}
-
-/** What the server render hands the store. */
-export interface SiteStoreInitialData {
-    site: SiteStoreSite;
-    tariffs: Tariff[];
-    priorCycle: PriorCycleBalances | null;
-    today: DayRecordJson | null;
-    /** Revision of `today` as `POST /days/today/refresh` reports it, when it was read consistently. */
-    todayEtag: string | null;
-    yesterday: DayRecordJson | null;
-    /** The stored live reading when recent; never a fresh Tesla call during the render. */
-    power: MobileLivePowerContract | null;
-}
-
-export type SitePowerError = 'unauthorized' | 'connection-required' | 'failed';
-export type BillSummaryError = 'unauthorized' | 'failed';
-
-export interface SiteStoreState {
-    siteId: string;
-    hydrated: boolean;
-    site: SiteStoreSite | null;
-    tariffs: Tariff[];
-    priorCycle: PriorCycleBalances | null;
-    today: DayRecordJson | null;
-    todayEtag: string | null;
-    /** The etag of the `today` the latest server render showed: the baseline for "did today move since the page rendered". */
-    hydratedTodayEtag: string | null;
-    yesterday: DayRecordJson | null;
-    historyStatus: MobileHistoryRefreshStatus | null;
-    power: MobileLivePowerContract | null;
-    powerError: SitePowerError | null;
-    /** Tesla needs reconnecting (409 from either endpoint); stored data stays. */
-    connectionRequired: boolean;
-    /** At least one power request has finished (successfully or not). */
-    powerSettled: boolean;
-    /** Server-authoritative cycle bill summary and load timing, hydrated on `/live` and revalidated on change. */
-    billSummary: MobileBillSummary | null;
-    billSummaryError: BillSummaryError | null;
-    /** Epoch ms of the last change: the clock projections are derived at. */
-    updatedAt: number;
-}
-
 export interface SiteStoreDeps {
     fetch: typeof fetch;
     now: () => number;
@@ -101,40 +55,6 @@ const defaultDeps = (): SiteStoreDeps => ({
     startPolling: startVisiblePolling,
     hydrationWaitMs: HYDRATION_WAIT_MS,
 });
-
-function emptyState(siteId: string, now: number): SiteStoreState {
-    return {
-        siteId,
-        hydrated: false,
-        site: null,
-        tariffs: [],
-        priorCycle: null,
-        today: null,
-        todayEtag: null,
-        hydratedTodayEtag: null,
-        yesterday: null,
-        historyStatus: null,
-        power: null,
-        powerError: null,
-        connectionRequired: false,
-        powerSettled: false,
-        billSummary: null,
-        billSummaryError: null,
-        updatedAt: now,
-    };
-}
-
-function timeOf(iso: string | null | undefined): number {
-    const ms = iso ? Date.parse(iso) : NaN;
-    return Number.isFinite(ms) ? ms : -Infinity;
-}
-
-/** Whether `next` is at least as fresh as `current` (later day, or same day fetched no earlier). */
-function dayIsNewerOrSame(next: DayRecordJson, current: DayRecordJson | null): boolean {
-    if (!current) return true;
-    if (next.day !== current.day) return next.day > current.day;
-    return timeOf(next.fetchedAt) >= timeOf(current.fetchedAt);
-}
 
 export class SiteStore {
     private state: SiteStoreState;
@@ -186,27 +106,7 @@ export class SiteStore {
      */
     hydrate(initial: SiteStoreInitialData, options: { notify?: boolean } = {}): void {
         const wasHydrated = this.state.hydrated;
-        const patch: Partial<SiteStoreState> = {
-            hydrated: true,
-            site: initial.site,
-            tariffs: initial.tariffs,
-            priorCycle: initial.priorCycle,
-            hydratedTodayEtag: initial.todayEtag,
-        };
-        if (initial.today && dayIsNewerOrSame(initial.today, this.state.today)) {
-            const sameRecord = this.state.today?.day === initial.today.day
-                && this.state.today?.fetchedAt === initial.today.fetchedAt;
-            patch.today = initial.today;
-            patch.todayEtag = initial.todayEtag ?? (sameRecord ? this.state.todayEtag : null);
-            if (this.state.today && this.state.today.day < initial.today.day) patch.yesterday = this.state.today;
-        }
-        if (initial.yesterday && dayIsNewerOrSame(initial.yesterday, patch.yesterday ?? this.state.yesterday)) {
-            patch.yesterday = initial.yesterday;
-        }
-        if (initial.power && timeOf(initial.power.sources.liveStatusAt) > timeOf(this.state.power?.sources.liveStatusAt)) {
-            patch.power = initial.power;
-        }
-        this.update(patch, options.notify ?? true);
+        this.update(mergeRender(this.state, initial), options.notify ?? true);
         if (!wasHydrated && this.state.billSummary !== null) {
             this.billBaseline = captureBillBaseline(this.state, this.deps.now());
         }
@@ -216,7 +116,7 @@ export class SiteStore {
     /** Merge a server-rendered `/bill-summary` seed; keeps a fresher client fetch. */
     hydrateBillSummary(seed: MobileBillSummary, options: { notify?: boolean } = {}): void {
         const current = this.state.billSummary;
-        if (!current || timeOf(seed.sources.calculatedAt) >= timeOf(current.sources.calculatedAt)) {
+        if (acceptsBill(current, seed)) {
             this.update({ billSummary: seed, billSummaryError: null }, options.notify ?? true);
             this.billBaseline = captureBillBaseline(this.state, this.deps.now());
         }
@@ -367,23 +267,7 @@ export class SiteStore {
                 if (outcome.kind === 'connection-required') {
                     this.update({ connectionRequired: true });
                 } else if (outcome.kind === 'ok') {
-                    const { response } = outcome;
-                    const patch: Partial<SiteStoreState> = { historyStatus: response.status };
-                    if (!response.unchanged && response.day) {
-                        // A render may have hydrated a fresher record while
-                        // this request was in flight: never roll it back.
-                        const current = this.state.today;
-                        if (dayIsNewerOrSame(response.day, current)) {
-                            if (current && current.day < response.day.day) patch.yesterday = current;
-                            patch.today = response.day;
-                            patch.todayEtag = response.etag;
-                        }
-                    } else if (response.unchanged && this.state.todayEtag === knownEtag) {
-                        // Only confirm the etag the request was about; a record
-                        // hydrated meanwhile keeps its own.
-                        patch.todayEtag = response.etag ?? this.state.todayEtag;
-                    }
-                    this.update(patch);
+                    this.update(mergeRefresh(this.state, outcome.response, knownEtag));
                     this.maybeRevalidateBillSummary();
                 }
                 return outcome;
@@ -419,7 +303,7 @@ export class SiteStore {
                 const summary = await res.json() as MobileBillSummary;
                 const current = this.state.billSummary;
                 const patch: Partial<SiteStoreState> = { billSummaryError: null };
-                if (!current || timeOf(summary.sources.calculatedAt) >= timeOf(current.sources.calculatedAt)) {
+                if (acceptsBill(current, summary)) {
                     patch.billSummary = summary;
                 }
                 this.update(patch);
