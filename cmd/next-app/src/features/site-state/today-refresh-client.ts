@@ -1,17 +1,7 @@
-import type { DayRecordJson } from '@/lib/day-records';
 import type { MobileHistoryRefreshStatus } from '@/lib/mobile-dashboard-contract';
+import type { TodayRefreshResponse } from './contracts/site-snapshot';
 
-/** `200` body of `POST /api/site/[id]/days/today/refresh`. */
-export interface TodayRefreshResponse {
-    version: number;
-    timeZone: string;
-    status: MobileHistoryRefreshStatus;
-    /** True when `knownEtag` still matched: `day` is null and the caller keeps its copy. */
-    unchanged: boolean;
-    day: DayRecordJson | null;
-    /** Revision of today's stored record; null when it could not be read consistently. */
-    etag: string | null;
-}
+export type { TodayRefreshResponse } from './contracts/site-snapshot';
 
 export type TodayRefreshOutcome =
     | { kind: 'ok'; response: TodayRefreshResponse }

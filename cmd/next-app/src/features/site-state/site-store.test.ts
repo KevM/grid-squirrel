@@ -115,6 +115,37 @@ describe('SiteStore', () => {
         });
     });
 
+    it('keeps an existing revision only when a render without one describes the same record', () => {
+        h.store.hydrate(initial());
+        h.store.hydrate(initial({ todayEtag: null }));
+        expect(h.store.getState().todayEtag).toBe('"t1"');
+        h.store.hydrate(initial({
+            today: dayRecord('2026-12-02', '2026-12-02T10:01:00.000Z'), todayEtag: null,
+        }));
+        expect(h.store.getState().todayEtag).toBeNull();
+    });
+
+    it('accepts a missing revision from an explicit refresh of the same day', async () => {
+        const { store } = harness({
+            [refreshUrl]: () => json({
+                version: 1, timeZone: 'UTC', status: 'current', unchanged: false, day: initial().today, etag: null,
+            }),
+        });
+        store.hydrate(initial());
+        await store.refreshToday();
+        expect(store.getState().todayEtag).toBeNull();
+        expect(store.getState().hydratedTodayEtag).toBe('"t1"');
+    });
+
+    it('keeps the fresher previous day when a render crosses midnight', () => {
+        h.store.hydrate(initial());
+        h.store.hydrate(initial({
+            today: dayRecord('2026-12-03', '2026-12-03T00:01:00.000Z'),
+            yesterday: dayRecord('2026-12-02', '2026-12-02T09:00:00.000Z'),
+        }));
+        expect(h.store.getState().yesterday).toEqual(initial().today);
+    });
+
     it('hydrates from the server render and notifies subscribers', () => {
         const listener = vi.fn();
         h.store.subscribe(listener);
