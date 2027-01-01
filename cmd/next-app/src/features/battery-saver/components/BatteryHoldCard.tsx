@@ -33,6 +33,8 @@ interface Props {
 }
 
 export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNotice }: Props) {
+  const plan = soc === null ? null : planReserve(soc);
+  const canStart = plan !== null;
   const router = useRouter();
   const searchParams = useSearchParams();
   const id = useId();
@@ -54,11 +56,11 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
 
   // Auto-trigger hold modal if ?action=park is passed in the URL (via QR code)
   useEffect(() => {
-    if (searchParams.get('action') === 'park' && soc !== null && !initialHold && !needsReauth) {
+    if (searchParams.get('action') === 'park' && canStart && !initialHold && !needsReauth) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setShowHoldModal(true);
     }
-  }, [searchParams, soc, initialHold, needsReauth]);
+  }, [searchParams, canStart, initialHold, needsReauth]);
 
   // Callback ref to render QR code with centered logo as soon as canvas mounts
   const canvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
@@ -192,10 +194,10 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
         The Tesla app can take a moment to show the new backup reserve. Reopen it if the level looks old.
       </p>
 
-      {showHoldModal && soc !== null && (
+      {showHoldModal && soc !== null && plan && (
         <ConfirmHoldModal
           soc={soc}
-          plan={planReserve(soc)}
+          plan={plan}
           busy={busy}
           onConfirm={park}
           onClose={() => setShowHoldModal(false)}

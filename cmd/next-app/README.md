@@ -81,6 +81,9 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
+The forecast bridge returns raw UTC history hours with the intervals in one call.
+Core excludes hours with gaps or overlaps. The Web bridge retains 0.1 Wh precision.
+
 The web build stages a Brotli copy for the routes in
 `scripts/core-wasm-routes.json` and checks their Next.js file traces. It keeps the raw module under `public/wasm` for CDN fallback. Local runs prefer the
 raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
@@ -1034,3 +1037,7 @@ the real bridge. Web retains its starter list order and initial field labels.
 Run `bash scripts/build-embedded-rules.sh` with the pinned Swift toolchain after editing the
 numeric rules. It builds small, synchronous, import-free WASM modules from Core and records
 each source digest alongside the bytes. Commit the generated JSON with the Swift changes.
+
+Battery Saver uses the same Core reserve decision in the Web controls and before issuing a
+command. Missing or invalid charge readings disable starts without blocking restoration.
+Vitest checks each embedded rules module against a 4 KiB raw budget and rejects runtime imports.

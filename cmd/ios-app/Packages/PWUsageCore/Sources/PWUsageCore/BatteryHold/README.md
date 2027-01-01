@@ -15,3 +15,6 @@ Restore carries the ID confirmed by the user as `expectedHoldId` so a replacemen
 - `Shared/BatteryHold/`: the Live Activity attributes the widget renders.
 
 **Tests:** `Tests/PWUsageCoreTests/BatteryHold/`. Copy and state tests stay in `PWUsageTests`.
+
+`BatteryHoldReservePlan` also compiles as [Embedded Swift for Web](../../../../../../next-app/README.md#shared-smart-shift-rules).
+Invalid charge readings produce no plan. Only the server sends commands and manages restoration.

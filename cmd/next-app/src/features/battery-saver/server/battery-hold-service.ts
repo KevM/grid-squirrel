@@ -135,14 +135,14 @@ async function parkBatteryWithClaim(
   }
 
   const soc = live?.percentage_charged;
-  if (typeof soc !== 'number' || Number.isNaN(soc)) return { status: 'no_soc' };
+  const plan = planReserve(soc);
+  if (!plan) return { status: 'no_soc' };
 
   const loadPower = live?.load_power;
   if (typeof loadPower !== 'number' || Number.isNaN(loadPower)) {
     return { status: 'error', message: 'Couldn’t read your current Home use from Tesla. Battery Saver wasn’t turned on.' };
   }
 
-  const plan = planReserve(soc);
   let target: number;
   if (plan.ambiguous) {
     if (reserveChoice !== 80 && reserveChoice !== 100) return { status: 'needs_choice', options: plan.options! };

@@ -6,7 +6,6 @@ import { OpenMeteoClient, OpenMeteoClientError, openMeteoForecastWindow } from '
 import { SiteRepo } from '@/lib/site-repo';
 import { aggregateSolarActuals, SOLAR_ACTUALS_DAYS } from './solar-actuals';
 import {
-  integrateIntervalsToUtcHours,
   SolarForecastRepo,
   type SolarForecastCacheRow,
 } from './solar-forecast-repo';
@@ -334,7 +333,7 @@ export async function refreshSolarForecastForSite(
       const windowStartSec = windowStart.getTime() / 1000;
       const windowEndSec = windowEnd.getTime() / 1000;
 
-      const rawIntervals = await deps.computeForecastWasm({
+      const { intervals: rawIntervals, rawHours } = await deps.computeForecastWasm({
         weather,
         layout: config.layout,
         location: config.location,
@@ -349,7 +348,6 @@ export async function refreshSolarForecastForSite(
       }
 
       const fetchedAtSec = now.getTime() / 1000;
-      const rawHours = integrateIntervalsToUtcHours(rawIntervals);
       await deps.forecastRepo.upsertHistoryCohorts(
         site.id,
         config.fingerprint,

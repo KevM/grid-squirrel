@@ -1,13 +1,18 @@
 import { buildSiteTimeZone, callPWUsageCoreJson } from '@/lib/pwusage-core-wasm';
 import type {
-    OpenMeteoForecastInput, SolarForecastIntervalDTO, SolarForecastCorrectInput, SolarForecastCorrectOutput,
+    OpenMeteoForecastInput, SolarForecastHourEnergy, SolarForecastIntervalDTO, SolarForecastCorrectInput, SolarForecastCorrectOutput,
 } from '../contracts/forecast';
+
+interface OpenMeteoForecastOutput {
+    intervals: SolarForecastIntervalDTO[];
+    rawHours: SolarForecastHourEnergy[];
+}
 
 export async function computeOpenMeteoForecastWasm(
     input: OpenMeteoForecastInput,
-): Promise<SolarForecastIntervalDTO[]> {
+): Promise<OpenMeteoForecastOutput> {
     const siteTimeZone = buildSiteTimeZone(input.timeZone, input.windowStartSec, input.windowEndSec);
-    const response = await callPWUsageCoreJson<unknown, { intervals: SolarForecastIntervalDTO[] }>(
+    return callPWUsageCoreJson<unknown, OpenMeteoForecastOutput>(
         'solar_forecast_open_meteo',
         {
             weather: input.weather,
@@ -19,7 +24,6 @@ export async function computeOpenMeteoForecastWasm(
             retainingAdjacentDays: input.retainingAdjacentDays,
         },
     );
-    return response.intervals;
 }
 
 export async function correctSolarForecastWasm(

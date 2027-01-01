@@ -108,7 +108,7 @@ describe('form controls have names', () => {
         ['timezone display', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />],
         ['Sankey style', <SankeyRendererForm key="c" siteId="1" initialRenderer="direct" options={[{ id: 'direct', label: 'Direct' }]} />],
         ['site setup', <SiteSetup key="d" siteId="1" />],
-        ['Battery Saver', <ConfirmHoldModal key="f" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
+        ['Battery Saver', <ConfirmHoldModal key="f" soc={90} plan={planReserve(90)!} onConfirm={noop} onClose={noop} />],
         ['bill date', <BillDateNav timeZone="UTC" key="g" siteId="1" billingDay={1} prevDateStr="2026-10-01" nextDateStr="2026-12-01" isCurrentPeriod={false} dateRangeLabel="Nov 1" currentMonthVal="2026-11" fullBillDateStr="2026-11-01" />],
         ...rateEditors,
     ])('%s', (_name, element) => {
@@ -125,7 +125,7 @@ describe('everything stays in the tab order', () => {
     it.each([
         ['integration token form', <Connections key="a" siteId="1" />],
         ['header', <GlobalHeader key="b" />],
-        ['Battery Saver', <ConfirmHoldModal key="c" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
+        ['Battery Saver', <ConfirmHoldModal key="c" soc={90} plan={planReserve(90)!} onConfirm={noop} onClose={noop} />],
         ['timezone radios', <TimezoneDisplayForm key="d" siteId="1" initialMode="SITE" />],
         ['load size slider', <RunLoadNowWidget key="e" periods={[{ name: 'OFF_PEAK', marginalCost: 0.1, basis: 'buy', cycleNetExportKwh: 0, isActive: true, nextStartPhrase: null, buyRate: 0.1, sellRate: 0.05 } as never]} />],
         ['TRMNL checkbox', <Checkbox key="f" aria-label="Grid" />],
@@ -145,7 +145,7 @@ describe('everything stays in the tab order', () => {
     // A radio group is one Tab stop, and Safari counts unnamed radios as one group,
     // so each radio needs a name of its own.
     it.each([
-        ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />, 4],
+        ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)!} onConfirm={noop} onClose={noop} />, 4],
         ['timezone', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />, 2],
         ['rate plan end and method', <RatePlanChangeDialog key="d" timeline={outsideUs} intent={{ kind: 'change', scope: 'actual' }} client={rateClient} now={rateNow} onClose={noop} onApplied={noop} onTimelineUpdated={noop} />, 4],
     ])('Tab reaches every %s radio', (_name, element, count) => {
@@ -215,7 +215,7 @@ describe('state is announced, not only colored', () => {
     it('marks the chosen toggle', () => {
         expect(html(<SankeyCard snapshotSvg="" cumulativeSvg="" />)).toContain('aria-pressed="true"');
         expect(html(<RunLoadNowWidget periods={[{ name: 'OFF_PEAK', marginalCost: 0.1, basis: 'buy', cycleNetExportKwh: 0, isActive: true, nextStartPhrase: null, buyRate: 0.1, sellRate: 0.05 } as never]} />)).toContain('aria-pressed="true"');
-        expect(html(<ConfirmHoldModal soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />)).toContain('type="radio"');
+        expect(html(<ConfirmHoldModal soc={90} plan={planReserve(90)!} onConfirm={noop} onClose={noop} />)).toContain('type="radio"');
     });
 
     it('only interrupts for danger alerts', () => {
@@ -258,7 +258,7 @@ describe('tables', () => {
 
 describe('dialogs and navigation', () => {
     it.each([
-        ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
+        ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)!} onConfirm={noop} onClose={noop} />],
         ['site setup', <SiteSetup key="c" siteId="1" />],
     ])('%s is a named dialog', (_name, element) => {
         const markup = html(element);

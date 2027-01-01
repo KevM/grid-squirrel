@@ -18,3 +18,6 @@ for coverage, matched inputs and expected differences.
 
 **Tests:** `Tests/PWUsageCoreTests/SolarForecast/`. Shared support:
 `Support/SolarForecastTestSupport.swift`.
+
+`SolarForecast.utcHours` integrates only complete, non-overlapping UTC hours for native
+history and the Web forecast bridge. The bridge rounds to tenths of a Wh for Web storage.
