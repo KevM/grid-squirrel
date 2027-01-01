@@ -1,3 +1,4 @@
+import { billCurrencySymbol, billNavigation } from '@/features/billing/presentation/bill-navigation';
 import { isSessionRevoked } from './session-revocation-repo';
 import { assertTeslaConnection, isTeslaConnectionRequired } from './tesla-refresh-outcome';
 import { Site, SiteWithTariffs } from './db';
@@ -21,8 +22,6 @@ import { readMobileHistoryRevision } from './mobile-history-revision';
 import {
     getSiteTodayMidnight,
     safeParseSiteLocalDateToMidnight,
-    addMonthsInSiteTimezone,
-    getSiteLocalComponents,
     formatSiteDate
 } from './date-utils';
 
@@ -231,13 +230,7 @@ export class SiteService {
         }
 
         const siteJson = finalSite.json as import('@/lib/tesla-client').EnergySiteInfo | null;
-        const currencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
-        let currencySymbol = '$';
-        if (currencyCode === 'GBP') {
-            currencySymbol = '£';
-        } else if (currencyCode === 'EUR') {
-            currencySymbol = '€';
-        }
+        const currencySymbol = billCurrencySymbol(siteJson?.tariff_content_v2?.currency);
 
         const siteNow = getSiteTodayMidnight(finalSite.timezone);
         let refDate = siteNow;
@@ -296,32 +289,12 @@ export class SiteService {
             }
         }
 
-        const prevDate = addMonthsInSiteTimezone(start, -1, finalSite.timezone);
-        const nextDate = end;
-
-        const startComponents = getSiteLocalComponents(start, finalSite.timezone);
-        const endComponents = getSiteLocalComponents(end, finalSite.timezone);
-
-        const getDisplayLabel = (comps: { year: number; month: number; day: number }, includeYear: boolean) => {
-            const mNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-            if (includeYear) return `${mNames[comps.month - 1]} ${comps.day}, ${comps.year}`;
-            return `${mNames[comps.month - 1]} ${comps.day}`;
-        };
-
-        const dateRangeLabel = `${getDisplayLabel(startComponents, false)} - ${getDisplayLabel(endComponents, true)}`;
-        const currentMonthVal = `${startComponents.year}-${String(startComponents.month).padStart(2, '0')}`;
-        const fullBillDateStr = `${startComponents.year}-${String(startComponents.month).padStart(2, '0')}-${String(billingDay).padStart(2, '0')}`;
-
         return {
             status: 'ready',
             site: finalSite,
             billingDay,
-            prevDateStr: formatSiteDate(prevDate, finalSite.timezone),
-            nextDateStr: formatSiteDate(nextDate, finalSite.timezone),
             isCurrentPeriod,
-            dateRangeLabel,
-            currentMonthVal,
-            fullBillDateStr,
+            ...billNavigation(start, end, billingDay, finalSite.timezone),
             usage,
             outlook,
             billingStatus,
