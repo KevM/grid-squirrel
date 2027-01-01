@@ -8,39 +8,24 @@ public enum BillingCycle {
     /// Returns the `[start, end)` UTC instants of the site-local billing cycle containing `now`.
     /// Clamps `billingDay` to each month's length (e.g. 31 -> Feb 28/29) and re-anchors on the next month.
     public static func current(billingDay: Int, now: Date, timeZone: SiteZone) -> (start: Date, end: Date) {
-        let anchorDay = (1 ... 31).contains(billingDay) ? billingDay : 1
         let calendar = SiteCalendar(siteZone: timeZone)
 
         let comps = calendar.dateComponents([.year, .month, .day], from: now)
         let daysInMonth = calendar.range(of: .day, in: .month, for: now)?.count ?? 28
-        let clampedDay = min(anchorDay, daysInMonth)
-
-        var cycleYear = comps.year ?? 1970
-        var cycleMonth = comps.month ?? 1
-        if (comps.day ?? 1) < clampedDay {
-            cycleMonth -= 1
-            if cycleMonth < 1 {
-                cycleMonth = 12
-                cycleYear -= 1
-            }
-        }
-
+        let offset = BillingAnchor.monthOffset(billingDay, today: comps.day ?? 1, daysInMonth: daysInMonth)
+        let cycleYear = comps.year ?? 1970
+        let cycleMonth = (comps.month ?? 1) + offset
+        // Use day one for month arithmetic so February never moves a March anchor.
         let start = siteLocalMidnight(
-            year: cycleYear,
-            month: cycleMonth,
-            anchorDay: anchorDay,
+            year: cycleMonth == 0 ? cycleYear - 1 : cycleYear,
+            month: cycleMonth == 0 ? 12 : cycleMonth,
+            anchorDay: billingDay,
             calendar: calendar
         )
-        var nextYear = cycleYear
-        var nextMonth = cycleMonth + 1
-        if nextMonth > 12 {
-            nextMonth = 1
-            nextYear += 1
-        }
         let end = siteLocalMidnight(
-            year: nextYear,
-            month: nextMonth,
-            anchorDay: anchorDay,
+            year: cycleMonth == 12 ? cycleYear + 1 : cycleYear,
+            month: cycleMonth == 12 ? 1 : cycleMonth + 1,
+            anchorDay: billingDay,
             calendar: calendar
         )
         return (start: start, end: end)
@@ -77,7 +62,7 @@ public enum BillingCycle {
             return Date(timeIntervalSince1970: 0)
         }
         let daysInMonth = calendar.range(of: .day, in: .month, for: firstOfMonth)?.count ?? 28
-        let clampedDay = min(anchorDay, daysInMonth)
+        let clampedDay = BillingAnchor.day(anchorDay, inMonthOfLength: daysInMonth)
         guard let target = calendar.date(from: DateComponents(year: year, month: month, day: clampedDay)) else {
             return firstOfMonth
         }

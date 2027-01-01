@@ -11,6 +11,10 @@ Everything that prices a bill or edits a rate plan without touching the UI:
 - **Contracts**: tariff writes, public utility plans, Tesla Sync, rate plan reviews and selection
   (including 409 conflicts), AI handoff.
 
+`BillingAnchor` chooses the current billing month and clamps the configured day in each
+month. Calendar and Temporal supply site-local dates. When editing this rule, regenerate
+the Web module with `bash scripts/build-embedded-rules.sh` from the Web app.
+
 **App side**
 
 - `PWUsage/Models/Bill/`: presentation, copy, formatting and the observable editor and review models.
