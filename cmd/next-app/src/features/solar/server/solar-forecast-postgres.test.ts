@@ -3,12 +3,16 @@ import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { SolarForecastRepo, type UpsertSolarForecastCacheInput } from './solar-forecast-repo';
+import { ForecastHistory } from './forecast-history';
+import { OpenMeteoLedger } from './open-meteo-ledger';
 import { SolarLayoutRepo } from './solar-layout-repo';
 import type { SolarLayoutDetectOutput } from '../contracts/layout';
 
 describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMeteoRequestLedger (isolated PostgreSQL)', () => {
   let pool: Pool;
   let repo: SolarForecastRepo;
+  let history: ForecastHistory;
+  let ledgerRepo: OpenMeteoLedger;
   let layoutRepo: SolarLayoutRepo;
 
   beforeAll(async () => {
@@ -81,6 +85,8 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
       site_id text, last_parsed_at timestamptz, last_status text, updated_at timestamptz
     )`);
     repo = new SolarForecastRepo(pool);
+    history = new ForecastHistory(pool);
+    ledgerRepo = new OpenMeteoLedger(pool);
     layoutRepo = new SolarLayoutRepo(pool);
   });
 
@@ -144,20 +150,20 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
 
   it('enforces OpenMeteoRequestLedger atomic hourly cap and monotonic GREATEST deferral', async () => {
     const t0 = new Date('2026-11-28T12:00:00Z');
-    expect(await repo.reserveOpenMeteoSlot(t0, 2)).toEqual({ granted: true });
-    expect(await repo.reserveOpenMeteoSlot(new Date('2026-11-28T12:10:00Z'), 2)).toEqual({ granted: true });
-    expect(await repo.reserveOpenMeteoSlot(new Date('2026-11-28T12:20:00Z'), 2)).toEqual({
+    expect(await ledgerRepo.reserveOpenMeteoSlot(t0, 2)).toEqual({ granted: true });
+    expect(await ledgerRepo.reserveOpenMeteoSlot(new Date('2026-11-28T12:10:00Z'), 2)).toEqual({ granted: true });
+    expect(await ledgerRepo.reserveOpenMeteoSlot(new Date('2026-11-28T12:20:00Z'), 2)).toEqual({
       granted: false,
       reason: 'exhausted',
     });
 
     // After 1 hour window slides past t0, another slot is available
-    expect(await repo.reserveOpenMeteoSlot(new Date('2026-11-28T13:00:01Z'), 2)).toEqual({ granted: true });
+    expect(await ledgerRepo.reserveOpenMeteoSlot(new Date('2026-11-28T13:00:01Z'), 2)).toEqual({ granted: true });
 
     // Monotonic GREATEST deferral
-    await repo.recordOpenMeteoDeferral(new Date('2026-11-28T15:00:00Z'));
-    await repo.recordOpenMeteoDeferral(new Date('2026-11-28T14:00:00Z'));
-    const ledger = await repo.reserveOpenMeteoSlot(new Date('2026-11-28T13:30:00Z'), 10);
+    await ledgerRepo.recordOpenMeteoDeferral(new Date('2026-11-28T15:00:00Z'));
+    await ledgerRepo.recordOpenMeteoDeferral(new Date('2026-11-28T14:00:00Z'));
+    const ledger = await ledgerRepo.reserveOpenMeteoSlot(new Date('2026-11-28T13:30:00Z'), 10);
     expect(ledger).toEqual({
       granted: false,
       reason: 'deferred',
@@ -167,8 +173,8 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
 
   it('keeps reservations newer than a caller\'s captured time, so out-of-order callers cannot exceed the budget', async () => {
     // Caller B captured 12:00:00 but reaches the lock after caller A reserved at 12:00:01.
-    expect(await repo.reserveOpenMeteoSlot(new Date('2026-11-28T12:00:01Z'), 1)).toEqual({ granted: true });
-    expect(await repo.reserveOpenMeteoSlot(new Date('2026-11-28T12:00:00Z'), 1)).toEqual({
+    expect(await ledgerRepo.reserveOpenMeteoSlot(new Date('2026-11-28T12:00:01Z'), 1)).toEqual({ granted: true });
+    expect(await ledgerRepo.reserveOpenMeteoSlot(new Date('2026-11-28T12:00:00Z'), 1)).toEqual({
       granted: false,
       reason: 'exhausted',
     });
@@ -186,7 +192,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     const h11 = Date.parse('2026-11-28T11:00:00Z') / 1000; // future at fetch1 -> YES same_day
     const hNext = Date.parse('2026-11-29T12:00:00Z') / 1000; // tomorrow -> YES day_ahead
 
-    await repo.upsertHistoryCohorts('s1', 'fp-a', fetch1, 'UTC', [
+    await history.upsertHistoryCohorts('s1', 'fp-a', fetch1, 'UTC', [
       { hourStartSec: h09, energyWh: 100 },
       { hourStartSec: h10, energyWh: 200 },
       { hourStartSec: h11, energyWh: 300 },
@@ -195,24 +201,24 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
 
     // Older fetch for h11 must NOT overwrite newer fetch1; newer fetch2 for h11 SHOULD overwrite
     const fetchOlder = Date.parse('2026-11-28T10:00:00Z') / 1000;
-    await repo.upsertHistoryCohorts('s1', 'fp-a', fetchOlder, 'UTC', [
+    await history.upsertHistoryCohorts('s1', 'fp-a', fetchOlder, 'UTC', [
       { hourStartSec: h11, energyWh: 999 },
     ]);
 
-    const cohortsAfterOlder = await repo.readHistoryCohorts('s1', 'fp-a', '2026-11-28', hNext + 3600);
+    const cohortsAfterOlder = await history.readHistoryCohorts('s1', 'fp-a', '2026-11-28', hNext + 3600);
     expect(cohortsAfterOlder.sameDayPastForecast).toEqual([{ hourStartSec: h11, energyWh: 300 }]);
     expect(cohortsAfterOlder.dayAheadPastForecast).toEqual([{ hourStartSec: hNext, energyWh: 400 }]);
 
     const fetchNewer = Date.parse('2026-11-28T10:45:00Z') / 1000;
-    await repo.upsertHistoryCohorts('s1', 'fp-a', fetchNewer, 'UTC', [
+    await history.upsertHistoryCohorts('s1', 'fp-a', fetchNewer, 'UTC', [
       { hourStartSec: h11, energyWh: 350 },
     ]);
 
-    const cohortsAfterNewer = await repo.readHistoryCohorts('s1', 'fp-a', '2026-11-28', hNext + 3600);
+    const cohortsAfterNewer = await history.readHistoryCohorts('s1', 'fp-a', '2026-11-28', hNext + 3600);
     expect(cohortsAfterNewer.sameDayPastForecast).toEqual([{ hourStartSec: h11, energyWh: 350 }]);
 
     // Different fingerprint is isolated
-    const otherFp = await repo.readHistoryCohorts('s1', 'fp-b', '2026-11-28', hNext + 3600);
+    const otherFp = await history.readHistoryCohorts('s1', 'fp-b', '2026-11-28', hNext + 3600);
     expect(otherFp.sameDayPastForecast).toEqual([]);
     expect(otherFp.dayAheadPastForecast).toEqual([]);
   });
@@ -223,7 +229,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     const hD2 = Date.parse('2026-11-30T12:00:00Z') / 1000; // later_days
     const hD3 = Date.parse('2026-12-01T12:00:00Z') / 1000; // not stored
 
-    await repo.upsertHistoryCohorts('s1', 'fp-later', fetchSec, 'UTC', [
+    await history.upsertHistoryCohorts('s1', 'fp-later', fetchSec, 'UTC', [
       { hourStartSec: hD1, energyWh: 100 },
       { hourStartSec: hD2, energyWh: 200 },
       { hourStartSec: hD3, energyWh: 300 },
@@ -237,7 +243,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
       { cohort: 'later_days', local_day: '2026-11-30' },
     ]);
 
-    const cohorts = await repo.readHistoryCohorts('s1', 'fp-later', '2026-11-28', hD3 + 3600);
+    const cohorts = await history.readHistoryCohorts('s1', 'fp-later', '2026-11-28', hD3 + 3600);
     expect(cohorts.dayAheadPastForecast).toEqual([{ hourStartSec: hD1, energyWh: 100 }]);
     expect(cohorts.laterDaysPastForecast).toEqual([{ hourStartSec: hD2, energyWh: 200 }]);
     expect(cohorts.sameDayPastForecast).toEqual([]);
@@ -258,7 +264,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
          VALUES ('s1', 'fp-unknown', '2026-11-29', 'mystery', $1::jsonb)`,
         [JSON.stringify({ [String(h)]: { wh: 123, fetchedAt: h - 86400 } })],
       );
-      const cohorts = await repo.readHistoryCohorts('s1', 'fp-unknown', '2026-11-28', h + 3600);
+      const cohorts = await history.readHistoryCohorts('s1', 'fp-unknown', '2026-11-28', h + 3600);
       expect(cohorts.sameDayPastForecast).toEqual([]);
       expect(cohorts.dayAheadPastForecast).toEqual([]);
       expect(cohorts.laterDaysPastForecast).toEqual([]);
@@ -466,7 +472,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
 
     // Deferred ledger -> 0 HTTP calls
     await pool.query('TRUNCATE net.calls');
-    await repo.recordOpenMeteoDeferral(new Date(Date.now() + 600_000));
+    await ledgerRepo.recordOpenMeteoDeferral(new Date(Date.now() + 600_000));
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
 

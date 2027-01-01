@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { OpenMeteoClient, OpenMeteoClientError } from './open-meteo-client';
-import type { SolarForecastCacheRow, SolarForecastRepo } from './solar-forecast-repo';
+import type { SolarForecastCacheRow } from './forecast-cache-row';
+import type { SolarForecastRepo } from './solar-forecast-repo';
 import {
   hourlyTemperatureC,
   computeForecastConfiguration,
@@ -134,12 +135,18 @@ describe('solar-forecast-service', () => {
       layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(makeLayoutRow({
         ...fixture.location, result: null, manualLayout: fixture.manualLayout,
       })) },
+      ledger: {
+        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        recordOpenMeteoDeferral: vi.fn(),
+        isOpenMeteoDeferred: vi.fn(),
+      },
+      history: {
+        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
+        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast, dayAheadPastForecast, laterDaysPastForecast }),
+      },
       forecastRepo: {
         acquireRefreshLease: vi.fn().mockResolvedValue(true),
         releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
-        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
-        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
-        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast, dayAheadPastForecast, laterDaysPastForecast }),
         upsertCache,
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: new OpenMeteoClient({ fetchImpl, apiKey: null }),
@@ -194,16 +201,22 @@ describe('solar-forecast-service', () => {
       layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(makeLayoutRow({
         ...fixture.location, result: null, manualLayout: fixture.manualLayout,
       })) },
-      forecastRepo: {
-        acquireRefreshLease: vi.fn().mockResolvedValue(true),
-        releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
+      ledger: {
         reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        recordOpenMeteoDeferral: vi.fn(),
+        isOpenMeteoDeferred: vi.fn(),
+      },
+      history: {
         upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
         readHistoryCohorts: vi.fn().mockResolvedValue({
           sameDayPastForecast: actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 4000 })),
           dayAheadPastForecast: actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 2500 })),
           laterDaysPastForecast: actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 5000 })),
         }),
+      },
+      forecastRepo: {
+        acquireRefreshLease: vi.fn().mockResolvedValue(true),
+        releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
         upsertCache,
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: new OpenMeteoClient({
@@ -299,11 +312,15 @@ describe('solar-forecast-service', () => {
       scheduleBackground,
       deps: {
         layoutRepo: { getBySiteId },
+        ledger: {
+          reserveOpenMeteoSlot: reserveSlot,
+          recordOpenMeteoDeferral: vi.fn(),
+          isOpenMeteoDeferred: vi.fn(),
+        },
         forecastRepo: {
           getCacheWithDemand: vi
             .fn()
             .mockResolvedValue(withDemand(cached, new Date('2026-11-28T11:30:00Z'))),
-          reserveOpenMeteoSlot: reserveSlot,
           touchForecastDemand,
         } as unknown as SolarForecastServiceDeps['forecastRepo'],
       },
@@ -477,12 +494,15 @@ describe('solar-forecast-service', () => {
       allowBlockingRefresh: true,
       deps: {
         layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+        ledger: {
+          reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+          recordOpenMeteoDeferral: recordDeferral,
+          isOpenMeteoDeferred: vi.fn(),
+        },
         forecastRepo: {
           getCacheWithDemand: vi.fn().mockResolvedValue(withDemand(expired)),
           acquireRefreshLease: vi.fn().mockResolvedValue(true),
           releaseRefreshLease: releaseLease,
-          reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
-          recordOpenMeteoDeferral: recordDeferral,
         } as unknown as SolarForecastServiceDeps['forecastRepo'],
         openMeteoClient: {
           forecast: vi.fn().mockRejectedValue(
@@ -527,12 +547,18 @@ describe('solar-forecast-service', () => {
 
     const deps: SolarForecastServiceDeps = {
       layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+      ledger: {
+        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        recordOpenMeteoDeferral: vi.fn(),
+        isOpenMeteoDeferred: vi.fn(),
+      },
+      history: {
+        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
+        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast: [] }),
+      },
       forecastRepo: {
         acquireRefreshLease: vi.fn().mockResolvedValue(true),
         releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
-        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
-        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
-        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast: [] }),
         upsertCache: vi.fn().mockResolvedValue(savedRow),
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: { forecast: forecastMock } as unknown as SolarForecastServiceDeps['openMeteoClient'],
@@ -554,7 +580,7 @@ describe('solar-forecast-service', () => {
       refreshSolarForecastForSite(site, now, deps),
     ]);
 
-    expect(deps.forecastRepo?.upsertHistoryCohorts).toHaveBeenCalledWith(
+    expect(deps.history?.upsertHistoryCohorts).toHaveBeenCalledWith(
       site.id, config.fingerprint, now.getTime() / 1000, site.timezone,
       [{ hourStartSec: 1795867200, energyWh: 3200 }],
     );
@@ -569,12 +595,18 @@ describe('solar-forecast-service', () => {
     const upsertCache = vi.fn().mockResolvedValue(null);
     const deps: SolarForecastServiceDeps = {
       layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+      ledger: {
+        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        recordOpenMeteoDeferral: vi.fn(),
+        isOpenMeteoDeferred: vi.fn(),
+      },
+      history: {
+        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
+        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast: [] }),
+      },
       forecastRepo: {
         acquireRefreshLease: vi.fn().mockResolvedValue(true),
         releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
-        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
-        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
-        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast: [] }),
         upsertCache,
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: {
@@ -619,14 +651,20 @@ describe('solar-forecast-service', () => {
     });
     const deps: SolarForecastServiceDeps = {
       layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
-      forecastRepo: {
-        acquireRefreshLease: vi.fn().mockResolvedValue(true),
-        releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
+      ledger: {
         reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        recordOpenMeteoDeferral: vi.fn(),
+        isOpenMeteoDeferred: vi.fn(),
+      },
+      history: {
         upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
         readHistoryCohorts: vi.fn().mockResolvedValue({
           sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast,
         }),
+      },
+      forecastRepo: {
+        acquireRefreshLease: vi.fn().mockResolvedValue(true),
+        releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
         upsertCache,
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: {

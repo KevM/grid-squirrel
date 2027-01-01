@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import { OpenMeteoClient } from '@/features/solar/server/open-meteo-client';
+import { OpenMeteoLedger } from '@/features/solar/server/open-meteo-ledger';
 import { SolarForecastRepo } from '@/features/solar/server/solar-forecast-repo';
 
 const mocks = vi.hoisted(() => ({
@@ -82,7 +83,7 @@ it('returns an ETag', async () => {
 
 it('reads shared setup on iOS without registering forecast demand', async () => {
   const demand = vi.spyOn(SolarForecastRepo.prototype, 'touchForecastDemand').mockResolvedValue(undefined);
-  const budget = vi.spyOn(SolarForecastRepo.prototype, 'reserveOpenMeteoSlot').mockResolvedValue({ granted: false, reason: 'exhausted' });
+  const budget = vi.spyOn(OpenMeteoLedger.prototype, 'reserveOpenMeteoSlot').mockResolvedValue({ granted: false, reason: 'exhausted' });
   const weather = vi.spyOn(OpenMeteoClient.prototype, 'forecast').mockRejectedValue(new Error('Unexpected provider call'));
   try {
     const first = await get('', { cookie: 'site_auth=fixture' });

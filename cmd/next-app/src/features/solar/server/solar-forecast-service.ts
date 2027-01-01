@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { ForecastHistory } from './forecast-history';
+import { OpenMeteoLedger } from './open-meteo-ledger';
+import type { SolarForecastCacheRow } from './forecast-cache-row';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from '@/lib/date-utils';
 import type { Site } from '@/lib/db-types';
 import { logEvent, errorFields } from '@/lib/observability';
 import { OpenMeteoClient, OpenMeteoClientError, openMeteoForecastWindow } from './open-meteo-client';
 import { SiteRepo } from '@/lib/site-repo';
 import { aggregateSolarActuals, SOLAR_ACTUALS_DAYS } from './solar-actuals';
-import {
-  SolarForecastRepo,
-  type SolarForecastCacheRow,
-} from './solar-forecast-repo';
+import { SolarForecastRepo } from './solar-forecast-repo';
 import { computeOpenMeteoForecastWasm, correctSolarForecastWasm } from './solar-forecast-wasm';
 import type { OpenMeteoWeatherDTO, SolarActualsHourDTO, SolarForecastIntervalDTO, SolarHomeLocationDTO } from '../contracts/forecast';
 import { roundCoord } from '../domain/layout-validation';
@@ -57,6 +57,8 @@ export interface GetSolarForecastOptions {
 export interface SolarForecastServiceDeps {
   layoutRepo?: Pick<SolarLayoutRepo, 'getBySiteId'>;
   forecastRepo?: SolarForecastRepo;
+  history?: Pick<ForecastHistory, 'upsertHistoryCohorts' | 'readHistoryCohorts'>;
+  ledger?: Pick<OpenMeteoLedger, 'reserveOpenMeteoSlot' | 'recordOpenMeteoDeferral' | 'isOpenMeteoDeferred'>;
   openMeteoClient?: OpenMeteoClient;
   siteRepo?: Pick<SiteRepo, 'getSitesByIds'>;
   readActuals?: (params: { siteId: string; timeZone: string; now: Date }) => Promise<SolarActualsHourDTO[]>;
@@ -196,6 +198,8 @@ function resolveDeps(deps?: SolarForecastServiceDeps) {
   return {
     layoutRepo: deps?.layoutRepo ?? new SolarLayoutRepo(),
     forecastRepo: deps?.forecastRepo ?? new SolarForecastRepo(),
+    history: deps?.history ?? new ForecastHistory(),
+    ledger: deps?.ledger ?? new OpenMeteoLedger(),
     openMeteoClient: deps?.openMeteoClient ?? new OpenMeteoClient(),
     siteRepo: deps?.siteRepo ?? new SiteRepo(),
     readActuals:
@@ -302,7 +306,7 @@ export async function refreshSolarForecastForSite(
     }
 
     try {
-      const reservation = await deps.forecastRepo.reserveOpenMeteoSlot(now, deps.maxPerHour);
+      const reservation = await deps.ledger.reserveOpenMeteoSlot(now, deps.maxPerHour);
       if (!reservation.granted) {
         logEvent('info', 'solar-forecast.ledger-refused', {
           siteId: site.id,
@@ -316,7 +320,7 @@ export async function refreshSolarForecastForSite(
         weather = await deps.openMeteoClient.forecast(config.location);
       } catch (error) {
         if (error instanceof OpenMeteoClientError && error.category === 'deferred') {
-          await deps.forecastRepo.recordOpenMeteoDeferral(
+          await deps.ledger.recordOpenMeteoDeferral(
             error.deferredUntil ?? new Date(now.getTime() + 3_600_000),
           );
         }
@@ -348,7 +352,7 @@ export async function refreshSolarForecastForSite(
       }
 
       const fetchedAtSec = now.getTime() / 1000;
-      await deps.forecastRepo.upsertHistoryCohorts(
+      await deps.history.upsertHistoryCohorts(
         site.id,
         config.fingerprint,
         fetchedAtSec,
@@ -362,7 +366,7 @@ export async function refreshSolarForecastForSite(
       );
       const [actuals, cohorts] = await Promise.all([
         deps.readActuals({ siteId: site.id, timeZone: site.timezone, now }),
-        deps.forecastRepo.readHistoryCohorts(site.id, config.fingerprint, fromLocalDay, fetchedAtSec),
+        deps.history.readHistoryCohorts(site.id, config.fingerprint, fromLocalDay, fetchedAtSec),
       ]);
 
       const corrected = await deps.correctForecastWasm({
@@ -475,7 +479,7 @@ export async function refreshDueSolarForecasts(options: {
     sites.push({ siteId, status: res.status });
     if (res.status === 'ready') {
       refreshed += 1;
-    } else if (await deps.forecastRepo.isOpenMeteoDeferred(new Date())) {
+    } else if (await deps.ledger.isOpenMeteoDeferred(new Date())) {
       stopped = 'deferred';
       break;
     }
