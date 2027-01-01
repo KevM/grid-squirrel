@@ -3,13 +3,13 @@ import { siteHistoryStart } from '@/lib/site-history-start';
 import { randomUUID } from 'node:crypto';
 import { daysBetween, historyRange, storedThrough } from '../domain/history-range';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
-import {
-  HistoryOnboardingRepo,
-  type OnboardingFinishReason,
-  type OnboardingPauseReason,
-  type OnboardingWaitReason,
-  type SiteHistoryOnboardingRow,
-} from '@/lib/history-onboarding-repo';
+import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import type {
+  OnboardingFinishReason,
+  OnboardingPauseReason,
+  OnboardingWaitReason,
+  SiteHistoryOnboardingRow,
+} from '@/features/solar/contracts/history-onboarding';
 import { Importer, planMissingWindows } from '@/lib/importer';
 import { logEvent } from '@/lib/observability';
 import { readSolarHistoryDays } from '@/lib/history-day-reads';

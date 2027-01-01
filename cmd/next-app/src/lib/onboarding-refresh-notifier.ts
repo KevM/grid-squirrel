@@ -1,4 +1,4 @@
-import type { SiteHistoryOnboardingRow } from './history-onboarding-repo';
+import type { SiteHistoryOnboardingRow } from '@/features/solar/contracts/history-onboarding';
 
 export type OnboardingProgress = Pick<SiteHistoryOnboardingRow, 'oldestChecked' | 'status' | 'daysWithData'>;
 
