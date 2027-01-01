@@ -3,6 +3,7 @@ import type { SolarLayoutDTO } from './solar-layout-wasm';
 
 export interface OpenMeteoWeatherHourlyDTO {
     time: number[];
+    temperature_2m?: Array<number | null>;
     shortwave_radiation: Array<number | null>;
     direct_normal_irradiance: Array<number | null>;
     diffuse_radiation: Array<number | null>;

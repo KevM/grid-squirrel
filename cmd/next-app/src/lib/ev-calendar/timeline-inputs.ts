@@ -6,7 +6,8 @@ import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
 import type { SmartShiftLoadTimingDTO } from '../smart-shift-wasm';
 import { getSolarForecastForSite, MAXIMUM_USABLE_AGE_MS } from '../solar-forecast-service';
 import { planVehicleCharges } from './charge-planner';
-import { EvCalendarRepo } from './ev-calendar-repo';
+import { drivingAdjustments } from './driving-temperature';
+import { EvCalendarRepo, type TripForecast } from './ev-calendar-repo';
 import { resolveVehicleCurrentSoc, VehicleSocRepo } from './vehicle-soc-repo';
 
 export type VehicleInputs = Omit<Parameters<typeof planVehicleCharges>[0], 'sharedBanksRef'>;
@@ -18,6 +19,7 @@ export function planHousehold(cars: readonly VehicleInputs[]) {
 }
 
 export function planningRates(
+    trips: readonly TripForecast[],
     timeZone: string,
     now: Date,
     billingResult: Awaited<ReturnType<typeof readCurrentBilling>>,
@@ -60,8 +62,10 @@ export function planningRates(
         ? forecastResult.intervals
         : null;
 
+    const temperatureC = intervals && forecastResult.status === 'ready' ? forecastResult.temperatureC : undefined;
     const tariffVersions = billingResult.status === 'current' ? billingResult.tariffVersions : undefined;
-    return { currencyCode, timing, context: planningContext, intervals, billingCycleEndSec, tariffVersions };
+    const adjustments = drivingAdjustments(trips, temperatureC);
+    return { currencyCode, timing, context: planningContext, intervals, adjustments, billingCycleEndSec, tariffVersions };
 }
 
 /**
@@ -97,10 +101,10 @@ export async function loadTimelineInputs(siteId: string, memberId: string, vehic
         soc.latestConfirmedAnchorsBySite(siteId),
         readCurrentBilling(siteId, EV_FORECAST_BILLING_OPTIONS),
         loadHouseholdPatternForSite(site, now),
-        getSolarForecastForSite(site, { now, readOnly: true }),
+        getSolarForecastForSite(site, { now, readOnly: true }).catch(() => ({ status: 'none' as const })),
     ]);
     if (bill.status !== 'current' || trips.some(t => !t.excluded && t.homeChanged)) return 'unavailable';
-    const { currencyCode, ...pricing } = planningRates(site.timezone, now, bill, pattern, solar);
+    const { currencyCode, ...pricing } = planningRates(trips, site.timezone, now, bill, pattern, solar);
     const visibleSubscriptionIds = new Set(visible.map(sub => sub.id));
     const inputs: VehicleInputs[] = cars.map(car => ({
         car, now, trips, visibleSubscriptionIds, timeZone: site.timezone, ...pricing,

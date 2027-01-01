@@ -43,8 +43,9 @@ describe('open-meteo-client', () => {
     expect(url.searchParams.get('latitude')).toBe('0.00');
     expect(url.searchParams.get('longitude')).toBe('-97.74');
     expect(url.searchParams.get('hourly')).toBe(
-      'shortwave_radiation,direct_normal_irradiance,diffuse_radiation',
+      'shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m',
     );
+    expect(url.searchParams.get('temperature_unit')).toBe('celsius');
     expect(url.searchParams.get('timezone')).toBe('GMT');
     expect(url.searchParams.get('timeformat')).toBe('unixtime');
     expect(url.searchParams.get('past_days')).toBe('2');

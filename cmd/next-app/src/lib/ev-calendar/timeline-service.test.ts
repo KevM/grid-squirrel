@@ -1,3 +1,4 @@
+import { drivingAdjustments } from './driving-temperature';
 import { describe, expect, it, vi } from 'vitest';
 import type { VehicleInputs } from './timeline-inputs';
 import { buildTimeline } from './timeline-service';
@@ -210,6 +211,15 @@ it('replays a constrained household without mutating the recommendation', async 
     expect(replay.timeline).toEqual(move.timeline);
     expect(project(input)).toEqual(baseline);
     expect(() => preview(household, 'home', 'me', { ...request, revision: 'wrong' }, +input.now)).toThrow();
+    input.adjustments = drivingAdjustments(input.trips, { [start]: 5 });
+    expect(() => preview(household, 'home', 'me', request, +input.now)).toThrow();
+    const cold = project(input)!;
+    const updated = { ...request, revision: cold.revision };
+    const options = preview(household, 'home', 'me', updated, +input.now);
+    expect(options.timeline).toEqual(cold);
+    const option = options.options.find(o => o.timeline)!;
+    expect(preview(household, 'home', 'me', { ...updated, edits: [option.edit] }, +input.now).timeline)
+        .toEqual(option.timeline);
 });
 
 it('offers priced windows across rates without treating chained stops as home', async () => {
@@ -280,4 +290,26 @@ it('offers priced windows across rates without treating chained stops as home', 
         true,
     );
     expect(buildTimeline(household, 'home', 'me', 'car')).toEqual(baseline);
+});
+
+describe('home temperature in trip projections', () => {
+    it('reprices only the cold outbound leg of a cached trip and hides the explanation for shared trips', () => {
+        const input = inputs();
+        input.trips = [{ ...input.trips[0], returnWallKwh: 10 }];
+        const original = project(input);
+        const hour = Date.parse('2026-12-08T10:00Z') / 1000;
+        input.adjustments = drivingAdjustments(input.trips, { [hour]: -10, [hour + 7200]: 20 });
+        const cold = project(input);
+        expect(cold?.points[0].afterPct).toBeCloseTo(68 - 10 / .61 - 10, 0);
+        expect(cold?.points[0].temperatureAdjusted).toBe(true);
+        expect(cold?.revision).not.toBe(original?.revision);
+        expect(project(input)).toEqual(cold);
+        expect(input.trips[0].estimatedWallKwh).toBe(20);
+        expect(JSON.stringify(project({ ...input, visibleSubscriptionIds: new Set() }))).not.toContain('temperatureAdjusted');
+        input.now = new Date('2026-12-08T11:15Z');
+        input.estimatedSoc.recordedAt = input.now.toISOString();
+        expect(project(input)?.points[0].afterPct).toBe(58);
+        input.adjustments = drivingAdjustments(input.trips, { [hour + 7200]: -10 });
+        expect(project(input)?.points[0].afterPct).toBeCloseTo(68 - 10 / .61, 0);
+    });
 });

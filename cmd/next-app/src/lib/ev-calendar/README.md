@@ -15,7 +15,7 @@ planning, return times and energy deductions. With the [Home readers](../../../R
 still expire on schedule. Restoring access makes unexpired trips available again.
 
 The planner includes an opaque `availabilityRevision` on vehicle plans with charging windows.
-It tracks absences, known returns, charger settings, the timeline flag and the immutable tariff
+It tracks changes in driving energy due to temperature, absences, known returns, charger settings, the timeline flag and the immutable tariff
 versions in effect over the planning horizon. Live export balances and changes of time-of-use
 period within one schedule leave it unchanged. A reminder can therefore
 fall back to the forecast when a moved time needs rechecking, without sharing event details.
@@ -148,6 +148,23 @@ while any active, non-excluded trip still has that mark, even if its destination
 unresolved or over the driving limit. Each feed clears its own warning by replacing or
 removing those trips. Skipping a trip or editing a car can force a reparse without
 invalidating distances. The household flag reveals no owner or event details.
+
+## Temperature and driving energy
+
+The server requests hourly 2 m air temperature in Celsius with the existing Open-Meteo
+solar request. It uses the same home coordinates, UTC window (four forecast days), site
+refresh lease and cache timestamp. The optional `temperatureC` map lives in the solar
+cache's JSON summary. Each key is a UTC hour start in epoch seconds. A missing solar
+setup, an old cache without temperature, a failed read, a future timestamp or data older
+than six hours leaves the baseline intact. A missing or invalid hour affects only that leg.
+No calendar fields or destination coordinates go to the provider.
+
+`driving-temperature.ts` applies the [efficiency curve](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md#temperature-adjustment)
+to the saved wall energy at planning time. One snapshot covers every car and preview pass.
+A confirmed reading during an event leaves only the return portion. Completion still uses
+saved baseline energy, so changing forecasts never rewrite settled battery deductions.
+The optional `temperatureAdjusted` flag explains a 5% or greater increase on a visible
+trip in iOS and beside the vehicle estimate on web. Anonymous demand has no trip flag.
 
 ## Retention
 

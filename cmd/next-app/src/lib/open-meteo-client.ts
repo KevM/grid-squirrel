@@ -92,7 +92,8 @@ export function buildOpenMeteoForecastUrl(
   const url = new URL(`https://${expectedHost}/v1/forecast`);
   url.searchParams.set('latitude', formatOpenMeteoCoord(location.latitude));
   url.searchParams.set('longitude', formatOpenMeteoCoord(location.longitude));
-  url.searchParams.set('hourly', 'shortwave_radiation,direct_normal_irradiance,diffuse_radiation');
+  url.searchParams.set('hourly', 'shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m');
+  url.searchParams.set('temperature_unit', 'celsius');
   url.searchParams.set('timezone', 'GMT');
   url.searchParams.set('timeformat', 'unixtime');
   // Whole UTC days, with padding for yesterday and an extra forecast day in the site's time zone.

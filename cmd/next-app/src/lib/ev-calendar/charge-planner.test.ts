@@ -1,3 +1,4 @@
+import { drivingAdjustments } from './driving-temperature';
 import { projectTimeline, type TimelineTrace } from './timeline-projection';
 import { Temporal } from '@js-temporal/polyfill';
 import { describe, expect, it, vi } from 'vitest';
@@ -2754,5 +2755,37 @@ describe('home charging after the last trip', () => {
                 makeTrip(2, '2026-12-08', 8, 24)],
         });
         expect(plan.charge1?.startAt).toBe(instant(start).toISOString());
+    });
+});
+
+describe('temperature and reserve', () => {
+    it('changes the charge and saved-plan revision without rewriting the cached trip', () => {
+        const now = new Date('2026-12-06T16:00Z');
+        const trip = { ...makeTrip(1, '2026-12-07', 9, 20 / .9), distanceMiles: 60, returnWallKwh: 10 / .9 };
+        const hour = Date.parse(trip.startAt) / 1000;
+        const plan = (temperatureC?: Record<number, number>, excluded = false, cached = true, efficiency: number | null = 3) => {
+            const car = makeCar({ capacityKwh: 75, efficiencyMiPerKwh: efficiency, comfortFloorPct: 50, targetStateOfCharge: 100 });
+            const trips = [{ ...trip, excluded, estimatedWallKwh: cached ? trip.estimatedWallKwh : null }];
+            return planVehicleCharges({
+                car, adjustments: drivingAdjustments(trips, temperatureC),
+                estimatedSoc: { socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+                trips,
+                visibleSubscriptionIds: new Set(['sub-1']), timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+                billingCycleEndSec: +now / 1000 + 15 * 86400, timeZone: TZ,
+            });
+        };
+        const mild = plan();
+        expect(plan({ [hour]: 20 })).toEqual(mild);
+        expect(mild.charge1).toBeNull();
+        const cold = plan({ [hour]: -10 });
+        expect(cold.dailyTotals[1].totalWallKwh).toBe(29.3);
+        expect(cold.charge1).not.toBeNull();
+        expect(cold.availabilityRevision).not.toBe(mild.availabilityRevision);
+        expect(plan({ [hour]: -10 }, false, false)).toEqual(cold);
+        const defaults = plan({ [hour]: -10 }, false, false, null);
+        expect(defaults.dailyTotals[1].totalWallKwh).toBeCloseTo((60 / 3.3 / .9 - 10 / .9) / .61 + 10 / .9, 1);
+        expect(cold.temperatureAdjusted).toBe(true);
+        expect(plan({ [hour]: -10, [hour + 3600]: -10 }).availabilityRevision).not.toBe(cold.availabilityRevision);
+        expect(plan({ [hour]: -10 }, true)).toEqual(plan(undefined, true));
     });
 });
