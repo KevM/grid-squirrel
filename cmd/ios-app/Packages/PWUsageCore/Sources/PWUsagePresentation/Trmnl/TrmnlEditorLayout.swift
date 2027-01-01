@@ -16,6 +16,6 @@ struct TrmnlEditorLayout {
     var previewWidth: CGFloat {
         let width = size.width - controlsWidth - 2 * Self.margin
         let height = size.height - 2 * Self.margin
-        return max(0, min(width, height * TrmnlPreview.aspectRatio))
+        return max(0, min(width, height * TrmnlDisplay.aspectRatio))
     }
 }

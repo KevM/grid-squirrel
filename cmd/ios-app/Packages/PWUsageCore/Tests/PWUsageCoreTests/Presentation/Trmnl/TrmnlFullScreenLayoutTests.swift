@@ -1,5 +1,5 @@
 import CoreGraphics
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Trmnl full-screen layout")

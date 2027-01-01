@@ -61,7 +61,21 @@ final class TrmnlScreensEditorModel {
         rotation?.canMove(by: offset) == true
     }
 
-    var selectedScreenID: String? { rotation?.selected.id }
+    var selectedScreen: TrmnlManagedScreen? { rotation?.selected }
+    var selectedScreenID: String? { selectedScreen?.id }
+
+    var screenCaption: String {
+        guard let rotation else { return "" }
+        return TrmnlPresentation.screenCaption(
+            index: rotation.selectedIndex, count: rotation.screens.count,
+            isShowingNow: !hasUnsavedChanges && rotation.selectedIndex == device.screen.index)
+    }
+
+    func screenID(atOffset offset: Int) -> String? {
+        let index = selectedIndex + offset
+        guard screens.indices.contains(index) else { return nil }
+        return screens[index].id
+    }
 
     func selectScreen(id: String?) {
         guard let id, id != selectedScreenID, let index = screens.firstIndex(where: { $0.id == id }) else { return }

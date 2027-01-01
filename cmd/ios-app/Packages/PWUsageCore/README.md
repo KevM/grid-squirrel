@@ -40,6 +40,8 @@ eligibility here and exercise the sheet route in `PWUsageTests`.
 
 - Tests mirror the source folders: `Tests/PWUsageCoreTests/<Domain>/`.
 - JSON fixtures live in `Tests/PWUsageCoreTests/Fixtures/` and load through `Bundle.module`.
+- Both test targets use [the same bounded waits](Tests/PWUsageCoreTests/Support/TestWaits.swift).
+  Their timeout and invariant tests run in the package.
 - Swift fixtures shared with the simulator suite live in `Tests/PWUsageCoreTests/Support/` and are
   also listed under `PWUsageTests` in `cmd/ios-app/project.yml`, so both suites use one copy.
 - `./cmd/ios-app/periphery.sh` finds unused code but cannot see these tests, which run through SwiftPM.
