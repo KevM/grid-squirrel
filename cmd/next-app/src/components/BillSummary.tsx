@@ -148,7 +148,7 @@ export function BillSummary({ usage, activeTariffId, activeTouName, currencySymb
                     <SectionCard
                         key={`${tariff.tariffId}-${tariff.tariffName}`}
                         density="compact"
-                        title={<span className="wrap-anywhere">{tariff.tariffName}</span>}
+                        title={tariff.tariffName}
                         description="Estimated bill for this billing cycle, by rate period"
                     >
                         <div className="space-y-3">

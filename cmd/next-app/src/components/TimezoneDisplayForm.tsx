@@ -39,7 +39,7 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
         <form className="space-y-4">
             <fieldset className="flex flex-col gap-3" aria-busy={isPending}>
                 <legend className="mb-3 text-sm font-medium leading-none text-gray-700 dark:text-gray-300">Timezone Display Mode</legend>
-                <div className="flex gap-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">
                     <Label className="inline-flex items-center cursor-pointer font-normal">
                         <Radio
                             value="SITE"

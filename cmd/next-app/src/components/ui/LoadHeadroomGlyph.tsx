@@ -25,7 +25,7 @@ export function LoadHeadroomGlyph({ headroom }: LoadHeadroomGlyphProps) {
     return (
         <span
             title={summary}
-            className={`inline-flex shrink-0 items-center rounded-full px-2 py-1 ${tone}`}
+            className={`inline-flex shrink-0 items-center rounded-full px-1 @min-[15rem]/live:px-2 py-1 ${tone}`}
         >
             <Icon />
             <span className="sr-only">{summary}</span>
