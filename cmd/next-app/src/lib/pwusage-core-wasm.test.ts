@@ -156,7 +156,7 @@ describe('PWUsageCore Wasm bridge', () => {
         const radiation = time.map(() => 300);
         const { start, end } = openMeteoForecastWindow(nowDate, timeZone);
 
-        const intervals = await computeOpenMeteoForecastWasm({
+        const { intervals } = await computeOpenMeteoForecastWasm({
             weather: {
                 utc_offset_seconds: 0,
                 hourly_units: {
@@ -234,7 +234,7 @@ describe('PWUsageCore Wasm bridge', () => {
             detectedAt: startSec,
         };
 
-        const intervals = await computeOpenMeteoForecastWasm({
+        const { intervals, rawHours } = await computeOpenMeteoForecastWasm({
             weather,
             layout,
             location: { latitude: 37.77, longitude: -122.42 },
@@ -244,6 +244,15 @@ describe('PWUsageCore Wasm bridge', () => {
         });
 
         expect(intervals.length).toBeGreaterThanOrEqual(54);
+        expect(rawHours.length).toBeGreaterThanOrEqual(54);
+        for (const hour of rawHours) {
+            expect(hour.hourStartSec % 3600).toBe(0);
+            const wh = intervals.reduce((sum, i) => {
+                const seconds = Math.min(i.periodEnd, hour.hourStartSec + 3600) - Math.max(i.periodStart, hour.hourStartSec);
+                return sum + Math.max(0, seconds) * i.powerKw / 3.6;
+            }, 0);
+            expect(hour.energyWh).toBeCloseTo(wh, 1);
+        }
         const peakKw = Math.max(...intervals.map(interval => interval.powerKw));
         expect(peakKw).toBeGreaterThan(4);
         expect(peakKw).toBeLessThanOrEqual(5.5);

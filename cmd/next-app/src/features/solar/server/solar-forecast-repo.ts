@@ -156,65 +156,6 @@ function mapCacheRow(row: RawCacheRow): SolarForecastCacheRow {
   };
 }
 
-/**
- * Integrates raw forecast intervals into the UTC hours they cover completely,
- * matching `SolarForecastHistory.utcHours` in Swift.
- */
-export function integrateIntervalsToUtcHours(intervals: SolarForecastIntervalDTO[]): SolarForecastHourEnergy[] {
-  if (intervals.length === 0) return [];
-  const sorted = intervals
-    .filter(
-      item =>
-        Number.isFinite(item.periodStart) &&
-        Number.isFinite(item.periodEnd) &&
-        item.periodStart < item.periodEnd &&
-        Number.isFinite(item.powerKw) &&
-        item.powerKw >= 0,
-    )
-    .sort((a, b) => a.periodStart - b.periodStart);
-
-  if (sorted.length === 0) return [];
-
-  const minStart = sorted[0].periodStart;
-  const maxEnd = sorted.reduce((acc, item) => Math.max(acc, item.periodEnd), sorted[0].periodEnd);
-  const firstHour = Math.floor(minStart / 3600) * 3600;
-  const hours: SolarForecastHourEnergy[] = [];
-
-  for (let hourStart = firstHour; hourStart < maxEnd; hourStart += 3600) {
-    const hourEnd = hourStart + 3600;
-    let cursor = hourStart;
-    let energyKwh = 0;
-    let complete = false;
-
-    for (const interval of sorted) {
-      if (interval.periodEnd <= cursor || interval.periodStart >= hourEnd) {
-        continue;
-      }
-      if (interval.periodStart > cursor) {
-        break;
-      }
-      const overlapEnd = Math.min(interval.periodEnd, hourEnd);
-      if (overlapEnd > cursor) {
-        energyKwh += interval.powerKw * ((overlapEnd - cursor) / 3600);
-        cursor = overlapEnd;
-        if (cursor === hourEnd) {
-          complete = true;
-          break;
-        }
-      }
-    }
-
-    if (complete && Number.isFinite(energyKwh)) {
-      hours.push({
-        hourStartSec: hourStart,
-        energyWh: Math.round(energyKwh * 1000 * 10) / 10,
-      });
-    }
-  }
-
-  return hours;
-}
-
 export class SolarForecastRepo {
   constructor(private readonly db: Pool = pool) {}
 

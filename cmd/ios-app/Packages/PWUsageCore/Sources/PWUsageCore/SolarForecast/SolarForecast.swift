@@ -48,6 +48,38 @@ public enum SolarForecastScope {
 }
 
 public enum SolarForecast {
+    public struct HourEnergy: Codable, Equatable, Sendable {
+        public let hourStart: Date
+        public let energyWh: Double
+
+        public init(hourStart: Date, energyWh: Double) {
+            self.hourStart = hourStart
+            self.energyWh = energyWh
+        }
+    }
+
+    static func hourFloor(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
+    }
+
+    /// Integrates intervals into the UTC hours they cover completely.
+    static func utcHours(_ intervals: [SolarForecastInterval]) -> [HourEnergy] {
+        guard let first = intervals.map(\.periodStart).min(),
+              let last = intervals.map(\.periodEnd).max(),
+              first.timeIntervalSince1970.isFinite, last.timeIntervalSince1970.isFinite else { return [] }
+        var hours: [HourEnergy] = []
+        var hour = hourFloor(first)
+        while hour < last {
+            let next = hour.addingTimeInterval(3600)
+            guard next > hour else { break }
+            if let energy = try? energy(in: intervals, from: hour, to: next), (energy * 1000).isFinite {
+                hours.append(.init(hourStart: hour, energyWh: energy * 1000))
+            }
+            hour = next
+        }
+        return hours
+    }
+
     public static let foregroundRefreshThreshold: TimeInterval = 3 * 60 * 60
     public static let recommendationFreshness: TimeInterval = 6 * 60 * 60
 

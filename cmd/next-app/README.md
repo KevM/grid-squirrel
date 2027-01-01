@@ -81,6 +81,9 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
+The forecast bridge returns raw UTC history hours with the intervals in one call.
+Core excludes hours with gaps or overlaps. The Web bridge retains 0.1 Wh precision.
+
 The web build stages a Brotli copy for the routes in
 `scripts/core-wasm-routes.json` and checks their Next.js file traces. It keeps the raw module under `public/wasm` for CDN fallback. Local runs prefer the
 raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for

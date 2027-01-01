@@ -31,15 +31,7 @@ public struct SolarForecastHistoryEntry: Codable, Equatable, Sendable {
     public let fetchedAt: Date
     public let hours: [HourEnergy]
 
-    public struct HourEnergy: Codable, Equatable, Sendable {
-        public let hourStart: Date
-        public let energyWh: Double
-
-        public init(hourStart: Date, energyWh: Double) {
-            self.hourStart = hourStart
-            self.energyWh = energyWh
-        }
-    }
+    public typealias HourEnergy = SolarForecast.HourEnergy
 
     public init(identity: SolarForecastHistoryIdentity, fetchedAt: Date, hours: [HourEnergy]) {
         self.identity = identity
@@ -88,7 +80,7 @@ public actor SolarForecastHistory: SolarForecastRawHistoryRecording {
         guard started == generation else { return }
         guard !entries.contains(where: { $0.identity == identity && $0.fetchedAt == fetchedAt }) else { return }
         let horizonEnd = fetchedAt.addingTimeInterval(Self.recordedHorizon)
-        let hours = Self.utcHours(intervals).filter { $0.hourStart < horizonEnd }
+        let hours = SolarForecast.utcHours(intervals).filter { $0.hourStart < horizonEnd }
         guard !hours.isEmpty else { return }
         entries.append(SolarForecastHistoryEntry(identity: identity, fetchedAt: fetchedAt, hours: hours))
         prune()
@@ -113,7 +105,7 @@ public actor SolarForecastHistory: SolarForecastRawHistoryRecording {
         let candidates = entries.filter { $0.identity == identity }
             .map { (entry: $0, day: calendar.startOfDay(for: $0.fetchedAt), hours: Self.hourMap($0)) }
         var result: [Date: Double] = [:]
-        var hour = Self.hourFloor(from)
+        var hour = SolarForecast.hourFloor(from)
         if hour < from { hour.addTimeInterval(3600) }
         while hour < end {
             let targetDay = calendar.startOfDay(for: hour)
@@ -157,25 +149,5 @@ public actor SolarForecastHistory: SolarForecastRawHistoryRecording {
 
     private static func hourMap(_ entry: SolarForecastHistoryEntry) -> [Date: Double] {
         Dictionary(entry.hours.map { ($0.hourStart, $0.energyWh) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    static func hourFloor(_ date: Date) -> Date {
-        Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
-    }
-
-    /// Integrates intervals into the UTC hours they cover completely.
-    static func utcHours(_ intervals: [SolarForecastInterval]) -> [SolarForecastHistoryEntry.HourEnergy] {
-        guard let first = intervals.map(\.periodStart).min(),
-              let last = intervals.map(\.periodEnd).max() else { return [] }
-        var hours: [SolarForecastHistoryEntry.HourEnergy] = []
-        var hour = hourFloor(first)
-        while hour < last {
-            let next = hour.addingTimeInterval(3600)
-            if let energy = try? SolarForecast.energy(in: intervals, from: hour, to: next) {
-                hours.append(.init(hourStart: hour, energyWh: energy * 1000))
-            }
-            hour = next
-        }
-        return hours
     }
 }
