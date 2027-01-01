@@ -31,7 +31,8 @@ The location picker and initial dashboard setup use the [home location client](h
 ## History onboarding
 
 The [onboarding service](server/history-onboarding-service.ts) runs both the scheduled walk and
-interactive steps. Both claim a lease before importing. Retries retain the last assessed ledger
+interactive steps. Both claim a lease before importing. [Checkpoint assessment](server/history-checkpoint.ts)
+classifies a ledger once per checkpoint and evaluates the layout retained by storage. Retries retain the last assessed ledger
 and use the [retry policy](domain/onboarding-retry.ts) for partial or busy imports. Tesla throttling
 also records the provider deadline against the connection owner. The shared onboarding repository
 remains available to site setup and activity tracking.
