@@ -6,11 +6,11 @@ import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { AppleMapsError, appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } from './apple-maps-client';
 import type { CalendarTrip, TripExclusionReason } from './calendar-trips';
-import { EvCalendarRepo, type CalendarSubscriptionForSync } from './ev-calendar-repo';
+import { EvCalendarRepo } from './ev-calendar-repo';
 import { calendarCars } from '../domain/calendar-cars';
 import type { TripForecast } from '../contracts/calendar';
 import { fetchIcs, type IcsFetchErrorCode } from './ics-fetch';
-import { attributeFeed, expandFeed, fetchCalendar, type Fetched } from './calendar-feed';
+import { attributeFeed, expandFeed, fetchCalendarBatch } from './calendar-feed';
 import { forecastWindow, type ExpansionStats } from './ics-recurrence';
 import { chainDailyTrips, type PlannedTrip, type TripRouter } from './trip-chainer';
 
@@ -169,71 +169,20 @@ async function runSyncSiteCalendars(
         return recordAll('maps_unavailable');
     }
 
-    // The window moves every site-local day, so the first sync of a day re-reads each calendar even
-    // when it has not changed. Within a day, unchanged calendars cost no parsing or Maps calls.
-    const parsedToday = parsedOnSiteDay(now, context.timeZone);
-    const currentFeeds = new Set(subscriptions.filter(parsedToday).map(feed => feed.id));
-    const fetched = new Map<string, Fetched>(
-        await Promise.all(
-            subscriptions.map(async subscription => [
-                subscription.id,
-                await fetchCalendar(deps, subscription, currentFeeds.has(subscription.id) && !options.force),
-            ] as const),
-        ),
+    const { feeds, action } = await fetchCalendarBatch(
+        deps, subscriptions, parsedOnSiteDay(now, context.timeZone), Boolean(options.force),
     );
-
-    const hasBody = (feed: CalendarSubscriptionForSync) => fetched.get(feed.id)!.kind === 'body';
-    if (!subscriptions.some(hasBody)) {
-        const outcomes: SubscriptionSyncOutcome[] = [];
-        for (const subscription of subscriptions) {
-            const result = fetched.get(subscription.id)!;
-            const status: CalendarSyncStatus = result.kind === 'failed' ? result.status : 'not_modified';
-            await deps.repo.recordFetch(subscription.id, { status, fetchedAt });
-            outcomes.push({ subscriptionId: subscription.id, status });
-        }
-        const allUnchanged = outcomes.every(o => o.status === 'not_modified');
-        await pruneCachedFinished();
-        return { status: allUnchanged ? 'not_modified' : 'fetch_failed', subscriptions: outcomes };
-    }
-    // Something changed: chaining needs every calendar's events, so re-read the unchanged ones in parallel.
-    const unchangedSubs = subscriptions.filter(s => fetched.get(s.id)!.kind === 'not_modified');
-    if (unchangedSubs.length > 0) {
-        const reread = await Promise.all(
-            unchangedSubs.map(async subscription => [
-                subscription.id,
-                await fetchCalendar(deps, subscription, false),
-            ] as const),
-        );
-        for (const [id, result] of reread) {
-            fetched.set(id, result);
-        }
-    }
-
-    // Stored trips must all come from one route calculation. A calendar that was read today but failed
-    // now is likely a passing failure, and its stored trips were chained with the others: keep the
-    // whole forecast and retry next run (no validators advance). One not read today holds trips from
-    // an older window; plan without it and clear them, so a dead link cannot freeze the forecast.
-    if (subscriptions.some(s => fetched.get(s.id)!.kind === 'failed' && currentFeeds.has(s.id))) {
-        const outcomes: SubscriptionSyncOutcome[] = [];
-        for (const subscription of subscriptions) {
-            const result = fetched.get(subscription.id)!;
-            const status: CalendarSyncStatus = result.kind === 'failed' ? result.status : 'waiting_for_other_calendar';
-            await deps.repo.recordFetch(subscription.id, { status, fetchedAt });
-            outcomes.push({ subscriptionId: subscription.id, status });
-        }
-        await pruneCachedFinished();
-        return { status: 'fetch_failed', subscriptions: outcomes };
-    }
+    if (action === 'unchanged') return recordEach('not_modified');
+    if (action === 'wait') return recordEach('waiting_for_other_calendar');
 
     const window = forecastWindow(now, context.timeZone);
-    const expanded = subscriptions.flatMap(subscription => {
-        const result = fetched.get(subscription.id)!;
+    const expanded = feeds.flatMap(({ subscription, result }) => {
         if (result.kind !== 'body') return [];
-        return [{ subscription, expansion: expandFeed(result.body, window) }];
+        return [{ subscription, result, expansion: expandFeed(result.body, window) }];
     });
     const limits = new Map(subscriptions.map(s => [s.id, s.maxRoundTripMiles]));
     // Calendars that failed (not read today): their planned trips are dropped, exclusions kept.
-    const cleared = subscriptions.filter(s => fetched.get(s.id)!.kind === 'failed');
+    const cleared = feeds.filter(feed => feed.result.kind === 'failed');
 
     // Plan against the user's current exclusions and ignored places, and store only if they are
     // unchanged at commit; otherwise re-plan. The router memoizes, so a retry costs no Maps calls.
@@ -277,35 +226,32 @@ async function runSyncSiteCalendars(
         } catch (error) {
             if (!(error instanceof AppleMapsError)) throw error;
             // Keep the old validators so the next run re-reads the calendars and retries routing.
-            return recordEach(error.code === 'rate_limited' ? 'maps_rate_limited' : 'maps_error');
+            const status = error.code === 'rate_limited' ? 'maps_rate_limited' : 'maps_error';
+            return recordEach(status);
         }
 
         stored = await deps.repo.replaceSiteTripForecasts(siteId, basis, [
-            ...expanded.map(({ subscription }) => {
-                const result = fetched.get(subscription.id)!;
+            ...expanded.map(({ subscription, result }) => {
                 return {
                     subscriptionId: subscription.id,
                     trips: planned.filter(trip => trip.subscriptionId === subscription.id
                         && trip.end.epochMilliseconds > fetchedAt.getTime()),
                     // Stored with the trips, so a later edit's invalidation is never overwritten.
-                    fetch: result.kind === 'body'
-                        ? {
-                            status: 'ok' as const, fetchedAt, parsedAt: fetchedAt,
-                            etag: result.etag, lastModified: result.lastModified,
-                            matchedTags: matchedTags.get(subscription.id),
-                        }
-                        : undefined,
+                    fetch: {
+                        status: 'ok' as const, fetchedAt, parsedAt: fetchedAt,
+                        etag: result.etag, lastModified: result.lastModified,
+                        matchedTags: matchedTags.get(subscription.id),
+                    },
                 };
             }),
-            ...cleared.map(subscription => ({ subscriptionId: subscription.id, trips: null })),
+            ...cleared.map(({ subscription }) => ({ subscriptionId: subscription.id, trips: null })),
         ], { now: new Date(deps.now().epochMilliseconds), cars });
     }
     // Exclusions kept changing under the sync; leave validators so the next run re-plans.
     if (stored === null) return recordEach('conflict');
 
     const outcomes: SubscriptionSyncOutcome[] = [];
-    for (const subscription of subscriptions) {
-        const result = fetched.get(subscription.id)!;
+    for (const { subscription, result } of feeds) {
         if (result.kind !== 'body') {
             const status: CalendarSyncStatus = result.kind === 'failed' ? result.status : 'not_modified';
             await deps.repo.recordFetch(subscription.id, { status, fetchedAt });
@@ -317,15 +263,18 @@ async function runSyncSiteCalendars(
     return { status: 'ok', subscriptions: outcomes };
 
     /** Records `status` on every loaded calendar (failures keep their own) without storing trips. */
-    async function recordEach(status: 'maps_rate_limited' | 'maps_error' | 'conflict'): Promise<SiteCalendarSyncResult> {
+    async function recordEach(
+        status: 'maps_rate_limited' | 'maps_error' | 'conflict' | 'waiting_for_other_calendar' | 'not_modified',
+    ): Promise<SiteCalendarSyncResult> {
         const outcomes: SubscriptionSyncOutcome[] = [];
-        for (const subscription of subscriptions) {
-            const result = fetched.get(subscription.id)!;
+        for (const { subscription, result } of feeds) {
             const subscriptionStatus: CalendarSyncStatus = result.kind === 'failed' ? result.status : status;
             await deps.repo.recordFetch(subscription.id, { status: subscriptionStatus, fetchedAt });
             outcomes.push({ subscriptionId: subscription.id, status: subscriptionStatus });
         }
         await pruneCachedFinished();
-        return { status, subscriptions: outcomes };
+        const failed = status === 'waiting_for_other_calendar'
+            || (status === 'not_modified' && outcomes.some(o => o.status !== 'not_modified'));
+        return { status: failed ? 'fetch_failed' : status, subscriptions: outcomes };
     }
 }

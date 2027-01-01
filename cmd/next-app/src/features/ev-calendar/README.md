@@ -67,7 +67,7 @@ injected dependencies. Read the active calendar revision before loading settings
 1. **Fetch** (`ics-fetch.ts`): `webcal://` → `https://`, HTTPS only, no embedded credentials, every
    resolved address must be public (checked in the socket `lookup` hook, so DNS rebinding cannot
    slip a private address in), at most 3 redirects (each re-checked), 8 s, 2 MB after
-   decompression. Conditional GET with `ETag` / `Last-Modified`.
+   decompression. [Batch fetching](server/calendar-feed.ts) uses conditional GET with `ETag` / `Last-Modified`. If a feed changes, reread unchanged feeds before rebuilding shared routes.
 2. **Parse** (`ics-parse.ts`): top-level VEVENTs only (VALARM ignored), at most 5,000 events.
 3. **Expand** (`ics-recurrence.ts`): yesterday through today + 10 days in the site zone. Supports
    `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (with ordinals for

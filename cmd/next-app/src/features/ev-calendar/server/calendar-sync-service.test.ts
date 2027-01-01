@@ -488,3 +488,17 @@ it('skips trip flags and ignored locations when no feed changed', async () => {
     expect((await syncSiteCalendars('s1', deps)).status).toBe('not_modified');
     expect(basis).not.toHaveBeenCalled();
 });
+
+it('preserves the previous chain if an unchanged feed fails its unconditional reread', async () => {
+    const today = { lastParsedAt: NOW.toString() };
+    const { deps, saved, records } = setup([subscription('family', today), subscription('work', today)], (url, validators) => {
+        if (url.includes('family')) return ok(FAMILY_ICS);
+        if (validators) return notModified;
+        throw new IcsFetchError('timeout', 'timeout');
+    });
+    const result = await syncSiteCalendars('s1', deps);
+    expect(result.status).toBe('fetch_failed');
+    expect(records.map(record => record.status)).toEqual(['waiting_for_other_calendar', 'timeout']);
+    expect(saved.size).toBe(0);
+    expect(records.every(record => record.parsedAt === undefined && record.etag === undefined)).toBe(true);
+});
