@@ -266,3 +266,18 @@ describe('parseBillingDay', () => {
         }
     });
 });
+
+describe('shared Core billing boundaries', () => {
+    it.each([-1, 32, 1.5, Number.NaN, Infinity])('defaults invalid stored anchor %s to day one', anchor => {
+        const start = getCurrentCycleStart(anchor, new Date('2028-02-15T12:00Z'), 'UTC');
+        expect(start.toISOString()).toBe('2028-02-01T00:00:00.000Z');
+        expect(getNextCycleStart(anchor, start, 'UTC').toISOString()).toBe('2028-03-01T00:00:00.000Z');
+    });
+
+    it('reanchors a leap month in a fractional-offset zone', () => {
+        const now = new Date('2028-02-28T18:15:00.000Z');
+        const start = getCurrentCycleStart(31, now, 'Asia/Kathmandu');
+        expect(start).toEqual(now);
+        expect(getNextCycleStart(31, start, 'Asia/Kathmandu').toISOString()).toBe('2028-03-30T18:15:00.000Z');
+    });
+});

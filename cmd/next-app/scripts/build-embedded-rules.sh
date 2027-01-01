@@ -21,4 +21,5 @@ fs.writeFileSync(output, JSON.stringify({source, sha256, wasm: bytes.toString('b
 JS
 }
 compile LoadTiming/JobRules job-rules snap target power display canonical
+compile BillPricing/BillingAnchor billing-anchor-rules anchorDay monthOffset
 compile LoadTiming/ChargeWindowRules charge-window-rules __heap_base price preferred project
