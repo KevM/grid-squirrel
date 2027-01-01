@@ -9,7 +9,7 @@ import {
     MAX_TRMNL_COMPONENT_SCREENS,
     mergeTrmnlComponentScreensIntoInstallationJson,
     normalizeTrmnlComponentScreens
-} from '@/lib/trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { observeRoute, logEvent } from '@/lib/observability';

@@ -1,6 +1,6 @@
 import type { TrmnlSection } from './types';
-import { escapeHtml } from '../../escape-html';
-import { formatTouName, formatCentsPerKwhShort } from '../../format-utils';
+import { escapeHtml } from '@/lib/escape-html';
+import { formatTouName, formatCentsPerKwhShort } from '@/lib/format-utils';
 
 function netLabel(basis: string, netExportKwh: number): string {
     if (basis === 'neutral') return '';

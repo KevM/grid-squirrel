@@ -1,5 +1,5 @@
 import type { TrmnlSection } from './types';
-import { escapeHtml } from '../../escape-html';
+import { escapeHtml } from '@/lib/escape-html';
 import * as components from '../components';
 
 export const billSection: TrmnlSection = {

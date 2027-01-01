@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { TrmnlLivePreview } from '@/components/trmnl/TrmnlLivePreview';
+import { TrmnlLivePreview } from '@/features/trmnl/components/TrmnlLivePreview';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/Card';
 import { Select, Label } from '@/components/ui/Form';
 import { Button } from '@/components/ui/Button';

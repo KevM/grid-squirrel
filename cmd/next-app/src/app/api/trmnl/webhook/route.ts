@@ -8,7 +8,7 @@ import {
     extractTrmnlComponentScreens,
     extractTrmnlCarouselIndex,
     mergeTrmnlComponentScreensIntoInstallationJson
-} from '@/lib/trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from '@/lib/trmnl-auth';
 import type { TrmnlInstallation } from '@/lib/db';
 import { LOOSE_PENDING_MAX_AGE_MS, type LoosePendingClaim } from '@/lib/trmnl-installation-repo';

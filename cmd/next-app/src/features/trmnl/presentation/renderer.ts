@@ -1,5 +1,5 @@
-import { escapeHtml } from '../escape-html';
-import { DEFAULT_TRMNL_COMPONENT_CONFIG } from '../trmnl-component-config';
+import { escapeHtml } from '@/lib/escape-html';
+import { DEFAULT_TRMNL_COMPONENT_CONFIG } from '../domain/trmnl-component-config';
 import { calculateLayoutBudget } from './layout-engine';
 import type { RenderContext } from './types';
 import * as components from './components';

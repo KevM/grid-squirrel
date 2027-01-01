@@ -6,10 +6,10 @@
  */
 
 import type { RenderContext, TariffGroup } from './types';
-import { wattsToKilowatts } from '../energy-utils';
+import { wattsToKilowatts } from '@/lib/energy-utils';
 import { CHARGING_ICON, DISCHARGING_ICON } from './icons';
 import { renderMashupCharts, type MashupPane } from './mashup-charts';
-import { escapeHtml } from '../escape-html';
+import { escapeHtml } from '@/lib/escape-html';
 
 /* ------------------------------------------------------------------ */
 /*  Stat Helpers                                                      */

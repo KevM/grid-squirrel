@@ -15,15 +15,15 @@ import { refreshTodayData, refreshLiveStatus } from '@/lib/today-refresh';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { withRequestContext } from '@/lib/request-context';
 import QRCode from 'qrcode';
-import { TrmnlRenderer } from '@/lib/trmnl/renderer';
-import { buildTrmnlPreviewDocument } from '@/lib/trmnl-preview-document';
+import { TrmnlRenderer } from '@/features/trmnl/presentation/renderer';
+import { buildTrmnlPreviewDocument } from '@/features/trmnl/presentation/trmnl-preview-document';
 import { computeLoadTiming } from '@/features/load-planning/domain/load-timing';
 import {
     DEFAULT_TRMNL_COMPONENT_CONFIG,
     extractTrmnlCarouselIndex,
     extractTrmnlComponentScreens,
     normalizeTrmnlComponentConfig
-} from '@/lib/trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
 import { continueUrl } from '@/lib/continue-logic';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';

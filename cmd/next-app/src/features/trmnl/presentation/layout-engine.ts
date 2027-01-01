@@ -8,7 +8,7 @@
  */
 
 import type { RenderContext } from './types';
-import { TrmnlComponentConfig, DEFAULT_TRMNL_COMPONENT_CONFIG } from '../trmnl-component-config';
+import { TrmnlComponentConfig, DEFAULT_TRMNL_COMPONENT_CONFIG } from '../domain/trmnl-component-config';
 
 /** TRMNL device viewport height in pixels. */
 const TRMNL_HEIGHT = 480;

@@ -5,9 +5,7 @@
  * arbitrary dimensions without maintaining separate "LARGE" variants.
  */
 
-export const CHARGING_PATH = "M13 2L3 14h9l-1 8 10-12h-9l1-8z";
-export const DISCHARGING_PATH = "M12 2v10M3 12h18M7 16h10M10 20h4";
-export const ICON_ROTATION = "rotate(-90, 12, 12)";
+import { CHARGING_PATH, DISCHARGING_PATH, ICON_ROTATION } from '@/lib/battery-glyphs';
 
 export function getSunIcon(size: number): string {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5" fill="black" stroke="none"/><line x1="12" y1="1" x2="12" y2="4" /><line x1="12" y1="20" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="6.34" y2="6.34" /><line x1="17.66" y1="17.66" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="4" y2="12" /><line x1="20" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="6.34" y2="17.66" /><line x1="17.66" y1="6.34" x2="19.78" y2="4.22" /></svg>`;

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { buildTrmnlPreviewDocument } from '@/lib/trmnl-preview-document';
+import { buildTrmnlPreviewDocument } from '@/features/trmnl/presentation/trmnl-preview-document';
 
 interface TrmnlLivePreviewProps {
     previewHtml: string;

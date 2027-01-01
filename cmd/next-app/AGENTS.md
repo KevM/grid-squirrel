@@ -225,7 +225,7 @@ record's segment timeline.
   needed.
 - **Energy history resolution**: Tesla history is 5-minute samples and is easiest to retrieve by
   day; requests for less than a day behave oddly.
-- **Markup** (`/api/trmnl/markup`, `src/lib/trmnl-renderer.ts`):
+- **Markup** (`/api/trmnl/markup`, `src/features/trmnl/presentation/renderer.ts`):
   - Prefer [TRMNL Framework v2](https://trmnl.com/framework/docs/) markup/classes/utilities for
     layout, spacing, typography and tables. Avoid custom inline layout/typography CSS when a
     Framework v2 primitive exists; use custom inline styles only when there is no primitive. Keep
