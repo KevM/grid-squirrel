@@ -6,10 +6,6 @@ import SwiftUI
 struct EvCalendarSettingsView: View {
     static let removeMessage = "Smart Shift will stop planning around its drives."
 
-    static func displayName(_ subscription: EvCalendarSubscription) -> String {
-        subscription.label.isEmpty ? CalendarProviderGuide.name(forHost: subscription.urlHost) : subscription.label
-    }
-
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
 
@@ -75,7 +71,7 @@ private struct EvCalendarSettingsContent: View {
             }
         }
         .confirmationDialog(
-            pendingRemoval.map { "Remove \(EvCalendarSettingsView.displayName($0))?" } ?? "",
+            pendingRemoval.map { "Remove \(EvCalendarRowContent.displayName($0))?" } ?? "",
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
             titleVisibility: .visible,
             presenting: pendingRemoval

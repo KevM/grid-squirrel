@@ -45,6 +45,9 @@ Foundation-only copy, formatting and display decisions. Only `SharedText/` is al
 Put tests under `Tests/PWUsageCoreTests/Presentation/` and import `PWUsagePresentation` with
 `@testable`. Keep UI and session integration assertions in the simulator suite.
 
+Presentation state may use Observation with injected inputs. For example, the EV Calendar link
+checker accepts a feed reader so the app owns network access and native tests control responses.
+
 **The app keeps** what needs the app:
 
 - views, framework-specific presentation and accessibility modifiers;

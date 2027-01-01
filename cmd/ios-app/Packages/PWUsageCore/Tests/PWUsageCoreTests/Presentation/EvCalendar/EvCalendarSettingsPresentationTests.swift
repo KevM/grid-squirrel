@@ -1,9 +1,8 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
-@MainActor
 @Suite("EV calendar settings presentation")
 struct EvCalendarSettingsPresentationTests {
     private let locale = Locale(identifier: "en_US")
@@ -19,9 +18,9 @@ struct EvCalendarSettingsPresentationTests {
 
     @Test("A calendar without a label is named by its provider, or its host when we don't know it")
     func displayName() {
-        #expect(EvCalendarSettingsView.displayName(calendar(label: "Family")) == "Family")
-        #expect(EvCalendarSettingsView.displayName(calendar(label: "")) == "iCloud")
-        #expect(EvCalendarSettingsView.displayName(calendar(label: "", host: "example.org")) == "example.org")
+        #expect(EvCalendarRowContent.displayName(calendar(label: "Family")) == "Family")
+        #expect(EvCalendarRowContent.displayName(calendar(label: "")) == "iCloud")
+        #expect(EvCalendarRowContent.displayName(calendar(label: "", host: "example.org")) == "example.org")
     }
 
     @Test("Feed hosts map to the provider people know", arguments: [
@@ -37,25 +36,44 @@ struct EvCalendarSettingsPresentationTests {
     @Test("A healthy row says where the calendar is from and how many trips it brought")
     func healthyRow() {
         let family = calendar(label: "Family")
-        #expect(EvCalendarRow(family, tripCount: 3).subtitle == "iCloud · 3 upcoming trips")
-        #expect(EvCalendarRow(family, tripCount: 1).subtitle == "iCloud · 1 upcoming trip")
-        #expect(EvCalendarRow(family, tripCount: 0).subtitle == "iCloud · No upcoming trips")
-        #expect(EvCalendarRow(family, tripCount: nil).subtitle == "iCloud")
-        #expect(EvCalendarRow(family, tripCount: 3).problem == nil)
-        #expect(EvCalendarRow(calendar(label: ""), tripCount: 3).subtitle == "3 upcoming trips")
-        #expect(EvCalendarRow(calendar(label: ""), tripCount: nil).subtitle == nil)
+        #expect(EvCalendarRowContent(family, tripCount: 3).subtitle == "iCloud · 3 upcoming trips")
+        #expect(EvCalendarRowContent(family, tripCount: 1).subtitle == "iCloud · 1 upcoming trip")
+        #expect(EvCalendarRowContent(family, tripCount: 0).subtitle == "iCloud · No upcoming trips")
+        #expect(EvCalendarRowContent(family, tripCount: nil).subtitle == "iCloud")
+        #expect(EvCalendarRowContent(family, tripCount: 3).problem == nil)
+        #expect(EvCalendarRowContent(calendar(label: ""), tripCount: 3).subtitle == "3 upcoming trips")
+        #expect(EvCalendarRowContent(calendar(label: ""), tripCount: nil).subtitle == nil)
     }
 
     @Test("A calendar that hasn't synced or has a problem doesn't claim a trip count")
     func unsyncedRow() {
         for status in [nil, "pending"] {
-            let pending = EvCalendarRow(calendar(label: "Family", status: status), tripCount: 0)
+            let pending = EvCalendarRowContent(calendar(label: "Family", status: status), tripCount: 0)
             #expect(pending.subtitle == "iCloud · Pending sync")
             #expect(pending.problem == nil)
         }
-        let failed = EvCalendarRow(calendar(label: "Family", status: "not_calendar"), tripCount: 0)
+        let failed = EvCalendarRowContent(calendar(label: "Family", status: "not_calendar"), tripCount: 0)
         #expect(failed.subtitle == "iCloud")
         #expect(failed.problem?.label == "Not an .ics feed")
+    }
+
+    @Test("Sync severity drives both the row warning and the detail icon")
+    func syncSeverity() {
+        typealias Sync = EvCalendarSyncStatusPresentation
+        #expect(Sync.summary(for: "not_modified").status == .synced)
+        #expect(Sync.summary(for: nil).status == .pending)
+        #expect(Sync.summary(for: "maps_rate_limited").status == .warning)
+        #expect(Sync.summary(for: "unknown").status == .warning)
+        #expect(Sync.summary(for: "network").status == .failure)
+    }
+
+    @Test("Editing trims the label without changing the other saved fields")
+    func normalizedFields() {
+        var draft = EvCalendarFields(label: "  Work\n", taggedOnly: true, maxRoundTripMiles: 60)
+        draft.color = .gold
+        var expected = draft
+        expected.label = "Work"
+        #expect(draft.normalized == expected)
     }
 
     private func calendar(

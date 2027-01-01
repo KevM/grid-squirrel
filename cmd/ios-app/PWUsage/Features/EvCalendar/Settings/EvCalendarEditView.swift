@@ -28,7 +28,7 @@ struct EvCalendarEditView: View {
     }
 
     private func form(for subscription: EvCalendarSubscription) -> some View {
-        let name = EvCalendarSettingsView.displayName(subscription)
+        let name = EvCalendarRowContent.displayName(subscription)
         let binding = Binding(
             get: { fields ?? EvCalendarFields(subscription) },
             set: { fields = $0 }

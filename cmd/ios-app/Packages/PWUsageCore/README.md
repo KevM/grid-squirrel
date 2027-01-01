@@ -20,6 +20,10 @@ Tests in `Tests/PWUsageCoreTests/Presentation/` share the core fixtures and run 
 `./run-core-tests.sh`. Split mixed suites at the framework boundary. For example, test rate offer
 eligibility here and exercise the sheet route in `PWUsageTests`.
 
+[EV Calendar presentation](Sources/PWUsagePresentation/EvCalendar/) includes the observable link
+checker. Its feed reader is injected, so [native tests](Tests/PWUsageCoreTests/Presentation/EvCalendar/)
+exercise the same state transitions as the app while the URL session stays in the app.
+
 ## Conventions
 
 - **Public API is what the app uses.** Mark a type and the members the app reads, calls or builds

@@ -8,35 +8,6 @@ protocol CalendarFeedFetching: Sendable {
     func prefix(of url: URL, maxBytes: Int) async throws -> Data
 }
 
-/// No cookies, no cache, and the download stops after `maxBytes`. App Transport Security already
-/// refuses plain-http redirects.
-struct URLSessionCalendarFeedFetcher: CalendarFeedFetching {
-    private static let session: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpShouldSetCookies = false
-        configuration.httpCookieAcceptPolicy = .never
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 15
-        configuration.timeoutIntervalForResource = 15
-        return URLSession(configuration: configuration)
-    }()
-
-    func prefix(of url: URL, maxBytes: Int) async throws -> Data {
-        let (bytes, response) = try await Self.session.bytes(for: URLRequest(url: url))
-        guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        var data = Data()
-        data.reserveCapacity(maxBytes)
-        for try await byte in bytes {
-            data.append(byte)
-            if data.count >= maxBytes { break }
-        }
-        bytes.task.cancel()
-        return data
-    }
-}
-
 /// Checks a pasted calendar link on the phone: the server's rules first, then a peek at the feed.
 /// Only the latest link's result is shown.
 @MainActor
@@ -68,12 +39,12 @@ final class CalendarLinkChecker {
 
     @ObservationIgnored private let fetcher: any CalendarFeedFetching
     @ObservationIgnored private let debounce: @Sendable () async throws -> Void
-    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var lastText = ""
 
     init(
-        fetcher: any CalendarFeedFetching = URLSessionCalendarFeedFetcher(),
+        fetcher: any CalendarFeedFetching,
         debounce: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .milliseconds(500)) }
     ) {
         self.fetcher = fetcher
@@ -117,8 +88,9 @@ final class CalendarLinkChecker {
 
     func retry() { linkChanged(lastText) }
 
-    /// Waits for the check in flight, if any.
-    func waitForCheck() async {
-        await task?.value
+    /// A text edit can reach the form before its change handler starts the next check.
+    func canAdd(_ text: String, isSaving: Bool) -> Bool {
+        guard !isSaving, text == lastText, case .valid = state else { return false }
+        return true
     }
 }
