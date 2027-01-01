@@ -157,8 +157,7 @@ extension DashboardCoordinator {
 
     func cancelInFlightRequests() {
         scheduler.reset()
-        flowSyncTask?.cancel()
-        flowSyncTask = nil
+        savingsFlowSync.cancel()
         solarAnalysis.cancelRefresh()
     }
 }

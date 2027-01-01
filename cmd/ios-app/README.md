@@ -170,6 +170,8 @@ This exits non-zero when a route the app calls is absent from the base ref. A 40
 and Settings. It tracks unread findings and checks bill cycle boundaries. The dashboard supplies
 the verified account and home, cancels requests when access changes and restores offline snapshots.
 
+`SavingsFlowSync` checks local coverage before starting a billing-cycle backfill. It cancels on a home change and checks access before refreshing dependent charts.
+
 Signed-in Bill Savings and the Solar System Savings, Payback and Panel Health sections read
 `GET /api/site/<id>/solar-analysis` through the regular authenticated client. A site may be waiting for
 its first scheduled result, and each analysis section has its own prerequisites. The app retains the

@@ -38,82 +38,20 @@ extension DashboardCoordinator {
     }
 
     func syncSavingsFlows(for response: MobileBillResponse, generation: Int) async {
-        guard !solarAnalysis.usesServer, let accountScopeID,
-              let timeZone = TimeZone(identifier: response.site.timezone) else { return }
-        let bill = response.currentBill
-        guard bill.cycleStart < bill.cycleEnd else { return }
-        await syncSavingsFlowsIfNeeded(
-            scope: SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: response.site.id),
-            timeZone: timeZone,
-            cycle: DateInterval(start: bill.cycleStart, end: bill.cycleEnd),
-            expectedThrough: response.sources.energyDataThrough,
-            generation: generation
-        )
-    }
-
-    private func syncSavingsFlowsIfNeeded(
-        scope: SolarForecastSiteScope,
-        timeZone: TimeZone,
-        cycle: DateInterval,
-        expectedThrough: Date?,
-        generation: Int
-    ) async {
-        guard flowSyncTask == nil,
-              let solarAPI = api as? any SiteDaysAPI else { return }
-        let cycleStartDay = SolarHistoryStore.dayString(cycle.start, timeZone: timeZone)
-        let currentNow = now()
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let minimumThrough = calendar.startOfDay(for: currentNow).addingTimeInterval(-300)
-        let hasCoveredCycle = (try? await history.hasSyncedFlows(
-            covering: cycleStartDay, through: minimumThrough, scope: scope
-        )) ?? false
-        let flowDays = try? await history.flowDays(scope: scope, from: cycle.start, to: cycle.end)
-        let oldestMissing = try? await history.oldestDayMissingFlows(scope: scope)
-        let localThrough = flowDays.flatMap {
-            Self.latestFlowReading(in: $0, cycle: cycle)
+        guard !solarAnalysis.usesServer, let accountScopeID, let daysAPI = api as? any SiteDaysAPI,
+              let request = SavingsFlowSync.Request(bill: response, accountScopeID: accountScopeID, now: now())
+        else { return }
+        let siteID = response.site.id
+        await savingsFlowSync.start(request, history: history, api: daysAPI) { [weak self] in
+            self?.isCurrentSession(siteID: siteID, generation: generation) == true
+        } refresh: { [weak self] in
+            guard let self else { return }
+            await refreshSavings()
+            guard isCurrentSession(siteID: siteID, generation: generation), !Task.isCancelled else { return }
+            await refreshTodayFlowDay()
+            guard isCurrentSession(siteID: siteID, generation: generation), !Task.isCancelled else { return }
+            await refreshUsualDailyUse()
         }
-        let isBehindServer = if let expectedThrough {
-            localThrough.map { $0 < expectedThrough } ?? true
-        } else {
-            false
-        }
-        guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
-              flowSyncTask == nil else { return }
-        let needsSync = !hasCoveredCycle
-            || flowDays == nil || flowDays?.isEmpty == true
-            || oldestMissing != nil || isBehindServer
-        guard needsSync else { return }
-        flowSyncTask = Task { [weak self] in
-            defer {
-                if let self, generation == siteGeneration {
-                    flowSyncTask = nil
-                }
-            }
-            _ = try? await self?.history.syncFlows(
-                scope: scope,
-                api: solarAPI,
-                cycleStartDay: cycleStartDay,
-                now: currentNow
-            )
-            if let self, generation == siteGeneration, !Task.isCancelled {
-                await refreshSavings()
-                await refreshTodayFlowDay()
-                await refreshUsualDailyUse()
-            }
-        }
-    }
-
-    private static func latestFlowReading(in days: [EnergyFlowDay], cycle: DateInterval) -> Date? {
-        var latest: Date?
-        for day in days {
-            for (index, reading) in day.gridWh.enumerated() where reading != nil {
-                let instant = day.dayStart.addingTimeInterval(TimeInterval(index) * 300)
-                guard instant >= cycle.start, instant < cycle.end else { continue }
-                latest = max(latest ?? instant, instant)
-            }
-        }
-        return latest
     }
 
     /// Saves the system costs and recomputes savings from the returned timeline; returns an error message on failure.

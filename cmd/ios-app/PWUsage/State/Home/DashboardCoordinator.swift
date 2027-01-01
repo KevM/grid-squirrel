@@ -98,7 +98,7 @@ final class DashboardCoordinator: ObservableObject {
     private(set) lazy var livePowerRefresh = LivePowerRefresh(
         api: api, scheduler: scheduler, cadenceNow: cadenceNow)
     var livePowerIsVisible: Bool { livePowerRefresh.isVisible }
-    var flowSyncTask: Task<Void, Never>?
+    let savingsFlowSync = SavingsFlowSync()
     var siteGeneration = 0 {
         didSet {
             if siteGeneration != oldValue {
@@ -157,10 +157,6 @@ final class DashboardCoordinator: ObservableObject {
         configureHistorySync()
         if sessionVerified { siteStore?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
-    }
-
-    deinit {
-        flowSyncTask?.cancel()
     }
 
     func scenePhaseChanged(isActive: Bool) {

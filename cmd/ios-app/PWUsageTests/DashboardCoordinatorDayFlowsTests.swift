@@ -192,6 +192,22 @@ struct DashboardCoordinatorDayFlowsTests {
         #expect(bands.last?.end == Self.midnight.addingTimeInterval(86400))
     }
 
+    @Test("A bill from another site cannot start a history backfill")
+    func rejectsForeignBill() async throws {
+        let fixture = Fixture()
+        let dashboard = fixture.coordinator
+        await dashboard.syncSavingsFlows(for: try Self.bill(siteID: "site-b"), generation: dashboard.siteGeneration)
+        #expect(dashboard.savingsFlowSync.task == nil)
+        #expect(fixture.api.historyFetches.isEmpty)
+    }
+
+    @Test("The last grid slot belongs to the half-open bill cycle")
+    func cycleBoundary() throws {
+        let day = try #require(EnergyFlowDay(record: Self.day("2027-01-15", start: Self.midnight)))
+        let cycle = DateInterval(start: Self.midnight, duration: 600)
+        #expect(SavingsFlowSync.latestFlowReading(in: [day], cycle: cycle) == Self.midnight.addingTimeInterval(300))
+    }
+
     @Test("Merging today alone does not suppress billing-cycle flow backfill")
     func mergingTodayPreservesCycleBackfill() async throws {
         let fixture = Fixture()
@@ -207,7 +223,7 @@ struct DashboardCoordinatorDayFlowsTests {
         fixture.api.clock.set(Self.midnight.addingTimeInterval(8 * 3600))
 
         await fixture.coordinator.syncSavingsFlows(for: billResponse, generation: fixture.coordinator.siteGeneration)
-        let syncTask = try #require(fixture.coordinator.flowSyncTask)
+        let syncTask = try #require(fixture.coordinator.savingsFlowSync.task)
         await syncTask.value
 
         let days = try await fixture.history.flowDays(
