@@ -1,35 +1,17 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import {
-    CAR_CHARGE_STEP,
-    DEFAULT_CHARGING_EFFICIENCY,
-    DEFAULT_COMFORT_FLOOR_PCT,
-    DEFAULT_DAILY_BASELINE_MILES,
-    JOB_SIZE_PRESETS,
-    JOB_TEMPLATES,
-    MAXIMUM_CAR_CAPACITY_KWH,
-    parseCalendarTags,
-    resolveCarDrivingSettings,
-    type CarChargingLevel,
-    type CreateJobInput,
-    type JobKind,
-    type JobSize,
-    type JobTemplate,
-    type SiteLoadProfile,
-    type UpdateJobInput,
+  JOB_TEMPLATES,
+  type CreateJobInput,
+  type JobTemplate,
+  type SiteLoadProfile,
+  type UpdateJobInput,
 } from '@/features/load-planning/domain/jobs';
-import {
-    CROSSOVER_MI_PER_KWH,
-    formatEfficiency,
-    EFFICIENCY_PRESETS,
-    EFFICIENCY_UNITS,
-    fromMiPerKwh,
-    toMiPerKwh,
-    type EfficiencyUnit,
-} from '@/features/load-planning/domain/efficiency-units';
+import { jobDraft, jobFields, type JobDraft } from '../domain/job-draft';
+import { JobFields } from './JobFields';
 
 interface ManageJobsDialogProps {
     open: boolean;
@@ -46,7 +28,7 @@ interface ManageJobsDialogProps {
 type DialogMode =
     | { view: 'list' }
     | { view: 'templates' }
-    | { view: 'form'; editingJobId: string | null; kind: JobKind };
+    | { view: 'form'; editingJobId: string | null; draft: JobDraft };
 
 export function ManageJobsDialog({
     open,
@@ -63,26 +45,7 @@ export function ManageJobsDialog({
     const [mode, setMode] = useState<DialogMode>({ view: 'list' });
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
-    const fieldId = useId();
     const [error, setError] = useState<string | null>(null);
-
-    const [name, setName] = useState('');
-    const [energyKwh, setEnergyKwh] = useState('5');
-    const [durationHours, setDurationHours] = useState('2');
-    const [size, setSize] = useState<JobSize | null>(null);
-    const [capacityKwh, setCapacityKwh] = useState('60');
-    const [initialSoc, setInitialSoc] = useState('20');
-    const [targetSoc, setTargetSoc] = useState('80');
-    const [chargingLevel, setChargingLevel] = useState<CarChargingLevel>('level2');
-    const [efficiencyUnit, setEfficiencyUnit] = useState<EfficiencyUnit>('mi_per_kwh');
-    // Preserve canonical precision when only the display unit changes.
-    const [canonicalEfficiency, setCanonicalEfficiency] = useState<number | null>(null);
-    const [efficiencyInput, setEfficiencyInput] = useState('');
-    const [chargingEfficiencyPct, setChargingEfficiencyPct] = useState(String(Math.round(DEFAULT_CHARGING_EFFICIENCY * 100)));
-    const [calendarTagsInput, setCalendarTagsInput] = useState('');
-    const [isDefaultCalendarCar, setIsDefaultCalendarCar] = useState(false);
-    const [comfortFloorPct, setComfortFloorPct] = useState(String(DEFAULT_COMFORT_FLOOR_PCT));
-    const [dailyBaselineMiles, setDailyBaselineMiles] = useState(String(DEFAULT_DAILY_BASELINE_MILES));
 
     const handleClose = () => {
         setMode({ view: 'list' });
@@ -96,27 +59,7 @@ export function ManageJobsDialog({
 
     const openEdit = (job: SiteLoadProfile) => {
         setError(null);
-        setName(job.name);
-        setEnergyKwh(String(job.energyKwh));
-        setDurationHours(String(job.durationHours));
-        setSize(job.size ?? null);
-        if (job.carSettings) {
-            setCapacityKwh(String(job.carSettings.capacityKwh));
-            setInitialSoc(String(job.carSettings.initialStateOfCharge));
-            setTargetSoc(String(job.carSettings.targetStateOfCharge));
-            setChargingLevel(job.carSettings.chargingLevel);
-            const driving = resolveCarDrivingSettings(job.carSettings);
-            setEfficiencyUnit('mi_per_kwh');
-            setCanonicalEfficiency(driving.efficiencyMiPerKwh);
-            setEfficiencyInput(driving.efficiencyMiPerKwh !== null ? String(driving.efficiencyMiPerKwh) : '');
-            setChargingEfficiencyPct(String(Number((driving.chargingEfficiency * 100).toFixed(8))));
-            setCalendarTagsInput(driving.calendarTags.map(t => `#${t}`).join(', '));
-            setIsDefaultCalendarCar(job.carSettings.isDefaultCalendarCar
-                ?? !jobs.some(other => other.kind === 'car' && other.id !== job.id));
-            setComfortFloorPct(String(driving.comfortFloorPct));
-            setDailyBaselineMiles(String(driving.dailyBaselineMiles));
-        }
-        setMode({ view: 'form', editingJobId: job.id, kind: job.kind });
+        setMode({ view: 'form', editingJobId: job.id, draft: jobDraft(job, jobs) });
     };
 
     if (editEfficiencyId && openedId !== editEfficiencyId) {
@@ -127,26 +70,7 @@ export function ManageJobsDialog({
 
     const openTemplate = (template: JobTemplate) => {
         setError(null);
-        const { draft } = template;
-        setName(draft.name);
-        setEnergyKwh(String(draft.energyKwh));
-        setDurationHours(String(draft.durationHours));
-        setSize(draft.size);
-        if (draft.carSettings) {
-            setCapacityKwh(String(draft.carSettings.capacityKwh));
-            setInitialSoc(String(draft.carSettings.initialStateOfCharge));
-            setTargetSoc(String(draft.carSettings.targetStateOfCharge));
-            setChargingLevel(draft.carSettings.chargingLevel);
-            setEfficiencyUnit('mi_per_kwh');
-            setCanonicalEfficiency(null);
-            setEfficiencyInput('');
-            setChargingEfficiencyPct(String(Math.round(DEFAULT_CHARGING_EFFICIENCY * 100)));
-            setCalendarTagsInput('');
-            setIsDefaultCalendarCar(!jobs.some(job => job.kind === 'car'));
-            setComfortFloorPct(String(DEFAULT_COMFORT_FLOOR_PCT));
-            setDailyBaselineMiles(String(DEFAULT_DAILY_BASELINE_MILES));
-        }
-        setMode({ view: 'form', editingJobId: null, kind: draft.kind });
+        setMode({ view: 'form', editingJobId: null, draft: jobDraft(template.draft, jobs) });
     };
 
     const handleMove = async (index: number, delta: -1 | 1) => {
@@ -172,57 +96,9 @@ export function ManageJobsDialog({
         setSaving(true);
         setError(null);
         try {
-            const trimmedName = name.trim();
-            if (mode.kind === 'car') {
-                if (efficiencyInput.trim() !== '' && canonicalEfficiency === null) {
-                    setError('Enter a valid driving efficiency.');
-                    setSaving(false);
-                    return;
-                }
-                const parsed = parseCalendarTags(calendarTagsInput.split(/[\s,]+/).filter(Boolean));
-                if ('error' in parsed) {
-                    setError(parsed.error);
-                    setSaving(false);
-                    return;
-                }
-                const carSettings = {
-                    capacityKwh: Number(capacityKwh),
-                    initialStateOfCharge: Number(initialSoc),
-                    targetStateOfCharge: Number(targetSoc),
-                    chargingLevel,
-                    efficiencyMiPerKwh: canonicalEfficiency,
-                    chargingEfficiency: Number(chargingEfficiencyPct) / 100,
-                    calendarTags: parsed.tags,
-                    isDefaultCalendarCar,
-                    comfortFloorPct: Number(comfortFloorPct),
-                    dailyBaselineMiles: Number(dailyBaselineMiles),
-                };
-                if (mode.editingJobId) {
-                    await onUpdateJob(mode.editingJobId, { name: trimmedName, carSettings });
-                } else {
-                    await onCreateJob({ name: trimmedName, kind: 'car', carSettings });
-                }
-            } else {
-                const parsedEnergy = Number(energyKwh);
-                const parsedDuration = Number(durationHours);
-                const resolvedSize = mode.kind === 'custom' ? size : null;
-                if (mode.editingJobId) {
-                    await onUpdateJob(mode.editingJobId, {
-                        name: trimmedName,
-                        energyKwh: parsedEnergy,
-                        durationHours: parsedDuration,
-                        size: resolvedSize,
-                    });
-                } else {
-                    await onCreateJob({
-                        name: trimmedName,
-                        kind: mode.kind,
-                        energyKwh: parsedEnergy,
-                        durationHours: parsedDuration,
-                        size: resolvedSize,
-                    });
-                }
-            }
+            const fields = jobFields(mode.draft);
+            if (mode.editingJobId) await onUpdateJob(mode.editingJobId, fields);
+            else await onCreateJob({ ...fields, kind: mode.draft.kind });
             if (editEfficiencyId && mode.editingJobId === editEfficiencyId) handleClose();
             else setMode({ view: 'list' });
         } catch (err) {
@@ -410,298 +286,11 @@ export function ManageJobsDialog({
                     </div>
                 ) : (
                     <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-                        <div>
-                            <label htmlFor={`${fieldId}-name`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                Job name
-                            </label>
-                            <input
-                                id={`${fieldId}-name`}
-                                type="text"
-                                required
-                                maxLength={120}
-                                value={name}
-                                onChange={e => setName(e.target.value)}
-                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                            />
-                        </div>
-
-                        {mode.kind === 'car' ? (
-                            <div className="space-y-3">
-                                <div>
-                                    <label htmlFor={`${fieldId}-capacity`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                        Battery size (kWh)
-                                    </label>
-                                    <input
-                                        id={`${fieldId}-capacity`}
-                                        type="number"
-                                        required
-                                        min={1}
-                                        max={MAXIMUM_CAR_CAPACITY_KWH}
-                                        step="any"
-                                        value={capacityKwh}
-                                        onChange={e => setCapacityKwh(e.target.value)}
-                                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                    />
-                                </div>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label htmlFor={`${fieldId}-initial-soc`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                            Charge now (%)
-                                        </label>
-                                        <input
-                                            id={`${fieldId}-initial-soc`}
-                                            type="number"
-                                            required
-                                            min={0}
-                                            max={100}
-                                            step={5}
-                                            value={initialSoc}
-                                            onChange={e => setInitialSoc(e.target.value)}
-                                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label htmlFor={`${fieldId}-target-soc`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                            Target charge (%)
-                                        </label>
-                                        <input
-                                            id={`${fieldId}-target-soc`}
-                                            type="number"
-                                            required
-                                            min={0}
-                                            max={100}
-                                            step={5}
-                                            value={targetSoc}
-                                            onChange={e => setTargetSoc(e.target.value)}
-                                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                        />
-                                    </div>
-                                </div>
-                                <div>
-                                    <label htmlFor={`${fieldId}-charging-level`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                        Charging level
-                                    </label>
-                                    <select
-                                        id={`${fieldId}-charging-level`}
-                                        value={chargingLevel}
-                                        onChange={e => setChargingLevel(e.target.value as CarChargingLevel)}
-                                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                    >
-                                        <option value="level1">Level 1 (120V)</option>
-                                        <option value="level2">Level 2 (240V)</option>
-                                    </select>
-                                </div>
-
-                                <div className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
-                                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                        Calendar Driving Forecast
-                                    </p>
-
-                                    <div className="space-y-1.5">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <label htmlFor={`${fieldId}-efficiency`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                                Driving efficiency
-                                            </label>
-                                            <div className="flex flex-wrap gap-1" role="group" aria-label="Efficiency unit">
-                                                {EFFICIENCY_UNITS.map(u => (
-                                                    <Button
-                                                        key={u.unit}
-                                                        type="button"
-                                                        size="sm"
-                                                        variant={efficiencyUnit === u.unit ? 'primary' : 'outline'}
-                                                        aria-pressed={efficiencyUnit === u.unit}
-                                                        onClick={() => {
-                                                            setEfficiencyUnit(u.unit);
-                                                            if (canonicalEfficiency !== null) {
-                                                                const converted = fromMiPerKwh(canonicalEfficiency, u.unit);
-                                                                setEfficiencyInput(u.unit === 'wh_per_mi' ? converted.toFixed(0) : converted.toFixed(1));
-                                                            }
-                                                        }}
-                                                    >
-                                                        {u.shortLabel}
-                                                    </Button>
-                                                ))}
-                                            </div>
-                                        </div>
-                                        <input
-                                            id={`${fieldId}-efficiency`}
-                                            type="number"
-                                            min={0.1}
-                                            step="any"
-                                            autoFocus={editEfficiencyId === mode.editingJobId && editEfficiencyId !== null}
-                                            placeholder={`Estimated ${formatEfficiency(CROSSOVER_MI_PER_KWH, efficiencyUnit)}`}
-                                            value={efficiencyInput}
-                                            onChange={e => {
-                                                setEfficiencyInput(e.target.value);
-                                                setCanonicalEfficiency(toMiPerKwh(Number(e.target.value), efficiencyUnit));
-                                            }}
-                                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                        />
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {EFFICIENCY_PRESETS.map(preset => (
-                                                <Button
-                                                    key={preset.id}
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="outline"
-                                                    onClick={() => {
-                                                        setCanonicalEfficiency(preset.efficiencyMiPerKwh);
-                                                        const val = fromMiPerKwh(preset.efficiencyMiPerKwh, efficiencyUnit);
-                                                        setEfficiencyInput(efficiencyUnit === 'wh_per_mi' ? val.toFixed(0) : val.toFixed(1));
-                                                    }}
-                                                >
-                                                    {preset.label} (~{formatEfficiency(preset.efficiencyMiPerKwh, efficiencyUnit)})
-                                                </Button>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-3 gap-2">
-                                        <div>
-                                            <label htmlFor={`${fieldId}-charge-eff`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                                Charging eff. (%)
-                                            </label>
-                                            <input
-                                                id={`${fieldId}-charge-eff`}
-                                                type="number"
-                                                min={50}
-                                                max={100}
-                                                step="any"
-                                                value={chargingEfficiencyPct}
-                                                onChange={e => setChargingEfficiencyPct(e.target.value)}
-                                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label htmlFor={`${fieldId}-comfort-floor`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                                Comfort floor (%)
-                                            </label>
-                                            <select
-                                                id={`${fieldId}-comfort-floor`}
-                                                value={comfortFloorPct}
-                                                onChange={e => setComfortFloorPct(e.target.value)}
-                                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                            >
-                                                {Array.from({ length: 19 }, (_, idx) => idx * CAR_CHARGE_STEP).map(pct => (
-                                                    <option key={pct} value={String(pct)}>{pct}%</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label htmlFor={`${fieldId}-baseline-miles`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                                Miles per day
-                                            </label>
-                                            <input
-                                                id={`${fieldId}-baseline-miles`}
-                                                type="number"
-                                                min={0}
-                                                max={500}
-                                                step={1}
-                                                value={dailyBaselineMiles}
-                                                onChange={e => setDailyBaselineMiles(e.target.value)}
-                                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div>
-                                        <label htmlFor={`${fieldId}-tags`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                            Calendar #tags
-                                        </label>
-                                        <input
-                                            id={`${fieldId}-tags`}
-                                            type="text"
-                                            placeholder="#ioniq5, #commute"
-                                            value={calendarTagsInput}
-                                            onChange={e => setCalendarTagsInput(e.target.value)}
-                                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                        />
-                                    </div>
-
-                                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                                        <input
-                                            tabIndex={0}
-                                            type="checkbox"
-                                            checked={isDefaultCalendarCar}
-                                            onChange={e => setIsDefaultCalendarCar(e.target.checked)}
-                                            className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                                        />
-                                        Default car for untagged calendar events
-                                    </label>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="space-y-3">
-                                {mode.kind === 'custom' ? (
-                                    <div>
-                                        <span id={`${fieldId}-size`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                            Job size
-                                        </span>
-                                        <div role="group" aria-labelledby={`${fieldId}-size`} className="mt-1.5 flex flex-wrap gap-2">
-                                            {JOB_SIZE_PRESETS.map(preset => (
-                                                <Button
-                                                    key={preset.size}
-                                                    type="button"
-                                                    size="sm"
-                                                    variant={size === preset.size ? 'primary' : 'outline'}
-                                                    aria-pressed={size === preset.size}
-                                                    onClick={() => {
-                                                        setSize(preset.size);
-                                                        setEnergyKwh(String(preset.defaultEnergyKwh));
-                                                        setDurationHours(String(preset.defaultDurationHours));
-                                                    }}
-                                                >
-                                                    {preset.title}
-                                                </Button>
-                                            ))}
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant={size === null ? 'primary' : 'outline'}
-                                                aria-pressed={size === null}
-                                                onClick={() => setSize(null)}
-                                            >
-                                                Exact
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : null}
-
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label htmlFor={`${fieldId}-energy`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                            Energy (kWh)
-                                        </label>
-                                        <input
-                                            id={`${fieldId}-energy`}
-                                            type="number"
-                                            required
-                                            min={0.1}
-                                            step="any"
-                                            value={energyKwh}
-                                            onChange={e => setEnergyKwh(e.target.value)}
-                                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label htmlFor={`${fieldId}-duration`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                            Duration (hours)
-                                        </label>
-                                        <input
-                                            id={`${fieldId}-duration`}
-                                            type="number"
-                                            required
-                                            min={0.1}
-                                            step="any"
-                                            value={durationHours}
-                                            onChange={e => setDurationHours(e.target.value)}
-                                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
+                        <JobFields
+                            draft={mode.draft}
+                            change={patch => setMode({ ...mode, draft: { ...mode.draft, ...patch } })}
+                            focusEfficiency={editEfficiencyId === mode.editingJobId && editEfficiencyId !== null}
+                        />
                         <div className="flex items-center justify-between pt-2">
                             <Button
                                 type="button"
