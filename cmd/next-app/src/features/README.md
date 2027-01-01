@@ -31,7 +31,9 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 
 The [ESLint configuration](../../eslint.config.mjs) checks static imports and re-exports in every feature. Production modules cannot import from `app`. Feature roots, components, presentation, contracts and domain modules also exclude server code, Node built-ins, database access and the server-side `planning` folder. Domain and contract modules cannot import UI or presentation. Integration tests may exercise both sides of a boundary.
 
-Use `npm test -- --run scripts/feature-imports.test.ts` to check these rules against example modules. Review dynamic imports and indirect dependencies separately.
+Use `npm test -- --run scripts/feature-imports.test.ts` to check these rules against example modules. The [cycle test](../../scripts/import-cycles.test.ts) follows relative and `@/` static imports and re-exports across production TypeScript files in `src`. It prints the path back to the importing module. Use explicit `import type` or `export type` for type-only dependencies. Lazy imports and CommonJS calls are outside this check.
+
+When a cycle appears, look for a helper or contract that both modules can import directly. For example, the history store and the tariff queue share [day SQL](../lib/energy-history/day-sql.ts). Run `npm test -- --run scripts/import-cycles.test.ts` to verify the fix.
 
 ## Moving the next feature
 
