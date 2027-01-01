@@ -59,6 +59,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 Run `npm test -- --run src/features/ev-calendar/planning` for scheduling, timeline and boundary tests.
 
+[Edit refresh](server/calendar-edit-refresh.ts) waits for member-scoped routing when needed. Trip and ignored-location responses use the cached forecast after that attempt, including when the provider is unavailable.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with

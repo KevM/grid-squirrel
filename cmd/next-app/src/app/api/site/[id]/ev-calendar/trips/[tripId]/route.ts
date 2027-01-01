@@ -1,9 +1,7 @@
-import { json, calendarMemberId, rejectCalendarWrite } from '../../calendar-http';
-import { Temporal } from '@js-temporal/polyfill';
-import { after, NextRequest } from 'next/server';
+import { scheduleBackground, json, calendarMemberId, rejectCalendarWrite } from '../../calendar-http';
+import { NextRequest } from 'next/server';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
-import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
+import { readTripEditResult, syncAfterCalendarEdit } from '@/features/ev-calendar/server/calendar-edit-refresh';
 import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
 
 export const dynamic = 'force-dynamic';
@@ -62,23 +60,9 @@ export function PATCH(
                 && t.date === targetTrip.date && !t.excluded && t.skipReason === null && t.chainedFromPrevious);
 
         if (needsFullResync) {
-            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(memberId), { force: true }).catch(() => null);
+            await syncAfterCalendarEdit(siteId, memberId);
         }
 
-        const siteContext = await repo.getSiteContext(siteId);
-        const today = siteContext
-            ? Temporal.Now.instant().toZonedDateTimeISO(siteContext.timeZone).toPlainDate().toString()
-            : undefined;
-        const [trips, forecast] = await Promise.all([
-            repo.listTripForecasts(siteId, today),
-            getEvCalendarForecastForSite(siteId, {
-                memberId,
-                syncIfStale: false,
-                scheduleBackground: fn => {
-                    try { after(fn); } catch { /* Outside request lifecycle */ }
-                },
-            }),
-        ]);
-        return json({ trips, forecast }, 200);
+        return json(await readTripEditResult(repo, siteId, memberId, scheduleBackground));
     })(req);
 }

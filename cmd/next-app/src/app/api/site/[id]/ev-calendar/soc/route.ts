@@ -1,6 +1,6 @@
-import { json, calendarMemberId, rejectCalendarWrite } from '../calendar-http';
+import { scheduleBackground, json, calendarMemberId, rejectCalendarWrite } from '../calendar-http';
 import { calendarCars } from '@/features/ev-calendar/domain/calendar-cars';
-import { after, NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
@@ -31,9 +31,6 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         const socRepo = new VehicleSocRepo();
         const jobsRepo = new SmartShiftJobsRepo();
         const calendarRepo = new EvCalendarRepo(undefined, undefined, memberId);
-        const scheduleBackground = (fn: () => Promise<void>) => {
-            try { after(fn); } catch { /* Outside request lifecycle */ }
-        };
 
         try {
             if (body.action === 'dismiss_charge') {
@@ -45,9 +42,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 const forecast = await getEvCalendarForecastForSite(siteId, {
                     memberId,
                     syncIfStale: false,
-                    scheduleBackground: fn => {
-                        try { after(fn); } catch { /* Outside request lifecycle */ }
-                    },
+                    scheduleBackground,
                 });
                 return json({ forecast }, 200);
             }

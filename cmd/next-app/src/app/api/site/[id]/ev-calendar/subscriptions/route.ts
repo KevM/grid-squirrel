@@ -2,7 +2,7 @@ import { json, calendarMemberId, rejectCalendarWrite } from '../calendar-http';
 import { sharedHome } from '@/lib/shared-home';
 import { NextRequest } from 'next/server';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
+import { syncAfterCalendarEdit } from '@/features/ev-calendar/server/calendar-edit-refresh';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
 import { CalendarUrlError } from '@/features/ev-calendar/server/ics-fetch';
 
@@ -56,7 +56,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 maxRoundTripMiles: typeof body.maxRoundTripMiles === 'number' ? body.maxRoundTripMiles : undefined,
                 createdByUserId: memberId,
             });
-            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(memberId), { force: true }).catch(() => null);
+            await syncAfterCalendarEdit(siteId, memberId);
             const subscriptions = await repo.listSubscriptions(siteId);
             const updated = subscriptions.find(s => s.id === subscription.id) ?? subscription;
             return json({ subscription: updated, subscriptions }, 201);

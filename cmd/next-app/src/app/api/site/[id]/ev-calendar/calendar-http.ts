@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { after, NextResponse, type NextRequest } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
@@ -21,4 +21,8 @@ export function rejectCalendarWrite(req: NextRequest, body: 'json' | 'optional')
     if (isCrossOriginRequest(req)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
     if (body === 'json' && !isJsonContentType(req)) return json({ error: 'Content-Type must be application/json' }, 415);
     return null;
+}
+
+export function scheduleBackground(task: () => Promise<void>) {
+    try { after(task); } catch { /* Outside request lifecycle */ }
 }

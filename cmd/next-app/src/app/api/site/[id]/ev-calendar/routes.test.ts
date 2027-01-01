@@ -276,6 +276,19 @@ describe('ev-calendar site API routes', () => {
         );
     });
 
+    it('returns the saved ignore edit and cached forecast if the forced sync fails', async () => {
+        ignoreTripLocationMock.mockResolvedValueOnce({ id: 5, label: 'Office' });
+        syncSiteCalendarsMock.mockRejectedValueOnce(new Error('offline'));
+        const response = await POST_IGNORED(new NextRequest('https://example.test/api/site/s1/ev-calendar/ignored-locations', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ tripId: 12, label: 'Office' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(201);
+        expect(await response.json()).toMatchObject({ ignoredLocation: { id: 5 }, trips: [], forecast: { siteId: 's1' } });
+        expect(getSiteContextMock).toHaveBeenCalledWith('s1', { includeMemberEmails: false });
+        expect(getForecastMock).toHaveBeenCalledWith('s1', expect.objectContaining({ memberId: 'u1', syncIfStale: false }));
+    });
+
     it('handles trip exclusion, ignored locations, map stops, forecast, and SoC confirmation', async () => {
         const forecastRes = await GET_FORECAST(new NextRequest('https://example.test/api/site/s1/ev-calendar/forecast'), {
             params: Promise.resolve({ id: 's1' }),
