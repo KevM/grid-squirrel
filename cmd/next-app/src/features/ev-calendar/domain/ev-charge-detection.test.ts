@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/load-planning/domain/jobs';
+import { resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import { computeFinishedDriveDeductions } from './finished-drives';
 import { detectCompletedEvCharge } from './ev-charge-detection';
 import { resolveVehicleCurrentSoc } from './vehicle-soc';

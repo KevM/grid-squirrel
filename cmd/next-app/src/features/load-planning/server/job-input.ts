@@ -1,15 +1,15 @@
 import { estimateCarChargeWasm } from './wasm';
 import type { SmartShiftCarSettingsDTO } from '@/features/load-planning/contracts';
 import {
-  applyCarChargeQuickEdit,
-  DEFAULT_CAR_DURATION_HOURS,
-  DEFAULT_CAR_ENERGY_KWH,
-  mergeCarDrivingSettings,
-  validateJobFields,
-  type CreateJobInput,
-  type SiteLoadProfile,
-  type UpdateJobInput,
+    applyCarChargeQuickEdit,
+    DEFAULT_CAR_DURATION_HOURS,
+    DEFAULT_CAR_ENERGY_KWH,
+    validateJobFields,
+    type CreateJobInput,
+    type SiteLoadProfile,
+    type UpdateJobInput,
 } from '@/features/load-planning/domain/jobs';
+import { mergeCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 
 export class SmartShiftJobsValidationError extends Error {
     constructor(message: string) {

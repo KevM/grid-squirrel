@@ -10,7 +10,7 @@ import { calendarUrlContext } from './calendar-secret-backfill';
 import { locationHash } from './calendar-trips';
 import { normalizeCalendarUrl } from './ics-fetch';
 import type { LatLng } from '../contracts/map';
-import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
+import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 import { type SiteForecastBasis, readCalendarRevision, readForecastBasis } from './forecast-basis';
 import { type RawTripRow, TRIP_COLUMNS, mapTrip } from './forecast-trips';
 import { needsPruning, pruneFinishedTrips, pruneAndDeductInTx } from './prune-trips';

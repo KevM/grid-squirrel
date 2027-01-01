@@ -1,6 +1,6 @@
 import { calendarCars } from '../domain/calendar-cars';
 import type { SiteLoadProfile, UpdateJobInput } from '@/features/load-planning/domain/jobs';
-import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
+import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import { defaultCalendarSyncDeps, syncSiteCalendars } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
