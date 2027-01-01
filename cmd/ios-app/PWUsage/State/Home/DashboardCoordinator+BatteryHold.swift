@@ -35,8 +35,6 @@ extension DashboardCoordinator: BatteryHoldSession {
 
     func batteryHoldSignInRequired() {
         authenticationInvalidated()
-        isForeground = false
-        stopTimer()
     }
 
     func batteryHoldRequiresReconnect(commandPermission: Bool) {

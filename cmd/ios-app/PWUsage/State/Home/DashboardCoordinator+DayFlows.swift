@@ -115,7 +115,7 @@ extension DashboardCoordinator {
     /// Smart Shift appears. Loads it once when missing; the provider caches keep repeat loads cheap.
     func loadTodayForecastIfMissing() {
         guard solar.publication == nil, !solar.isPending else { return }
-        Task { await loadTimingDetailAppeared(surface: nil) }
+        schedulePlanningRefresh()
     }
 
     /// The published day is yesterday's (or older): the site-local date rolled over while the app ran.

@@ -9,11 +9,9 @@ extension DashboardCoordinator {
             isForeground = false
             batteryHoldModel.state.suspend()
             stopTimer()
-            siteGeneration += 1
+            endSiteRequests()
             solar.invalidate()
             planningContexts?.cancelRequests()
-            cancelInFlightRequests()
-            historySync?.cancel()
         }
         launchSiteCheckHasFailed = true
         settleOfflineReadings(at: now())
@@ -38,6 +36,6 @@ extension DashboardCoordinator {
         evCalendar.forecast.awaitsSession = false
         if bill.response == nil { bill.isUnavailable = false }
         if solar.connection == .notConnected { solar.connection = .checking }
-        Task { await loadTimingDetailAppeared(surface: nil) }
+        schedulePlanningRefresh()
     }
 }

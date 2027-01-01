@@ -85,8 +85,6 @@ extension DashboardCoordinator {
             }
             if error as? PWUsageAPIError == .signInRequired {
                 authenticationInvalidated()
-                isForeground = false
-                stopTimer()
             }
             throw error
         }

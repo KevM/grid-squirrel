@@ -104,8 +104,7 @@ extension DashboardCoordinator {
                 return
             }
         } else if isFirstToday || todayFlowDayIsFromEarlierDay {
-            Task { await refreshTodayFlowDay() }
-            Task { await refreshUsualDailyUse() }
+            scheduleHistoryReadings()
         }
         if isFirstToday { loadTodayForecastIfMissing() }
     }

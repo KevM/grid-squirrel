@@ -82,6 +82,70 @@ struct DashboardRefreshSchedulerTests {
         await current.value
     }
 
+    @Test("Two queued reads for one card use the latest operation")
+    func coalesceReads() async {
+        let scheduler = DashboardRefreshScheduler()
+        var values: [Int] = []
+        let first = scheduler.schedule(.todayFlow) { values.append(1) }
+        let latest = scheduler.schedule(.todayFlow) { values.append(2) }
+        #expect(first == latest)
+        await latest.value
+        #expect(values == [2])
+        await scheduler.schedule(.todayFlow) { values.append(3) }.value
+        #expect(values == [2, 3])
+    }
+
+    @Test("Updates arriving mid-read run once afterward and independent cards do not wait")
+    func followUpAfterRead() async throws {
+        let scheduler = DashboardRefreshScheduler()
+        let gate = Gate()
+        var values: [Int] = []
+        let first = scheduler.schedule(.usualUse) {
+            await gate.wait()
+            values.append(1)
+        }
+        try await eventually { gate.waiting }
+        scheduler.schedule(.usualUse) { values.append(2) }
+        scheduler.schedule(.usualUse) { values.append(3) }
+        await scheduler.schedule(.todayFlow) { values.append(0) }.value
+        #expect(values == [0])
+        gate.open()
+        await first.value
+        #expect(values == [0, 1, 3])
+    }
+
+    @Test("A reset drops queued planning, permissions and analysis before they can start")
+    func discardQueuedFollowUps() async {
+        let scheduler = DashboardRefreshScheduler()
+        let work = [DashboardRefreshScheduler.FollowUp.planning, .reminders, .solarAnalysis].map { kind in
+            scheduler.schedule(kind) { Issue.record("A retired home started work") }
+        }
+        scheduler.reset()
+        for task in work {
+            await task.value
+            #expect(task.isCancelled)
+        }
+    }
+
+    @Test("A retired read cannot run its queued pass or evict a new home's task")
+    func replacementDuringRead() async throws {
+        let scheduler = DashboardRefreshScheduler()
+        let oldGate = Gate()
+        let newGate = Gate()
+        let old = scheduler.schedule(.todayFlow) { await oldGate.wait() }
+        try await eventually { oldGate.waiting }
+        scheduler.schedule(.todayFlow) { Issue.record("Stale follow-up") }
+        scheduler.reset()
+        let current = scheduler.schedule(.todayFlow) { await newGate.wait() }
+        try await eventually { newGate.waiting }
+        oldGate.open()
+        await old.value
+        let joined = scheduler.schedule(.todayFlow) {}
+        #expect(joined == current)
+        newGate.open()
+        await current.value
+    }
+
     @MainActor
     private final class Gate {
         private var continuation: CheckedContinuation<Void, Never>?

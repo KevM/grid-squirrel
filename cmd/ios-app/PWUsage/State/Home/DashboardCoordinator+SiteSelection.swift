@@ -5,9 +5,7 @@ extension DashboardCoordinator {
         guard siteID != selectedSiteID else { return }
         presentedSheet = nil
         selectedSiteID = siteID
-        siteGeneration += 1
-        cancelInFlightRequests()
-        historySync?.cancel()
+        endSiteRequests()
         refreshSettled = false
         batteryHoldModel.reset()
         focusedEvVehicleJobID = nil
@@ -33,10 +31,9 @@ extension DashboardCoordinator {
         savings = .notReady(.noTimeline)
         // Last, so the resets above publish the old site's data while the widget still shows it.
         if canRequestAccountData { siteStore?.selectWidgetSite(siteID) }
-        Task { await refreshTodayFlowDay(); await refreshUsualDailyUse() }
         guard isForeground, canRequestAccountData else { return }
         scheduler.startRaise { [self] in await refreshDue() }
         // The destination view isn't re-inserted on a site switch, so re-run the enhancement or it stays basic.
-        Task { await loadTimingDetailAppeared(surface: nil) }
+        schedulePlanningRefresh()
     }
 }

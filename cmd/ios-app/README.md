@@ -185,6 +185,13 @@ calculation time.
 Today and the forecast still read the history they use. Older history only downloads on the phone
 after a user asks for it. Demo analysis continues to use bundled fixtures.
 
+## Dashboard lifecycle
+
+`DashboardCoordinator+Lifecycle` manages foreground entry, access restoration and request teardown.
+`DashboardRefreshScheduler` shares endpoint requests and coalesces follow-up work per home. A newer
+request during a history read queues one more pass. A site change, offline suspension or sign-out
+cancels that work and discards pending passes without touching a replacement home's requests.
+
 ## Home selection and membership
 
 `PWUsageCore.AuthorizedHomes` resolves the saved preference and current visit for cached and verified
