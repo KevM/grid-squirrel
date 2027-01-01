@@ -33,3 +33,5 @@ Run `npm test -- --run src/features/billing src/features/estimated-bill 'src/app
 After the site page checks the history revision, [EnergyRepo](../../lib/energy-repo.ts) reads history alongside historical tariff names and schedules. Pricing waits for both.
 
 Smart Shift shares [current billing](server/current-billing-service.ts) with the EV forecast. Planning reads cycle usage alongside the forward rate schedule. Conditional mobile reads still validate revisions first. Both usage and outlook load historical tariff names alongside their history reads.
+
+[Current bill snapshots](domain/current-bill-snapshot.ts) translate a completed read into the public summary and the last sample available to planning. The outlook boundary is exclusive. Cap the sample at the latest timestamp read from storage so concurrent imports cannot advance a response beyond its usage. Keep revision validation and storage reads in the service.
