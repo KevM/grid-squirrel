@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { requestPricing, type PricingSnapshot } from './pricing-client';
 import { useRouter } from 'next/navigation';
 import { subscribeToHistoryChanges } from '@/features/site-state/history-events';
 import { isValidSiteId } from '@/features/site-state/site-live-data-client';
@@ -160,17 +161,10 @@ export function useSmartShiftRevalidation({
         const controller = new AbortController();
         activeAbortRef.current = controller;
 
-        const query = jobId ? `?jobId=${encodeURIComponent(jobId)}` : '';
-        const url = `/api/site/${encodeURIComponent(siteId)}/smart-shift${query}`;
-        const fetcher = fetchRef.current ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
-
         const run = async () => {
             let succeeded = false;
             try {
-                const res = await fetcher(url, {
-                    cache: 'no-store',
-                    signal: controller.signal,
-                });
+                const res = await requestPricing(siteId, jobId, controller.signal, fetchRef.current);
                 if (controller.signal.aborted || seq !== seqRef.current || !mountedRef.current || isBusyRef.current) {
                     return;
                 }
@@ -184,10 +178,7 @@ export function useSmartShiftRevalidation({
                 if (!res.ok) {
                     return;
                 }
-                const data = (await res.json()) as {
-                    model?: SmartShiftViewModel;
-                    presentation?: SmartShiftScreenPresentation;
-                };
+                const data: Partial<PricingSnapshot> = await res.json();
                 if (controller.signal.aborted || seq !== seqRef.current || !mountedRef.current || isBusyRef.current) {
                     return;
                 }

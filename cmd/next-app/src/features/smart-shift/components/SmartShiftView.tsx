@@ -19,6 +19,8 @@ import { SmartShiftBankChart } from './SmartShiftBankChart';
 import { SmartShiftDetailsPanel } from './SmartShiftDetailsPanel';
 import { SmartShiftVerdictCard } from './SmartShiftVerdictCard';
 import { useSmartShiftRevalidation } from './use-smart-shift-revalidation';
+import { defaultJobId, reconcileRefreshedSmartShift, resolveServerUpdate } from '../presentation/job-selection';
+import { requestPricing, saveJob, quickEditCharge, type JobWrite, type PricingSnapshot } from './pricing-client';
 
 interface SmartShiftViewProps {
     siteId: string;
@@ -28,75 +30,6 @@ interface SmartShiftViewProps {
 }
 
 const CAR_EDIT_DEBOUNCE_MS = 220;
-
-export function reconcileRefreshedSmartShift(params: {
-    nextModel: SmartShiftViewModel | null;
-    nextPresentation: SmartShiftScreenPresentation | null;
-    currentSelectedJobId: string | null;
-    currentChoice: SmartShiftChoiceID;
-    previousModelState: SmartShiftViewModel['state'] | null;
-}): {
-    model: SmartShiftViewModel | null;
-    presentation: SmartShiftScreenPresentation | null;
-    selectedJobId: string | null;
-    selectedChoice: SmartShiftChoiceID;
-} {
-    const { nextModel, nextPresentation, currentSelectedJobId, currentChoice, previousModelState } = params;
-    const preservedJobId =
-        currentSelectedJobId && nextModel?.jobs.some(j => j.id === currentSelectedJobId)
-            ? currentSelectedJobId
-            : (nextModel?.selectedJobId ?? nextModel?.jobs[0]?.id ?? null);
-
-    const presentation =
-        nextModel && preservedJobId
-            ? buildSmartShiftPresentation(nextModel, { jobId: preservedJobId })
-            : nextPresentation;
-
-    let selectedChoice = currentChoice;
-    if (presentation?.kind === 'verdict') {
-        if (presentation.verdict.isNow) {
-            selectedChoice = 'now';
-        } else if (previousModelState !== 'ready') {
-            selectedChoice = 'recommended';
-        }
-    }
-
-    return {
-        model: nextModel,
-        presentation,
-        selectedJobId: preservedJobId,
-        selectedChoice,
-    };
-}
-
-/**
- * Which job (and presentation) to show after a server update for `requestedJobId`.
- * The user may have selected another job while the request was in flight (the
- * selector stays enabled during a car edit); that newer selection wins when the
- * job still exists, with its presentation rebuilt from the fresh model.
- */
-export function resolveServerUpdate(
-    nextModel: SmartShiftViewModel,
-    nextPresentation: SmartShiftScreenPresentation,
-    requestedJobId: string | null | undefined,
-    currentSelectedJobId: string | null,
-): { selectedJobId: string | null; presentation: SmartShiftScreenPresentation } {
-    const exists = (jobId: string | null) => Boolean(jobId && nextModel.jobs.some(j => j.id === jobId));
-    if (requestedJobId && currentSelectedJobId && currentSelectedJobId !== requestedJobId && exists(currentSelectedJobId)) {
-        return {
-            selectedJobId: currentSelectedJobId,
-            presentation: buildSmartShiftPresentation(nextModel, { jobId: currentSelectedJobId }),
-        };
-    }
-    // No request, or the requested job is gone (deleted): follow the server's own pick.
-    if (!requestedJobId || !exists(requestedJobId)) {
-        return {
-            selectedJobId: nextModel.selectedJobId ?? nextModel.jobs[0]?.id ?? null,
-            presentation: nextPresentation,
-        };
-    }
-    return { selectedJobId: requestedJobId, presentation: nextPresentation };
-}
 
 export function SmartShiftView({
     siteId,
@@ -114,9 +47,7 @@ export function SmartShiftView({
         initialPresentation,
     );
     const [evForecast, setEvForecast] = useState<EvCalendarForecastDTO | null>(initialEvForecast);
-    const [selectedJobId, setSelectedJobId] = useState<string | null>(
-        initialModel?.selectedJobId ?? initialModel?.jobs[0]?.id ?? null,
-    );
+    const [selectedJobId, setSelectedJobId] = useState(() => defaultJobId(initialModel));
     const [selectedChoice, setSelectedChoice] = useState<SmartShiftChoiceID>('recommended');
 
     if (
@@ -247,17 +178,9 @@ export function SmartShiftView({
 
     const refreshSmartShift = async (jobIdOverride?: string | null, refreshForecast = true) => {
         const version = ++pricingVersion.current;
-        const query = jobIdOverride ? `?jobId=${encodeURIComponent(jobIdOverride)}` : '';
-        const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/smart-shift${query}`, {
-            cache: 'no-store',
-        });
-        if (!res.ok) {
-            throw new Error('Could not refresh Smart Shift.');
-        }
-        const data = (await res.json()) as {
-            model: SmartShiftViewModel;
-            presentation: SmartShiftScreenPresentation;
-        };
+        const res = await requestPricing(siteId, jobIdOverride);
+        if (!res.ok) throw new Error('Could not refresh Smart Shift.');
+        const data: PricingSnapshot = await res.json();
         if (version !== pricingVersion.current) return;
         applyServerUpdate(data.model, data.presentation, jobIdOverride);
         if (refreshForecast) void refreshEvForecast();
@@ -316,23 +239,7 @@ export function SmartShiftView({
 
             void (async () => {
                 try {
-                    const res = await fetch(
-                        `/api/site/${encodeURIComponent(siteId)}/jobs/${encodeURIComponent(jobId)}?includeSmartShift=1`,
-                        {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ quickEditCarCharge: patchToSend }),
-                            signal: controller.signal,
-                        },
-                    );
-                    if (!res.ok) {
-                        const payload = (await res.json().catch(() => ({}))) as { error?: string };
-                        throw new Error(payload.error || 'Could not update car charge.');
-                    }
-                    const data = (await res.json()) as {
-                        model?: SmartShiftViewModel;
-                        presentation?: SmartShiftScreenPresentation;
-                    };
+                    const data = await quickEditCharge(siteId, jobId, patchToSend, controller.signal);
                     if (seq !== requestSeqRef.current) return;
                     if (data.model && data.presentation) {
                         applyServerUpdate(data.model, data.presentation, jobId);
@@ -354,23 +261,11 @@ export function SmartShiftView({
         }, CAR_EDIT_DEBOUNCE_MS);
     };
 
-    const mutateJson = async (url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) => {
+    const mutateJob = async (write: JobWrite) => {
         pricingVersion.current += 1;
         setIsUpdating(true);
         try {
-            const res = await fetch(url, {
-                method,
-                ...(body !== undefined
-                    ? {
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify(body),
-                      }
-                    : {}),
-            });
-            if (!res.ok) {
-                const payload = (await res.json().catch(() => ({}))) as { error?: string };
-                throw new Error(payload.error || 'Request failed.');
-            }
+            await saveJob(siteId, write);
             // Ask for the job on screen so the server's cookie or first-job fallback can't move it.
             await refreshSmartShift(selectedJobIdRef.current);
         } finally {
@@ -378,36 +273,11 @@ export function SmartShiftView({
         }
     };
 
-    const handleCreateJob = async (input: CreateJobInput) => {
-        await mutateJson(`/api/site/${encodeURIComponent(siteId)}/jobs`, 'POST', input);
-    };
-
-    const handleUpdateJob = async (jobId: string, patch: UpdateJobInput) => {
-        await mutateJson(
-            `/api/site/${encodeURIComponent(siteId)}/jobs/${encodeURIComponent(jobId)}`,
-            'PATCH',
-            patch,
-        );
-    };
-
-    const handleDeleteJob = async (jobId: string) => {
-        await mutateJson(
-            `/api/site/${encodeURIComponent(siteId)}/jobs/${encodeURIComponent(jobId)}`,
-            'DELETE',
-        );
-    };
-
-    const handleDuplicateJob = async (jobId: string) => {
-        await mutateJson(`/api/site/${encodeURIComponent(siteId)}/jobs`, 'POST', {
-            duplicateFromId: jobId,
-        });
-    };
-
-    const handleReorderJobs = async (orderedIds: string[]) => {
-        await mutateJson(`/api/site/${encodeURIComponent(siteId)}/jobs`, 'PATCH', {
-            orderedIds,
-        });
-    };
+    const handleCreateJob = (input: CreateJobInput) => mutateJob({ kind: 'create', input });
+    const handleUpdateJob = (id: string, patch: UpdateJobInput) => mutateJob({ kind: 'update', id, patch });
+    const handleDeleteJob = (id: string) => mutateJob({ kind: 'delete', id });
+    const handleDuplicateJob = (id: string) => mutateJob({ kind: 'duplicate', id });
+    const handleReorderJobs = (orderedIds: string[]) => mutateJob({ kind: 'reorder', orderedIds });
 
     if (!model || !presentation) {
         return (

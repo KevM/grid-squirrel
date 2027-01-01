@@ -35,3 +35,5 @@ The [job request handler](../../app/api/site/%5Bid%5D/jobs/job-request.ts) owns 
 access and HTTP responses. [Job commands](server/job-commands.ts) coordinate Load Planning writes
 and EV calendar invalidation. Keep this orchestration here so neither shared feature needs to
 import Smart Shift. A failed calendar refresh is logged separately from a successful write.
+
+[Job selection](presentation/job-selection.ts) reconciles server renders and in-flight replies with the job on screen. The [pricing client](components/pricing-client.ts) owns pricing reads and job write payloads for the view and background revalidation. The view controls debounce and when to apply a reply.
