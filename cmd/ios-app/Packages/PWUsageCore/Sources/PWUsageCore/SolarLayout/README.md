@@ -12,7 +12,7 @@ and the server runs them, so they stay here.
 `ServerSolarLayoutMapping.swift` maps the server row to `SolarLayoutRecord` and the manual layout
 both ways (`ManualSolarLayout(server:siteID:calendar:)`, `ServerManualLayout(_:calendar:)`). Server
 rows without an id get a deterministic UUID (SHA-256 of site, position and content); outgoing ids
-are lowercased. `ManualSolarLayout.serverLimitIssue` mirrors `validateManualSolarLayout`.
+are lowercased. `ManualSolarLayout.serverLimitIssue` shares `ManualSolarLimits` with the embedded Web validator `validateManualSolarLayout`.
 
 The record also selects the layout for forecasting, preferring saved manual geometry when present.
 

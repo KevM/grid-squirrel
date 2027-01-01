@@ -1,7 +1,27 @@
+import { embeddedRules } from '@/lib/embedded-rules';
+import artifact from '@/lib/solar-limits.generated.json';
 import type {
   DetectedSolarLayoutDTO, DetectedSolarLayoutShortfall, DetectedSolarLayoutStatus, DetectedSolarPlane,
   LocationSource, ManualSolarFace, ManualSolarLayout, ManualSolarSystem,
 } from '../contracts/layout';
+
+interface ManualLimits {
+  systems(value: number): number;
+  faces(value: number): number;
+  labelLength(value: number): number;
+  month(value: number): number;
+  year(value: number): number;
+  inverter(value: number): number;
+  panels(value: number): number;
+  watts(value: number): number;
+  azimuth(value: number): number;
+  tilt(value: number): number;
+}
+
+let cachedLimits: ManualLimits | undefined;
+function manualLimits(): ManualLimits {
+  return cachedLimits ??= embeddedRules<ManualLimits>(artifact);
+}
 
 export const CURRENT_SOLAR_DETECTOR_VERSION = 2;
 
@@ -46,7 +66,7 @@ function cleanLabel(value: unknown): string | undefined {
   if (typeof value !== 'string') throw new SolarLayoutValidationError('Label must be a string.');
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  if (trimmed.length > 80) throw new SolarLayoutValidationError('Label must be 80 characters or fewer.');
+  if (!manualLimits().labelLength(trimmed.length)) throw new SolarLayoutValidationError('Label must be 80 characters or fewer.');
   return trimmed;
 }
 
@@ -273,8 +293,9 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new SolarLayoutValidationError('Manual solar layout must be an object.');
   }
+  const limits = manualLimits();
   const systemsRaw = (input as Record<string, unknown>).systems;
-  if (!Array.isArray(systemsRaw) || systemsRaw.length === 0 || systemsRaw.length > 10) {
+  if (!Array.isArray(systemsRaw) || !limits.systems(systemsRaw.length)) {
     throw new SolarLayoutValidationError('Include between 1 and 10 solar systems.');
   }
 
@@ -288,7 +309,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
 
     let installMonth: number | undefined;
     if (sys.installMonth !== undefined && sys.installMonth !== null) {
-      if (typeof sys.installMonth !== 'number' || !Number.isInteger(sys.installMonth) || sys.installMonth < 1 || sys.installMonth > 12) {
+      if (typeof sys.installMonth !== 'number' || !limits.month(sys.installMonth)) {
         throw new SolarLayoutValidationError('Install month must be between 1 and 12.');
       }
       installMonth = sys.installMonth;
@@ -296,7 +317,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
 
     let installYear: number | undefined;
     if (sys.installYear !== undefined && sys.installYear !== null) {
-      if (typeof sys.installYear !== 'number' || !Number.isInteger(sys.installYear) || sys.installYear < 1990 || sys.installYear > 2100) {
+      if (typeof sys.installYear !== 'number' || !limits.year(sys.installYear)) {
         throw new SolarLayoutValidationError('Install year must be between 1990 and 2100.');
       }
       installYear = sys.installYear;
@@ -304,13 +325,13 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
 
     let inverterAcKw: number | undefined;
     if (sys.inverterAcKw !== undefined && sys.inverterAcKw !== null) {
-      if (typeof sys.inverterAcKw !== 'number' || !Number.isFinite(sys.inverterAcKw) || sys.inverterAcKw <= 0 || sys.inverterAcKw > 500) {
+      if (typeof sys.inverterAcKw !== 'number' || !limits.inverter(sys.inverterAcKw)) {
         throw new SolarLayoutValidationError('Inverter AC kW must be a positive number.');
       }
       inverterAcKw = sys.inverterAcKw;
     }
 
-    if (!Array.isArray(sys.faces) || sys.faces.length === 0 || sys.faces.length > 20) {
+    if (!Array.isArray(sys.faces) || !limits.faces(sys.faces.length)) {
       throw new SolarLayoutValidationError('Each system must have between 1 and 20 roof faces.');
     }
 
@@ -322,16 +343,16 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
       const faceId = cleanId(face.id);
       const faceLabel = cleanLabel(face.label);
 
-      if (typeof face.panelCount !== 'number' || !Number.isInteger(face.panelCount) || face.panelCount <= 0 || face.panelCount > 10_000) {
+      if (typeof face.panelCount !== 'number' || !limits.panels(face.panelCount)) {
         throw new SolarLayoutValidationError('Panel count must be a positive whole number.');
       }
-      if (typeof face.panelWatts !== 'number' || !Number.isFinite(face.panelWatts) || face.panelWatts <= 0 || face.panelWatts > 5_000) {
+      if (typeof face.panelWatts !== 'number' || !limits.watts(face.panelWatts)) {
         throw new SolarLayoutValidationError('Panel watts must be a positive number.');
       }
 
       let azimuthDegrees: number | undefined;
       if (face.azimuthDegrees !== undefined && face.azimuthDegrees !== null) {
-        if (typeof face.azimuthDegrees !== 'number' || !Number.isFinite(face.azimuthDegrees) || face.azimuthDegrees < 0 || face.azimuthDegrees > 360) {
+        if (typeof face.azimuthDegrees !== 'number' || !limits.azimuth(face.azimuthDegrees)) {
           throw new SolarLayoutValidationError('Azimuth must be between 0 and 360 degrees.');
         }
         azimuthDegrees = face.azimuthDegrees;
@@ -339,7 +360,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
 
       let tiltDegrees: number | undefined;
       if (face.tiltDegrees !== undefined && face.tiltDegrees !== null) {
-        if (typeof face.tiltDegrees !== 'number' || !Number.isFinite(face.tiltDegrees) || face.tiltDegrees < 0 || face.tiltDegrees > 90) {
+        if (typeof face.tiltDegrees !== 'number' || !limits.tilt(face.tiltDegrees)) {
           throw new SolarLayoutValidationError('Tilt must be between 0 and 90 degrees.');
         }
         tiltDegrees = face.tiltDegrees;
