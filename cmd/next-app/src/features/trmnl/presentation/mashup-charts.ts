@@ -1,6 +1,7 @@
 import { whToKilowatts } from '@/lib/energy-utils';
 import { escapeHtml } from '@/lib/escape-html';
-import { buildHourTicks } from './chart-axis';
+import { powerSeries } from './power-series';
+import { buildHourTicks, type HourTick } from './chart-axis';
 import type { RenderContext } from './types';
 
 export type MashupPane = 'half_vertical' | 'half_horizontal' | 'quadrant';
@@ -16,16 +17,22 @@ function series(ctx: RenderContext, chart: Chart, spark: boolean): Line[] {
     if (chart === 'battery') {
         return [{ label: 'Battery', values: rows.map(r => r.battery_soc), weight: 3 }];
     }
-    const home = { label: 'Home', values: rows.map(r => whToKilowatts(r.load_power)), weight: spark ? 3 : 1.5 };
-    return spark ? [home] : [
-        { label: 'Solar', values: rows.map(r => whToKilowatts(r.solar_power)), weight: 3.5 },
-        home,
-        { label: 'Battery', values: rows.map(r => whToKilowatts(r.battery_power)), weight: 1.5, dashed: true },
+    if (spark) return [{ label: 'Home', values: rows.map(r => whToKilowatts(r.load_power)), weight: 3 }];
+    const { home, solar, battery } = powerSeries(rows);
+    return [
+        { label: 'Solar', values: solar, weight: 3.5 },
+        { label: 'Home', values: home, weight: 1.5 },
+        { label: 'Battery', values: battery, weight: 1.5, dashed: true },
     ];
 }
 
-function plot(ctx: RenderContext, chart: Chart, lines: Line[], width: number, height: number, spark: boolean): string {
-    const times = (ctx.seriesData ?? []).map(r => r.timestamp.getTime());
+interface TimeAxis {
+    times: number[];
+    ticks: HourTick[];
+}
+
+function plot(axis: TimeAxis, chart: Chart, lines: Line[], width: number, height: number, spark: boolean): string {
+    const { times } = axis;
     const start = times[0];
     const end = times[times.length - 1];
     const values = lines.flatMap(line => line.values.filter(isReading));
@@ -49,7 +56,7 @@ function plot(ctx: RenderContext, chart: Chart, lines: Line[], width: number, he
         return `<line x1="${left}" x2="${right}" y1="${y(v)}" y2="${y(v)}" stroke="#999" stroke-dasharray="2 4"/>
             <text x="${left - 5}" y="${y(v) + 4}" text-anchor="end">${v}${battery ? '%' : ''}</text>`;
     }).join('');
-    const hours = spark ? '' : buildHourTicks(start, end, ctx.timezone).map(tick =>
+    const hours = spark ? '' : axis.ticks.map(tick =>
         `<text x="${x(tick.epochMs)}" y="${height - 3}" text-anchor="middle">${tick.label}</text>`
     ).join('');
 
@@ -78,7 +85,7 @@ function plot(ctx: RenderContext, chart: Chart, lines: Line[], width: number, he
     </svg>`;
 }
 
-function panel(ctx: RenderContext, chart: Chart, pane: MashupPane, paired: boolean): string {
+function panel(ctx: RenderContext, axis: TimeAxis, chart: Chart, pane: MashupPane, paired: boolean): string {
     const spark = pane === 'quadrant';
     const lines = series(ctx, chart, spark);
     const energy = chart === 'energy';
@@ -100,7 +107,7 @@ function panel(ctx: RenderContext, chart: Chart, pane: MashupPane, paired: boole
             <span class="value ${paired || pane === 'half_horizontal' ? 'value--small' : ''}">${value}</span>
         </div>
         ${legend}
-        <div class="flex flex--center w--full" style="flex:1;min-height:0;">${plot(ctx, chart, lines, width, height, spark)}</div>
+        <div class="flex flex--center w--full" style="flex:1;min-height:0;">${plot(axis, chart, lines, width, height, spark)}</div>
     </div>`;
 }
 
@@ -111,13 +118,19 @@ export function renderMashupCharts(ctx: RenderContext, pane: MashupPane): string
     if (cfg?.showBatterySoc && cfg.batterySocMode === 'chart') charts.push('battery');
     if (!charts.length) return '';
 
+    const times = (ctx.seriesData ?? []).map(row => row.timestamp.getTime());
+    const end = times[times.length - 1];
+    const axis = {
+        times,
+        ticks: pane !== 'quadrant' && end > times[0] ? buildHourTicks(times[0], end, ctx.timezone) : [],
+    };
     const wide = pane === 'half_horizontal';
     return `<div class="view view--${pane}">
         <div class="layout layout--col gap--small">
             ${ctx.connectionMessage ? `<span class="label label--small">${escapeHtml(ctx.connectionMessage)}</span>` : ''}
             <span class="title title--small w--full" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(ctx.siteName)}</span>
             <div class="flex ${wide ? 'flex--row gap--large' : 'flex--col gap--medium'} w--full" style="flex:1;min-height:0;">
-                ${charts.map(chart => panel(ctx, chart, pane, charts.length === 2)).join('')}
+                ${charts.map(chart => panel(ctx, axis, chart, pane, charts.length === 2)).join('')}
             </div>
         </div>
     </div>`;

@@ -1,5 +1,5 @@
 import type { EnergyData } from '@/lib/db-types';
-import { energyToAveragePower, wattsToKilowatts, kilowattsToWatts } from '@/lib/energy-utils';
+import { energyPlot } from './energy-plot';
 import { escapeHtml } from '@/lib/escape-html';
 import type { TrmnlSolarForecast } from './types';
 import { CHART_FONT_FAMILY, buildHourLabelEntries } from './chart-axis';
@@ -17,77 +17,20 @@ export function renderEnergyChart(
     options: EnergyChartOptions
 ): string {
     const start = Date.now();
-    const width = 760;
     const height = Math.max(110, options.chartHeight);
     const denseLegend = Boolean(options.denseLegend);
     const veryDenseLegend = Boolean(options.veryDenseLegend);
-    const bottomPadding = height <= 175 ? 28 : 36;
-
     const forecast = options.solarForecast;
-    if (data.length < 2 && !forecast) return '';
-
-    const startTime = forecast?.todayStart.getTime() ?? data[0].timestamp.getTime();
-    const endTime = forecast?.axisEnd.getTime() ?? data[data.length - 1].timestamp.getTime();
-    const duration = Math.max(1, endTime - startTime);
-
-    // Calculate scaling bounds (Convert 5-min Wh to average W)
-    let maxValue = Math.max(1, kilowattsToWatts(forecast?.peakKw ?? 0));
-    let minValue = 0;
-    data.forEach(d => {
-        const home = energyToAveragePower(d.load_power);
-        const solar = energyToAveragePower(d.solar_power);
-        const battery = energyToAveragePower(d.battery_power);
-        maxValue = Math.max(maxValue, home, solar, battery);
-        minValue = Math.min(minValue, home, solar, battery);
-    });
-    const hasNegative = minValue < 0;
-    const maxPositiveKw = Math.max(0.1, wattsToKilowatts(maxValue));
-    const minNegativeKw = Math.min(0, wattsToKilowatts(minValue));
-    const yMaxKw = Math.max(1, Math.ceil(maxPositiveKw * 1.10));
-    let yMinKw = 0;
-    if (hasNegative) {
-        // Keep negative headroom tight to observed discharge while avoiding extreme ranges.
-        const negativeWithMargin = minNegativeKw * 1.15;
-        const boundedNegative = Math.max(-5, negativeWithMargin);
-        yMinKw = Math.floor(boundedNegative);
-        if (yMinKw === 0) yMinKw = -1;
-    }
-    const yRangeKw = Math.max(0.1, yMaxKw - yMinKw);
-    const yTicks = hasNegative
-        ? (yMaxKw >= 2 ? [yMinKw, 0, Math.round(yMaxKw / 2), yMaxKw] : [yMinKw, 0, yMaxKw])
-        : (yMaxKw >= 2 ? [0, Math.round(yMaxKw / 2), yMaxKw] : [0, yMaxKw]);
-
-    const padding = {
-        top: forecast ? 24 : 8,
-        right: 10,
-        bottom: bottomPadding,
-        // Integer kW labels are intentionally short, so a fixed gutter is sufficient.
-        left: 32
-    };
-    const chartWidth = width - padding.left - padding.right;
-    const chartHeight = height - padding.top - padding.bottom;
-
-    const getX = (ts: number) => padding.left + ((ts - startTime) / duration) * chartWidth;
-    const getY = (w: number) => {
-        const kw = wattsToKilowatts(w);
-        return padding.top + ((yMaxKw - kw) / yRangeKw) * chartHeight;
-    };
-    // Series paths (5-min intervals - convert Wh to Average W)
-    const powerPath = (field: 'load_power' | 'solar_power' | 'battery_power') => data.map((d, i) =>
-        `${i === 0 ? 'M' : 'L'} ${getX(d.timestamp.getTime())} ${getY(energyToAveragePower(d[field]))}`
-    ).join(' ');
-    const homePath = powerPath('load_power');
-    const solarPath = powerPath('solar_power');
-    const batteryPath = powerPath('battery_power');
-    const forecastPath = forecast?.points.map((point, i) =>
-        `${i === 0 ? 'M' : 'L'} ${getX(point.t).toFixed(2)} ${getY(kilowattsToWatts(point.kw)).toFixed(2)}`
-    ).join(' ');
-    const nowX = forecast && forecast.now.getTime() < endTime ? getX(forecast.now.getTime()) : null;
-    const plotBottom = height - padding.bottom;
+    const plot = energyPlot(data, height, forecast);
+    if (!plot) return '';
+    const {
+        width, startTime, endTime, padding, chartWidth, getX, getY, yTicks, plotBottom, nowX,
+        forecastPath, homePath, solarPath, batteryPath,
+    } = plot;
 
     // Grid lines (kW)
     const gridLines = yTicks.map(v => {
-        const y = getY(kilowattsToWatts(v)); // v is in kW, convert to Average W
+        const y = getY(v);
         const stroke = v === 0 ? '#bbb' : '#eee';
         const strokeWidth = v === 0 ? '1.25' : '1';
         const yLabelX = padding.left - 4;
