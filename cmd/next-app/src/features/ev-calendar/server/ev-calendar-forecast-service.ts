@@ -1,6 +1,6 @@
 import { calendarCars } from '../domain/calendar-cars';
 import type { EvCalendarForecastDTO, EvCalendarBillSummaryDTO, VehicleChargePlanDTO } from '../contracts/forecast';
-import { Temporal } from '@js-temporal/polyfill';
+import { calendarRefresh } from '../domain/calendar-refresh';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import type { SiteWithTariffs } from '@/lib/db-types';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
@@ -16,13 +16,12 @@ import {
 import { EV_FORECAST_BILLING_OPTIONS, planHousehold, planningRates } from '../planning/timeline-inputs';
 import { defaultCalendarSyncDeps, syncSiteCalendars, type CalendarSyncDeps, type SiteCalendarSyncResult } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
-import type { CalendarSubscription, TripForecast } from '../contracts/calendar';
+import type { TripForecast } from '../contracts/calendar';
 import { detectCompletedEvCharge } from '../domain/ev-charge-detection';
 import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';
 import { VehicleSocRepo } from './vehicle-soc-repo';
 import type { VehicleCurrentSoc, VehicleSocSnapshot } from '../contracts/vehicle';
 
-const SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 const DETECT_LOOKBACK_MS = 48 * 60 * 60 * 1000;
 
 export { EV_FORECAST_BILLING_OPTIONS } from '../planning/timeline-inputs';
@@ -73,18 +72,6 @@ export interface EvCalendarForecastOptions {
 
 const roundOne = (n: number) => Math.round(n * 10) / 10;
 const roundTwo = (n: number) => Math.round(n * 100) / 100;
-
-function shouldSyncSubscriptions(subscriptions: readonly CalendarSubscription[], now: Date, timeZone: string): boolean {
-    if (subscriptions.length === 0) return false;
-    const today = Temporal.Instant.fromEpochMilliseconds(now.getTime()).toZonedDateTimeISO(timeZone).toPlainDate();
-    return subscriptions.some(sub => {
-        if (!sub.lastParsedAt || !sub.lastFetchedAt) return true;
-        const parsedDay = Temporal.Instant.from(sub.lastParsedAt).toZonedDateTimeISO(timeZone).toPlainDate();
-        if (!parsedDay.equals(today)) return true;
-        const fetchedMs = Date.parse(sub.lastFetchedAt);
-        return !Number.isFinite(fetchedMs) || now.getTime() - fetchedMs >= SYNC_COOLDOWN_MS;
-    });
-}
 
 /** One line about the calendars, and the part of it that asks the owner to do something. */
 interface CalendarFeedback {
@@ -272,15 +259,12 @@ export async function getEvCalendarForecastForSite(
     }
 
     let visible = viewerRepo ? await viewerRepo.listSubscriptions(siteId) : [];
-    const needsStaleSync = options.syncIfStale !== false && shouldSyncSubscriptions(visible, now, site.timezone);
-    const shouldBlockForSync = Boolean(
-        (options.forceSync && visible.length > 0) || (needsStaleSync && (options.allowBlockingSync !== false || !options.scheduleBackground)),
-    );
-    const syncPending = Boolean(needsStaleSync && !shouldBlockForSync);
+    const refresh = calendarRefresh(visible, now, site.timezone, options);
+    const syncPending = refresh === 'background';
 
     let syncResult: SiteCalendarSyncResult | undefined;
     let syncFailed = false;
-    if (shouldBlockForSync) {
+    if (refresh === 'blocking') {
         try {
             syncResult = await syncFn(siteId, undefined, options.forceSync ? { force: true } : undefined);
             subscriptions = await calendarRepo.listSubscriptions(siteId);
@@ -289,18 +273,16 @@ export async function getEvCalendarForecastForSite(
             syncFailed = true;
             // Transient sync failures still serve the latest cached forecast.
         }
-    } else {
-        if (needsStaleSync && options.scheduleBackground) {
-            options.scheduleBackground(async () => {
-                try {
-                    await syncFn(siteId);
-                } catch {
-                    // Transient background sync failures keep the latest cached forecast.
-                }
-            });
-        }
+    } else if (syncPending) {
+        options.scheduleBackground?.(async () => {
+            try {
+                await syncFn(siteId);
+            } catch {
+                // Transient background sync failures keep the latest cached forecast.
+            }
+        });
     }
-    if (!shouldBlockForSync || syncFailed || syncResult?.status === 'paused') {
+    if (refresh !== 'blocking' || syncFailed || syncResult?.status === 'paused') {
         if (typeof calendarRepo.pruneFinishedTrips === 'function') {
             // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
             // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
