@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { after } from 'next/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement, ReactNode } from 'react';
 
 const {
@@ -72,7 +73,13 @@ vi.mock('@/lib/home-admin-request', () => ({
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 
-vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
+const ensureCore = vi.hoisted(() => vi.fn());
+const coreStarted = vi.hoisted(() => vi.fn(() => false));
+vi.mock('@/lib/pwusage-core-wasm', () => ({
+    warmPWUsageCoreWasm: warmWasmMock,
+    ensurePWUsageCoreWasm: ensureCore,
+    isPWUsageCoreWasmStarted: coreStarted,
+}));
 vi.mock('@/features/billing/server/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/features/load-planning/server/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
 vi.mock('@/features/load-planning/server/jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
@@ -208,6 +215,61 @@ describe('site page tabs', () => {
             forecastFetchedAtSec: null,
             energyDataThrough: null,
             calculatedAt: '2026-11-19T00:00:00Z',
+        });
+    });
+
+    describe('background Core warmup', () => {
+        beforeEach(() => {
+            verifySiteAccessMock.mockResolvedValue(true);
+            vi.stubEnv('PWUSAGE_WASM_BACKGROUND', '1');
+        });
+        afterEach(() => {
+            vi.unstubAllEnvs();
+            verifySiteAccessMock.mockReset();
+        });
+
+        it.each(['history', 'settings', 'bill', 'smart-shift'])('renders %s while Core is pending', async tab => {
+            const gate = Promise.withResolvers<void>();
+            ensureCore.mockReturnValueOnce(gate.promise);
+            await render(tab);
+            expect(ensureCore).toHaveBeenCalledOnce();
+            expect(ensureCore).toHaveBeenCalledBefore(loadMock);
+            expect(warmWasmMock).not.toHaveBeenCalled();
+            const task = vi.mocked(after).mock.calls.find(([work]) => work instanceof Promise)?.[0];
+            expect(task).toBeInstanceOf(Promise);
+            gate.resolve();
+            await expect(task).resolves.toBeUndefined();
+        });
+
+        it('avoids registering more work once the shared loader has started', async () => {
+            coreStarted.mockReturnValueOnce(true);
+            await render('bill');
+            expect(ensureCore).not.toHaveBeenCalled();
+            expect(warmWasmMock).not.toHaveBeenCalled();
+        });
+
+        it('continues rendering when the host cannot extend the request', async () => {
+            ensureCore.mockResolvedValueOnce(undefined);
+            vi.mocked(after).mockImplementationOnce(() => { throw new Error('unavailable'); });
+            await render('history');
+            expect(logEventMock).toHaveBeenCalledWith('warn', 'site.wasm.background-unavailable');
+        });
+
+        it('keeps a failed speculative load out of the page response', async () => {
+            ensureCore.mockRejectedValueOnce(new Error('load failure'));
+            await render('history');
+            const task = vi.mocked(after).mock.calls.find(([work]) => work instanceof Promise)?.[0];
+            await expect(task).resolves.toBeUndefined();
+            expect(logEventMock).toHaveBeenCalledWith('warn', 'site.wasm.background-failed');
+        });
+
+        it('skips signed-out and unauthorized visits', async () => {
+            reauthMock.mockResolvedValueOnce('signed-out');
+            await render('history');
+            verifySiteAccessMock.mockResolvedValueOnce(false);
+            await render('smart-shift');
+            expect(ensureCore).not.toHaveBeenCalled();
+            expect(warmWasmMock).not.toHaveBeenCalled();
         });
     });
 
