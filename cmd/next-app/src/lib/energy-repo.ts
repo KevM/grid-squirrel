@@ -1,7 +1,7 @@
 import type { CycleAggregateRow, UsageData } from '@/features/billing/domain/usage-types';
 export type { CycleAggregateRow, UsageData } from '@/features/billing/domain/usage-types';
 import { buildBillOutlookHistory, type BillOutlookHistory, type BillOutlookDay } from '@/features/billing/domain/bill-outlook-history';
-import { pool, Tariff, EnergyData, TariffSchedule } from './db';
+import { pool, Tariff, EnergyData, TariffSchedule, type SiteWithTariffs } from './db';
 import { sumTodayRows, type TodayTotals } from './today-totals';
 import { aggregateUsageByTOU, buildTariffLookupMaps, type UsageByTOUAggregationInputs } from '@/features/billing/domain/usage-buckets';
 import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
@@ -134,6 +134,11 @@ FROM w`,
         const site = await siteRepo.getSite(siteId);
         if (!site) return null;
 
+        const maps = await this.tariffLookups(siteId, site.tariffs);
+        return { siteId, timezone: site.timezone, schedule: new Schedule(site.tariffs, site.timezone), ...maps };
+    }
+
+    private async tariffLookups(siteId: string, tariffs: SiteWithTariffs['tariffs']) {
         // Name-resolution map must cover ALL tariff versions: historical EnergyData
         // rows keep an older version's tariff_id and would otherwise show 'Unknown'.
         // Historical aggregates retain their resolved rates; today uses Schedule.
@@ -142,14 +147,11 @@ FROM w`,
             tariffRepo.getTariffsForSite(siteId),
             tariffRepo.getSchedulesForSite(siteId),
         ]);
-        const { tariffMap, scheduleMap } = buildTariffLookupMaps(site.tariffs, allVersions, allSchedules);
-        const schedule = new Schedule(site.tariffs, site.timezone);
-
-        return {siteId,timezone:site.timezone,schedule,tariffMap,scheduleMap};
+        return buildTariffLookupMaps(tariffs, allVersions, allSchedules);
     }
 
     private async readBillingThroughToday(
-        context: BillingContext,
+        context: Pick<BillingContext, 'siteId' | 'timezone' | 'schedule'>,
         start: Date, today: Date, cutoff: Date, includeHistoricalCoverage: boolean,
     ) {
         if (!this.historyReader.getBillingSnapshot || start > today || cutoff <= today) return null;
@@ -214,10 +216,10 @@ FROM w`,
         });
     }
 
-    /** One bounded read for recorded bill history and the current total. No Tesla requests. */
-    async getBillOutlook(siteId: string, start: Date, end: Date): Promise<{ usage: UsageData[]; outlook: BillOutlookHistory | null }> {
-        const context = await this.usageContext(siteId);
-        if (!context) return { usage: [], outlook: null };
+    private async outlookHistory(
+        context: Pick<BillingContext, 'siteId' | 'timezone' | 'schedule'>, start: Date, end: Date,
+    ) {
+        const { siteId } = context;
         const now = new Date();
         const stop = new Date(Math.min(+now, +end));
         const today = EnergyRepo.getSiteMidnight(now, context.timezone);
@@ -228,6 +230,20 @@ FROM w`,
                 : Promise.resolve({ aggregates: [], coverage: [] }),
             split < stop ? this.getRawEnergyData(siteId, split, stop) : Promise.resolve([]),
         ]);
+        return { prior, raw, split: projected?.dayEnd ?? split };
+    }
+
+    /** One bounded read for recorded bill history and the current total. No Tesla requests. */
+    async getBillOutlook(siteId: string, start: Date, end: Date): Promise<{ usage: UsageData[]; outlook: BillOutlookHistory | null }> {
+        const site = await new SiteRepo().getSite(siteId);
+        if (!site) return { usage: [], outlook: null };
+        const current = { siteId, timezone: site.timezone, schedule: new Schedule(site.tariffs, site.timezone) };
+        // History needs today's schedule. Older tariff names are only needed at aggregation.
+        const [maps, { prior, raw, split }] = await Promise.all([
+            this.tariffLookups(siteId, site.tariffs),
+            this.outlookHistory(current, start, end),
+        ]);
+        const context = { ...current, ...maps };
         const usage = aggregateUsageByTOU({ ...context, start, priorAggregates: prior.aggregates, todayRaw: raw });
         const last = Math.max(...prior.coverage.flatMap(day => day.last ? [+day.last] : []), ...raw.map(row => +row.timestamp));
         const outlook = buildBillOutlook({
@@ -237,7 +253,7 @@ FROM w`,
             priorAggregates: prior.aggregates,
             todayRaw: raw,
             coverage: prior.coverage,
-            split: projected?.dayEnd ?? split,
+            split,
             lastTimestampMs: last,
         });
         return { usage, outlook };
