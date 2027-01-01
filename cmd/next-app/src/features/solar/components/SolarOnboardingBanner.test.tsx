@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
-import { readStepResponse, shouldStepOnboardingOnLoad } from './SolarOnboardingBanner';
+import { readStepResponse } from './onboarding-poller';
+import { shouldStepOnboardingOnLoad } from './SolarOnboardingBanner';
 
 function makeOnboarding(status: SiteHistoryOnboardingRow['status']): SiteHistoryOnboardingRow {
   return {

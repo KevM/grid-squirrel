@@ -1,20 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { createOnboardingRefreshNotifier } from '@/lib/onboarding-refresh-notifier';
 import { siteSettingsHref } from '@/lib/site-settings';
 import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
-import type { SiteSolarLayoutRow } from '../contracts/layout';
+import { startOnboardingPoll, type SolarSystemResponse } from './onboarding-poller';
 import type { SolarSystemPresentation } from '../presentation/solar-system-presentation';
-
-interface SolarSystemResponse {
-  onboarding: SiteHistoryOnboardingRow | null;
-  solarLayout: SiteSolarLayoutRow | null;
-  presentation: SolarSystemPresentation;
-}
 
 interface SolarOnboardingBannerProps {
   siteId: string;
@@ -30,21 +24,6 @@ export function shouldStepOnboardingOnLoad(
   return onboarding.status === 'active' || onboarding.status === 'running';
 }
 
-type StepResponse = SolarSystemResponse & { outcome?: string; retryAfterSeconds?: number };
-
-/**
- * The step body to apply, or null for an error response (e.g. 401 after the
- * session expires) so the banner keeps its last state instead of rendering a
- * body without a presentation. The 529 rate-limit response carries a full body.
- */
-export function readStepResponse(status: number, body: unknown): StepResponse | null {
-  if (!(status >= 200 && status < 300) && status !== 529) return null;
-  if (!body || typeof body !== 'object') return null;
-  const candidate = body as Partial<StepResponse>;
-  if (!candidate.presentation || typeof candidate.presentation !== 'object') return null;
-  return candidate as StepResponse;
-}
-
 /** Steps closer together than this count as one burst of imports. */
 const MORE_STEPS_SOON_MS = 5_000;
 const REFRESH_INTERVAL_MS = 30_000;
@@ -53,8 +32,6 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
   const router = useRouter();
   const [state, setState] = useState<SolarSystemResponse | null>(null);
   const [dismissed, setDismissed] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statusRef = useRef<SiteHistoryOnboardingRow['status'] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,66 +43,7 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
       refresh: () => router.refresh(),
     });
 
-    const clearTimer = () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-
-    const scheduleNext = (delayMs: number) => {
-      clearTimer();
-      timerRef.current = setTimeout(() => {
-        if (!cancelled) {
-          void stepOnce();
-        }
-      }, delayMs);
-    };
-
-    const stepOnce = async () => {
-      if (cancelled || document.visibilityState !== 'visible') return;
-      try {
-        const res = await fetch(`/api/site/${siteId}/onboarding/step`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-        if (cancelled) return;
-        const json = readStepResponse(res.status, await res.json().catch(() => null));
-        if (!json) {
-          // Keep the last state; resume on the next visit or tab focus.
-          return;
-        }
-        statusRef.current = json.onboarding?.status ?? null;
-        setState({
-          onboarding: json.onboarding,
-          solarLayout: json.solarLayout,
-          presentation: json.presentation,
-        });
-
-        let nextDelayMs: number | null = null;
-        if (res.status === 529 || json.outcome === 'rate_limited') {
-          nextDelayMs = Math.max(json.retryAfterSeconds ?? 60, 5) * 1000;
-        } else if (json.outcome === 'leased') {
-          nextDelayMs = 4_000;
-        } else if (json.outcome === 'waiting' && json.onboarding?.nextAttemptAt) {
-          const untilMs = new Date(json.onboarding.nextAttemptAt).getTime() - Date.now();
-          nextDelayMs = Math.max(untilMs, 5_000);
-        } else if (json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
-          nextDelayMs = 150;
-        }
-        notifier.observe(json.onboarding, {
-          moreStepsSoon: nextDelayMs !== null && nextDelayMs < MORE_STEPS_SOON_MS,
-        });
-        if (nextDelayMs !== null) {
-          scheduleNext(nextDelayMs);
-        }
-      } catch {
-        if (!cancelled) {
-          scheduleNext(10_000);
-        }
-      }
-    };
-
+    let stopPolling: (() => void) | undefined;
     const init = async () => {
       try {
         const res = await fetch(`/api/site/${siteId}/solar-system`, {
@@ -133,35 +51,31 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
         });
         if (!res.ok || cancelled) return;
         const json = (await res.json()) as SolarSystemResponse;
-        statusRef.current = json.onboarding?.status ?? null;
+        if (cancelled) return;
         setState(json);
         notifier.observe(json.onboarding, { moreStepsSoon: true });
         if (shouldStepOnboardingOnLoad(json.onboarding, json.presentation)) {
-          void stepOnce();
+          stopPolling = startOnboardingPoll({
+            siteId,
+            surface: 'banner',
+            onStep(snapshot, delay) {
+              setState(snapshot);
+              notifier.observe(snapshot.onboarding, {
+                moreStepsSoon: delay !== null && delay < MORE_STEPS_SOON_MS,
+              });
+            },
+          });
         }
       } catch {
         // Ignore transient initial fetch failure
       }
     };
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        const status = statusRef.current;
-        if (status === 'active' || status === 'running') {
-          void stepOnce();
-        }
-      } else {
-        clearTimer();
-      }
-    };
-
-    document.addEventListener('visibilitychange', onVisibilityChange);
     void init();
 
     return () => {
       cancelled = true;
-      clearTimer();
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      stopPolling?.();
     };
   }, [siteId, router]);
 
