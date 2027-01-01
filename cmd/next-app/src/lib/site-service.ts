@@ -17,7 +17,7 @@ import type { SiteSettingsSection } from './site-settings';
 import { DEFAULT_SITE_TAB, type SiteTabId } from './site-tabs';
 import { readBillingAvailability } from '@/features/billing/server/billing-availability';
 import { readProjectionSchedule } from './projection-schedule';
-import { buildMobileBillOutlook } from '@/features/billing/server/current-billing-service';
+import { buildMobileBillOutlook } from '@/features/billing/domain/mobile-bill-summary';
 import type { MobileBillOutlook } from './mobile-dashboard-contract';
 import { readMobileHistoryRevision } from './mobile-history-revision';
 import {

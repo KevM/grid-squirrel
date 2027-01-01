@@ -35,8 +35,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 | --- | --- |
 | Which trips affect the battery and which dates can the viewer see? | [Driving demand](planning/driving-demand.ts) builds separate planning blocks and visible daily totals. It orders consumption events once per plan for battery and headroom queries. |
 | When is the car at home with a known price? | [Availability](planning/availability.ts) combines absences with tariff gaps. The reminder revision uses stable inputs even while an absence is in progress. |
-| How much export credit is available? | [Export banks](planning/export-banks.ts) projects each rate period using the solar and household inputs. |
-| Which session is cheapest? | [Charge windows](planning/charge-windows.ts) prices each candidate against its own copy of the banks. Only the chosen plan updates the shared balance. |
+| How much export credit is available? | [Export banks](planning/export-banks.ts) projects each rate period using the solar and household inputs. The [interval sweep](planning/interval-sweep.ts) skips expired rows while keeping the first matching forecast in input order. |
+| Which session is cheapest? | [Charge windows](planning/charge-windows.ts) visits rates in start-time order and prices each candidate against its own copy of the banks. Only the chosen plan updates the shared balance. The planner and edited sessions share [home windows](planning/home-windows.ts) over ordered absences. |
 | What happens after skipping or moving a charge? | [Scenario replay](planning/replay-scenario.ts) keeps fixed sessions and rechecks later windows using unrounded battery gains. |
 
 Run `npm test -- --run src/features/ev-calendar/planning` for scheduling, timeline and boundary tests.
@@ -251,14 +251,15 @@ failures return 500 and log `projection_failed`. Keep the timeline shell and off
 Preview can report `home_window_required` without disclosing any private absence times.
 
 - `timeline-inputs.ts` loads saved inputs without seeding jobs, pruning trips,
-  syncing calendars or requesting solar updates. Both forecast paths plan all
-  cars in order with one fresh household export cushion per pass.
+  syncing calendars or requesting solar updates. The full forecast plans cars in
+  display order. A timeline plans preceding cars once per request. Each alternative
+  starts from their remaining export cushion and skips cars later in the order.
 - `timeline-projection.ts` reconciles the selected car’s unrounded battery energy
   against the planner. It credits overnight charging as time elapses and counts
   usual driving once. Shared driving contributes anonymous demand. Only the
   viewer’s trips carry trip IDs. Unknown levels after depletion or a required
   charging stop are null.
-- `timeline-service.ts` returns v1 points, keyed sessions, local day totals and
+- `timeline-service.ts` computes the revision and tariff expiry once per request. Each option retains its own event expiry. It returns v1 points, keyed sessions, local day totals and
   stop warnings. `anchorAt` identifies the battery reading. `reasonTripId` is
   present only when a visible charge window has a single later trip at its
   deadline beyond the three displayed dates. `coverageEnd` is the last local date in the response. Check

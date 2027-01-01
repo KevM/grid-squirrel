@@ -3,7 +3,7 @@ import type { Temporal } from '@js-temporal/polyfill';
 import type { SmartShiftCarSettingsDTO, SmartShiftTariffSegmentDTO } from '@/features/smart-shift/contracts';
 import type { ResolvedCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import type { TripForecast } from '../contracts/calendar';
-import type { AwayInterval } from './charge-windows';
+import { orderAbsences, type AwayInterval } from './home-windows';
 import { tripAwayEndSec, tripAwayStartSec } from './driving-demand';
 import { FORECAST_HORIZON_DAYS } from './planning-units';
 import type { TimelineTrace } from './timeline-projection';
@@ -73,14 +73,15 @@ export function buildAvailability(params: {
         cursor = Math.max(cursor, segment.end);
     }
     if (cursor < horizonEndSec) unavailable.push({ startSec: cursor, endSec: horizonEndSec });
+    const ordered = orderAbsences(unavailable);
     if (params.trace) {
         // An appointment end alone does not establish a safe return time.
         const uncertain = params.trips.filter(t => t.vehicleJobId === params.vehicleJobId && !t.excluded
             && t.skipReason === null && !t.returnAt);
         params.trace.rateChanges = timeline.map(segment => segment.start);
-        params.trace.blocked = [...unavailable, ...uncertain.map(t => ({
+        params.trace.blocked = uncertain.length === 0 ? ordered : orderAbsences([...unavailable, ...uncertain.map(t => ({
             startSec: tripAwayStartSec(t), endSec: horizonEndSec,
-        }))];
+        }))]);
     }
-    return { unavailable, revision };
+    return { unavailable: ordered, revision };
 }

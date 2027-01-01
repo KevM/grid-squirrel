@@ -30,6 +30,8 @@ The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, tes
 
 [PR checks](.github/workflows/pr.yml) calls CI for new commits, opened or reopened PRs, base branch changes and the `preview` label. Other labels and metadata edits skip the caller and leave existing checks alone.
 
+For PRs targeting `main` directly, **Verify Migrations (Prod -> Dev)** accepts an advance during CI if the tested merge used the event’s base and GitHub confirms a forward move with no migration or verification input changes. This includes checking both sides of renames. Changes to migration directories, web scripts, package manifests or verification workflows require fresh checks. Missing or ambiguous comparisons, including 300 or more files, fail closed. Stacked PRs still need the live parent chain. The required rehearsal outcome and branch protection rules are unchanged.
+
 Add the `preview` label to a same-repository web PR to rerun CI and deploy it to both shared beta hostnames after checks pass. Further pushes refresh beta while the label stays on. Remove the label to stop future deployments. This leaves the current beta online. Anyone testing another labelled PR can replace it, so coordinate shared beta testing. PR migration checks use [disposable PostgreSQL](docs/dev-database-copy.md). Before deploying, CI [updates the shared Preview database](docs/dev-database-copy.md#update-preview-or-local-dev) from main. PRs with unmerged migration changes must test them locally. See [production migrations and rollback](cmd/next-app/README.md#production-migrations) before dispatching CI on `main`.
 
 To configure CI/CD, set the following secrets in your GitHub repository (**Settings > Secrets and variables > Actions**):

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
-import { loadTimelineInputs, planHousehold, type VehicleInputs } from './timeline-inputs';
+import { loadTimelineInputs, prepareVehicle, type VehicleInputs } from './timeline-inputs';
 import { projectTimeline, type TimelineTrace } from './timeline-projection';
 
 import { Conflict, optionsFor, ticket, type Edit, type PreviewRequest, type Scenario } from './timeline-alternatives';
@@ -26,22 +26,20 @@ export function laterTrip(
 
 export function buildTimeline(household: Household, siteId: string, memberId: string, jobId: string,
     scenario?: Scenario, capture?: (trace: TimelineTrace) => void) {
-    const { inputs, currencyCode, basis } = household;
-    const index = inputs.findIndex(input => input.car.id === jobId);
-    if (index < 0) return null;
-    const { now, timeZone, timing, trips, visibleSubscriptionIds, intervals, context, billingCycleEndSec } = inputs[index];
-    const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
-    const plan = planHousehold(inputs.map((input, i) => i === index ? { ...input, trace, scenario } : input))[index];
-    if (plan.status === 'missing_tariff' || plan.status === 'missing_efficiency') return null;
-    const projection = projectTimeline(plan, trace, now, timeZone);
-    if (!projection) {
-        if (scenario) throw new Conflict(scenario.edits[0]?.sessionKey ?? '');
-        throw new Error('Invalid timeline projection');
-    }
-    capture?.(trace);
+    const request = prepareTimeline(household, siteId, memberId, jobId);
+    return request ? renderTimeline(request, scenario, capture) : null;
+}
 
-    const midnight = Temporal.Instant.fromEpochMilliseconds(+now).toZonedDateTimeISO(timeZone)
-        .toPlainDate().add({ days: 1 }).toZonedDateTime({ timeZone }).epochMilliseconds;
+// Only request-invariant inputs belong here. Each option gets a fresh trace
+// and can expire earlier than the baseline at its own first event.
+function prepareTimeline(household: Household, siteId: string, memberId: string, jobId: string) {
+    const index = household.inputs.findIndex(input => input.car.id === jobId);
+    if (index < 0) return null;
+    const { inputs, currencyCode, basis } = household;
+    const { now, timeZone, timing, trips, visibleSubscriptionIds, intervals, context, billingCycleEndSec } = inputs[index];
+    const localNow = Temporal.Instant.fromEpochMilliseconds(+now).toZonedDateTimeISO(timeZone);
+    const tomorrow = localNow.toPlainDate().add({ days: 1 }).toZonedDateTime({ timeZone });
+    const midnight = tomorrow.epochMilliseconds;
     let expiry = Math.min(+now + 300_000, midnight);
     function expireAt(ms: number) {
         if (ms > +now) expiry = Math.min(expiry, ms);
@@ -51,13 +49,8 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
         expireAt(period.start * 1000);
         expireAt(period.end * 1000);
     }
-    for (const point of projection.points) {
-        expireAt(Date.parse(point.startAt));
-        expireAt(Date.parse(point.endAt));
-    }
     // Billing clips the outer segments to a moving query window. Retain
     // real rate changes inside the ten local dates, independent of fetch time.
-    const tomorrow = Temporal.Instant.fromEpochMilliseconds(midnight).toZonedDateTimeISO(timeZone);
     const horizon = tomorrow.add({ days: 9 }).epochMilliseconds / 1000;
     const tariffs = timing?.tariffTimeline?.filter(t => t.end * 1000 > +now && t.start < horizon)
         .map(t => ({ ...t, start: t.start * 1000 <= +now ? 0 : t.start, end: Math.min(t.end, horizon) }));
@@ -75,12 +68,39 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
         periods: timing?.periods, pricingPeriods: timing?.pricingPeriods, tariffs,
         intervals, adjustments: inputs[index].adjustments, slots: context?.slots,
     })).digest('hex');
+    const cutoff = localNow.startOfDay().add({ days: 3 }).epochMilliseconds / 1000;
+    return {
+        planVehicle: prepareVehicle(inputs, index), now, timeZone, jobId, currencyCode, revision, expiry, cutoff,
+        reasonCutoff: tomorrow.add({ days: 2 }).epochMilliseconds,
+    };
+}
+
+function renderTimeline(request: NonNullable<ReturnType<typeof prepareTimeline>>,
+    scenario?: Scenario, capture?: (trace: TimelineTrace) => void) {
+    const { planVehicle, now, timeZone, jobId, currencyCode, revision, reasonCutoff } = request;
+    const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
+    const plan = planVehicle({ trace, scenario });
+    if (plan.status === 'missing_tariff' || plan.status === 'missing_efficiency') return null;
+    const projection = projectTimeline(plan, trace, now, timeZone);
+    if (!projection) {
+        if (scenario) throw new Conflict(scenario.edits[0]?.sessionKey ?? '');
+        throw new Error('Invalid timeline projection');
+    }
+    capture?.(trace);
+
+    let expiry = request.expiry;
+    for (const point of projection.points) {
+        const start = Date.parse(point.startAt);
+        const end = Date.parse(point.endAt);
+        if (start > +now) expiry = Math.min(expiry, start);
+        if (end > +now) expiry = Math.min(expiry, end);
+    }
     return {
         version: 1, vehicleJobId: jobId, timeZone, currencyCode, revision,
         asOf: now.toISOString(), validUntil: new Date(expiry).toISOString(),
         status: plan.status, needsChargingStop: Boolean(plan.needsChargingStop || plan.status === 'exceeds_capacity'),
         anchorAt: plan.estimatedSoc.recordedAt,
-        reasonTripId: laterTrip(projection.sessions, projection.points, tomorrow.add({ days: 2 }).epochMilliseconds),
+        reasonTripId: laterTrip(projection.sessions, projection.points, reasonCutoff),
         currentPct: plan.estimatedSoc.socPct, floorPct: plan.comfortFloorPct,
         coverageEnd: projection.days.at(-1)!.date,
         ...projection,
@@ -89,20 +109,18 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
 
 export function preview(household: Household, site: string, member: string, request: PreviewRequest, actual: number) {
     const { vehicleJobId: job, revision, sessionKey, edits } = request;
-    const input = household.inputs.find((i) => i.car.id === job);
-    if (!input) throw new Conflict(sessionKey);
+    const prepared = prepareTimeline(household, site, member, job);
+    if (!prepared) throw new Conflict(sessionKey);
     let trace: TimelineTrace | undefined;
-    const original = buildTimeline(household, site, member, job, undefined, (t) => {
+    const original = renderTimeline(prepared, undefined, (t) => {
         trace = t;
     });
     if (!original || original.revision !== revision || Date.parse(original.validUntil) <= actual || !trace) {
         throw new Conflict(sessionKey);
     }
-    const now = +input.now;
+    const now = +prepared.now;
+    const { cutoff } = prepared;
     const baseline = original;
-    const cutoff =
-        Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(input.timeZone).startOfDay().add({ days: 3 })
-            .epochMilliseconds / 1000;
     const sessions = original.sessions.map((s) => ({ ...s, gain: trace?.gains.get(s.charge) ?? 0 }));
     const available = sessions
         .filter(({ charge }) => {
@@ -116,9 +134,9 @@ export function preview(household: Household, site: string, member: string, requ
         if (!available.some((s) => s.key === key)) throw new Conflict(key);
     }
     const scenario = { sessions, revision, cutoff, edits, rateChanges: trace.rateChanges ?? [] };
-    function calculate(changes: Edit[]) {
+    const calculate = (changes: Edit[]) => {
         if (!changes.length) return baseline;
-        const value = buildTimeline(household, site, member, job, { ...scenario, edits: changes });
+        const value = renderTimeline(prepared, { ...scenario, edits: changes });
         if (
             !value ||
             value.sessions.some((s) => Date.parse(s.charge.startAt) < actual &&
@@ -129,7 +147,7 @@ export function preview(household: Household, site: string, member: string, requ
             value.needsChargingStop = true;
         }
         return value;
-    }
+    };
     const timeline = calculate(edits);
     const index = sessions.findIndex((s) => s.key === sessionKey);
     const candidates: Edit[] = [
@@ -140,9 +158,13 @@ export function preview(household: Household, site: string, member: string, requ
             gapKey: g.gapKey,
         })),
     ];
+    const selected = edits.find(edit => edit.sessionKey === sessionKey);
+    const otherEdits = edits.filter(edit => edit.sessionKey !== sessionKey);
     const options = candidates.map((edit) => {
         try {
-            const result = calculate([...edits.filter((e) => e.sessionKey !== sessionKey), edit]);
+            const same = selected?.kind === edit.kind &&
+                (edit.kind === 'skip' || (selected.kind === 'move' && selected.gapKey === edit.gapKey));
+            const result = same ? timeline : calculate([...otherEdits, edit]);
             const charge = result.sessions.find((s) => s.key === sessionKey)?.charge;
             return {
                 edit,

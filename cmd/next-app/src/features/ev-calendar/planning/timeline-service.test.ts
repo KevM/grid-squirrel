@@ -207,8 +207,16 @@ it('replays a constrained household without mutating the recommendation', async 
     const active = preview({ ...household, inputs: [immediate] }, 'home', 'me',
         { ...request, revision: current.revision }, +immediate.now + 500);
     expect(active.options[0].timeline?.sessions).toHaveLength(0);
+    const planner = await import('./charge-planner');
+    const plans = vi.spyOn(planner, 'planVehicleCharges');
     const replay = preview(household, 'home', 'me', { ...request, edits: [move.edit] }, +input.now);
+    const passes = plans.mock.calls.length;
+    plans.mockRestore();
     expect(replay.timeline).toEqual(move.timeline);
+    expect(passes).toBe(1 + replay.options.length); // baseline plus each distinct option
+    expect(replay.options.find(option => option.edit.kind === 'move' && move.edit.kind === 'move'
+        && option.edit.gapKey === move.edit.gapKey)?.timeline).toBe(replay.timeline);
+    expect(replay.options.every(option => !option.timeline || option.timeline.revision === baseline.revision)).toBe(true);
     expect(project(input)).toEqual(baseline);
     expect(() => preview(household, 'home', 'me', { ...request, revision: 'wrong' }, +input.now)).toThrow();
     input.adjustments = drivingAdjustments(input.trips, { [start]: 5 });
@@ -278,10 +286,19 @@ it('offers priced windows across rates without treating chained stops as home', 
         car: { ...input.car, id: 'second' },
         trips: input.trips.map((t) => ({ ...t, vehicleJobId: 'second' })),
     };
-    const household = { inputs: [second, input], basis: 'v1', currencyCode: 'USD' };
+    const later = { ...input, car: { ...input.car, id: 'later' } };
+    const household = { inputs: [second, input, later], basis: 'v1', currencyCode: 'USD' };
     const baseline = buildTimeline(household, 'home', 'me', 'car')!;
     const request = { vehicleJobId: 'car', revision: baseline.revision, sessionKey: 'charge-0', token: '', edits: [] };
+    const planner = await import('./charge-planner');
+    const calls = vi.spyOn(planner, 'planVehicleCharges');
     const result = preview(household, 'home', 'me', request, +input.now);
+    const ids = calls.mock.calls.map(([params]) => params.car.id);
+    calls.mockRestore();
+    expect(ids.filter(id => id === 'second')).toHaveLength(1);
+    expect(ids).not.toContain('later');
+    expect(ids.filter(id => id === 'car').length).toBeGreaterThan(1);
+    expect(result.timeline).toEqual(baseline);
     expect(result.blockedReason).toBe('home_window_required');
     const windows = result.options.flatMap((o) => o.timeline?.sessions.map((s) => s.charge) ?? []);
     expect(windows.some((c) => c.periodName === 'Peak')).toBe(true);

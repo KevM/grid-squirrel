@@ -13,6 +13,8 @@ Billing owns cycle dates, energy pricing, current bill reads and the Estimated B
 | What loads on the Bill tab? | [Tab loader](server/load-bill-tab.ts) uses the usage already loaded by the site service. [Preview pricing](server/bill-pricing-wasm.ts) follows the [experiment rules](../../../README.md#bill-summary-wasm-preview-experiment). |
 | What can the browser import? | [View types](contracts.ts), [presentation helpers](presentation/bill-outlook-presentation.ts), [chart data](presentation/outlook-lanes.ts) and [components](components). The chart remains lazy-loaded. |
 
+[Mobile summary](domain/mobile-bill-summary.ts) projects the resolved schedule into bill and load timing responses. Preserve the original schedule name for netting. An unnamed period uses `Unknown` for billing and `Standard` for display.
+
 ## Forecast reads
 
 The loader and [outlook service](server/bill-outlook-service.ts) use [one eligibility rule](domain/can-project-bill.ts). Only a complete history with points, a tariff timeline and usable attribution warrants starting the household-pattern read for the outlook. The tab shares that promise and the weather read with EV planning. The calendar forecast is optional and stays separate from the projected total.

@@ -383,6 +383,29 @@ jobs:
             const { data: current } = await github.rest.pulls.get({
               ...context.repo, pull_number: tested.number,
             });
+            // Cover both DB filters plus the rehearsal's supporting scripts and workflow fixtures.
+            function unrelated(path) {
+              return typeof path === 'string' && path.length > 0 &&
+                !/^cmd\/next-app\/(db-migrations|supabase|scripts)(\/|$)/.test(path) &&
+                !/^cmd\/next-app\/package(-lock)?\.json$/.test(path) &&
+                !['.github/prepare-test-postgres.sh', '.github/workflows/dev-concurrency.test.mjs',
+                  '.github/workflows/ci.yml', '.github/workflows/pr.yml', '.github/workflows/production.yml',
+                  'docs/database-backups.md'].includes(path);
+            }
+            async function safeAdvance(first, tip) {
+              const { data } = await github.rest.repos.compareCommitsWithBasehead({
+                ...context.repo, basehead: first + '...' + tip,
+              });
+              // GitHub caps comparison files at 300. At the limit we cannot prove completeness.
+              return !data.too_large && data.status === 'ahead' && data.base_commit?.sha === first &&
+                data.merge_base_commit?.sha === first && data.commits?.at(-1)?.sha === tip &&
+                Array.isArray(data.files) && data.files.length > 0 && data.files.length < 300 &&
+                data.files.every(({ status, filename, previous_filename }) => {
+                  if (!unrelated(filename)) return false;
+                  if (status === 'renamed') return unrelated(previous_filename);
+                  return !previous_filename && ['added', 'removed', 'modified', 'changed'].includes(status);
+                });
+            }
             // A stacked PR can be tested against its parent's temporary merge
             // instead of the raw branch tip. Verify that chain down to a live tip.
             const seen = new Set([tested.number]);
@@ -394,6 +417,11 @@ jobs:
               });
               const first = merge.parents[0].sha;
               if (first === base.object.sha) return true;
+              // Only relax a direct main base proven to be the one in the event.
+              // A synthetic stack parent must still match the live chain below.
+              if (pr === current && pr.base.ref === 'main' && first === tested.base.sha) {
+                return safeAdvance(first, base.object.sha);
+              }
               const { data: parents } = await github.rest.pulls.list({
                 ...context.repo, state: 'open', head: context.repo.owner + ':' + pr.base.ref,
               });

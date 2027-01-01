@@ -50,3 +50,32 @@ describe('charging windows', () => {
         ]);
     });
 });
+
+describe('candidate rate traversal', () => {
+    it('skips expired rates instead of re-reading the whole timeline per candidate', () => {
+        let reads = 0;
+        const timeline = Array.from({ length: 96 }, (_, i) => ({
+            ...rate, start: i * 1800, get end() { reads++; return (i + 1) * 1800; },
+        }));
+        const result = findBestWindow({
+            earliestStartSec: 0, deadlineSec: 96 * 1800, powerKw: 4, wallKwh: 2,
+            timeline, initialBanks: new Map(), billingCycleEndSec: 96 * 1800,
+        });
+        expect(result?.best.startSec).toBe(0);
+        expect(result?.baseline.startSec).toBe(95 * 1800);
+        expect(reads).toBeLessThan(6 * timeline.length);
+    });
+
+    it('matches exhaustive pricing across a rate change, gap and billing cutoff', () => {
+        const timeline = [
+            { ...rate, start: 5400, end: 9000, buyRate: 0.2 },
+            { ...rate, start: 0, end: 1800 },
+            { ...rate, start: 1800, end: 3600, buyRate: 0.1 },
+        ];
+        const params = { timeline, wallKwh: 4, billingCycleEndSec: 2700, initialBanks: new Map([[bankKey('Home', 'night'), 2]]) };
+        const result = findBestWindow({ ...params, earliestStartSec: 0, deadlineSec: 9000, powerKw: 4 });
+        const first = scoreWindow({ ...params, startSec: 0, durationSec: 3600 });
+        const last = scoreWindow({ ...params, startSec: 5400, durationSec: 3600 });
+        expect(result).toEqual({ best: first, baseline: last });
+    });
+});

@@ -1,3 +1,4 @@
+import { chargeableGaps, MIN_CHARGE_SECONDS } from './home-windows';
 import { createHash, createHmac } from 'node:crypto';
 import type { PlannedChargeSessionDTO } from '../contracts/forecast';
 import { getAuthSecret } from '@/lib/auth-secret';
@@ -55,18 +56,6 @@ export function ticket(revision: string, ms: number) {
     );
 }
 
-export function gaps(start: number, end: number, blocked: { startSec: number; endSec: number }[]) {
-    const result: [number, number][] = [];
-    let cursor = start;
-    for (const interval of [...blocked].sort((a, b) => a.startSec - b.startSec)) {
-        if (interval.startSec >= end) break;
-        if (interval.startSec >= cursor + 300) result.push([cursor, interval.startSec]);
-        cursor = Math.max(cursor, interval.endSec);
-    }
-    if (end >= cursor + 300) result.push([cursor, end]);
-    return result;
-}
-
 export interface Scenario {
     sessions: { key: string; charge: PlannedChargeSessionDTO; gain: number }[];
     edits: Edit[];
@@ -85,13 +74,13 @@ export function optionsFor(
     const previous = scenario.sessions[index - 1]?.charge;
     const earliest = Math.max(now + 300, previous ? Date.parse(previous.endAt) / 1000 : 0);
     const deadline = Math.min(scenario.cutoff, Date.parse(charge.deadlineAt) / 1000);
-    const home = gaps(earliest, deadline, blocked);
+    const home = chargeableGaps(earliest, deadline, blocked);
     // Keep the whole gap for charges spanning rates, plus each individual rate window.
     const periods = home.flatMap(([start, end]) => {
         const changes = scenario.rateChanges.filter((time) => time > start && time < end);
         if (!changes.length) return [];
         const bounds = [start, ...changes, end];
-        return bounds.slice(1).flatMap((to, i) => (to - bounds[i] >= 300 ? [[bounds[i], to]] : []));
+        return bounds.slice(1).flatMap((to, i) => (to - bounds[i] >= MIN_CHARGE_SECONDS ? [[bounds[i], to]] : []));
     });
     return [...home, ...periods].slice(0, 12).map(([start, end]) => ({
         start,
