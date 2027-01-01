@@ -99,12 +99,13 @@ describe('ProductsPage', () => {
             ['s1', 'Home'], ['s2', 'Cabin'], ['vehicle-7', 'Model Y'],
         ]);
         expect(cards(page)[2]).toEqual({ type: 'vehicle', id: 'vehicle-7', name: 'Model Y', vehicleId: 7, vin: 'VIN1' });
-        // resolveAuth loads the site summaries; the Tesla state read follows.
+        // The connection gate only needs identity. Products loads membership after it passes.
         // Tariffs come from the cached site config, one read per authorized site.
         expect(h.queries).toHaveLength(3);
         expect(getSiteSpy.mock.calls.map(([id]) => id)).toEqual(['s1', 's2']);
-        expect(h.queries[1]).toMatch(/SELECT id, name FROM "Site"/);
-        expect(h.queries[2]).toContain('has_refresh_token');
+        expect(h.queries[0]).toContain('session_version');
+        expect(h.queries[1]).toContain('has_refresh_token');
+        expect(h.queries[2]).toMatch(/SELECT id, name FROM "Site"/);
         expect(h.queries.some(q => q.includes('Tariff'))).toBe(false);
     });
 

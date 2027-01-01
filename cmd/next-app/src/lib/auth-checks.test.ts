@@ -335,6 +335,46 @@ describe('auth resolution inside a route request', () => {
         mocks.getSiteSummariesForUser.mockResolvedValue([{ id: 'a', name: 'Home' }]);
     });
 
+    it('rejects a revoked session for both concurrent checks before reading memberships', async () => {
+        mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sid: 'revoked', sites: ['a'] });
+        const revoked = vi.spyOn(await import('./session-revocation-repo'), 'isSessionRevoked').mockResolvedValue(true);
+        try {
+            await withRequestContext(async () => {
+                expect(await Promise.all([getCurrentUser(), verifySiteAccess('a', 'read')])).toEqual([null, false]);
+            });
+            expect(revoked).toHaveBeenCalledExactlyOnceWith('revoked');
+            expect(mocks.getSiteSummariesForUser).not.toHaveBeenCalled();
+        } finally {
+            revoked.mockRestore();
+        }
+    });
+
+    it('resolves identity while membership is pending and still checks read-only access', async () => {
+        let release!: () => void;
+        const waiting = new Promise<void>(resolve => { release = resolve; });
+        mocks.getSiteSummariesForUser.mockImplementationOnce(async () => {
+            await waiting;
+            return [{ id: 'home', name: 'Home', readOnly: true }];
+        });
+        await withRequestContext(async () => {
+            const access = verifySiteAccess('home', 'read');
+            const identity = vi.fn();
+            const current = getCurrentUser().then(identity);
+            try {
+                await vi.waitFor(() => expect(identity).toHaveBeenCalledWith({ id: 'user-1' }));
+                expect(mocks.getSiteSummariesForUser).toHaveBeenCalledTimes(1);
+            } finally {
+                release();
+                await current;
+            }
+            expect(await access).toBe(true);
+            expect(await verifySiteAccess('home')).toBe(false);
+            expect(await verifySiteAccess('a', 'read')).toBe(false);
+        });
+        expect(mocks.getAuthState).toHaveBeenCalledTimes(1);
+        expect(mocks.getSiteSummariesForUser).toHaveBeenCalledTimes(1);
+    });
+
     it('reads auth state once per request even where React.cache does not memoize', async () => {
         await withRequestContext(async () => {
             expect(await getCurrentUser()).toMatchObject({ id: 'user-1' });

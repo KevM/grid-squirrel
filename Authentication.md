@@ -152,8 +152,10 @@ Session issuance:
 
 Important implementation note:
 - `auth-checks.ts` treats `site_auth` as a cache only: after verifying the JWT
-  it resolves active status, `session_version`, roles, and site memberships from
-  the DB on every request. Stale `sites`/`roles` claims cannot outlive the DB
+  it checks active status, session revocation, `session_version` and roles against
+  the DB. Identity alone grants no site access. The dashboard reads current site
+  memberships alongside the connection check after session validation. Both
+  decisions must pass before loading the site. Stale `sites`/`roles` claims cannot outlive the DB
   state they were derived from. Legacy `access_token` cookie fallback was removed.
 
 Login diagnostics:

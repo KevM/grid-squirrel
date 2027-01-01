@@ -214,7 +214,9 @@ or still pending when the handler returned. Early exits can lack a tab.
 Inspect the slowest stage on that request. Parent timings include their
 children and parallel reads overlap, so don't add the fields together.
 
-- `reauthMs` measures the session and connection gate before WASM warmup.
+- `reauthMs` and `membershipMs` overlap before WASM warmup. Both include the
+  shared session check, followed by the connection and site membership reads
+  respectively. `siteAccessMs` applies that membership decision to the site ID.
 - `siteDataMs` includes `siteAccessMs`, parallel `siteConfigMs` and `hasDataMs`,
   any recovery, and `siteBillingMs`. Bill reads check `historyRevisionMs` before
   `usageMs` and the optional parallel `projectionScheduleMs`.

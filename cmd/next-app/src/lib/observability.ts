@@ -216,7 +216,7 @@ export function logSessionRejection(reason: SessionRejection, userId?: string): 
 }
 
 type PageStage =
-    | 'reauthMs' | 'siteDataMs' | 'siteAccessMs' | 'siteConfigMs' | 'hasDataMs' | 'siteBillingMs'
+    | 'reauthMs' | 'membershipMs' | 'siteDataMs' | 'siteAccessMs' | 'siteConfigMs' | 'hasDataMs' | 'siteBillingMs'
     | 'historyRevisionMs' | 'usageMs' | 'projectionScheduleMs'
     | 'dashboardMs' | 'visitMs' | 'connectionMs' | 'settingsMs' | 'homeAdminMs' | 'returningSetupMs'
     | 'memberMs' | 'tabMs' | 'billPricingMs' | 'billOutlookMs' | 'currentBillingMs'
