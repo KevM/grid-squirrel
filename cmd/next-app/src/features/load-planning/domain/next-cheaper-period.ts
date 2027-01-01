@@ -15,7 +15,7 @@ export function periodKey(name: string): string {
     return name;
 }
 
-function buildMarginalByKey(cycle: UsageData[]): Map<string, MarginalCostResult> {
+export function buildMarginalByKey(cycle: UsageData[]): Map<string, MarginalCostResult> {
     const map = new Map<string, MarginalCostResult>();
     for (const u of cycle) {
         const name = u.touName ?? 'Unknown';
@@ -29,9 +29,8 @@ const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * Snap a UTC instant back to the start of its enclosing wall-clock hour in
- * `timeZone`. The Schedule matcher resolves periods at hour granularity, so
- * transitions always fall on local-hour boundaries — and that's what we want
- * to show the user as the "starts at" time.
+ * `timeZone`. These labels retain the hourly sampling used by load timing.
+ * The mobile timeline resolves exact minute boundaries separately.
  */
 function snapToLocalHourStart(cursor: Date, timeZone: string): Date {
     const parts: Record<string, string> = {};
@@ -44,7 +43,8 @@ function snapToLocalHourStart(cursor: Date, timeZone: string): Date {
     return new Date(cursor.getTime() - msIntoHour);
 }
 
-export interface ScheduleTransition {
+interface ScheduleTransition {
+    elapsed: number;
     /** Local-hour-aligned start of the new period in the site timezone. */
     start: Date;
     schedule: TariffSchedule;
@@ -62,14 +62,13 @@ export interface ScheduleTransition {
  * name, and the bill nets each plan separately, so a later plan's period must
  * never be matched to the active plan's balance — even when the names agree.
  */
-export function* walkScheduleTransitions(
+function* walkScheduleTransitions(
     schedule: Schedule,
     now: Date,
     timeZone: string,
-    maxHorizonHours: number
+    maxHorizonHours: number,
+    active: TariffPeriod,
 ): Generator<ScheduleTransition> {
-    const active = schedule.getTariffPeriod(now);
-    if (!active) return;
 
     const planName = active.tariff.name || 'Unknown';
     let prevScheduleId = active.schedule.id;
@@ -81,6 +80,7 @@ export function* walkScheduleTransitions(
         if ((tp.tariff.name || 'Unknown') !== planName) return;
         if (tp.schedule.id === prevScheduleId) continue;
         yield {
+            elapsed,
             start: snapToLocalHourStart(cursor, timeZone),
             schedule: tp.schedule,
             period: tp
@@ -89,81 +89,43 @@ export function* walkScheduleTransitions(
     }
 }
 
-/**
- * Walk the schedule forward from `now` until we find a period whose current
- * marginal cost is strictly lower than the currently-active period's marginal
- * cost. Caps the search at `maxHorizonHours`.
- *
- * Returns null if:
- *  - there's no active period at `now` (gap in the schedule)
- *  - the active period has no resolvable marginal cost (e.g. neutral basis)
- *  - no cheaper period found within the horizon
- */
-export function findNextCheaperPeriod(
+// The comparison uses observed balances only. Start labels also cover periods
+// that have not occurred this cycle. Keep their search windows independent.
+export function upcomingPeriods(
     schedule: Schedule,
     now: Date,
-    cycle: UsageData[],
     timeZone: string,
-    maxHorizonHours: number = 48
-): CheaperPeriod | null {
-    const active = schedule.getTariffPeriod(now);
-    if (!active) return null;
+    active: TariffPeriod | null,
+    observed: ReadonlyMap<string, MarginalCostResult>,
+    pricing: UsageData[],
+) {
+    const starts = new Map<string, Date>();
+    let cheaper: CheaperPeriod | null = null;
+    if (!active) return { cheaper, starts };
 
-    const marginalByKey = buildMarginalByKey(cycle);
-    const activeKey = periodKey(active.schedule.name ?? 'Unknown');
-    const activeMarginal = marginalByKey.get(activeKey);
-    if (!activeMarginal || activeMarginal.marginalCost === null) return null;
-    const activeCost = activeMarginal.marginalCost;
+    const remaining = new Set(pricing.map(u => periodKey(u.touName ?? 'Unknown')));
+    const activeCost = observed.get(periodKey(active.schedule.name ?? 'Unknown'))?.marginalCost;
+    const compareHours = activeCost == null ? 0 : 48;
+    const horizon = remaining.size ? 7 * 24 : compareHours;
+    for (const t of walkScheduleTransitions(schedule, now, timeZone, horizon, active)) {
+        const name = t.schedule.name ?? 'Unknown';
+        const key = periodKey(name);
+        if (remaining.delete(key)) starts.set(key, t.start);
 
-    for (const t of walkScheduleTransitions(schedule, now, timeZone, maxHorizonHours)) {
-        const key = periodKey(t.schedule.name ?? 'Unknown');
-        const marginal = marginalByKey.get(key);
-        if (marginal && marginal.marginalCost !== null) {
-            // Future marginal cost based on the transition's own rates
-            const buyRate = t.schedule.buy_rate ?? t.period.season.buy_rate;
-            const sellRate = t.schedule.sell_rate ?? t.period.season.sell_rate;
-            const transitionCost = marginal.basis === 'sell' ? sellRate : buyRate;
-
-            if (transitionCost < activeCost) {
-                return {
-                    name: t.schedule.name ?? 'Unknown',
-                    startsAt: t.start,
-                    marginalCost: transitionCost,
-                    basis: (marginal.basis === 'neutral' ? 'buy' : marginal.basis) as 'sell' | 'buy'
-                };
+        // Compare the sampled hour, not the rounded display time.
+        if (!cheaper && activeCost != null && t.elapsed <= compareHours * HOUR_MS) {
+            const marginal = observed.get(key);
+            if (marginal && marginal.marginalCost !== null) {
+                const basis = marginal.basis === 'sell' ? 'sell' : 'buy';
+                const cost = basis === 'sell'
+                    ? t.schedule.sell_rate ?? t.period.season.sell_rate
+                    : t.schedule.buy_rate ?? t.period.season.buy_rate;
+                if (cost < activeCost) cheaper = { name, startsAt: t.start, marginalCost: cost, basis };
             }
         }
+        if (!remaining.size && (cheaper || t.elapsed >= compareHours * HOUR_MS)) break;
     }
-    return null;
-}
-
-/**
- * For each period in `cycle` (keyed by name), find the
- * earliest future start within the horizon. The active period's current
- * occurrence is not recorded — callers asking "when does this period next
- * occur?" don't want the in-progress start.
- */
-export function findNextStartsByKey(
-    schedule: Schedule,
-    now: Date,
-    cycle: UsageData[],
-    timeZone: string,
-    maxHorizonHours: number = 24 * 7
-): Map<string, Date> {
-    const result = new Map<string, Date>();
-    const targetKeys = new Set<string>();
-    for (const u of cycle) {
-        const name = u.touName ?? 'Unknown';
-        targetKeys.add(periodKey(name));
-    }
-
-    for (const t of walkScheduleTransitions(schedule, now, timeZone, maxHorizonHours)) {
-        const key = periodKey(t.schedule.name ?? 'Unknown');
-        if (targetKeys.has(key) && !result.has(key)) {
-            result.set(key, t.start);
-        }
-    }
-    return result;
+    return { cheaper, starts };
 }
 
 /**
