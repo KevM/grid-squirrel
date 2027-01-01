@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { rememberSmartShiftJob } from '@/features/smart-shift/domain/job-pick';
 import { siteSettingsHref } from '@/lib/site-settings';
-import type { CreateJobInput, UpdateJobInput } from '@/features/smart-shift/domain/jobs';
+import type { CreateJobInput, UpdateJobInput } from '@/features/load-planning/domain/jobs';
 import {
     buildSmartShiftPresentation,
     SMART_SHIFT_COPY,

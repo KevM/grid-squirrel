@@ -1,7 +1,7 @@
 import { MIN_CHARGE_SECONDS, overlapsAway, type AwayInterval } from './home-windows';
 import { intervalSweep } from './interval-sweep';
 import { formatTouName } from '@/lib/format-utils';
-import type { SmartShiftTariffSegmentDTO } from '@/features/smart-shift/contracts';
+import type { SmartShiftTariffSegmentDTO } from '@/features/load-planning/contracts';
 import type { PlannedChargeSessionDTO } from '../contracts/forecast';
 import { priceSlice, preferred } from './charge-window-rules';
 import { bankKey } from './export-banks';

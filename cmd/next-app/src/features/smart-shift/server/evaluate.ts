@@ -3,11 +3,11 @@ import { readCurrentBilling } from '@/features/billing/server/current-billing-se
 import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
 import { SiteRepo } from '@/lib/site-repo';
-import { SmartShiftJobsRepo } from './jobs-repo';
+import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import { pickSmartShiftJob } from '@/features/smart-shift/domain/job-pick';
-import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
-import { evaluateSmartShiftWasm } from './wasm';
-import type { SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from '../contracts';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
+import { evaluateSmartShiftWasm } from '@/features/load-planning/server/wasm';
+import type { SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from '@/features/load-planning/contracts';
 import {
     getSolarForecastForSite,
     MAXIMUM_USABLE_AGE_MS,

@@ -1,4 +1,4 @@
-import { formatSmartShiftCurrency } from '@/features/smart-shift/presentation/build-presentation';
+import { formatSmartShiftCurrency } from '@/features/load-planning/presentation/currency';
 import type { PlannedChargeSessionDTO, VehicleChargePlanDTO, EvCalendarBillSummaryDTO, DetectedEvChargePrompt } from '../contracts/forecast';
 
 // Calm, benefit-first user-facing strings for the calendar EV charging forecast,

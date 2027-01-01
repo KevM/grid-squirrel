@@ -165,7 +165,7 @@ injected dependencies. Read the active calendar revision before loading settings
    for 1-tap confirmation, and produces headless-safe DTOs + Bill Outlook totals (per-charge/day totals
    only; per-trip distances appear only on trip routes paired with MapKit / MapKit JS via transient
    in-memory `map-stops`).
-8. **Hooks** (`job-sync-hook.ts`, `efficiency-units.ts`, `forecast-presentation.ts`): Smart Shift job
+8. **Hooks** (`job-sync-hook.ts`, [efficiency units](../load-planning/domain/efficiency-units.ts), `forecast-presentation.ts`): Smart Shift job
    updates record manual SoC anchors and force calendar re-syncs (`{ force: true }`) when driving
    settings change.
 

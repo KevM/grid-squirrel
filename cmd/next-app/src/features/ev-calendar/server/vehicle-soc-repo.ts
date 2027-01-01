@@ -5,7 +5,7 @@ import {
 import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
-import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 
 // State-of-charge snapshots per EV job. v1 writes manual and estimated anchors; v2 telemetry
 // (WiCAN Pro, Home Assistant, Shortcuts, Tesla vehicle API) writes measured ones through the same

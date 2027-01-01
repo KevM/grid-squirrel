@@ -9,8 +9,8 @@ import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
 import { SiteRepo } from '@/lib/site-repo';
-import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
-import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
+import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import {
     getSolarForecastForSite,
     type SolarForecastResult,

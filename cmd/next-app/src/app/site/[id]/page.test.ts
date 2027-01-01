@@ -72,7 +72,7 @@ vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connecti
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
 vi.mock('@/features/billing/server/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
-vi.mock('@/features/smart-shift/server/jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
+vi.mock('@/features/load-planning/server/jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
 vi.mock('@/features/solar/server/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/features/smart-shift/server/evaluate', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
 vi.mock('@/lib/observability', async importOriginal => ({

@@ -15,7 +15,7 @@ import { normalizeCalendarUrl } from './ics-fetch';
 import { tripKey } from '../domain/trip-key';
 import type { PlannedTrip } from './trip-chainer';
 import type { LatLng } from '../contracts/map';
-import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
+import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
 import { insertVehicleSocSnapshot, readVehicleSnapshots } from './vehicle-soc-repo';
 
 // Storage for calendar subscriptions, the short-lived trip forecast and the ignore list.

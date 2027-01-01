@@ -124,8 +124,8 @@ vi.mock('@/features/ev-calendar/server/vehicle-soc-repo', async () => {
         },
     };
 });
-vi.mock('@/features/smart-shift/server/jobs-repo', async () => {
-    const actual = await vi.importActual<typeof import('@/features/smart-shift/server/jobs-repo')>('@/features/smart-shift/server/jobs-repo');
+vi.mock('@/features/load-planning/server/jobs-repo', async () => {
+    const actual = await vi.importActual<typeof import('@/features/load-planning/server/jobs-repo')>('@/features/load-planning/server/jobs-repo');
     return {
         ...actual,
         SmartShiftJobsRepo: class {

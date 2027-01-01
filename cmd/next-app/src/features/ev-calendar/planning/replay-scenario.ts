@@ -1,5 +1,5 @@
 import { chargeableGaps } from './home-windows';
-import type { SmartShiftTariffSegmentDTO } from '@/features/smart-shift/contracts';
+import type { SmartShiftTariffSegmentDTO } from '@/features/load-planning/contracts';
 import type { PlannedChargeSessionDTO } from '../contracts/forecast';
 import { Conflict, optionsFor, type Scenario } from './timeline-alternatives';
 import type { TimelineTrace } from './timeline-projection';

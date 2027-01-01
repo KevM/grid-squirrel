@@ -1,7 +1,7 @@
 import { calendarCars } from '../domain/calendar-cars';
-import type { SiteLoadProfile, UpdateJobInput } from '@/features/smart-shift/domain/jobs';
-import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
-import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
+import type { SiteLoadProfile, UpdateJobInput } from '@/features/load-planning/domain/jobs';
+import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
+import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import { defaultCalendarSyncDeps, syncSiteCalendars } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
 import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';

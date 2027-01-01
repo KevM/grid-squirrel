@@ -4,13 +4,13 @@ import { buildAvailability } from './availability';
 import type { Scenario } from './timeline-alternatives';
 import { replayScenario } from './replay-scenario';
 import { jobRules } from '@/lib/job-rules';
-import { CROSSOVER_MI_PER_KWH } from '../domain/efficiency-units';
+import { CROSSOVER_MI_PER_KWH } from '@/features/load-planning/domain/efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type {
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningContextDTO,
-} from '@/features/smart-shift/contracts';
+} from '@/features/load-planning/contracts';
 import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 import type { TimelineTrace } from './timeline-projection';
 import type { DrivingAdjustments } from './driving-temperature';

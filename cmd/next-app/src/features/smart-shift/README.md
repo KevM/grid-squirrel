@@ -1,6 +1,6 @@
 # Smart Shift
 
-Smart Shift owns saved jobs and the recommendation for when to run one. The [site page](../../app/site/%5Bid%5D/page.tsx) verifies site access, reads the browser's job selection and supplies the member lookup and background scheduler.
+Smart Shift owns the recommendation for when to run one. The [site page](../../app/site/%5Bid%5D/page.tsx) verifies site access, reads the browser's job selection and supplies the member lookup and background scheduler.
 
 ## Entry points
 
@@ -8,9 +8,9 @@ Smart Shift owns saved jobs and the recommendation for when to run one. The [sit
 | --- | --- | --- |
 | Site page | [loadSmartShiftTab](server/load-smart-shift-tab.ts) | Assemble the recommendation, presentation and optional calendar forecast |
 | Smart Shift API and job update handlers | [evaluateSmartShiftForSite](server/evaluate.ts) and [buildSmartShiftPresentation](presentation/build-presentation.ts) | Evaluate and format a recommendation without loading the whole tab |
-| Job handlers and calendar services | [SmartShiftJobsRepo](server/jobs-repo.ts) | Persist settings and seed jobs |
-| Browser and server | [jobs](domain/jobs.ts) and [job selection](domain/job-pick.ts) | Validate settings and interpret the per-browser selection |
-| Billing, household patterns and EV planning | [Contracts](contracts.ts) | Import planning types without loading the [Wasm adapter](server/wasm.ts) |
+| Job handlers and calendar services | [SmartShiftJobsRepo](../load-planning/server/jobs-repo.ts) | Persist settings and seed jobs |
+| Browser and server | [jobs](../load-planning/domain/jobs.ts) and [job selection](domain/job-pick.ts) | Validate settings and interpret the per-browser selection |
+| Billing, household patterns and EV planning | [Contracts](../load-planning/contracts.ts) | Import planning types without loading the [Wasm adapter](../load-planning/server/wasm.ts) |
 | Site tab shell | [SmartShiftView](components/SmartShiftView.tsx) | Render the [view model](view-model.ts) and handle client updates |
 
 ## Why the loader exists

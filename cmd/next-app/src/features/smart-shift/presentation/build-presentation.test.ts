@@ -5,7 +5,7 @@ import {
     SMART_SHIFT_COPY,
 } from './build-presentation';
 import type { SmartShiftViewModel } from '../view-model';
-import type { SmartShiftSafetyDTO } from '@/features/smart-shift/contracts';
+import type { SmartShiftSafetyDTO } from '@/features/load-planning/contracts';
 
 function makeViewModel(safety: SmartShiftSafetyDTO = { kind: 'nowSafe' }): SmartShiftViewModel {
     const nowSec = Math.floor(Date.parse('2026-11-28T16:00:00Z') / 1000);

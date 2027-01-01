@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Temporal } from '@js-temporal/polyfill';
-import type { SmartShiftCarSettingsDTO, SmartShiftTariffSegmentDTO } from '@/features/smart-shift/contracts';
-import type { ResolvedCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
+import type { SmartShiftCarSettingsDTO, SmartShiftTariffSegmentDTO } from '@/features/load-planning/contracts';
+import type { ResolvedCarDrivingSettings } from '@/features/load-planning/domain/jobs';
 import type { TripForecast } from '../contracts/calendar';
 import { orderAbsences, type AwayInterval } from './home-windows';
 import { tripAwayEndSec, tripAwayStartSec } from './driving-demand';

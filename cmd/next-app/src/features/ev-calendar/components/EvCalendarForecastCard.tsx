@@ -1,7 +1,7 @@
 'use client';
 
-import { CROSSOVER_MI_PER_KWH, formatEfficiency } from '../domain/efficiency-units';
-import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { CROSSOVER_MI_PER_KWH, formatEfficiency } from '@/features/load-planning/domain/efficiency-units';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
