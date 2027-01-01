@@ -15,11 +15,11 @@ struct EvTripRoutesTests {
         private var held: [CheckedContinuation<Void, Never>] = []
         var isHolding: Bool { !held.isEmpty }
 
-        func route(_ leg: EvRouteLeg) async throws -> MKPolyline? {
+        func route(_ leg: EvRouteLeg) async throws -> EvTripRoutes.Route? {
             asked.append(leg)
             if holds { await withCheckedContinuation { held.append($0) } }
             if fails { throw MKError(.loadingThrottled) }
-            return MKPolyline()
+            return (MKPolyline(), 720)
         }
 
         func release() {
@@ -57,6 +57,7 @@ struct EvTripRoutesTests {
         await routes.load([first, second])
         await routes.load([second])
         #expect(directions.asked == [first, second])
+        #expect(routes.travelTimes[second] == 720)
         #expect(routes.drawn([second]).map(\.leg) == [second])
         #expect(routes.drawn([first, second]).count == 2)
     }

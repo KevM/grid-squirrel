@@ -45,13 +45,17 @@ struct TimelineWeather: ViewModifier {
     }
 
     init(ready: EvTimelineModel.Ready, sections: [TimelineDaySection], folded: Set<String>, stops: EvMapStops?) {
+        let ids = Set(sections.filter { !folded.contains($0.id) }.flatMap { $0.day.events.compactMap(\.tripId) })
+        let visible = ready.editor.trips.filter { ids.contains($0.id) }
+        self.init(ready: ready, visible: visible, stops: stops?.stops ?? [])
+    }
+
+    init(ready: EvTimelineModel.Ready, visible: [EvTripForecast], stops: [EvTransientMapStop]) {
         let account = ready.request.account
         let scope = DestinationWeatherSetting.key(account ?? "", ready.request.site)
         _enabled = AppStorage(wrappedValue: false, scope)
         current = ready.editor.isCurrent
-        let ids = Set(sections.filter { !folded.contains($0.id) }.flatMap { $0.day.events.compactMap(\.tripId) })
-        let visible = ready.editor.trips.filter { ids.contains($0.id) }
-        let targets = visible.compactMap { WeatherStop(trip: $0, stops: stops?.stops ?? []) }
+        let targets = visible.compactMap { WeatherStop(trip: $0, stops: stops) }
         request = Request(scope: scope, generation: ready.request.generation,
                           stops: account == nil || account == DemoSession.accountScopeID ? [] : targets)
     }

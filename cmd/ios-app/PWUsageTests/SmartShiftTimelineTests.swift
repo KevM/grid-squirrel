@@ -59,6 +59,20 @@ struct TimelineTripChainTests {
               latitude: latitude, longitude: -87.71)
     }
 
+    @MainActor @Test func leaveByUsesOnlyTheCurrentDriveAndRoundsEarlier() {
+        let start = Date(timeIntervalSince1970: 3600)
+        func leave(_ seconds: Double, linked: Bool, travel: Double? = nil) -> TimeInterval? {
+            TripEventSummary.leaveBy(start: start, departure: start.addingTimeInterval(-seconds),
+                                     chained: linked, travelTime: travel)?.timeIntervalSince1970
+        }
+        #expect(leave(600, linked: false) == 2700)
+        #expect(leave(601, linked: false) == 2640)
+        #expect(leave(0, linked: false) == nil)
+        #expect(leave(7200, linked: false) == -3900)
+        #expect(leave(7200, linked: true) == nil)
+        #expect(leave(7200, linked: true, travel: 900) == 2400)
+    }
+
     @Test func eitherCardShowsTheSameOuting() throws {
         let first = trip(1)
         let second = trip(4, linked: true)
@@ -67,6 +81,10 @@ struct TimelineTripChainTests {
         let returning = TimelineTripChain(trip: second, ordered: ordered)
         #expect(outbound.trips.map(\.id) == [1, 4])
         #expect(outbound.trips == returning.trips)
+        let places = [stop(1, latitude: 43.750), stop(4, latitude: 43.752)]
+        #expect(outbound.incomingLeg(in: places) == nil)
+        #expect(returning.incomingLeg(in: places)?.fromLatitude == 43.750)
+        #expect(returning.incomingLeg(in: [places[1]]) == nil)
         #expect(outbound.position == "Stop 1 of 2")
         #expect(returning.position == "Stop 2 of 2")
         #expect(returning.distance(returnsHome: true)?.contains("including the drive home") == true)

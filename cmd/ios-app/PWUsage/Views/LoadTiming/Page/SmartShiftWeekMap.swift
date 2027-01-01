@@ -7,6 +7,7 @@ struct WeekMapRoute: Identifiable {
     let ready: EvTimelineModel.Ready
     let initialKey: String?
     var showsList = false
+    var projection: EvTimeline?
 
     @MainActor var initialDay: String? {
         guard !showsList, let initialKey else { return nil }
@@ -86,7 +87,8 @@ struct SmartShiftWeekMap: View {
                 WeekTripPanel(size: $panel, available: available) {
                     WeekTripCards(ready: route.ready, data: data, itinerary: itinerary, lines: routes.lines,
                                   loading: loading, day: day, selected: $selected, size: panel,
-                                  showTrips: { showsList = true })
+                                  showTrips: { showsList = true }, projection: route.projection)
+                        .environment(\.timeZone, TimeZone(identifier: route.ready.wire.timeZone) ?? .gmt)
                 }
                 .frame(width: width)
                 .padding(12)

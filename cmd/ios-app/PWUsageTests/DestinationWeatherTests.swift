@@ -39,6 +39,19 @@ struct DestinationWeatherTests {
         #expect(visible(1) == 1)
     }
 
+    @Test func precipitationGlyphIsIndependentOfWindOrStormConditions() throws {
+        var forecast = try hour("2026-11-01T06:00:00Z", "wind")
+        forecast.precipitation = .rain
+        #expect(forecast.precipitationSymbol == "drop.fill")
+        forecast.precipitation = .snow
+        #expect(forecast.precipitationSymbol == "snowflake")
+        forecast.precipitation = .hail
+        #expect(forecast.precipitationSymbol == "cloud.hail.fill")
+        forecast.precipitation = .sleet
+        #expect(forecast.precipitationSymbol == "cloud.sleet.fill")
+        #expect(forecast.symbol == "wind")
+    }
+
     @Test func wholeDegreesAfterLocalConversion() {
         let hour = DestinationHour(start: .now, symbol: "sun.max", condition: "Clear",
                                    temperature: .init(value: 8.6, unit: .celsius), chance: 0)
@@ -100,6 +113,18 @@ struct DestinationWeatherTests {
         #expect(key != DestinationWeatherSetting.key("other", "home"))
     }
     #if DEBUG
+        @MainActor @Test func mapEventSummaryFitsWithoutTimelineData() throws {
+            let ready = TimelineExample.busy.ready
+            let trip = try #require(ready.editor.trips.first)
+            let rain = try hour("2026-11-01T06:00:00Z", "cloud.bolt.rain")
+            let summary = TripEventSummary(trip: trip, point: nil, minimum: 20)
+                .environment(\.tripWeather, [trip.stableKey: rain])
+                .frame(width: 250)
+            let image = try #require(ImageRenderer(content: summary).cgImage)
+            #expect(image.width == 250)
+            #expect(image.height > 0 && image.height < 160)
+        }
+
         @MainActor @Test(arguments: [215, 380])
         func collapsedWeatherLayout(width: Int) throws {
             let ready = TimelineExample.busy.ready

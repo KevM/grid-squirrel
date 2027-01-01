@@ -52,7 +52,7 @@
                 let path = [CLLocationCoordinate2D(latitude: drive.fromLatitude, longitude: drive.fromLongitude),
                             CLLocationCoordinate2D(latitude: 43.015, longitude: -86.90),
                             CLLocationCoordinate2D(latitude: drive.toLatitude, longitude: drive.toLongitude)]
-                return MKPolyline(coordinates: path, count: path.count)
+                return (MKPolyline(coordinates: path, count: path.count), 600)
             }
             let view = SmartShiftStopMap(chain: chain, stops: stops, stop: stop, active: true, routes: routes,
                                          selectStop: { _ in }, openMap: {})

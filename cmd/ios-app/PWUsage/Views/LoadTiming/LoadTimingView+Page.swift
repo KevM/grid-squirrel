@@ -63,9 +63,10 @@ extension LoadTimingView {
                 SmartShiftTimeline(ready: ready, stops: coordinator.evMapStops, reveal: {
                     reader.scrollTo($0, anchor: .top)
                 }, openTrips: { key in
-                    weekMap = WeekMapRoute(ready: ready, initialKey: key, showsList: true)
+                    weekMap = WeekMapRoute(ready: ready, initialKey: key, showsList: true,
+                                           projection: simulation.display(ready))
                 }, openWeek: { key in
-                    weekMap = WeekMapRoute(ready: ready, initialKey: key)
+                    weekMap = WeekMapRoute(ready: ready, initialKey: key, projection: simulation.display(ready))
                 }, returning: $weekReturn, simulation: simulation,
                 previewAPI: coordinator.evCalendarAPI as? any EvPreviewAPI,
                 refresh: { await coordinator.refreshAfterTripEdit() })

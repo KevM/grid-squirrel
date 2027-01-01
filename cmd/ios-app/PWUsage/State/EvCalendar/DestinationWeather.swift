@@ -8,6 +8,17 @@ struct DestinationHour: Sendable {
     let condition: String
     let temperature: Measurement<UnitTemperature>
     let chance: Double
+    var precipitation: Precipitation = .none
+
+    var precipitationSymbol: String {
+        switch precipitation {
+        case .snow: "snowflake"
+        case .hail: "cloud.hail.fill"
+        case .sleet, .mixed: "cloud.sleet.fill"
+        case .rain, .none: "drop.fill"
+        @unknown default: "drop.fill"
+        }
+    }
 
     func contains(_ instant: Date) -> Bool {
         start <= instant && instant.timeIntervalSince(start) < 3600
@@ -59,7 +70,8 @@ actor DestinationWeather {
             for: place, including: .hourly(startDate: window.start, endDate: window.end))
         return hours.map {
             DestinationHour(start: $0.date, symbol: $0.symbolName, condition: $0.condition.description,
-                            temperature: $0.temperature, chance: $0.precipitationChance)
+                            temperature: $0.temperature, chance: $0.precipitationChance,
+                            precipitation: $0.precipitation)
         }
     }
 
