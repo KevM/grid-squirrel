@@ -99,6 +99,8 @@ injected dependencies:
    cars and no default, the forecast's optional `calendarSummary` prompts the owner to choose one.
    The web shows this summary across all cars, counting unfinished, included, routable trips. iOS
    counts each calendar’s trips itself and shows only `calendarAdvice`, the part that asks the owner to act.
+   [Feed processing](server/calendar-feed.ts) shares parsing and car attribution with transient maps.
+   Sync retries reuse expanded events and reapply the latest ignored locations for each subscription.
    Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
    line decides when present (falling back to all-declined otherwise).
 5. **Chain** (`trip-chainer.ts`): per car and site-local day, across the member’s calendars,

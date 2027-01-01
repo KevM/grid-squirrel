@@ -8,13 +8,13 @@ import { parsedOnSiteDay } from '../domain/calendar-refresh';
 import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { AppleMapsError, appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } from './apple-maps-client';
-import { attributeTrips, type CalendarTrip, type TripExclusionReason } from './calendar-trips';
+import type { CalendarTrip, TripExclusionReason } from './calendar-trips';
 import { EvCalendarRepo, type CalendarSubscriptionForSync } from './ev-calendar-repo';
 import { calendarCars } from '../domain/calendar-cars';
 import type { TripForecast } from '../contracts/calendar';
-import { fetchIcs, IcsFetchError, type IcsFetchErrorCode } from './ics-fetch';
-import { parseIcs } from './ics-parse';
-import { expandEvents, forecastWindow, type ExpansionStats } from './ics-recurrence';
+import { fetchIcs, type IcsFetchErrorCode } from './ics-fetch';
+import { attributeFeed, expandFeed, fetchCalendar, type Fetched } from './calendar-feed';
+import { forecastWindow, type ExpansionStats } from './ics-recurrence';
 import { chainDailyTrips, type PlannedTrip, type TripRouter } from './trip-chainer';
 
 // One site's calendar sync: fetch every subscription (conditional) → parse → expand the 10-day
@@ -107,29 +107,6 @@ export function defaultCalendarSyncDeps(memberId?: string): CalendarSyncDeps {
         },
         now: () => Temporal.Now.instant(),
     };
-}
-
-type Fetched =
-    | { kind: 'body'; body: string; etag: string | null; lastModified: string | null }
-    | { kind: 'not_modified' }
-    | { kind: 'failed'; status: CalendarSyncStatus };
-
-async function fetchCalendar(
-    deps: CalendarSyncDeps,
-    subscription: CalendarSubscriptionForSync,
-    useValidators: boolean,
-): Promise<Fetched> {
-    try {
-        const fetched = await deps.fetchIcs(subscription.url, useValidators
-            ? { etag: subscription.etag, lastModified: subscription.lastModified }
-            : {});
-        if (fetched.status === 'not_modified') return { kind: 'not_modified' };
-        if (!/BEGIN:VCALENDAR/i.test(fetched.body)) return { kind: 'failed', status: 'not_calendar' };
-        return { kind: 'body', body: fetched.body, etag: fetched.etag, lastModified: fetched.lastModified };
-    } catch (error) {
-        if (error instanceof IcsFetchError) return { kind: 'failed', status: error.code };
-        throw error;
-    }
 }
 
 const globalForSync = globalThis as unknown as {
@@ -264,8 +241,7 @@ async function runSyncSiteCalendars(
     const expanded = loaded().flatMap(subscription => {
         const result = fetched.get(subscription.id)!;
         if (result.kind !== 'body') return [];
-        const parsed = parseIcs(result.body, { windowStart: window.start });
-        return [{ subscription, parsed, expansion: expandEvents(parsed.events, window) }];
+        return [{ subscription, expansion: expandFeed(result.body, window) }];
     });
     const limits = new Map(subscriptions.map(s => [s.id, s.maxRoundTripMiles]));
     // Calendars that failed (not read today): their planned trips are dropped, exclusions kept.
@@ -284,23 +260,12 @@ async function runSyncSiteCalendars(
         if (current.calendars !== calendarsRevision) return recordEach('conflict');
         const basis = { ...current, calendars: calendarsRevision };
         const trips: CalendarTrip[] = [];
-        for (const { subscription, parsed, expansion } of expanded) {
-            const ownerEmails = subscription.createdByEmail
-                ? [subscription.createdByEmail]
-                : (context.memberEmails ?? []);
-            const attribution = attributeTrips(expansion.instances, {
-                siteId,
-                subscriptionId: subscription.id,
-                cars,
-                taggedOnly: subscription.taggedOnly,
-                ignoredLocationHashes: basis.ignoredBySubscription
-                    ? basis.ignoredBySubscription.get(subscription.id) ?? new Set() : basis.ignoredLocationHashes,
-                ownerEmails,
-            });
+        for (const { subscription, expansion } of expanded) {
+            const attribution = attributeFeed(siteId, subscription, expansion, cars, basis, context.memberEmails);
             matchedTags.set(subscription.id, attribution.matchedTags);
             trips.push(...attribution.trips);
             stats.set(subscription.id, {
-                events: parsed.events.length,
+                events: expansion.eventCount,
                 instances: expansion.instances.length,
                 trips: attribution.trips.length,
                 expansion: expansion.stats,
@@ -464,24 +429,12 @@ async function loadTransientMapStops(
     );
     const candidateTrips: Array<{
         subscription: CalendarSubscriptionForSync;
-        trip: ReturnType<typeof attributeTrips>['trips'][number];
+        trip: CalendarTrip;
     }> = [];
     for (const { subscription, fetched } of fetchedCalendars) {
         if (fetched.kind !== 'body') continue;
-        const parsed = parseIcs(fetched.body, { windowStart: window.start });
-        const expansion = expandEvents(parsed.events, window);
-        const ownerEmails = subscription.createdByEmail
-            ? [subscription.createdByEmail]
-            : (context.memberEmails ?? []);
-        const attribution = attributeTrips(expansion.instances, {
-            siteId,
-            subscriptionId: subscription.id,
-            cars,
-            taggedOnly: subscription.taggedOnly,
-            ignoredLocationHashes: basis.ignoredBySubscription
-                    ? basis.ignoredBySubscription.get(subscription.id) ?? new Set() : basis.ignoredLocationHashes,
-            ownerEmails,
-        });
+        const expansion = expandFeed(fetched.body, window);
+        const attribution = attributeFeed(siteId, subscription, expansion, cars, basis, context.memberEmails);
         for (const trip of attribution.trips) {
             const key = tripKey(trip);
             if (basis.excludedKeys.has(key) || !active.has(key)) continue;
