@@ -37,6 +37,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Calendar cars](domain/calendar-cars.ts) adapts Smart Shift jobs for routing and finished trips. Choose the fallback for missing creation dates explicitly when adding a caller.
 
+[Forecast orchestration](server/ev-calendar-forecast-service.ts) loads battery readings after sync or pruning, and skips them for homes without cars. Charge prompts can still appear without calendar feeds.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.

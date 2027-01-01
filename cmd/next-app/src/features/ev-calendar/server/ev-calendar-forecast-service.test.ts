@@ -447,6 +447,27 @@ describe('getEvCalendarForecastForSite', () => {
         expect(readRecentEnergy).not.toHaveBeenCalled();
     });
 
+    it('skips all battery reads for a calendar household without cars', async () => {
+        const { options } = scenario();
+        const latestBySite = vi.fn();
+        const latestConfirmedAnchorsBySite = vi.fn();
+        const getDismissedChargeEndedAt = vi.fn();
+        const readRecentEnergy = vi.fn();
+        const forecast = await getEvCalendarForecastForSite('site-1', {
+            ...options, jobs: Promise.resolve([]), syncIfStale: false,
+            deps: {
+                ...options.deps, readRecentEnergy,
+                socRepo: { latestBySite, latestConfirmedAnchorsBySite, getDismissedChargeEndedAt },
+            },
+        });
+        expect(forecast?.hasCalendars).toBe(true);
+        expect(forecast?.vehicles).toEqual([]);
+        expect(forecast?.detectedCharge).toBeNull();
+        for (const read of [latestBySite, latestConfirmedAnchorsBySite, getDismissedChargeEndedAt, readRecentEnergy]) {
+            expect(read).not.toHaveBeenCalled();
+        }
+    });
+
     it('skips 48h energy reads when includeChargeDetection is false even with calendars', async () => {
         const { options } = scenario();
         const readRecentEnergy = vi.fn();
