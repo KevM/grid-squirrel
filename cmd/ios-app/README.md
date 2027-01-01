@@ -239,6 +239,8 @@ A read that overlaps a successful edit cannot replace that edit. `TariffSession`
 original home and access before and after requests. It also rechecks the home and Tesla connection after command verification and sends the reviewed fingerprint once. The dashboard publishes the result to
 Savings and the widget and refreshes the bill when its pricing inputs change.
 
+`DashboardPricing` resolves the home time zone, currency, daily cost and active rates from one snapshot. The bill supplies load timing only when there is no rate plan timeline.
+
 The tariff sheet reads saved seasons, periods, rates, and current activity with `GET /api/site/[id]/refresh-tariffs`. This shares the web app’s existing tariff endpoint; `POST` explicitly refreshes rates from Tesla. GET does not call Tesla. The server must include GET support before testing this app build on a device.
 
 ## Battery hold sheet
