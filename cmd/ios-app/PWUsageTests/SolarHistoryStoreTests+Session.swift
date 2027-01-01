@@ -96,13 +96,13 @@ extension SolarHistoryStoreTests {
         #expect(secondResult == .synced(timeZone: zone("UTC")))
     }
 
-    private func waitForWaiterCount(
+    func waitForWaiterCount(
         _ expected: Int,
         in store: SolarHistoryStore,
         scope: SolarForecastSiteScope
     ) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while await store.syncWaiters[scope]?.count != expected {
+        while await store.waitingSyncCount(scope: scope) != expected {
             try #require(ContinuousClock.now < deadline)
             try await Task.sleep(for: .milliseconds(5))
         }

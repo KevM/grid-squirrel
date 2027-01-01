@@ -38,6 +38,7 @@ actor HistoryAPI: SiteDaysAPI {
 enum HistoryFailure: Error { case injected }
 
 actor SuspendedHistoryAPI: SiteDaysAPI {
+    var hasRequest: Bool { requested }
     private var responseContinuation: CheckedContinuation<SiteDaysResponse, Never>?
     private var requestContinuation: CheckedContinuation<Void, Never>?
     private var requested = false

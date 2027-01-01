@@ -29,23 +29,18 @@ extension SolarHistoryStore {
         return try JSONDecoder().decode([Int: SolarHistoryYearFileMark].self, from: Data(contentsOf: url))
     }
 
-    /// The store's generation now: a merge given it refuses to write after sign-out or a site's removal.
-    func generationToken(scope: SolarForecastSiteScope) -> SolarHistorySyncToken {
-        SolarHistorySyncToken(generation: generation, scopeGeneration: scopeGenerations[scope, default: 0])
-    }
-
     /// Keep a verified year file's days and remember its version, unless the store was cleared since
     /// `token` (throws `CancellationError`, writing nothing).
     func mergeYearFile(
         _ file: SiteDayYearFile, version: String, scope: SolarForecastSiteScope, token: SolarHistorySyncToken
     ) throws {
-        try validateGeneration(token.generation, scope: scope, scopeGeneration: token.scopeGeneration)
+        try validateSync(token, for: scope)
         var state = try load(scope)
         state.timeZone = state.timeZone ?? file.timeZone.identifier
         state.isEnabled = true
         _ = store(days: file.days, in: &state, maximumFetchedAt: nil)
         try save(state, scope: scope)
-        if activeSyncs[scope] != nil { lateDays[scope, default: []].append(contentsOf: file.days) }
+        syncQueue.record(file.days, for: scope)
         var marks = try yearFileMarks(scope: scope)
         marks[file.year] = SolarHistoryYearFileMark(version: version, file: file)
         try JSONEncoder().encode(marks).write(
