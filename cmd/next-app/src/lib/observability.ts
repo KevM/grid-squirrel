@@ -3,6 +3,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { AxiomWithoutBatching } from '@axiomhq/js';
 import { after } from 'next/server';
 import { requestIp } from './request-ip';
+import type { SiteTabId } from '@/features/dashboard/domain/site-tabs';
 import type { AuthLimit } from './auth-rate-limit';
 import { ensureRequestContext } from './request-context';
 
@@ -12,6 +13,7 @@ interface LogScope {
     context: Fields;
     /** Numbers the handler reports about its response; added to `request.completed` only. */
     metrics?: Record<string, number | boolean>;
+    pageMetrics?: Partial<Record<PageStage, number>> & { tab?: SiteTabId };
     events: Fields[];
     scheduled: boolean;
     count: number;
@@ -213,19 +215,44 @@ export function logSessionRejection(reason: SessionRejection, userId?: string): 
     });
 }
 
+type PageStage =
+    | 'reauthMs' | 'siteDataMs' | 'siteAccessMs' | 'siteConfigMs' | 'hasDataMs' | 'siteBillingMs'
+    | 'historyRevisionMs' | 'usageMs' | 'projectionScheduleMs'
+    | 'dashboardMs' | 'visitMs' | 'connectionMs' | 'settingsMs' | 'homeAdminMs' | 'returningSetupMs'
+    | 'memberMs' | 'tabMs' | 'billPricingMs' | 'billOutlookMs' | 'currentBillingMs'
+    | 'patternMs' | 'solarForecastMs' | 'jobsMs' | 'smartShiftMs' | 'evForecastMs';
+
+export function setPageTab(tab: SiteTabId): void {
+    const metrics = scopes.getStore()?.pageMetrics;
+    if (metrics) metrics.tab = tab;
+}
+
+/** Start work immediately. Parallel and nested stages measure elapsed time, not additive costs. */
+export async function timePageStage<T>(stage: PageStage, load: () => Promise<T>): Promise<T> {
+    const metrics = scopes.getStore()?.pageMetrics;
+    if (!metrics) return load();
+    const start = performance.now();
+    try {
+        return await load();
+    } finally {
+        metrics[stage] = Math.round(performance.now() - start);
+    }
+}
+
 /** Server pages need a scope too: route-handler scopes do not cover rendering. */
 export function observePage<A extends unknown[], R>(route: string, handler: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
     return async (...args) => {
         if (scopes.getStore()) return handler(...args);
         const scope: LogScope = {
             context: { route, method: 'RENDER', requestId: randomUUID() },
+            pageMetrics: {},
             events: [], scheduled: false, count: 0,
         };
         return scopes.run(scope, async () => {
             const start = Date.now();
             try {
                 const result = await handler(...args);
-                logEvent('info', 'page.completed', { durationMs: Date.now() - start, ...droppedFields(scope) });
+                logEvent('info', 'page.completed', { ...scope.pageMetrics, durationMs: Date.now() - start, ...droppedFields(scope) });
                 return result;
             } catch (error) {
                 const redirect = error && typeof error === 'object' && 'digest' in error

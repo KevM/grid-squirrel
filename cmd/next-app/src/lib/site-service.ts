@@ -9,7 +9,7 @@ import { createEnergyRepo } from './energy-repo-factory';
 import type { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { Importer } from './importer';
-import { logSessionRejection } from './observability';
+import { logSessionRejection, timePageStage } from './observability';
 import { DEFAULT_SITE_TAB, type SiteTabId } from '@/features/dashboard/domain/site-tabs';
 import { loadSiteBilling, type SiteBillingData } from '@/features/billing/server/load-site-billing';
 
@@ -82,9 +82,9 @@ export class SiteService {
 
     async loadSitePageData(siteId: string, queryDate?: string, options: SitePageDataOptions = {}): Promise<SitePageDataResult> {
         const view = options.view ?? DEFAULT_SITE_TAB;
-        const hasAccess = this.deps.verifyAccess
-            ? await this.deps.verifyAccess(siteId)
-            : await this.validateSiteAccess(siteId);
+        const hasAccess = await timePageStage('siteAccessMs', () => this.deps.verifyAccess
+            ? this.deps.verifyAccess(siteId)
+            : this.validateSiteAccess(siteId));
         if (!hasAccess) {
             return { status: 'unauthorized' };
         }
@@ -95,8 +95,8 @@ export class SiteService {
         // uncached Tesla tokens and construct the importer when recovery is actually needed.
         const initialEnergyRepo = this.deps.energyRepo || createEnergyRepo('UTC');
         const [initialSite, initialHasData] = await Promise.all([
-            siteRepo.getSite(siteId),
-            initialEnergyRepo.hasData(siteId),
+            timePageStage('siteConfigMs', () => siteRepo.getSite(siteId)),
+            timePageStage('hasDataMs', () => initialEnergyRepo.hasData(siteId)),
         ]);
         let hasData = initialHasData;
         let finalSite = initialSite;
@@ -189,11 +189,11 @@ export class SiteService {
             return { status: 'needs-setup', siteId };
         }
 
-        const billing = await loadSiteBilling(finalSite, queryDate, {
+        const billing = await timePageStage('siteBillingMs', () => loadSiteBilling(finalSite, queryDate, {
             includeUsage: view === 'bill',
             energyRepo: this.deps.energyRepo,
             readHistoryRevision: this.deps.readHistoryRevision,
-        });
+        }));
         return { status: 'ready', ...billing };
     }
 

@@ -2,7 +2,7 @@ import type { SiteWithTariffs } from '@/lib/db-types';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
-import { logEvent } from '@/lib/observability';
+import { logEvent, timePageStage } from '@/lib/observability';
 import { EV_FORECAST_BILLING_OPTIONS, getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import { evaluateSmartShiftForSite } from './evaluate';
@@ -20,27 +20,27 @@ export async function loadSmartShiftTab(
     const { scheduleBackground } = options;
     const now = new Date();
     // Start shared reads once so Smart Shift and the EV calendar forecast don't duplicate DB work.
-    const billing = readCurrentBilling(id, EV_FORECAST_BILLING_OPTIONS);
-    const householdPattern = loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now);
-    const solarForecast = getSolarForecastForSite(
+    const billing = timePageStage('currentBillingMs', () => readCurrentBilling(id, EV_FORECAST_BILLING_OPTIONS));
+    const householdPattern = timePageStage('patternMs', () => loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now));
+    const solarForecast = timePageStage('solarForecastMs', () => getSolarForecastForSite(
         { id: site.id, timezone: site.timezone },
         { now, allowBlockingRefresh: false, scheduleBackground },
-    ).catch(() => {
+    )).catch(() => {
         logEvent('warn', 'site.forecast.failed', { siteId: id });
         return { status: 'none' as const };
     });
-    const jobs = new SmartShiftJobsRepo().listOrSeed(id);
+    const jobs = timePageStage('jobsMs', () => new SmartShiftJobsRepo().listOrSeed(id));
     // Observe rejections without changing what consumers await, so an early return never leaves an unhandled rejection.
     void Promise.allSettled([billing, householdPattern, solarForecast, jobs]);
     const shared = { now, site, billing, householdPattern, solarForecast, jobs, scheduleBackground };
     const [smartShiftModel, evForecast] = await Promise.all([
-        evaluateSmartShiftForSite(id, { ...shared, jobPick: options.jobPick }),
-        getEvCalendarForecastForSite(id, {
+        timePageStage('smartShiftMs', () => evaluateSmartShiftForSite(id, { ...shared, jobPick: options.jobPick })),
+        timePageStage('evForecastMs', async () => getEvCalendarForecastForSite(id, {
             ...shared,
             memberId: await options.memberId,
             syncIfStale: true,
             allowBlockingSync: false,
-        }).catch(() => null),
+        }).catch(() => null)),
     ]);
     const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;
     return { smartShiftModel, smartShiftPresentation, evForecast };

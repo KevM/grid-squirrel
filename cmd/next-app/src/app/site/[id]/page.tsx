@@ -7,7 +7,7 @@ import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { loadDashboardContext, showReturningSetup } from '@/features/dashboard/server/load-dashboard-context';
-import { observePage, setLogContext } from '@/lib/observability';
+import { observePage, setLogContext, setPageTab, timePageStage } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
 import { cookies } from 'next/headers';
@@ -65,7 +65,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const { id } = await params;
     const query = await searchParams;
     const callbackPath = callbackPathWithQuery(`/site/${id}`, query);
-    const reason = await resolveReauthReason({ allowHomeRead: true });
+    const reason = await timePageStage('reauthMs', () => resolveReauthReason({ allowHomeRead: true }));
     if (reason) return <SignInRequired reason={reason} callbackPath={callbackPath} />;
 
     setLogContext({ siteId: id });
@@ -76,6 +76,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const activeTab: SiteTabId = view !== undefined
         ? parseSiteTab(view)
         : parseSiteTab(cookieStore.get(LAST_SITE_TAB_COOKIE)?.value);
+    setPageTab(activeTab);
     const settingsSection = activeTab === 'settings' ? parseSiteSettingsSection(section) : null;
     if (activeTab === 'bill') {
         warmPreviewBillPricing(billPricing);
@@ -94,7 +95,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         verifyAccess: siteId => verifySiteAccess(siteId, 'read'),
     });
 
-    const result = await siteService.loadSitePageData(id, queryDate, { view: activeTab });
+    const result = await timePageStage('siteDataMs', () => siteService.loadSitePageData(id, queryDate, { view: activeTab }));
 
     if (result.status === 'unauthorized') {
         return (
@@ -159,14 +160,14 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
 
     // Share a lazy lookup across setup, section reads and optional forecast planning.
     let member: Promise<string | undefined> | undefined;
-    const getMemberId = () => member ??= getCurrentUser().then(user => user?.id);
+    const getMemberId = () => member ??= timePageStage('memberMs', () => getCurrentUser().then(user => user?.id));
 
     if (result.status === 'needs-setup') {
         return <SiteSetup siteId={id} returning={await showReturningSetup(siteRepo, id, getMemberId)} />;
     }
 
     const { historyAccess, connection, settings, homeAdminRequest, returningSetup } =
-        await loadDashboardContext(id, siteRepo, settingsSection, getMemberId);
+        await timePageStage('dashboardMs', () => loadDashboardContext(id, siteRepo, settingsSection, getMemberId));
 
     const {
         site,
@@ -224,11 +225,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             />
         );
     } else if (activeTab === 'smart-shift') {
-        const { smartShiftModel, smartShiftPresentation, evForecast } = await loadSmartShiftTab(site, {
+        const { smartShiftModel, smartShiftPresentation, evForecast } = await timePageStage('tabMs', () => loadSmartShiftTab(site, {
             jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
             memberId: getMemberId(),
             scheduleBackground,
-        });
+        }));
         tabContent = (
             <LazySmartShiftView
                 siteId={id}
@@ -238,11 +239,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             />
         );
     } else {
-        const { pricedUsage, outlookModel, plannedEvForecast } = await loadBillTab(result, {
+        const { pricedUsage, outlookModel, plannedEvForecast } = await timePageStage('tabMs', () => loadBillTab(result, {
             billPricing,
             getMemberId,
             scheduleBackground,
-        });
+        }));
         tabContent = (
             <EstimatedBillView
                 outlookModel={outlookModel}

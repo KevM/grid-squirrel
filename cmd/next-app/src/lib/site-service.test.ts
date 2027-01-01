@@ -532,6 +532,27 @@ describe('SiteService Security', () => {
                 mockEnergyRepo.getUsageByTOU.mockResolvedValue([{ some: 'usage' }]);
             });
 
+            it('only reports usage timings on tabs that load the bill', async () => {
+                const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+                try {
+                    const service = serviceFor(readySiteRepo());
+                    const render = observability.observePage('/site/[id]', (view: 'bill' | 'settings') =>
+                        service.loadSitePageData('12345', undefined, { view }));
+                    await render('bill');
+                    await render('settings');
+                    const events = info.mock.calls.filter(([name]) => name === 'page.completed').map(([, data]) => data);
+                    const ms = expect.any(Number);
+                    expect(events[0]).toMatchObject({
+                        siteAccessMs: ms, siteConfigMs: ms, hasDataMs: ms, siteBillingMs: ms,
+                        historyRevisionMs: ms, usageMs: ms,
+                    });
+                    expect(events[1]).not.toHaveProperty('historyRevisionMs');
+                    expect(events[1]).not.toHaveProperty('usageMs');
+                } finally {
+                    info.mockRestore();
+                }
+            });
+
             it('defaults to bill usage and revision reads', async () => {
                 const result = await serviceFor(readySiteRepo()).loadSitePageData('12345');
                 expect(result.status).toBe('ready');

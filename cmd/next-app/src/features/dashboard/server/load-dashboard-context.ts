@@ -2,7 +2,7 @@ import { touchSiteActivity } from '@/features/full-history/server/site-activity'
 import { loadSettingsSection } from '@/features/settings/server/load-settings-section';
 import { getCurrentSession } from '@/lib/auth-checks';
 import { readHomeAdminRequest } from '@/lib/home-admin-request';
-import { errorFields, logEvent } from '@/lib/observability';
+import { errorFields, logEvent, timePageStage } from '@/lib/observability';
 import type { SiteRepo } from '@/lib/site-repo';
 import type { SiteSettingsSection } from '@/lib/site-settings';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
@@ -58,11 +58,11 @@ export async function loadDashboardContext(
     siteId: string, repo: SiteRepo, section: SiteSettingsSection | null, getMemberId: MemberLookup,
 ) {
     const [historyAccess, connection, settings, homeAdminRequest, returningSetup] = await Promise.all([
-        recordVisit(siteId),
-        readConnection(siteId),
-        loadSettingsSection(siteId, section, getMemberId),
-        loadHomeAdminRequest(siteId),
-        showReturningSetup(repo, siteId, getMemberId),
+        timePageStage('visitMs', () => recordVisit(siteId)),
+        timePageStage('connectionMs', () => readConnection(siteId)),
+        timePageStage('settingsMs', () => loadSettingsSection(siteId, section, getMemberId)),
+        timePageStage('homeAdminMs', () => loadHomeAdminRequest(siteId)),
+        timePageStage('returningSetupMs', () => showReturningSetup(repo, siteId, getMemberId)),
     ]);
     return { historyAccess, connection, settings, homeAdminRequest, returningSetup };
 }

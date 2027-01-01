@@ -9,7 +9,7 @@ import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import { pricePreviewBill } from '@/features/billing/server/bill-pricing-wasm';
-import { logEvent } from '@/lib/observability';
+import { logEvent, timePageStage } from '@/lib/observability';
 import type { SiteBillingData } from '@/features/billing/server/load-site-billing';
 
 type BillTabData = Pick<SiteBillingData,
@@ -24,7 +24,7 @@ export async function loadBillTab(
         scheduleBackground: (fn: () => Promise<void>) => void;
     },
 ) {
-    const pricedUsage = await pricePreviewBill(usage ?? [], billPricing);
+    const pricedUsage = await timePageStage('billPricingMs', () => pricePreviewBill(usage ?? [], billPricing));
     let outlookModel: BillOutlookViewModel | null = null;
     let plannedEvForecast: EvCalendarForecastDTO | null = null;
     if (isCurrentPeriod && (outlook || billingStatus === 'incomplete-attribution')) {
@@ -49,16 +49,16 @@ export async function loadBillTab(
                 energyDataThrough: outlook?.observedThrough ?? null,
             },
         };
-        const solarForecastPromise = getSolarForecastForSite(site, {
+        const solarForecastPromise = timePageStage('solarForecastMs', () => getSolarForecastForSite(site, {
             now,
             allowBlockingRefresh: false,
             scheduleBackground,
-        }).catch(() => {
+        })).catch(() => {
             logEvent('warn', 'site.forecast.failed', { siteId: site.id });
             return { status: 'none' as const };
         });
         const householdPatternPromise = canProjectBill(billingStatus, outlook)
-            ? loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now)
+            ? timePageStage('patternMs', () => loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now))
             : undefined;
         if (householdPatternPromise) {
             // Observe rejections so an earlier failure before loadBillOutlookViewModel cannot become unhandled.
@@ -66,7 +66,7 @@ export async function loadBillTab(
         }
         const [solarForecastResult, loadedEvForecast] = await Promise.all([
             solarForecastPromise,
-            getEvCalendarForecastForSite(site.id, {
+            timePageStage('evForecastMs', async () => getEvCalendarForecastForSite(site.id, {
                 memberId: await getMemberId(),
                 site,
                 syncIfStale: false,
@@ -75,19 +75,19 @@ export async function loadBillTab(
                 householdPattern: householdPatternPromise,
                 now,
                 scheduleBackground,
-            }).catch(() => null),
+            }).catch(() => null)),
         ]);
         plannedEvForecast = loadedEvForecast;
         const solarForecast = solarForecastResult.status === 'ready'
             ? { intervals: solarForecastResult.intervals, attribution: solarForecastResult.attribution }
             : null;
-        outlookModel = await loadBillOutlookViewModel({
+        outlookModel = await timePageStage('billOutlookMs', () => loadBillOutlookViewModel({
             site: { id: site.id, name: site.name, timezone: site.timezone },
             summary,
             solarForecast,
             householdPattern: householdPatternPromise,
             now,
-        });
+        }));
     }
     return { pricedUsage, outlookModel, plannedEvForecast };
 }

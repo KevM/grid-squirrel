@@ -4,6 +4,7 @@ import type { EnergyRepo, UsageData } from '@/lib/energy-repo';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import type { MobileBillOutlook } from '@/lib/mobile-dashboard-contract';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
+import { timePageStage } from '@/lib/observability';
 import { readProjectionSchedule } from '@/lib/projection-schedule';
 import { Schedule } from '@/lib/schedule';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
@@ -34,9 +35,9 @@ async function readBill(site: SiteWithTariffs, start: Date, end: Date, current: 
     // Read the revision first. A concurrent write can then cost a refresh but cannot go unnoticed.
     const siteId = site.id;
     try {
-        result.historyRevision = options.readHistoryRevision
-            ? await options.readHistoryRevision(siteId, start, end)
-            : (await readMobileHistoryRevision(siteId, start, end)).revision;
+        result.historyRevision = await timePageStage('historyRevisionMs', async () => options.readHistoryRevision
+            ? options.readHistoryRevision(siteId, start, end)
+            : (await readMobileHistoryRevision(siteId, start, end)).revision);
     } catch (error) {
         console.warn(`[Billing] history revision unavailable for ${siteId}:`, error);
     }
@@ -45,8 +46,8 @@ async function readBill(site: SiteWithTariffs, start: Date, end: Date, current: 
     const getOutlook = repo.getBillOutlook?.bind(repo);
     if (current && getOutlook) {
         const [billing, projection] = await Promise.all([
-            readBillingAvailability(() => getOutlook(siteId, start, end), { usage: [], outlook: null }),
-            readProjectionSchedule(site, start, end),
+            timePageStage('usageMs', () => readBillingAvailability(() => getOutlook(siteId, start, end), { usage: [], outlook: null })),
+            timePageStage('projectionScheduleMs', () => readProjectionSchedule(site, start, end)),
         ]);
         result.usage = billing.value.usage;
         result.billingStatus = billing.status;
@@ -54,7 +55,7 @@ async function readBill(site: SiteWithTariffs, start: Date, end: Date, current: 
             result.outlook = buildMobileBillOutlook(billing.value.outlook, projection.schedule, end, new Date());
         }
     } else {
-        result.usage = await repo.getUsageByTOU(siteId, start, end);
+        result.usage = await timePageStage('usageMs', () => repo.getUsageByTOU(siteId, start, end));
     }
 
     if (site.tariffs?.length) {
