@@ -12,6 +12,10 @@ The [History tab](components/HistoryTab.tsx) loads lazily. [Chart projection](do
 
 [Chart reads](use-history-chart.ts) share one lifecycle for navigation, sync notifications and live refresh. Only the latest request can update the selected chart.
 
+## Power chart
+
+[Chart data](domain/power-chart.ts) prepares battery readings and shares one local clock between hourly ticks and battery checkpoints. The [chart](components/NILMChart.tsx) and [labels](components/HistoryChartLabels.tsx) use the same series definitions. Read watts by field name because the first visible trace changes when a series is hidden.
+
 ## Day API
 
 [Page planning](domain/day-page.ts) uses site-local calendar dates. A full read pages by calendar
