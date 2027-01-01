@@ -1112,3 +1112,41 @@ func solarHealthFinish(
         )
     }
 }
+
+private struct JobMetadata: Encodable {
+    struct Size: Encodable {
+        let size: JobSize
+        let title: String
+        let defaultEnergyKwh: Double
+        let energyStepKwh: Double
+        let defaultDurationHours: Double
+    }
+
+    let sizes = JobSize.allCases.map {
+        Size(size: $0, title: $0.title, defaultEnergyKwh: $0.defaultEnergyKwh,
+             energyStepKwh: $0.energyStepKwh, defaultDurationHours: $0.defaultDurationHours)
+    }
+    let templates = JobTemplates.all
+    let profiles = LoadProfileDefaults.defaultProfiles
+    let presets = CarDrivingUnits.presets
+    let crossover = CarDrivingUnits.crossoverMiPerKwh
+    let minimum = CarDrivingUnits.minimumMiPerKwh
+    let maximum = CarDrivingUnits.maximumMiPerKwh
+    let kmPerMile = CarDrivingUnits.kmPerMile
+    let step = CarChargeSteps.step
+    let maximumNameLength = LoadProfile.maximumNameLength
+    let maximumCapacity = LoadProfile.maximumCarCapacityKwh
+    let energy = LoadProfileDefaults.carEnergyKwh
+    let duration = LoadProfileDefaults.carDurationHours
+    let efficiency = CarLoadSettings.defaultChargingEfficiency
+    let floor = CarLoadSettings.defaultComfortFloorPct
+    let baseline = CarLoadSettings.defaultDailyBaselineMiles
+}
+
+@_cdecl("smart_shift_job_metadata")
+func smartShiftJobMetadata(
+    _ input: UnsafeRawPointer, _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>, _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (_: [String: String]) in JobMetadata() }
+}

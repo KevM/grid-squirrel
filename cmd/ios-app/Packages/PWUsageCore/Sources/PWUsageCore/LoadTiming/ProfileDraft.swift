@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-public struct ProfileDraft: Identifiable, Equatable, Sendable {
+public struct ProfileDraft: Encodable, Identifiable, Equatable, Sendable {
     public var id: String?
     public var name: String
     public var kind: LoadProfileKind

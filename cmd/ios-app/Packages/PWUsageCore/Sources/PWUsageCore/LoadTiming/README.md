@@ -52,3 +52,7 @@ equal to the saved level when the page showed another.
 
 **Tests:** `Tests/PWUsageCoreTests/LoadTiming/`. Shared fixtures: `Support/SmartShiftFixtures.swift`
 and `Support/SmartShiftScenario.swift`.
+
+`JobRules` supplies native and Web charge edits, charger power and driving unit math.
+Keep it freestanding for Embedded Swift. See the [Web build instructions](../../../../../../next-app/README.md#shared-smart-shift-rules)
+when changing these rules or the job catalog.

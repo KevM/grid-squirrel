@@ -5,7 +5,7 @@
 #endif
 
 /// A starting point for adding a job: a ready-made draft the person can still edit before saving.
-public struct JobTemplate: Identifiable, Equatable, Sendable {
+public struct JobTemplate: Encodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
     public let subtitle: String

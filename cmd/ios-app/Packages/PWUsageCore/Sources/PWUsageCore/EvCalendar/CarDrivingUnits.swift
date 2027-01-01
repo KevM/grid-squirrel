@@ -10,6 +10,15 @@ public enum EfficiencyUnit: String, CaseIterable, Codable, Equatable, Sendable {
     case kmPerKwh = "km_per_kwh"
     case kwhPer100km = "kwh_per_100km"
 
+    var code: Int32 {
+        switch self {
+        case .miPerKwh: 0
+        case .whPerMi: 1
+        case .kmPerKwh: 2
+        case .kwhPer100km: 3
+        }
+    }
+
     public var shortLabel: String {
         switch self {
         case .miPerKwh: "mi/kWh"
@@ -27,7 +36,7 @@ public enum EfficiencyUnit: String, CaseIterable, Codable, Equatable, Sendable {
     }
 }
 
-public struct EfficiencyPreset: Identifiable, Equatable, Sendable {
+public struct EfficiencyPreset: Encodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let label: String
     public let efficiencyMiPerKwh: Double
@@ -40,9 +49,9 @@ public struct EfficiencyPreset: Identifiable, Equatable, Sendable {
 }
 
 public enum CarDrivingUnits {
-    public static let kmPerMile = 1.609344
-    public static let minimumMiPerKwh = 0.5
-    public static let maximumMiPerKwh = 10.0
+    public static let kmPerMile = JobRules.kmPerMile
+    public static let minimumMiPerKwh = JobRules.minimum
+    public static let maximumMiPerKwh = JobRules.maximum
 
     public static let crossoverMiPerKwh = 3.3
 
@@ -53,28 +62,11 @@ public enum CarDrivingUnits {
     ]
 
     public static func fromMiPerKwh(_ miPerKwh: Double, unit: EfficiencyUnit) -> Double {
-        guard miPerKwh.isFinite, miPerKwh > 0 else { return 0 }
-        switch unit {
-        case .miPerKwh: return miPerKwh
-        case .whPerMi: return 1000.0 / miPerKwh
-        case .kmPerKwh: return miPerKwh * kmPerMile
-        case .kwhPer100km: return 100.0 / (miPerKwh * kmPerMile)
-        }
+        JobRules.display(miPerKwh, unit.code)
     }
 
     public static func toMiPerKwh(_ value: Double, unit: EfficiencyUnit) -> Double? {
-        guard value.isFinite, value > 0 else { return nil }
-        let miPerKwh: Double
-        switch unit {
-        case .miPerKwh: miPerKwh = value
-        case .whPerMi: miPerKwh = 1000.0 / value
-        case .kmPerKwh: miPerKwh = value / kmPerMile
-        case .kwhPer100km: miPerKwh = 100.0 / (value * kmPerMile)
-        }
-        guard miPerKwh.isFinite else { return nil }
-        let rounded = (miPerKwh * 100).rounded() / 100
-        guard rounded >= minimumMiPerKwh, rounded <= maximumMiPerKwh else { return nil }
-        return rounded
+        JobRules.canonical(value, unit.code)
     }
 
     public static func parseTags(from raw: String) -> [String]? {

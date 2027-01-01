@@ -271,3 +271,8 @@ Follow [phase 5](docs/plans/2026-12-30-smart-shift-event-timeline.md#slice-5--re
 - [x] Close gaps in outcome logging and active-preview rollback.
 - [x] Test the acceptance fixtures and document [release evidence](docs/operations/smart-shift-timeline-release.md).
 - [ ] Finish hands-on accessibility, navigation, older-version and Preview monitoring checks before wider rollout.
+
+## Shared Core rules
+- [x] Job definitions and synchronous editing
+- [ ] Charging math and temperature branch compatibility
+- [ ] Rate schedule editing, validation and request fields

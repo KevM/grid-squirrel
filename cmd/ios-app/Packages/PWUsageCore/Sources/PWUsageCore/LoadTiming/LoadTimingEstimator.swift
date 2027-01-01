@@ -20,12 +20,9 @@ public enum LoadTimingEstimator {
             return nil
         }
         let batteryKwh = settings.capacityKwh * (settings.targetStateOfCharge - settings.initialStateOfCharge) / 100
-        let power: Double
-        let efficiency: Double
-        switch settings.chargingLevel {
-        case .level1: power = 1.5; efficiency = 0.85
-        case .level2: power = 9; efficiency = 0.90
-        }
+        let level: Int32 = settings.chargingLevel == .level1 ? 1 : 2
+        let power = JobRules.power(level)
+        let efficiency = JobRules.efficiency(level)
         let wallKwh = batteryKwh / efficiency
         let durationHours = wallKwh / power
         guard batteryKwh.isFinite, wallKwh.isFinite, durationHours.isFinite else { return nil }

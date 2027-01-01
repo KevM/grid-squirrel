@@ -1,3 +1,5 @@
+import metadata from './job-metadata.generated.json';
+import { jobRules } from './job-rules';
 import { CROSSOVER_MI_PER_KWH } from './ev-calendar/efficiency-units';
 import type {
     SmartShiftCarSettingsDTO,
@@ -42,11 +44,11 @@ export interface UpdateJobInput {
     };
 }
 
-export const MAXIMUM_JOB_NAME_LENGTH = 120;
-export const MAXIMUM_CAR_CAPACITY_KWH = 200;
-export const CAR_CHARGE_STEP = 5;
-export const DEFAULT_CAR_ENERGY_KWH = 36;
-export const DEFAULT_CAR_DURATION_HOURS = 4;
+export const MAXIMUM_JOB_NAME_LENGTH = metadata.maximumNameLength;
+export const MAXIMUM_CAR_CAPACITY_KWH = metadata.maximumCapacity;
+export const CAR_CHARGE_STEP = metadata.step;
+export const DEFAULT_CAR_ENERGY_KWH = metadata.energy;
+export const DEFAULT_CAR_DURATION_HOURS = metadata.duration;
 
 export interface JobSizePreset {
     size: JobSize;
@@ -56,11 +58,7 @@ export interface JobSizePreset {
     defaultDurationHours: number;
 }
 
-export const JOB_SIZE_PRESETS: readonly JobSizePreset[] = [
-    { size: 'small', title: 'Small', defaultEnergyKwh: 1.5, energyStepKwh: 0.5, defaultDurationHours: 1 },
-    { size: 'medium', title: 'Medium', defaultEnergyKwh: 6, energyStepKwh: 1, defaultDurationHours: 2 },
-    { size: 'large', title: 'Large', defaultEnergyKwh: 20, energyStepKwh: 5, defaultDurationHours: 4 },
-];
+export const JOB_SIZE_PRESETS = metadata.sizes as readonly JobSizePreset[];
 
 export interface JobTemplate {
     id: string;
@@ -78,103 +76,17 @@ export interface JobTemplate {
     };
 }
 
-export const JOB_TEMPLATES: readonly JobTemplate[] = [
-    {
-        id: 'ev',
-        title: 'Electric car',
-        subtitle: 'Battery size, charge now and target',
-        symbol: 'car.fill',
-        draft: {
-            name: 'Charge the car',
-            kind: 'car',
-            energyKwh: DEFAULT_CAR_ENERGY_KWH,
-            durationHours: DEFAULT_CAR_DURATION_HOURS,
-            carSettings: {
-                capacityKwh: 60,
-                initialStateOfCharge: 20,
-                targetStateOfCharge: 80,
-                chargingLevel: 'level2',
-            },
-            size: null,
-            symbol: 'car.fill',
-        },
+// Keep Web's existing empty custom field and car label.
+export const JOB_TEMPLATES: readonly JobTemplate[] = metadata.templates.map(({ draft, ...template }) => ({
+    ...template,
+    draft: {
+        ...draft,
+        name: template.id === 'custom' ? '' : template.id === 'ev' ? 'Charge the car' : draft.name,
+        kind: draft.kind as JobKind,
+        carSettings: (draft.carSettings ?? null) as SmartShiftCarSettingsDTO | null,
+        size: (draft.size ?? null) as JobSize | null,
     },
-    {
-        id: 'dishwasher',
-        title: 'Wash the dishes',
-        subtitle: '5 kWh · 2 hr',
-        symbol: 'dishwasher.fill',
-        draft: {
-            name: 'Wash the dishes',
-            kind: 'appliance',
-            energyKwh: 5,
-            durationHours: 2,
-            carSettings: null,
-            size: null,
-            symbol: 'dishwasher.fill',
-        },
-    },
-    {
-        id: 'washer',
-        title: 'Wash the laundry',
-        subtitle: '2 kWh · 1.5 hr',
-        symbol: 'washer.fill',
-        draft: {
-            name: 'Wash the laundry',
-            kind: 'appliance',
-            energyKwh: 2,
-            durationHours: 1.5,
-            carSettings: null,
-            size: null,
-            symbol: 'washer.fill',
-        },
-    },
-    {
-        id: 'dryer',
-        title: 'Dry the laundry',
-        subtitle: '3 kWh · 1 hr',
-        symbol: 'dryer.fill',
-        draft: {
-            name: 'Dry the laundry',
-            kind: 'appliance',
-            energyKwh: 3,
-            durationHours: 1,
-            carSettings: null,
-            size: null,
-            symbol: 'dryer.fill',
-        },
-    },
-    {
-        id: 'washer-dryer-combo',
-        title: 'Wash and dry the laundry',
-        subtitle: '8 kWh · 3 hr',
-        symbol: 'washer.fill',
-        draft: {
-            name: 'Wash and dry the laundry',
-            kind: 'appliance',
-            energyKwh: 8,
-            durationHours: 3,
-            carSettings: null,
-            size: null,
-            symbol: 'washer.fill',
-        },
-    },
-    {
-        id: 'custom',
-        title: 'Custom job',
-        subtitle: 'Pick Small, Medium or Large',
-        symbol: 'slider.horizontal.3',
-        draft: {
-            name: '',
-            kind: 'custom',
-            energyKwh: 6,
-            durationHours: 2,
-            carSettings: null,
-            size: 'medium',
-            symbol: 'slider.horizontal.3',
-        },
-    },
-];
+}));
 
 export interface StarterProfileSeed {
     id: string;
@@ -191,62 +103,19 @@ export interface StarterProfileSeed {
     isLastEv: boolean;
 }
 
-export const STARTER_LOAD_PROFILES: readonly StarterProfileSeed[] = [
-    {
-        id: 'car',
-        name: 'Charge the car',
-        kind: 'car',
-        energyKwh: DEFAULT_CAR_ENERGY_KWH,
-        durationHours: DEFAULT_CAR_DURATION_HOURS,
-        carSettings: {
-            capacityKwh: 60,
-            initialStateOfCharge: 20,
-            targetStateOfCharge: 80,
-            chargingLevel: 'level2',
-            isDefaultCalendarCar: true,
-        },
-        size: null,
-        actionVerb: null,
-        symbol: null,
-        sortOrder: 0,
-        isSelected: true,
-        isLastEv: true,
-    },
-    {
-        id: 'washer-dryer-combo',
-        name: 'Wash and dry the laundry',
-        kind: 'appliance',
-        energyKwh: 8,
-        durationHours: 3,
-        carSettings: null,
-        size: null,
-        actionVerb: null,
-        symbol: null,
-        sortOrder: 1,
-        isSelected: false,
-        isLastEv: false,
-    },
-    {
-        id: 'dishwasher',
-        name: 'Wash the dishes',
-        kind: 'appliance',
-        energyKwh: 5,
-        durationHours: 2,
-        carSettings: null,
-        size: null,
-        actionVerb: null,
-        symbol: null,
-        sortOrder: 2,
-        isSelected: false,
-        isLastEv: false,
-    },
-];
+export const STARTER_LOAD_PROFILES: readonly StarterProfileSeed[] =
+    ['car', 'washer-dryer-combo', 'dishwasher'].map((id, sortOrder) => {
+        const profile = metadata.profiles.find(item => item.id === id)!;
+        return {
+            ...profile,
+            kind: profile.kind as JobKind,
+            carSettings: (profile.carSettings ?? null) as SmartShiftCarSettingsDTO | null,
+            size: null, actionVerb: null, symbol: null, sortOrder,
+            isSelected: sortOrder === 0, isLastEv: id === 'car',
+        };
+    });
 
-export function snapCarCharge(value: number): number {
-    if (!Number.isFinite(value)) return 0;
-    const nearest = Math.floor(value / CAR_CHARGE_STEP + 0.5) * CAR_CHARGE_STEP;
-    return Math.min(100, Math.max(0, nearest));
-}
+export const snapCarCharge = jobRules.snap;
 
 export function stepUpCarCharge(value: number): number {
     return Math.min(100, snapCarCharge(value) + CAR_CHARGE_STEP);
@@ -264,10 +133,10 @@ export function applyCarChargeQuickEdit(
     let targetStateOfCharge = settings.targetStateOfCharge;
     if (patch.current !== undefined) {
         initialStateOfCharge = snapCarCharge(patch.current);
-        targetStateOfCharge = Math.max(targetStateOfCharge, initialStateOfCharge);
+        targetStateOfCharge = jobRules.target(initialStateOfCharge, targetStateOfCharge);
     }
     if (patch.target !== undefined) {
-        targetStateOfCharge = Math.max(snapCarCharge(patch.target), initialStateOfCharge);
+        targetStateOfCharge = jobRules.target(initialStateOfCharge, snapCarCharge(patch.target));
     }
     return {
         ...settings,
@@ -296,9 +165,9 @@ export function isValidCarChargingLevel(value: unknown): value is CarChargingLev
 
 // --- Driving-forecast settings on EV jobs (calendar trips) ---
 
-export const DEFAULT_CHARGING_EFFICIENCY = 0.9;
-export const DEFAULT_COMFORT_FLOOR_PCT = 20;
-export const DEFAULT_DAILY_BASELINE_MILES = 0;
+export const DEFAULT_CHARGING_EFFICIENCY = metadata.efficiency;
+export const DEFAULT_COMFORT_FLOOR_PCT = metadata.floor;
+export const DEFAULT_DAILY_BASELINE_MILES = metadata.baseline;
 export const MAXIMUM_CALENDAR_TAGS = 10;
 export const MAXIMUM_CALENDAR_TAG_LENGTH = 32;
 /** Matches the tags the calendar parser extracts (`#ioniq5`, `#my_car-2`), lowercased. */
@@ -351,7 +220,7 @@ function validateCarDrivingFields(
     const value: CarDrivingFields = {};
     if (raw.efficiencyMiPerKwh !== undefined) {
         const efficiency = raw.efficiencyMiPerKwh;
-        if (efficiency !== null && (!isFiniteNumber(efficiency) || efficiency < 0.5 || efficiency > 10)) {
+        if (efficiency !== null && (!isFiniteNumber(efficiency) || efficiency < metadata.minimum || efficiency > metadata.maximum)) {
             return { ok: false, error: 'Efficiency must be between 0.5 and 10 mi/kWh.' };
         }
         value.efficiencyMiPerKwh = efficiency;

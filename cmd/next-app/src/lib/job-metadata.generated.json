@@ -1,0 +1,193 @@
+{
+  "baseline": 0,
+  "crossover": 3.3,
+  "duration": 4,
+  "efficiency": 0.9,
+  "energy": 36,
+  "floor": 20,
+  "kmPerMile": 1.609344,
+  "maximum": 10,
+  "maximumCapacity": 200,
+  "maximumNameLength": 120,
+  "minimum": 0.5,
+  "presets": [
+    {
+      "efficiencyMiPerKwh": 3.8,
+      "id": "sedan",
+      "label": "Sedan"
+    },
+    {
+      "efficiencyMiPerKwh": 3.3,
+      "id": "crossover",
+      "label": "Crossover"
+    },
+    {
+      "efficiencyMiPerKwh": 2.3,
+      "id": "suv_truck",
+      "label": "SUV / Truck"
+    }
+  ],
+  "profiles": [
+    {
+      "carSettings": {
+        "capacityKwh": 60,
+        "chargingLevel": "level2",
+        "efficiencyMiPerKwh": null,
+        "initialStateOfCharge": 20,
+        "isDefaultCalendarCar": true,
+        "targetStateOfCharge": 80
+      },
+      "durationHours": 4,
+      "energyKwh": 36,
+      "id": "car",
+      "kind": "car",
+      "name": "Charge the car"
+    },
+    {
+      "durationHours": 2,
+      "energyKwh": 5,
+      "id": "dishwasher",
+      "kind": "appliance",
+      "name": "Wash the dishes"
+    },
+    {
+      "durationHours": 1.5,
+      "energyKwh": 2,
+      "id": "washer",
+      "kind": "appliance",
+      "name": "Wash the laundry"
+    },
+    {
+      "durationHours": 1,
+      "energyKwh": 3,
+      "id": "dryer",
+      "kind": "appliance",
+      "name": "Dry the laundry"
+    },
+    {
+      "durationHours": 3,
+      "energyKwh": 8,
+      "id": "washer-dryer-combo",
+      "kind": "appliance",
+      "name": "Wash and dry the laundry"
+    },
+    {
+      "durationHours": 4,
+      "energyKwh": 20,
+      "id": "custom-example",
+      "kind": "custom",
+      "name": "Bake bread"
+    }
+  ],
+  "sizes": [
+    {
+      "defaultDurationHours": 1,
+      "defaultEnergyKwh": 1.5,
+      "energyStepKwh": 0.5,
+      "size": "small",
+      "title": "Small"
+    },
+    {
+      "defaultDurationHours": 2,
+      "defaultEnergyKwh": 6,
+      "energyStepKwh": 1,
+      "size": "medium",
+      "title": "Medium"
+    },
+    {
+      "defaultDurationHours": 4,
+      "defaultEnergyKwh": 20,
+      "energyStepKwh": 5,
+      "size": "large",
+      "title": "Large"
+    }
+  ],
+  "step": 5,
+  "templates": [
+    {
+      "draft": {
+        "carSettings": {
+          "capacityKwh": 60,
+          "chargingLevel": "level2",
+          "initialStateOfCharge": 20,
+          "targetStateOfCharge": 80
+        },
+        "durationHours": 4,
+        "energyKwh": 36,
+        "kind": "car",
+        "name": "Car",
+        "symbol": "car.fill"
+      },
+      "id": "ev",
+      "subtitle": "Battery size, charge now and target",
+      "symbol": "car.fill",
+      "title": "Electric car"
+    },
+    {
+      "draft": {
+        "durationHours": 2,
+        "energyKwh": 5,
+        "kind": "appliance",
+        "name": "Wash the dishes",
+        "symbol": "dishwasher.fill"
+      },
+      "id": "dishwasher",
+      "subtitle": "5 kWh · 2 hr",
+      "symbol": "dishwasher.fill",
+      "title": "Wash the dishes"
+    },
+    {
+      "draft": {
+        "durationHours": 1.5,
+        "energyKwh": 2,
+        "kind": "appliance",
+        "name": "Wash the laundry",
+        "symbol": "washer.fill"
+      },
+      "id": "washer",
+      "subtitle": "2 kWh · 1.5 hr",
+      "symbol": "washer.fill",
+      "title": "Wash the laundry"
+    },
+    {
+      "draft": {
+        "durationHours": 1,
+        "energyKwh": 3,
+        "kind": "appliance",
+        "name": "Dry the laundry",
+        "symbol": "dryer.fill"
+      },
+      "id": "dryer",
+      "subtitle": "3 kWh · 1 hr",
+      "symbol": "dryer.fill",
+      "title": "Dry the laundry"
+    },
+    {
+      "draft": {
+        "durationHours": 3,
+        "energyKwh": 8,
+        "kind": "appliance",
+        "name": "Wash and dry the laundry",
+        "symbol": "washer.fill"
+      },
+      "id": "washer-dryer-combo",
+      "subtitle": "8 kWh · 3 hr",
+      "symbol": "washer.fill",
+      "title": "Wash and dry the laundry"
+    },
+    {
+      "draft": {
+        "durationHours": 2,
+        "energyKwh": 6,
+        "kind": "custom",
+        "name": "Custom job",
+        "size": "medium",
+        "symbol": "slider.horizontal.3"
+      },
+      "id": "custom",
+      "subtitle": "Pick Small, Medium or Large",
+      "symbol": "slider.horizontal.3",
+      "title": "Custom job"
+    }
+  ]
+}
