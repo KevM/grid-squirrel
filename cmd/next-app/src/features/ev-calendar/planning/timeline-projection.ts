@@ -1,3 +1,4 @@
+import { plannedSessions } from '../domain/forecast-charges';
 import { Temporal } from '@js-temporal/polyfill';
 import type { PlannedChargeSessionDTO, VehicleChargePlanDTO } from '../contracts/forecast';
 
@@ -28,8 +29,7 @@ interface Change extends Consumption {
 const iso = (ms: number) => new Date(ms).toISOString();
 
 export function projectTimeline(plan: VehicleChargePlanDTO, trace: TimelineTrace, now: Date, timeZone: string) {
-    const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []]
-        .filter((charge): charge is PlannedChargeSessionDTO => charge !== null)
+    const sessions = plannedSessions(plan)
         .map((charge, i) => ({ key: trace.keys?.get(charge) ?? 'charge-' + i, charge }));
     const consumed = trace.consumption.reduce((sum, event) => sum + event.batteryKwh, 0);
     if (Math.abs(consumed - trace.expectedKwh) > 1e-6) return null;
