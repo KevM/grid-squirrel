@@ -1,4 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
+import { parseDateValue, type IcsDateValue } from './ics-time';
 
 // Minimal RFC 5545 reader for VEVENTs: enough for subscribed calendars (Google, iCloud, Outlook,
 // Fastmail) without a dependency. Unknown properties are ignored; malformed events are dropped
@@ -14,11 +15,6 @@ export interface IcsProperty {
     params: Record<string, string>;
     value: string;
 }
-
-export type IcsDateValue =
-    | { kind: 'date'; date: Temporal.PlainDate }
-    /** `utc` values carry a Z; otherwise `tzid` names the zone, or neither means floating time. */
-    | { kind: 'datetime'; local: Temporal.PlainDateTime; utc: boolean; tzid: string | null };
 
 export interface IcsAttendee {
     email: string | null;
@@ -101,37 +97,6 @@ export function parseContentLine(line: string): IcsProperty | null {
 /** Undoes TEXT escaping (`\n`, `\,`, `\;`, `\\`). */
 export function unescapeText(value: string): string {
     return value.replace(/\\([nN,;\\])/g, (_match, char: string) => (char === 'n' || char === 'N' ? '\n' : char));
-}
-
-const DATE = /^(\d{4})(\d{2})(\d{2})$/;
-const DATE_TIME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/;
-
-/** Parses one DATE or DATE-TIME value; `tzid` comes from the property's TZID parameter. */
-export function parseDateValue(raw: string, params: Record<string, string>): IcsDateValue | null {
-    const value = raw.trim();
-    try {
-        const dateMatch = DATE.exec(value);
-        if (dateMatch && (params.VALUE === undefined || params.VALUE.toUpperCase() === 'DATE')) {
-            return {
-                kind: 'date',
-                date: Temporal.PlainDate.from(
-                    { year: Number(dateMatch[1]), month: Number(dateMatch[2]), day: Number(dateMatch[3]) },
-                    { overflow: 'reject' },
-                ),
-            };
-        }
-        const match = DATE_TIME.exec(value);
-        if (!match) return null;
-        const local = Temporal.PlainDateTime.from({
-            year: Number(match[1]), month: Number(match[2]), day: Number(match[3]),
-            // A leap second (60) clamps rather than failing the event.
-            hour: Number(match[4]), minute: Number(match[5]), second: Math.min(59, Number(match[6])),
-        }, { overflow: 'reject' });
-        const utc = match[7] === 'Z';
-        return { kind: 'datetime', local, utc, tzid: utc ? null : params.TZID ?? null };
-    } catch {
-        return null;
-    }
 }
 
 function parseDateList(property: IcsProperty): IcsDateValue[] {
