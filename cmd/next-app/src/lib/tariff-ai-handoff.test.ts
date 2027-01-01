@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SiteTariffsTimelineResponse, TariffPeriodDTO, TariffSeasonInput } from './tariff-contract';
+import type { SiteTariffsTimelineResponse, TariffPeriodDTO, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import {
   AI_HANDOFF_SCHEMA,
   buildRatePlanAiHandoffMarkdown,

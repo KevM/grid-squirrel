@@ -36,7 +36,7 @@ vi.mock('@/lib/tariff-selection-service', async importOriginal => ({
 }));
 
 import { POST } from './route';
-import { PublicPlansIneligibleError } from '@/lib/rate-plan-eligibility';
+import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { TariffValidationError } from '@/lib/tariff-timeline';
 import { TariffNotFoundError, UtilityChangedError } from '@/lib/tariff-timeline-repo';
 import { UrdbUnavailableError } from '@/lib/urdb/client';

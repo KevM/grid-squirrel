@@ -6,7 +6,7 @@ import {
   assertSiteContextUsEligible,
   PublicPlansIneligibleError,
   publicPlansIneligiblePayload,
-} from '@/lib/rate-plan-eligibility';
+} from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { TariffNotFoundError, TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 import { UrdbUnavailableError, utilityNames } from '@/lib/urdb/client';
 import { searchUtilities } from '@/lib/urdb/utility-lookup';

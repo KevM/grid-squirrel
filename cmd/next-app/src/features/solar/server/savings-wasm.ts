@@ -3,7 +3,7 @@ import { formatSiteDate } from '@/lib/date-utils';
 import { flowSlots } from '@/lib/energy-flow-slots';
 import type { EnergyHistoryDay } from '@/lib/energy-history/compact-history-store';
 import { buildSiteTimeZone, callPWUsageCoreJson } from '@/lib/pwusage-core-wasm';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 
 /** One stored day as the Wasm core reads it (`EnergyFlowDay`): the `/days` flow slots and the day start in seconds. */
 export interface FlowDayInput {

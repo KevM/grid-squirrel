@@ -3,7 +3,7 @@ import type {
   TariffPeriodDTO,
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import {
   EMPTY_DATES,
   allDayManualDraft,

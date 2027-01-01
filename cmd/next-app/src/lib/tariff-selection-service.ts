@@ -8,7 +8,7 @@ import type {
   TariffSelectionCommitResponse,
   TariffSelectionPreviewResponse,
   TariffSelectionScope,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import { tariffContentHash } from './importer/tariff-parser';
 import {
   buildTariffSelectionPreview,
@@ -48,7 +48,7 @@ import {
   assertUsRatePlanEligibility,
   deriveRatePlanEligibility,
   type RatePlanEligibility,
-} from './rate-plan-eligibility';
+} from '@/features/rate-plans/domain/rate-plan-eligibility';
 import type { UrdbRate } from './urdb/types';
 import { normalizeUtilityName } from './urdb/utility-lookup';
 

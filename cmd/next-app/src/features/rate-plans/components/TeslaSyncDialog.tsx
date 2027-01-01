@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/lib/tariff-contract';
-import type { TeslaSyncPreview, TeslaSyncResult } from '@/lib/tesla-tariff-sync-service';
-import type { RatePlanClient } from '@/lib/rate-plan-client';
-import { PERIOD_LABELS } from '@/lib/rate-plan-editor';
+import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
+import type { TeslaSyncPreview, TeslaSyncResult } from '@/features/rate-plans/contracts/tariff-contract';
+import type { RatePlanClient } from './rate-plan-client';
+import { PERIOD_LABELS } from '@/features/rate-plans/domain/rate-plan-editor';
 import {
   TESLA_SYNC_CONFLICT,
   TESLA_SYNC_EFFECT,
@@ -18,7 +18,7 @@ import {
   teslaSyncResultMessage,
   teslaSyncWasSent,
   timeLabel,
-} from '@/lib/rate-plan-presentation';
+} from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Form';
 import { Dialog } from '@/components/ui/Dialog';

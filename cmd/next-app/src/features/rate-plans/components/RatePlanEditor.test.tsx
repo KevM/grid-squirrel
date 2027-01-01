@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { SiteTariffsTimelineResponse, TariffSelectionRequest } from '@/lib/tariff-contract';
-import { createRatePlanClient } from '@/lib/rate-plan-client';
-import type { ReviewState } from '@/lib/rate-plan-editor';
+import type { SiteTariffsTimelineResponse, TariffSelectionRequest } from '@/features/rate-plans/contracts/tariff-contract';
+import { createRatePlanClient } from './rate-plan-client';
+import type { ReviewState } from '@/features/rate-plans/domain/rate-plan-editor';
 import { RatePlanChangeDialog } from './RatePlanChangeDialog';
 import { RatePlanReviewPanel } from './RatePlanReviewPanel';
 import { TariffList } from './TariffList';

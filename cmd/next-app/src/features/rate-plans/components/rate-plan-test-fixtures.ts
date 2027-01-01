@@ -3,8 +3,8 @@ import type {
   TariffPeriodDTO,
   TariffReviewPlanSnapshot,
   TariffSelectionPreviewResponse,
-} from '@/lib/tariff-contract';
-import type { TeslaSyncPreview } from '@/lib/tesla-tariff-sync-service';
+} from '@/features/rate-plans/contracts/tariff-contract';
+import type { TeslaSyncPreview } from '@/features/rate-plans/contracts/tariff-contract';
 
 /** Shared fixtures for the web rate plan editor's render tests. */
 

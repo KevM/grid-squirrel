@@ -4,7 +4,7 @@ import type {
   TariffPeriodName,
   TariffSeasonInput,
   TimePeriodWindowInput,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import {
   addCalendarDays,
   siteLocalDateString,

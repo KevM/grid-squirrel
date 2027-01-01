@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import type { SiteTariffReattributionRow } from './db-types';
 import { accountFingerprint, logEvent } from './observability';
 import { HAS_SAMPLES_SQL } from './energy-history/compact-history-store';
-import type { ReattributionStatusDTO } from './tariff-contract';
+import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
 import { addCalendarDays } from './tariff-timeline';
 
 /** Start of history for a re-attribution that must reach back before the earliest plan. */

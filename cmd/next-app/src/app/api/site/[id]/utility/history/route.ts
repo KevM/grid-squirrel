@@ -6,7 +6,7 @@ import {
   assertSiteContextUsEligible,
   PublicPlansIneligibleError,
   publicPlansIneligiblePayload,
-} from '@/lib/rate-plan-eligibility';
+} from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { jsonWithETag } from '@/lib/tariff-etag';
 import { siteLocalDateString, TariffValidationError } from '@/lib/tariff-timeline';

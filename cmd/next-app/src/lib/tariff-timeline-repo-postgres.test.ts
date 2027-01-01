@@ -33,10 +33,10 @@ import {
   listPublicUtilityPlansForSite,
   previewTariffSelection,
 } from './tariff-selection-service';
-import type { TariffSeasonInput } from './tariff-contract';
+import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { ExpandedRevision } from './urdb/history-expand';
 import type { TariffPlanWriteInput } from './tariff-timeline';
-import { PublicPlansIneligibleError } from './rate-plan-eligibility';
+import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString, addCalendarDays, TariffValidationError } from './tariff-timeline';
 import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from './urdb/estimate-job';
 import type { UrdbApi } from './urdb/estimate-job';

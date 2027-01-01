@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import { AiRatePlanHandoffModal, renderScopePreviewSection } from './AiRatePlanHandoffModal';
 import { TariffList, teslaDivergenceCopy } from './TariffList';
 

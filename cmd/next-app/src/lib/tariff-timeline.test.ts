@@ -9,7 +9,7 @@ import {
   TariffValidationError,
   validateTariffPlanInput,
 } from './tariff-timeline';
-import type { TariffSeasonInput } from './tariff-contract';
+import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 
 const weEnergiesSeasons: TariffSeasonInput[] = [
   {

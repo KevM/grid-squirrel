@@ -8,8 +8,8 @@ import type {
   TariffSelectionCommitResponse,
   TariffSelectionRequest,
   TariffSelectionScope,
-} from '@/lib/tariff-contract';
-import type { RatePlanClient } from '@/lib/rate-plan-client';
+} from '@/features/rate-plans/contracts/tariff-contract';
+import type { RatePlanClient } from './rate-plan-client';
 import {
   EMPTY_DATES,
   allDayManualDraft,
@@ -26,8 +26,8 @@ import {
   type FixedComparisonDraft,
   type ManualPlanDraft,
   type TimelineGap,
-} from '@/lib/rate-plan-editor';
-import { publicPlanAvailability, rangeLabel } from '@/lib/rate-plan-presentation';
+} from '@/features/rate-plans/domain/rate-plan-editor';
+import { publicPlanAvailability, rangeLabel } from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Label, Radio } from '@/components/ui/Form';

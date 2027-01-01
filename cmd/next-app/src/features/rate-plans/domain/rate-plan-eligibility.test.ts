@@ -5,7 +5,7 @@ import {
   shouldApplyRateCountryWrite,
   validateSiteRateCountryInput,
 } from './rate-plan-eligibility';
-import { TariffValidationError } from './tariff-timeline';
+import { TariffValidationError } from '@/lib/tariff-timeline';
 
 describe('rate-plan-eligibility', () => {
   describe('deriveRatePlanEligibility', () => {

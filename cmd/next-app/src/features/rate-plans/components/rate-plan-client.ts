@@ -5,8 +5,8 @@ import type {
   TariffSelectionCommitResponse,
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
-} from './tariff-contract';
-import type { TeslaSyncPreview, TeslaSyncResult } from './tesla-tariff-sync-service';
+} from '@/features/rate-plans/contracts/tariff-contract';
+import type { TeslaSyncPreview, TeslaSyncResult } from '@/features/rate-plans/contracts/tariff-contract';
 
 /** Browser calls to the existing site rate plan routes. The server owns every rule. */
 

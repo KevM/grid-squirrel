@@ -40,7 +40,7 @@ import { CompactHistoryStore } from '@/lib/energy-history/compact-history-store'
 import { evaluateSavingsWasm, makeSavingsWasmInput } from './savings-wasm';
 import { AnalysisYearLoader } from './solar-analysis-history';
 import { refreshNextSolarAnalysis } from './solar-analysis-service';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../../../db-migrations/', import.meta.url);

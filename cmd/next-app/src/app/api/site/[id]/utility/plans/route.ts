@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { IoDeadlineError, withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
-import { PublicPlansIneligibleError, publicPlansIneligiblePayload } from '@/lib/rate-plan-eligibility';
+import { PublicPlansIneligibleError, publicPlansIneligiblePayload } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { listPublicUtilityPlansForSite } from '@/lib/tariff-selection-service';
 import { TariffValidationError } from '@/lib/tariff-timeline';
 import { TariffNotFoundError, UtilityChangedError } from '@/lib/tariff-timeline-repo';

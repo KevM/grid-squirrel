@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createRatePlanClient } from '@/lib/rate-plan-client';
+import { createRatePlanClient } from './rate-plan-client';
 import { RatePlanChangeDialog } from './RatePlanChangeDialog';
 import { timeline } from './rate-plan-test-fixtures';
 

@@ -1,5 +1,5 @@
 import type { Tariff } from '../db-types';
-import type { RatePlanHistoryPlan, RatePlanHistoryResponse, RatePlanKind, RatePlanPeakWindow, TariffSeasonInput } from '../tariff-contract';
+import type { RatePlanHistoryPlan, RatePlanHistoryResponse, RatePlanKind, RatePlanPeakWindow, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { urdbRateToSeasons } from './convert';
 import type { UrdbApi } from './estimate-job';
 import type { HistoryWindow } from './history-window';

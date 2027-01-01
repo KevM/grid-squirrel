@@ -1,10 +1,10 @@
+import type { TeslaSyncPreview, TeslaSyncProblem, TeslaSyncResult } from '@/features/rate-plans/contracts/tariff-contract';
 import { isPaused } from './emergency-controls';
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
 import { pool as defaultPool } from './db';
 import { Importer } from './importer';
-import type { SiteTariffsTimelineResponse, TariffSeasonInput } from './tariff-contract';
-import type { TariffSource } from './db-types';
+import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { canonicalizeValue } from './tariff-selection';
 import { siteLocalDateString } from './tariff-timeline';
 import {
@@ -32,8 +32,6 @@ import {
   teslaContentHasDaySpecificSchedules,
   teslaPlansMatch,
   validateForTesla,
-  type TeslaRateAdjustment,
-  type TeslaSyncProblem,
 } from './tesla-tou-sync';
 
 /** Read-back: up to five reads, four seconds apart, and never past 20 s after the write started. */
@@ -78,34 +76,6 @@ export class TeslaSyncUnavailableError extends Error {
     super(UNAVAILABLE_COPY[reason]);
     this.name = 'TeslaSyncUnavailableError';
   }
-}
-
-export interface TeslaSyncPreview {
-  fingerprint: string;
-  /** Tesla's plan as it stands now, read fresh. */
-  current: { name: string; seasons: TariffSeasonInput[] };
-  /** PWUsage's plan for today, the one Sync to Tesla would send. */
-  proposed: { name: string; seasons: TariffSeasonInput[]; source: TariffSource; selectionId: number | null };
-  adjustments: TeslaRateAdjustment[];
-  problems: TeslaSyncProblem[];
-  estimated: boolean;
-}
-
-export type TeslaSyncOutcome =
-  | 'confirmed'
-  | 'unconfirmed'
-  | 'rejected'
-  | 'failed'
-  | 'not_allowed'
-  | 'needs_reauth'
-  | 'conflict'
-  | 'in_flight'
-  | 'unavailable';
-
-export interface TeslaSyncResult {
-  outcome: TeslaSyncOutcome;
-  message?: string;
-  timeline?: SiteTariffsTimelineResponse;
 }
 
 /** The connection that holds the Site row lock. */

@@ -9,8 +9,8 @@ import type {
   TariffReviewPlanSnapshot,
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
-} from '@/lib/tariff-contract';
-import { canApplyReview, canVerifyAgainstBill, type ReviewAction, type ReviewState } from '@/lib/rate-plan-editor';
+} from '@/features/rate-plans/contracts/tariff-contract';
+import { canApplyReview, canVerifyAgainstBill, type ReviewAction, type ReviewState } from '@/features/rate-plans/domain/rate-plan-editor';
 import {
   ACKNOWLEDGEMENT_LABEL,
   POWERWALL_WARNING,
@@ -30,7 +30,7 @@ import {
   sourceLabel,
   timeLabel,
   verificationLabel,
-} from '@/lib/rate-plan-presentation';
+} from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Form';
 

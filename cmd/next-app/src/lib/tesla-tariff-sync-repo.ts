@@ -1,7 +1,7 @@
+import type { TeslaSyncStatus } from '@/features/rate-plans/contracts/tariff-contract';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from './db';
 
-export type TeslaSyncStatus = 'sending' | 'confirmed' | 'unconfirmed' | 'rejected' | 'failed' | 'not_allowed';
 export type TeslaSyncFinalStatus = Exclude<TeslaSyncStatus, 'sending'>;
 
 /** A `sending` attempt older than this is treated as a crashed write and failed, so it cannot block the site. */

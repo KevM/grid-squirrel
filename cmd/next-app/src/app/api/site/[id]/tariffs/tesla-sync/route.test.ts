@@ -36,7 +36,7 @@ vi.mock('@/lib/tesla-tariff-sync-service', async importOriginal => ({
 }));
 
 import { POST } from './route';
-import type { TeslaSyncOutcome } from '@/lib/tesla-tariff-sync-service';
+import type { TeslaSyncOutcome } from '@/features/rate-plans/contracts/tariff-contract';
 
 const context = { params: Promise.resolve({ id: 'site-1' }) };
 

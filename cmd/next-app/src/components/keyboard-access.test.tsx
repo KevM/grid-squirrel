@@ -44,12 +44,12 @@ import { Button } from './ui/Button';
 import { DateNavigatorButton, DateNavigatorLabel } from './ui/DateNavigator';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from './ui/Table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/Tabs';
-import { RatePlanChangeDialog } from './site/RatePlanChangeDialog';
-import { RatePlanReviewPanel } from './site/RatePlanReviewPanel';
-import { TariffList } from './site/TariffList';
-import { TeslaSyncDialog } from './site/TeslaSyncDialog';
-import { backfill, syncPreview, timeline as rateTimeline } from './site/rate-plan-test-fixtures';
-import { createRatePlanClient } from '@/lib/rate-plan-client';
+import { RatePlanChangeDialog } from '@/features/rate-plans/components/RatePlanChangeDialog';
+import { RatePlanReviewPanel } from '@/features/rate-plans/components/RatePlanReviewPanel';
+import { TariffList } from '@/features/rate-plans/components/TariffList';
+import { TeslaSyncDialog } from '@/features/rate-plans/components/TeslaSyncDialog';
+import { backfill, syncPreview, timeline as rateTimeline } from '@/features/rate-plans/components/rate-plan-test-fixtures';
+import { createRatePlanClient } from '@/features/rate-plans/components/rate-plan-client';
 import { planReserve } from '@/features/battery-saver/domain/battery-hold-rules';
 
 const noop = () => {};

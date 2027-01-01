@@ -8,8 +8,7 @@ import type {
   TariffSelectionScope,
   TariffSource,
   TariffStartSource,
-} from './db-types';
-import type { TeslaSyncStatus } from './tesla-tariff-sync-repo';
+} from '@/lib/db-types';
 
 export type {
   ExportRateProvenance,
@@ -485,4 +484,50 @@ export interface TariffAiHandoffConflictResponse {
   error: string;
   code: 'REVIEW_STALE';
   preview: TariffAiHandoffPreviewResponse;
+}
+
+export type TeslaSyncStatus = 'sending' | 'confirmed' | 'unconfirmed' | 'rejected' | 'failed' | 'not_allowed';
+
+export type TeslaRateAdjustment = {
+  season: string;
+  period: TariffPeriodName;
+  side: 'buy' | 'sell';
+  from: number;
+  to: number;
+  reason: 'raised_to_sell' | 'negative_to_zero';
+};
+
+export interface TeslaSyncProblem {
+  code: 'season_gap' | 'season_overlap' | 'season_name_conflict' | 'hour_gap' | 'hour_overlap' | 'label_rate_conflict' | 'currency' | 'day_specific_schedule';
+  season?: string;
+  period?: TariffPeriodName;
+  message: string;
+}
+
+export interface TeslaSyncPreview {
+  fingerprint: string;
+  /** Tesla's plan as it stands now, read fresh. */
+  current: { name: string; seasons: TariffSeasonInput[] };
+  /** PWUsage's plan for today, the one Sync to Tesla would send. */
+  proposed: { name: string; seasons: TariffSeasonInput[]; source: TariffSource; selectionId: number | null };
+  adjustments: TeslaRateAdjustment[];
+  problems: TeslaSyncProblem[];
+  estimated: boolean;
+}
+
+export type TeslaSyncOutcome =
+  | 'confirmed'
+  | 'unconfirmed'
+  | 'rejected'
+  | 'failed'
+  | 'not_allowed'
+  | 'needs_reauth'
+  | 'conflict'
+  | 'in_flight'
+  | 'unavailable';
+
+export interface TeslaSyncResult {
+  outcome: TeslaSyncOutcome;
+  message?: string;
+  timeline?: SiteTariffsTimelineResponse;
 }

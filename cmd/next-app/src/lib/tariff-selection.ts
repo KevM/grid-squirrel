@@ -18,7 +18,7 @@ import type {
   TariffSelectionRequest,
   TariffSelectionScope,
   TimePeriodWindowInput,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import {
   addCalendarDays,
   TariffValidationError,

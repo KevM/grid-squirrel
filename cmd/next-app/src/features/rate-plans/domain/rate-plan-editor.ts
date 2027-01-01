@@ -1,6 +1,6 @@
-import { embeddedRules } from './embedded-rules';
-import artifact from './rate-schedule-rules.generated.json';
-import { isCalendarDate } from './calendar-date';
+import { embeddedRules } from '@/lib/embedded-rules';
+import artifact from '@/lib/rate-schedule-rules.generated.json';
+import { isCalendarDate } from '@/lib/calendar-date';
 import type {
   TariffPeriodDTO,
   TariffPeriodName,
@@ -8,9 +8,9 @@ import type {
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
   TimePeriodWindowInput,
-} from './tariff-contract';
-import { addCalendarDays, siteLocalDateString } from './tariff-timeline';
-import { TOU_PERIOD_LABELS } from './format-utils';
+} from '@/features/rate-plans/contracts/tariff-contract';
+import { addCalendarDays, siteLocalDateString } from '@/lib/tariff-timeline';
+import { TOU_PERIOD_LABELS } from '@/lib/format-utils';
 
 /**
  * State for the web rate plan editor. Dates have no default; every draft change discards the

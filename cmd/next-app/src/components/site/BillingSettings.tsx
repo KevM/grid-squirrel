@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BillingStartDayForm } from '@/components/BillingStartDayForm';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
-import { TariffList } from './TariffList';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
+import { TariffList } from '@/features/rate-plans/components/TariffList';
 
 export function BillingSettings({ siteId, billingDay, tariffTimeline }: {
     siteId: string;

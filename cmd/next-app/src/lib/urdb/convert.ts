@@ -1,4 +1,4 @@
-import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '../tariff-contract';
+import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { MAX_PLAN_NAME_LENGTH } from '../tariff-timeline';
 import type { UrdbRate, UrdbTier } from './types';
 export interface ConvertContext { medianMonthlyKwh: number | null; fallbackSellRate: number }

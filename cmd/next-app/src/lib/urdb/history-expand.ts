@@ -1,4 +1,4 @@
-import type { TariffSeasonInput } from '../tariff-contract';
+import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { isFixedRate, urdbRateToSeasons, type ConvertContext } from './convert';
 import { followedFixedRevisions, referenceDesiredSpans, type UrdbApi } from './estimate-job';
 import { newerRevision, urdbStartDate, walkSupersedes } from './match';

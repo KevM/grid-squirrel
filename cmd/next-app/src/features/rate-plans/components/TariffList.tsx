@@ -7,9 +7,9 @@ import type {
   TariffSelectionCommitResponse,
   TariffSelectionRequest,
   TimePeriodWindowInput,
-} from '@/lib/tariff-contract';
-import { createRatePlanClient, type RatePlanClient } from '@/lib/rate-plan-client';
-import { PERIOD_LABELS, dateBounds, formatCalendarDate, timelineGaps, type TimelineGap } from '@/lib/rate-plan-editor';
+} from '@/features/rate-plans/contracts/tariff-contract';
+import { createRatePlanClient, type RatePlanClient } from './rate-plan-client';
+import { PERIOD_LABELS, dateBounds, formatCalendarDate, timelineGaps, type TimelineGap } from '@/features/rate-plans/domain/rate-plan-editor';
 import {
   FIXED_COMPARISON_FOOTER,
   RESTORE_ACTION_TITLE,
@@ -26,7 +26,7 @@ import {
   sourceLabel,
   timeLabel,
   verificationLabel,
-} from '@/lib/rate-plan-presentation';
+} from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { Button } from '@/components/ui/Button';

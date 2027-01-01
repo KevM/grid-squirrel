@@ -1,7 +1,7 @@
 import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from './db-types';
 import type { ParsedSchedule, ParsedSeason, ParsedTariff } from './importer/tariff-parser';
 import { matchesScheduleForDay, sortSchedulesBySpecificity } from './schedule';
-import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from './tariff-contract';
+import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 
 export const MAX_EFFECTIVE_PERIODS_PER_SITE = 50;
 const VALID_TOU_NAMES = new Set<TariffPeriodName>(['ON_PEAK', 'PARTIAL_PEAK', 'OFF_PEAK', 'SUPER_OFF_PEAK']);
