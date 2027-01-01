@@ -11,14 +11,7 @@ struct UtilityPlanPickerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if let errorMessage = model.errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                }
+            RateSetupPickerList(submission: model.submission) {
                 Section {
                     Text("Choose the plan on your \(utilityName) bill. "
                         + "Its public rates price days without a rate plan, through today.")
@@ -29,16 +22,9 @@ struct UtilityPlanPickerView: View {
                     Button("Change Utility", action: onChangeUtility)
                 }
             }
-            // Blocks taps without dimming, so the chosen row's spinner and check stay readable.
-            .allowsHitTesting(!model.isSaving)
             .navigationTitle("Your Rate Plan")
             .task { await model.load() }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .onChange(of: model.isDone) { _, isDone in
+            .onChange(of: model.submission.isDone) { _, isDone in
                 if isDone { dismiss() }
             }
         }
@@ -70,21 +56,17 @@ struct UtilityPlanPickerView: View {
                 Text("No residential plans are listed for \(utilityName).")
             }
             ForEach(plans) { plan in
-                Button {
-                    Task { await model.select(plan) }
-                } label: {
-                    HStack {
+                RateSetupChoiceRow(
+                    id: plan.label, choice: model.submission.choice, select: { await model.select(plan) },
+                    label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(plan.name)
                             Text(UtilityPlanPickerModel.sinceLabel(for: plan))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        Spacer(minLength: 8)
-                        PickerChoiceMark(choice: model.choice, id: plan.label)
                     }
-                }
-                .accessibilityAddTraits(model.choice?.id == plan.label ? .isSelected : [])
+                )
             }
         }
     }

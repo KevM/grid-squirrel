@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("Choosing the site's country")
 struct SiteCountryPickerModelTests {
-    private static func timeline(
+    static func timeline(
         eligibility: RatePlanEligibility,
         status: SiteRateEstimatesDTO.Status,
         utilityName: String? = nil
@@ -96,7 +96,7 @@ struct SiteCountryPickerModelTests {
         })
         await model.select(SiteCountryOption(code: "US"))
         #expect(model.outcome == nil)
-        #expect(model.errorMessage == "Choose a valid two-letter country code.")
-        #expect(!model.isSaving)
+        #expect(model.submission.errorMessage == "Choose a valid two-letter country code.")
+        #expect(!model.submission.isSaving)
     }
 }
