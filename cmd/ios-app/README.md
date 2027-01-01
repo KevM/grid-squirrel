@@ -580,3 +580,5 @@ ActivityKit, not system rendering or delivery.
 ### Battery Saver command recovery
 
 `BatteryHoldModel` owns access checks, requests and session callbacks. `BatteryHoldState` checks the command against the current snapshot before and after access verification, invalidates it on success and reconciles interrupted commands from status reads. Recovery never resends a Tesla command.
+
+Each Live Activity owns a `BatteryHoldRegistrationQueue`. It serializes push-token updates and cancels superseded retries. Sign-out waits for the last queued request before removing the registration, subject to its existing timeout.

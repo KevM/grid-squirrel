@@ -28,14 +28,11 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
     @ObservationIgnored var isReconciling = false
     @ObservationIgnored var reconcileRequested = false
 
-    static let retryDelays: [Duration] = [.seconds(2), .seconds(10), .seconds(30)]
-
+    @MainActor
     final class Tracked {
         let handle: any BatteryHoldActivityHandle
         var observers: [Task<Void, Never>] = []
-        var latestToken: Data?
-        /// The last registration queued; each waits for the one before it.
-        var registration: Task<Void, Never>?
+        let registrations = BatteryHoldRegistrationQueue()
         init(handle: any BatteryHoldActivityHandle) { self.handle = handle }
     }
 
@@ -86,7 +83,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
         beginSessionChange()
         // A registration still in flight is removed after it lands, not before.
         let live = tracked.values.map {
-            ($0.handle.attributes.siteID, $0.handle.attributes.registrationID, $0.registration)
+            ($0.handle.attributes.siteID, $0.handle.attributes.registrationID, $0.registrations.pending)
         }
         let liveIDs = Set(live.map(\.1))
         let unique = live + store.entries.filter { !liveIDs.contains($0.registrationID) }
