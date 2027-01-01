@@ -100,7 +100,17 @@ struct SolarHistoryYearFile: Codable {
         }
     }
 
-    var days: [SolarHistoryStoredDay] {
+    /// Validate counts against the actual bytes before they drive array allocation or offsets.
+    /// A malformed year must not become a plausible partial history on the next save.
+    func decodedDays() throws -> [SolarHistoryStoredDay] {
+        guard dayStarts.count == counts.count, flowMask == nil || flowMask?.count == counts.count else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try validateSeries(slots, bit: nil)
+        try validateSeries(load, bit: 1)
+        try validateSeries(grid, bit: 2)
+        try validateSeries(battery, bit: 4)
+        try validateSeries(soc, bit: 8)
         var solarOffset = 0
         var loadCursor = SeriesCursor(data: load, mask: flowMask, bit: 1)
         var gridCursor = SeriesCursor(data: grid, mask: flowMask, bit: 2)
@@ -118,6 +128,17 @@ struct SolarHistoryYearFile: Codable {
                 soc: socCursor.next(at: index, count: count)
             )
         }
+    }
+
+    private func validateSeries(_ data: Data?, bit: UInt8?) throws {
+        let width = MemoryLayout<UInt32>.size
+        var remaining = data?.count ?? 0
+        for (index, count) in counts.enumerated() {
+            if let bit, (flowMask?[index] ?? 0) & bit == 0 { continue }
+            guard count >= 0, count <= remaining / width else { throw CocoaError(.fileReadCorruptFile) }
+            remaining -= count * width
+        }
+        guard remaining == 0 else { throw CocoaError(.fileReadCorruptFile) }
     }
 
     private struct SeriesCursor {
@@ -170,54 +191,5 @@ struct SolarHistoryYearFile: Codable {
         }
         offset += count
         return values
-    }
-}
-
-/// Reads and writes one site's year files in a folder.
-struct SolarHistoryYearFiles {
-    let fileManager: FileManager
-    let folder: URL
-
-    /// The calendar year (UTC) whose file holds a day.
-    static func year(of dayStart: Date) -> Int {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        return calendar.component(.year, from: dayStart)
-    }
-
-    func load() throws -> [SolarHistoryStoredDay] {
-        guard fileManager.fileExists(atPath: folder.path) else { return [] }
-        let files = try fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "json" }
-        let decoder = JSONDecoder()
-        return try files.flatMap { try decoder.decode(SolarHistoryYearFile.self, from: Data(contentsOf: $0)).days }
-    }
-
-    /// Rewrites the years that changed and deletes the files of years with no days left.
-    func save(_ state: SolarHistoryPersisted) throws {
-        let byYear = Dictionary(grouping: state.days) { Self.year(of: $0.dayStart) }
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        var folderValues = URLResourceValues()
-        folderValues.isExcludedFromBackup = true
-        var protectedFolder = folder
-        try protectedFolder.setResourceValues(folderValues)
-        try fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: folder.path
-        )
-        let encoder = JSONEncoder()
-        for year in state.dirtyYears.sorted() {
-            guard let days = byYear[year] else { continue }
-            let file = SolarHistoryYearFile(year: year, days: days.sorted { $0.dayStart < $1.dayStart })
-            try encoder.encode(file).write(
-                to: folder.appendingPathComponent("\(year).json"),
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-            )
-        }
-        for url in try fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            where url.pathExtension == "json" {
-            guard let year = Int(url.deletingPathExtension().lastPathComponent), byYear[year] == nil else { continue }
-            try fileManager.removeItem(at: url)
-        }
     }
 }

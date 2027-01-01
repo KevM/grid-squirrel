@@ -172,10 +172,7 @@ struct AutomaticForecastCoordinatorTests {
         try await harness.serveSetup(pending: true)
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
         // A phone upgrading from the old route may still have a saved beta denial.
-        var legacy = SolarHistoryPersisted()
-        legacy.isEnabled = false
-        legacy.syncedAt = harness.api.now
-        try await harness.historyStore.save(legacy, scope: scope)
+        try await harness.historyStore.seedLegacyDenial(scope: scope, at: harness.api.now)
         harness.api.historyError = URLError(.notConnectedToInternet)
 
         await harness.coordinator.refreshSolarForecast(manual: false)
@@ -209,5 +206,14 @@ struct AutomaticForecastCoordinatorTests {
         let daySevenStart = try #require(utc.date(byAdding: .day, value: 7, to: utc.startOfDay(for: now)))
         let lastEnd = try #require(intervals.map(\.periodEnd).max())
         #expect(lastEnd >= daySevenStart)
+    }
+}
+
+extension SolarHistoryStore {
+    func seedLegacyDenial(scope: SolarForecastSiteScope, at date: Date) throws {
+        var legacy = SolarHistoryPersisted()
+        legacy.isEnabled = false
+        legacy.syncedAt = date
+        try archive.save(&legacy, scope: scope)
     }
 }

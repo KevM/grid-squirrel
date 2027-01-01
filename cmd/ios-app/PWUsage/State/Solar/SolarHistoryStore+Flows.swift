@@ -39,7 +39,7 @@ extension SolarHistoryStore {
         to endDate: Date,
         skippingIncomplete: Bool
     ) throws -> [EnergyFlowDay]? {
-        let state = try load(scope)
+        let state = try archive.load(scope)
         let daysInRange = state.days
             .filter { $0.dayStart >= startDate && $0.dayStart <= endDate }
             .sorted { $0.dayStart < $1.dayStart }
@@ -70,7 +70,7 @@ extension SolarHistoryStore {
 
     /// Oldest stored site-local day lacking any of the four flow series, or `nil` when all are ready.
     func oldestDayMissingFlows(scope: SolarForecastSiteScope) throws -> String? {
-        let state = try load(scope)
+        let state = try archive.load(scope)
         guard let zone = state.timeZone.flatMap(TimeZone.init(identifier:)),
               let oldest = state.days
                   .filter({ $0.load == nil || $0.grid == nil || $0.battery == nil || $0.soc == nil })
@@ -88,7 +88,7 @@ extension SolarHistoryStore {
         through minimumThrough: Date,
         scope: SolarForecastSiteScope
     ) throws -> Bool {
-        let state = try load(scope)
+        let state = try archive.load(scope)
         guard let syncedFrom = state.flowsSyncedFrom, syncedFrom <= cycleStartDay,
               let syncedThrough = state.flowsSyncedThrough else {
             return false
@@ -109,7 +109,7 @@ extension SolarHistoryStore {
         let token = try await acquireSync(scope: scope, id: id)
         defer { syncQueue.release(scope: scope, id: id) }
 
-        var state = try load(scope)
+        var state = try archive.load(scope)
         let changedSince = Self.flowChangedSince(state, cycleStartDay: cycleStartDay)
         let currentCycleRequest = FlowPageRequest(
             scope: scope,
@@ -128,7 +128,7 @@ extension SolarHistoryStore {
         if state.flowsSyncedFrom != cycleStartDay || state.flowsSyncedThrough != syncedThrough {
             state.flowsSyncedFrom = cycleStartDay
             state.flowsSyncedThrough = syncedThrough
-            try save(state, scope: scope)
+            try archive.save(&state, scope: scope)
         }
 
         guard let oldestMissing = try oldestDayMissingFlows(scope: scope) else {
@@ -182,10 +182,7 @@ extension SolarHistoryStore {
             state.timeZone = siteZone.identifier
             maxFetchedAt = store(days: response.days, in: &state, maximumFetchedAt: maxFetchedAt)
             applyLateDays(scope: request.scope, to: &state)
-            try save(state, scope: request.scope)
-            // `save` clears the flags only on its cached copy: clear ours so the next page writes
-            // just the years it changes.
-            state.dirtyYears.removeAll()
+            try archive.save(&state, scope: request.scope)
             guard let nextFrom = response.nextFrom else { break }
             if let stopAtOrAfter = request.stopAtOrAfter, nextFrom >= stopAtOrAfter { break }
             if let now = request.now, nextFrom > Self.dayString(now, timeZone: siteZone) { break }

@@ -24,9 +24,7 @@ struct SolarHistoryYearFileMark: Codable, Equatable, Sendable {
 extension SolarHistoryStore {
     /// Years merged from year files, by year.
     func yearFileMarks(scope: SolarForecastSiteScope) throws -> [Int: SolarHistoryYearFileMark] {
-        let url = yearFileMarksURL(scope)
-        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
-        return try JSONDecoder().decode([Int: SolarHistoryYearFileMark].self, from: Data(contentsOf: url))
+        try archive.marks(for: scope)
     }
 
     /// Keep a verified year file's days and remember its version, unless the store was cleared since
@@ -35,15 +33,13 @@ extension SolarHistoryStore {
         _ file: SiteDayYearFile, version: String, scope: SolarForecastSiteScope, token: SolarHistorySyncToken
     ) throws {
         try validateSync(token, for: scope)
-        var state = try load(scope)
+        var state = try archive.load(scope)
         state.timeZone = state.timeZone ?? file.timeZone.identifier
         state.isEnabled = true
         _ = store(days: file.days, in: &state, maximumFetchedAt: nil)
-        try save(state, scope: scope)
+        try archive.save(&state, scope: scope)
         syncQueue.record(file.days, for: scope)
-        var marks = try yearFileMarks(scope: scope)
-        marks[file.year] = SolarHistoryYearFileMark(version: version, file: file)
-        try JSONEncoder().encode(marks).write(
-            to: yearFileMarksURL(scope), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let mark = SolarHistoryYearFileMark(version: version, file: file)
+        try archive.record(mark, year: file.year, for: scope)
     }
 }
