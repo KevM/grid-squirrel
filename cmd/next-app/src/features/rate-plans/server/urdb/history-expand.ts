@@ -1,7 +1,8 @@
 import type { HistoryPeriodInput } from '../../domain/urdb/history-periods';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { isFixedRate, urdbRateToSeasons, type ConvertContext } from '@/features/rate-plans/domain/urdb/convert';
-import { followedFixedRevisions, referenceDesiredSpans, type UrdbApi } from './estimate-job';
+import { type UrdbApi } from './memoised-api';
+import { followedFixedRevisions, referenceDesiredSpans } from './revisions';
 import { newerRevision, urdbStartDate, walkSupersedes } from '@/features/rate-plans/domain/urdb/match';
 import type { UrdbRate } from '@/lib/urdb/types';
 import { normalizeUtilityName } from '@/lib/urdb/utility-lookup';

@@ -1,7 +1,7 @@
 import type { Tariff } from '@/lib/db-types';
 import type { RatePlanHistoryPlan, RatePlanHistoryResponse, RatePlanKind, RatePlanPeakWindow, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
-import type { UrdbApi } from './estimate-job';
+import type { UrdbApi } from './memoised-api';
 import type { HistoryWindow } from './history-window';
 import { askDate } from './history-window';
 import { buyRateDistance, planKind, teslaShape, urdbStartDate } from '@/features/rate-plans/domain/urdb/match';
