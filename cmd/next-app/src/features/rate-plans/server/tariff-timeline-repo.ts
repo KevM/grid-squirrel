@@ -1,3 +1,4 @@
+import { projectTariffSchedule } from '../domain/tariff-schedules';
 import { billingOwnerSql } from '@/lib/utility-service-billing';
 import { commitSelection } from './selection-transaction';
 import { applyHandoff, type HandoffInput } from './apply-handoff';
@@ -13,7 +14,7 @@ import { type FollowedReferencePlan, type ExistingTimelineSpanInput } from './ta
 import type { SiteRateCountryDTO, SiteTariffsTimelineResponse, TariffSeasonInput, TariffSelectionRequest } from '@/features/rate-plans/contracts/tariff-contract';
 import { deriveRatePlanEligibility, PublicPlansIneligibleError, UtilityChangedError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { decompileTariffToSeasons, tariffHasDaySpecificSchedules, type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
+import { type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { pickTariffIdForDate, type EffectivePeriodPick } from '../domain/effective-period';
 import { toIsoOrNull } from './timeline-response';
 import { hydrateTariffs } from './tariff-graph';
@@ -89,8 +90,7 @@ export async function loadActiveActualPlanOnClient(
     selectionId: row.selection_id === null || row.selection_id === undefined ? null : Number(row.selection_id),
     source: row.source,
     name: row.name || 'Rate Plan',
-    seasons: decompileTariffToSeasons(tariff),
-    daySpecific: tariffHasDaySpecificSchedules(tariff),
+    ...projectTariffSchedule(tariff),
   };
 }
 

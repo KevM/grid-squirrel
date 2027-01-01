@@ -1,10 +1,10 @@
+import { projectTariffSchedule } from './tariff-schedules';
 import { describe, expect, it } from 'vitest';
 import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import {
   compileSeasonsToParsedTariff,
   computeSpanMutations,
   decompileTariffToSeasons,
-  tariffHasDaySpecificSchedules,
   TariffValidationError,
   validateTariffPlanInput,
 } from './tariff-timeline';
@@ -170,10 +170,10 @@ describe('compileSeasonsToParsedTariff & decompileTariffToSeasons', () => {
         buy_rate: 0.1, sell_rate: 0.03, schedules,
       }],
     });
-    expect(tariffHasDaySpecificSchedules(tariff([sch(1, 'Off-Peak', 0.1, 0, 5), sch(2, 'Peak', 0.5, 6, 6)]))).toBe(true);
-    expect(tariffHasDaySpecificSchedules(tariff([sch(1, 'Peak', 0.3, 0, 3), sch(2, 'Off-Peak', 0.1, 4, 6)]))).toBe(true);
-    expect(tariffHasDaySpecificSchedules(tariff([sch(1, 'Peak', 0.3, 0, 4), sch(2, 'Off-Peak', 0.1, 5, 6)]))).toBe(false);
-    expect(tariffHasDaySpecificSchedules(tariff([sch(1, 'Off-Peak', 0.1, 0, 6)]))).toBe(false);
+    expect(projectTariffSchedule(tariff([sch(1, 'Off-Peak', 0.1, 0, 5), sch(2, 'Peak', 0.5, 6, 6)])).daySpecific).toBe(true);
+    expect(projectTariffSchedule(tariff([sch(1, 'Peak', 0.3, 0, 3), sch(2, 'Off-Peak', 0.1, 4, 6)])).daySpecific).toBe(true);
+    expect(projectTariffSchedule(tariff([sch(1, 'Peak', 0.3, 0, 4), sch(2, 'Off-Peak', 0.1, 5, 6)])).daySpecific).toBe(false);
+    expect(projectTariffSchedule(tariff([sch(1, 'Off-Peak', 0.1, 0, 6)])).daySpecific).toBe(false);
 
     const daySpecificSeasons = decompileTariffToSeasons(tariff([sch(1, 'Off-Peak', 0.1, 0, 5), sch(2, 'Peak', 0.5, 6, 6)]));
     expect(daySpecificSeasons[0].dailyPeriods).toHaveLength(7);
