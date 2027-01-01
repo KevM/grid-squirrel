@@ -25,6 +25,7 @@ final class TrmnlScreensEditorModel {
     private var rotation: TrmnlScreenRotation?
     private let saves: TrmnlScreenSaves
     private var loadRevision = 0
+    private var invalidated = false
 
     var saveState: TrmnlScreenSaves.Status { saves.status }
     var screens: [TrmnlManagedScreen] { rotation?.screens ?? [] }
@@ -80,7 +81,7 @@ final class TrmnlScreensEditorModel {
 
     /// Opens on the screen the device is showing now.
     func load() async {
-        guard !needsRetention else { return }
+        guard !invalidated, !needsRetention else { return }
         loadRevision += 1
         let revision = loadRevision
         do {
@@ -143,6 +144,15 @@ final class TrmnlScreensEditorModel {
     func previewSelectedScreen(afterEdit: Bool = false) {
         guard let screen = rotation?.selected else { return }
         previews.show(screen, afterEdit: afterEdit)
+    }
+
+    func invalidate() {
+        invalidated = true
+        loadRevision += 1
+        saves.invalidate()
+        previews.reset()
+        rotation = nil
+        loadState = .loading
     }
 
     func cancelPreview() {

@@ -18,13 +18,16 @@ final class TrmnlSettingsModel {
     var selectedDeviceID: Int?
     private(set) var defaultPreview = TrmnlPreviewState.loading
 
-    private var editors: [Int: TrmnlScreensEditorModel] = [:]
+    private let editors: TrmnlEditorRegistry
+    private var deviceRevision = 0
+    private var previewRevision = 0
     private let siteID: String
     private let api: any MobileTrmnlAPI
 
     init(siteID: String, api: any MobileTrmnlAPI) {
         self.siteID = siteID
         self.api = api
+        editors = TrmnlEditorRegistry(siteID: siteID, api: api)
     }
 
     /// Reappearing Settings must keep drafts, but never across sites.
@@ -47,50 +50,77 @@ final class TrmnlSettingsModel {
         return devices.count
     }
 
-    /// A view task can be cancelled while its editor is still loading. Give the next
-    /// task a fresh editor so a late reply cannot overwrite edits made after returning.
+    struct EditorKey: Equatable {
+        let owner: ObjectIdentifier
+        let installation: TrmnlInstallation?
+    }
+
+    var editorKey: EditorKey { EditorKey(owner: ObjectIdentifier(self), installation: selection) }
+
+    var selection: TrmnlInstallation? { selectedDevice.map(TrmnlInstallation.init) }
+
+    func installation(id: Int) -> TrmnlInstallation? {
+        guard case .loaded(let devices) = devices else { return nil }
+        return devices.first { $0.id == id }.map(TrmnlInstallation.init)
+    }
+
+    func owns(_ editor: TrmnlScreensEditorModel) -> Bool {
+        selection == TrmnlInstallation(editor.device) && editors.owns(editor)
+    }
+
     func selectedEditor(retaining current: TrmnlScreensEditorModel?) -> TrmnlScreensEditorModel? {
         guard let selectedDevice else { return nil }
-        if let current, current === editors[selectedDevice.id], current.loadState == .ready {
-            return current
-        }
-        return editor(for: selectedDevice)
+        return editors.editor(for: selectedDevice, retaining: current)
     }
 
-    /// The editor for `device`. One with edits the server does not have yet is kept and handed back, so leaving the
-    /// screen while offline does not lose them; otherwise a fresh one loads what the server has now.
     func editor(for device: TrmnlDevice) -> TrmnlScreensEditorModel {
-        if let kept = editors[device.id], kept.needsRetention { return kept }
-        let fresh = TrmnlScreensEditorModel(device: device, siteID: siteID, api: api)
-        editors[device.id] = fresh
-        return fresh
+        editors.editor(for: device)
     }
 
-    /// Loads everything afresh, as on opening the screen or pulling to refresh.
+    /// The settings detail needs a default preview for an empty device list.
+    /// The parent only needs a count and never starts a preview.
     func load() async {
-        await reloadDevices()
-        if case .loaded(let devices) = devices, devices.isEmpty { await loadDefaultPreview() }
+        guard case .loaded([])? = await refreshDevices() else { return }
+        await loadDefaultPreview()
     }
 
-    /// Fetches the devices again, for when a person comes back from adding one on trmnl.com. A
-    /// failure keeps the list already shown; only a first load can fail.
     func reloadDevices() async {
+        _ = await refreshDevices()
+    }
+
+    /// A current failure retains the last inventory. Only cancelled or superseded
+    /// requests return nil, so they cannot trigger a preview.
+    private func refreshDevices() async -> Devices? {
+        deviceRevision += 1
+        let revision = deviceRevision
         do {
             let loaded = try await api.fetchTrmnlDevices(siteID: siteID)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, revision == deviceRevision else { return nil }
+            guard Set(loaded.map(\.id)).count == loaded.count else { throw PWUsageAPIError.invalidResponse }
+            editors.retainOnly(loaded)
+            if !loaded.isEmpty {
+                previewRevision += 1
+                defaultPreview = .loading
+            }
             devices = .loaded(loaded)
             if !loaded.contains(where: { $0.id == selectedDeviceID }) { selectedDeviceID = loaded.first?.id }
         } catch {
-            guard !Task.isCancelled, case .loading = devices else { return }
-            devices = .failed
+            guard !Task.isCancelled, revision == deviceRevision else { return nil }
+            if case .loading = devices { devices = .failed }
         }
+        return devices
     }
 
-    func loadDefaultPreview() async {
+    private func loadDefaultPreview() async {
+        previewRevision += 1
+        let revision = previewRevision
         do {
-            defaultPreview = try await .ready(document: api.fetchTrmnlPreview(siteID: siteID, screen: nil))
+            let document = try await api.fetchTrmnlPreview(siteID: siteID, screen: nil)
+            guard !Task.isCancelled, revision == previewRevision else { return }
+            defaultPreview = .ready(document: document)
         } catch {
-            defaultPreview = Task.isCancelled ? .loading : .unavailable
+            guard !Task.isCancelled, revision == previewRevision else { return }
+            defaultPreview = .unavailable
         }
     }
 }

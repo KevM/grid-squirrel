@@ -590,3 +590,5 @@ Each Live Activity owns a `BatteryHoldRegistrationQueue`. It serializes push-tok
 `TrmnlScreenRotation` in PWUsageCore owns order, selection and device limits. The editor stages complete snapshots with `TrmnlScreenSaves`. Structural changes save immediately and settings edits wait for quiet. A device switch flushes its draft, including any undo made while a write was in progress.
 
 Inline and full-screen previews use the same screen IDs and renderer. Documents are reused by configuration within one editor. During an edit, only that screen's previous document can stand in for the new one. Closing the cover or leaving the screen restores the original orientation once.
+
+`TrmnlSettingsModel` scopes device discovery to a site. The list row fetches counts only. The detail view loads a default preview for an empty list. `TrmnlEditorSession` checks the source and destination again after saving, and `TrmnlEditorRegistry` retires editors when an installation disappears or its UUID or plugin setting changes.

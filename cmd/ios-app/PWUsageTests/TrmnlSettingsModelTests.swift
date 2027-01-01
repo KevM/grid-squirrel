@@ -11,7 +11,7 @@ struct TrmnlSettingsModelTests {
 
     @Test("The first device is selected once devices load")
     func selectsFirstDevice() async {
-        let api = FakeTrmnlAPI(devices: .success([first, second]))
+        let api = TrmnlSettingsAPIStub(devices: .success([first, second]))
         let model = TrmnlSettingsModel(siteID: "site-1", api: api)
         #expect(model.devices == .loading)
         await model.load()
@@ -23,7 +23,7 @@ struct TrmnlSettingsModelTests {
 
     @Test("With no devices the site's default screen is previewed")
     func noDevicesPreviewsSite() async {
-        let api = FakeTrmnlAPI(devices: .success([]))
+        let api = TrmnlSettingsAPIStub(devices: .success([]))
         let model = TrmnlSettingsModel(siteID: "s", api: api)
         await model.load()
         #expect(model.selectedDeviceID == nil)
@@ -33,7 +33,7 @@ struct TrmnlSettingsModelTests {
 
     @Test("Devices that fail to load say so, and a later failure keeps the list")
     func deviceFailure() async {
-        let api = FakeTrmnlAPI(devices: .failure(URLError(.notConnectedToInternet)))
+        let api = TrmnlSettingsAPIStub(devices: .failure(URLError(.notConnectedToInternet)))
         let model = TrmnlSettingsModel(siteID: "s", api: api)
         await model.load()
         #expect(model.devices == .failed)
@@ -49,7 +49,7 @@ struct TrmnlSettingsModelTests {
 
     @Test("A removed selection falls back to the first device")
     func reloadKeepsSelectionValid() async {
-        let api = FakeTrmnlAPI(devices: .success([first, second]))
+        let api = TrmnlSettingsAPIStub(devices: .success([first, second]))
         let model = TrmnlSettingsModel(siteID: "s", api: api)
         await model.load()
         model.selectedDeviceID = 2
@@ -60,7 +60,7 @@ struct TrmnlSettingsModelTests {
 
     @Test("The Settings row has a device count only once one is connected")
     func connectedDeviceCount() async {
-        let api = FakeTrmnlAPI(devices: .success([]))
+        let api = TrmnlSettingsAPIStub(devices: .success([]))
         let model = TrmnlSettingsModel(siteID: "s", api: api)
         #expect(model.connectedDeviceCount == nil)
         await model.reloadDevices()
@@ -76,7 +76,7 @@ struct TrmnlSettingsModelTests {
 
     @Test("Returning during a cancelled device load restarts only the interrupted editor")
     func interruptedSelection() async throws {
-        let api = FakeTrmnlAPI(devices: .success([first, second]))
+        let api = TrmnlSettingsAPIStub(devices: .success([first, second]))
         let model = TrmnlSettingsModel(siteID: "s", api: api)
         await model.reloadDevices()
         model.selectedDeviceID = second.id
@@ -100,7 +100,7 @@ struct TrmnlSettingsModelTests {
 
     @Test("Returning to Settings keeps the selected device and failed save only for the same site")
     func returningToSettings() async {
-        let api = FakeTrmnlAPI(devices: .success([first, second]))
+        let api = TrmnlSettingsAPIStub(devices: .success([first, second]))
         let model = TrmnlSettingsModel(siteID: "s", api: api)
         await model.reloadDevices()
         model.selectedDeviceID = second.id
@@ -125,13 +125,13 @@ struct TrmnlSettingsModelTests {
 
     @Test("An editor is made for a device on the same site")
     func makesEditor() {
-        let model = TrmnlSettingsModel(siteID: "s", api: FakeTrmnlAPI(devices: .success([])))
+        let model = TrmnlSettingsModel(siteID: "s", api: TrmnlSettingsAPIStub(devices: .success([])))
         #expect(model.editor(for: first).device == first)
     }
 
     @Test("Reopening a device gets a fresh editor, but one holding unsaved edits is kept")
     func keepsUnsavedDrafts() async {
-        let api = FakeTrmnlAPI(devices: .success([]))
+        let api = TrmnlSettingsAPIStub(devices: .success([]))
         let model = TrmnlSettingsModel(siteID: "s", api: api)
         let opened = model.editor(for: first)
         await opened.load()
@@ -143,46 +143,5 @@ struct TrmnlSettingsModelTests {
         #expect(draft.hasUnsavedChanges)
         #expect(model.editor(for: first) === draft)
         #expect(model.editor(for: second) !== draft)
-    }
-}
-
-/// API calls run off the main actor and can overlap, so the recorded state sits behind a lock.
-private final class FakeTrmnlAPI: MobileTrmnlAPI, @unchecked Sendable {
-    struct PreviewRequest: Equatable {
-        let siteID: String
-        let screen: TrmnlComponentConfig?
-    }
-
-    private let lock = NSLock()
-    private var storedDevices: Result<[TrmnlDevice], any Error>
-    private var storedPreviewRequests: [PreviewRequest] = []
-
-    init(devices: Result<[TrmnlDevice], any Error>) {
-        storedDevices = devices
-    }
-
-    var devices: Result<[TrmnlDevice], any Error> {
-        get { lock.withLock { storedDevices } }
-        set { lock.withLock { storedDevices = newValue } }
-    }
-
-    var previewRequests: [PreviewRequest] { lock.withLock { storedPreviewRequests } }
-
-    func fetchTrmnlDevices(siteID _: String) async throws -> [TrmnlDevice] {
-        try devices.get()
-    }
-
-    func fetchTrmnlPreview(siteID: String, screen: TrmnlComponentConfig?) async throws -> String {
-        lock.withLock { storedPreviewRequests.append(PreviewRequest(siteID: siteID, screen: screen)) }
-        return "<doc/>"
-    }
-
-    func fetchTrmnlScreens(uuid _: String) async throws -> [TrmnlManagedScreen] {
-        try Task.checkCancellation()
-        return [TrmnlManagedScreen(id: "a", name: "Screen 1", componentConfig: .fixture())]
-    }
-
-    func saveTrmnlScreens(_: [TrmnlManagedScreen], for _: TrmnlDevice, siteID _: String) async throws {
-        _ = try devices.get()
     }
 }
