@@ -1,7 +1,8 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { pool, type SiteWithTariffs } from './db';
 import { Schedule } from './schedule';
-import { hydrateTariffs, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { hydrateTariffs } from '@/features/rate-plans/server/tariff-graph';
+import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 type ProjectionSite = Pick<SiteWithTariffs, 'id' | 'tariffs' | 'timezone'>;
 

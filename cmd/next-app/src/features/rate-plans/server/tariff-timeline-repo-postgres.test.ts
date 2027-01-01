@@ -20,14 +20,8 @@ vi.mock('@/lib/db', () => ({
 import { buildDefaultTariff, parseTariffContent } from '@/lib/importer/tariff-parser';
 import { STORED_TARIFF_CANDIDATES_SQL } from '@/lib/importer/stored-tariff-backfill';
 import { TariffRepo } from './tariff-repo';
-import {
-  recomputeIsCurrentTariff,
-  setFollowedReferenceLabelOnClient,
-  TariffSelectionConflictError,
-  TariffTimelineRepo,
-  UtilityChangedError,
-  type FixedComparisonWrite,
-} from './tariff-timeline-repo';
+import { recomputeIsCurrentTariff } from './tariff-period-store';
+import { setFollowedReferenceLabelOnClient, TariffSelectionConflictError, TariffTimelineRepo, UtilityChangedError, type FixedComparisonWrite } from './tariff-timeline-repo';
 import {
   commitTariffSelection,
   listPublicUtilityPlansForSite,

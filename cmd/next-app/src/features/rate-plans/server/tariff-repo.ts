@@ -8,14 +8,10 @@ import { SiteRepo } from '@/lib/site-repo';
 import { enqueueReattributionOnClient, logReattributionEnqueued, type EnqueuedReattribution, type EnqueueReattributionParams } from './tariff-reattribution-queue';
 import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import { computeSpanMutations, isProtectedSpan } from '@/features/rate-plans/domain/tariff-timeline';
-import {
-  applyEstimatesOnClient,
-  applySpanMutationPlan,
-  bumpSiteTimelineRevisionOnClient,
-  insertTariffGraph,
-  insertTariffSelectionOnClient,
-  loadExistingSpans,
-} from './tariff-timeline-repo';
+import { applyEstimatesOnClient } from './tariff-estimate-store';
+import { applySpanMutationPlan, loadExistingSpans } from './tariff-period-store';
+import { bumpSiteTimelineRevisionOnClient, insertTariffSelectionOnClient } from './tariff-selection-store';
+import { insertTariffGraph } from './tariff-graph';
 
 /** The site-local date of the earliest archived day, or `today` when there is none (or it is later). */
 async function firstArchivedDay(client: PoolClient, siteId: string, timeZone: string, today: string): Promise<string> {

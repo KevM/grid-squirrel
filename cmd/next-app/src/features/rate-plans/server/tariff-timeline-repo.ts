@@ -1,5 +1,4 @@
 import { billingOwnerSql } from '@/lib/utility-service-billing';
-import { layoutTimeline } from '@/features/rate-plans/domain/tariff-estimates';
 import {
   buildBatchAiHandoffPreviewWithDetails,
   TariffAiHandoffConflictError,
@@ -14,16 +13,14 @@ import type {
   SiteTariffReattributionRow,
   Tariff,
   TariffSchedule,
-  TariffSeason,
   TariffSelectionCandidateKind,
-  TariffSelectionChoiceKind,
   TariffSelectionOriginalRow,
   TariffSelectionRow,
   TariffSelectionScope,
   TariffSelectionVerificationRow,
   TariffSource,
 } from '@/lib/db-types';
-import { buildDefaultTariff, tariffContentHash, type ParsedTariff } from '@/lib/importer/tariff-parser';
+import { buildDefaultTariff, tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { SYSTEM_COST_COMPONENTS, type SystemCostRow, type SystemCostsInput } from '@/lib/system-costs';
 import { SiteRepo } from '@/lib/site-repo';
@@ -69,7 +66,6 @@ import {
   decompileTariffToSeasons,
   isProtectedSpan,
   MAX_EFFECTIVE_PERIODS_PER_SITE,
-  MAX_PLAN_NAME_LENGTH,
   tariffHasDaySpecificSchedules,
   TariffValidationError,
   validateEffectiveDates,
@@ -89,6 +85,21 @@ import {
   type PeriodQueryRow,
   type LatestTeslaTariffSummary,
 } from './timeline-response';
+import { insertTariffGraph, hydrateTariffs } from './tariff-graph';
+import {
+  loadExistingSpans,
+  applySpanMutationPlan,
+  healVacatedIntervalWithTesla,
+  countProtectedResultingSpans,
+} from './tariff-period-store';
+import { upsertUrdbEstimateSourceOnClient, clearUnprotectedUrdbSourcesOnClient, applyEstimatesOnClient } from './tariff-estimate-store';
+import { assertPlanNameAvailable, availableEstimateName } from './tariff-names';
+import {
+  bumpSiteTimelineRevisionOnClient,
+  stampSelectionTimelineRevisionOnClient,
+  insertTariffSelectionOnClient,
+  insertSelectionVerificationOnClient,
+} from './tariff-selection-store';
 
 export { PublicPlansIneligibleError, UtilityChangedError };
 
@@ -126,164 +137,11 @@ async function loadComparisonSellRatesOnClient(
   return new Map(dates.map(date => [date, actualSellRateForDate(periods, sellRates, date)]));
 }
 
-export async function insertTariffGraph(
-  client: PoolClient,
-  siteId: string,
-  parsed: ParsedTariff,
-  source: TariffSource,
-  createdByUserId: string | null,
-  isCurrent: boolean,
-  contentHash = tariffContentHash(parsed)
-): Promise<number> {
-  const verRes = await client.query<{ next: number }>(
-    'SELECT COALESCE(MAX(version), 0) + 1 AS next FROM "Tariff" WHERE site_id = $1 AND name = $2',
-    [siteId, parsed.name]
-  );
-  const tariffId = (await client.query<{ id: number }>(
-    `INSERT INTO "Tariff"(site_id, name, version, is_current, content_hash, source, created_by_user_id, updated)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW()) RETURNING id`,
-    [siteId, parsed.name, verRes.rows[0].next, isCurrent, contentHash, source, createdByUserId]
-  )).rows[0].id;
-
-  for (const season of parsed.seasons) {
-    const seasonId = (await client.query<{ id: number }>(
-      `INSERT INTO "TariffSeason"(tariff_id, name, from_month, from_day, to_month, to_day, buy_rate, sell_rate)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [tariffId, season.name, season.from_month, season.from_day, season.to_month, season.to_day, season.buy_rate, season.sell_rate]
-    )).rows[0].id;
-    for (const sch of season.schedules) {
-      await client.query(
-        `INSERT INTO "TariffSchedule"(season_id, name, buy_rate, sell_rate, from_day_of_week, to_day_of_week, from_hour, from_minute, to_hour, to_minute)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [seasonId, sch.name, sch.buy_rate, sch.sell_rate, sch.from_day_of_week, sch.to_day_of_week, sch.from_hour, sch.from_minute, sch.to_hour, sch.to_minute]
-      );
-    }
-  }
-  return tariffId;
-}
-
 export interface CapturedOriginalInterval {
   effectiveFrom: string;
   effectiveTo: string | null;
   originalTariffId: number;
   originalSelectionId: number | null;
-}
-
-export interface InsertTariffSelectionParams {
-  siteId: string;
-  scope: TariffSelectionScope;
-  tariffId: number;
-  effectiveFrom: string;
-  effectiveTo: string | null;
-  source: TariffSource;
-  choiceKind: TariffSelectionChoiceKind;
-  candidateKind: TariffSelectionCandidateKind;
-  selectedByUserId: string | null;
-  urdbLabel?: string | null;
-  utilityName?: string | null;
-  revisionStart?: string | null;
-  exportRateProvenance: ExportRateProvenance;
-  holidaysUseWeekend?: boolean;
-  approximationNotes?: TariffApproximationNote[];
-  selectedContentHash: string | null;
-  restoredFromSelectionId?: number | null;
-  reviewHash?: string | null;
-  timelineRevision?: number | null;
-}
-
-export async function bumpSiteTimelineRevisionOnClient(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string
-): Promise<number | null> {
-  const res = await client.query<{ timeline_revision: string | number | null }>(
-    `UPDATE "Site"
-     SET timeline_revision = COALESCE(timeline_revision, 0) + 1
-     WHERE id = $1
-     RETURNING timeline_revision`,
-    [siteId]
-  );
-  const val = res.rows[0]?.timeline_revision;
-  return val !== undefined && val !== null ? Number(val) : null;
-}
-
-async function stampSelectionTimelineRevisionOnClient(client: PoolClient, siteId: string, selectionIds: number[]): Promise<void> {
-  const revision = await bumpSiteTimelineRevisionOnClient(client, siteId);
-  if (revision !== null && selectionIds.length > 0) {
-    await client.query(`UPDATE "TariffSelection" SET timeline_revision = $2 WHERE id = ANY($1::int[])`, [selectionIds, revision]);
-  }
-}
-
-export async function insertTariffSelectionOnClient(
-  client: Pick<PoolClient, 'query'>,
-  params: InsertTariffSelectionParams
-): Promise<number | null> {
-  const res = await client.query<{ id: number }>(
-    `INSERT INTO "TariffSelection" (
-       site_id, scope, tariff_id, effective_from, effective_to,
-       source, choice_kind, candidate_kind, selected_by_user_id,
-       urdb_label, utility_name, revision_start, export_rate_provenance,
-       holidays_use_weekend, approximation_notes, selected_content_hash,
-       restored_from_selection_id, review_hash, timeline_revision
-     )
-     VALUES ($1, $2, $3, $4::date, $5::date, $6, $7, $8, $9, $10, $11, $12::date, $13, $14, $15::jsonb, $16, $17, $18, $19)
-     RETURNING id`,
-    [
-      params.siteId,
-      params.scope,
-      params.tariffId,
-      params.effectiveFrom,
-      params.effectiveTo,
-      params.source,
-      params.choiceKind,
-      params.candidateKind,
-      params.selectedByUserId,
-      params.urdbLabel ?? null,
-      params.utilityName ?? null,
-      params.revisionStart ?? null,
-      params.exportRateProvenance,
-      params.holidaysUseWeekend ?? true,
-      JSON.stringify(params.approximationNotes ?? []),
-      params.selectedContentHash,
-      params.restoredFromSelectionId ?? null,
-      params.reviewHash ?? null,
-      params.timelineRevision ?? null,
-    ]
-  );
-  return res.rows[0]?.id !== undefined ? Number(res.rows[0].id) : null;
-}
-
-export async function insertSelectionVerificationOnClient(
-  client: Pick<PoolClient, 'query'>,
-  params: {
-    selectionId: number;
-    siteId: string;
-    scope: TariffSelectionScope;
-    tariffId: number;
-    tariffContentHash: string;
-    effectiveFrom: string;
-    effectiveTo: string | null;
-    verifiedByUserId: string;
-  }
-): Promise<number | null> {
-  const res = await client.query<{ id: number }>(
-    `INSERT INTO "TariffSelectionVerification" (
-       selection_id, site_id, scope, tariff_id, tariff_content_hash,
-       effective_from, effective_to, verified_by_user_id, verified_at
-     )
-     VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, now())
-     RETURNING id`,
-    [
-      params.selectionId,
-      params.siteId,
-      params.scope,
-      params.tariffId,
-      params.tariffContentHash,
-      params.effectiveFrom,
-      params.effectiveTo,
-      params.verifiedByUserId,
-    ]
-  );
-  return res.rows[0]?.id !== undefined ? Number(res.rows[0].id) : null;
 }
 
 function spansOverlapDates(aFrom: string, aTo: string | null, bFrom: string, bTo: string | null): boolean {
@@ -422,211 +280,6 @@ export async function storeSelectionOriginalsOnClient(
   }
 }
 
-type UrdbEstimateSource = {
-  role: 'estimated_actual' | 'estimated_reference';
-  label: string;
-  effectiveFrom: string;
-  effectiveTo: string | null;
-  revisionStart: string | null;
-  followedReferenceLabel: string | null;
-};
-
-export async function upsertUrdbEstimateSourceOnClient(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string,
-  tariffId: number,
-  source: UrdbEstimateSource
-): Promise<void> {
-  await client.query(
-    `INSERT INTO "TariffUrdbSource" (
-       tariff_id, site_id, role, urdb_label, start_date, end_date, start_source,
-       revision_start, is_current_estimate, followed_reference_label
-     ) VALUES ($1, $2, $3, $4, $5::date, $6::date, 'urdb', $7::date, TRUE, $8)
-     ON CONFLICT (tariff_id) DO UPDATE SET
-       role = EXCLUDED.role, urdb_label = EXCLUDED.urdb_label,
-       start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date,
-       start_source = EXCLUDED.start_source, revision_start = EXCLUDED.revision_start,
-       is_current_estimate = TRUE, followed_reference_label = EXCLUDED.followed_reference_label`,
-    [tariffId, siteId, source.role, source.label, source.effectiveFrom, source.effectiveTo,
-      source.revisionStart, source.followedReferenceLabel]
-  );
-}
-
-export async function clearUnprotectedUrdbSourcesOnClient(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string
-): Promise<void> {
-  await client.query(
-    `UPDATE "TariffUrdbSource" u
-     SET is_current_estimate = FALSE
-     WHERE u.site_id = $1
-       AND u.role IN ('estimated_actual', 'estimated_reference')
-       AND u.is_current_estimate = TRUE
-       AND (
-         EXISTS (
-           SELECT 1 FROM "TariffSelection" s
-           WHERE s.tariff_id = u.tariff_id AND s.site_id = u.site_id AND s.choice_kind = 'owner'
-         )
-         OR EXISTS (
-           SELECT 1 FROM "TariffEffectivePeriod" p
-           WHERE p.tariff_id = u.tariff_id AND p.site_id = u.site_id AND p.updated_by_user_id IS NOT NULL
-         )
-         OR EXISTS (
-           SELECT 1 FROM "TariffReferencePeriod" rp
-           WHERE rp.tariff_id = u.tariff_id AND rp.site_id = u.site_id AND rp.updated_by_user_id IS NOT NULL
-         )
-       )`,
-    [siteId]
-  );
-
-  await client.query(
-    `DELETE FROM "TariffUrdbSource" u
-     WHERE u.site_id = $1
-       AND (
-         u.role = 'tesla_anchor'
-         OR (
-           u.role IN ('estimated_actual', 'estimated_reference')
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffSelection" s
-             WHERE s.tariff_id = u.tariff_id AND s.site_id = u.site_id AND s.choice_kind = 'owner'
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffEffectivePeriod" p
-             WHERE p.tariff_id = u.tariff_id AND p.site_id = u.site_id AND p.updated_by_user_id IS NOT NULL
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffReferencePeriod" rp
-             WHERE rp.tariff_id = u.tariff_id AND rp.site_id = u.site_id AND rp.updated_by_user_id IS NOT NULL
-           )
-         )
-       )`,
-    [siteId]
-  );
-}
-
-export async function loadExistingSpans(client: Pick<PoolClient, 'query'>, siteId: string): Promise<ExistingSpan[]> {
-  const res = await client.query<{
-    id: number;
-    tariff_id: number;
-    source: TariffSource;
-    effective_from: string;
-    effective_to: string | null;
-    updated_by_user_id: string | null;
-    selection_id?: number | null;
-    choice_kind?: TariffSelectionChoiceKind | null;
-  }>(
-    `SELECT p.id, p.tariff_id, p.source, p.effective_from::text, p.effective_to::text, p.updated_by_user_id,
-            p.selection_id,
-            (SELECT s.choice_kind FROM "TariffSelection" s WHERE s.id = p.selection_id) AS choice_kind
-     FROM "TariffEffectivePeriod" p
-     WHERE ${billingOwnerSql('p')}
-     ORDER BY effective_from ASC, id ASC`,
-    [siteId]
-  );
-  return res.rows.map(r => ({
-    id: Number(r.id),
-    tariffId: Number(r.tariff_id),
-    source: r.source,
-    effectiveFrom: r.effective_from.slice(0, 10),
-    effectiveTo: r.effective_to ? r.effective_to.slice(0, 10) : null,
-    updatedByUserId: r.updated_by_user_id,
-    ...(r.selection_id !== undefined ? { selectionId: r.selection_id === null ? null : Number(r.selection_id) } : {}),
-    ...(r.choice_kind ? { choiceKind: r.choice_kind } : {}),
-  }));
-}
-
-export async function applySpanMutationPlan(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string,
-  plan: SpanMutationPlan
-): Promise<Array<{ id: number; source: TariffSource }>> {
-  if (plan.deleteIds.length > 0) {
-    await client.query(
-      'DELETE FROM "TariffEffectivePeriod" WHERE site_id = $1 AND id = ANY($2::int[])',
-      [siteId, plan.deleteIds]
-    );
-  }
-  const inserted: Array<{ id: number; source: TariffSource }> = [];
-  for (const row of plan.inserts) {
-    const res = await client.query<{ id: number }>(
-      `INSERT INTO "TariffEffectivePeriod"(site_id, tariff_id, effective_from, effective_to, source, updated_by_user_id, selection_id)
-       VALUES ($1, $2, $3::date, $4::date, $5, $6, $7) RETURNING id`,
-      [siteId, row.tariffId, row.effectiveFrom, row.effectiveTo, row.source, row.updatedByUserId, row.selectionId ?? null]
-    );
-    inserted.push({ id: Number(res.rows[0]?.id ?? 0), source: row.source });
-  }
-  return inserted;
-}
-
-/**
- * Lays estimates into the days owner and Tesla spans leave uncovered. `reference` scope is for
- * reference plan edits: it leaves the actual timeline and `is_current` untouched.
- */
-export async function applyEstimatesOnClient(
-  client: PoolClient, siteId: string, today: string, scope: 'all' | 'reference' = 'all'
-): Promise<{ changed: Array<{ from: string; to: string | null }> }> {
-  const sources = await client.query<{ tariff_id: number; role: string; start_date: string; end_date: string | null }>(
-    `SELECT tariff_id, role, start_date::text, end_date::text
-     FROM "TariffUrdbSource"
-     WHERE site_id = $1 AND is_current_estimate = TRUE
-     ORDER BY created_at DESC, tariff_id DESC`,
-    [siteId]
-  );
-  const reference = await loadReferenceSpans(client, siteId);
-  const desired = (role: string) => sources.rows.filter(row => row.role === role).map(row => ({ tariffId: Number(row.tariff_id), effectiveFrom: row.start_date, effectiveTo: row.end_date }));
-  const anchors = sources.rows.filter(row => row.role === 'tesla_anchor').map(row => ({ tariffId: Number(row.tariff_id), startDate: row.start_date }));
-  const referenceLayout = layoutTimeline(reference, [], desired('estimated_reference'));
-  await applyReferenceSpanMutationPlan(client, siteId, referenceLayout);
-  if (scope === 'reference') return { changed: [] };
-  const actualLayout = layoutTimeline(await loadExistingSpans(client, siteId), anchors, desired('estimated_actual'));
-  await applySpanMutationPlan(client, siteId, actualLayout);
-  await recomputeIsCurrentTariff(client, siteId, today);
-  return { changed: actualLayout.changed };
-}
-
-export async function recomputeIsCurrentTariff(
-  client: PoolClient,
-  siteId: string,
-  todaySiteLocal: string
-): Promise<number | null> {
-  const active = await client.query<{ tariff_id: number }>(
-    `SELECT tariff_id FROM "TariffEffectivePeriod"
-     WHERE site_id = $1 AND effective_from <= $2::date AND (effective_to IS NULL OR effective_to >= $2::date)
-     ORDER BY effective_from DESC LIMIT 1`,
-    [siteId, todaySiteLocal]
-  );
-  // In a gap, price from the nearest earlier plan, and before the first plan from the earliest:
-  // the same policy as resolveTariffForDate. Never a plan that has not started.
-  const fallback = active.rows[0]?.tariff_id
-    ?? (await client.query<{ tariff_id: number }>(
-      `SELECT tariff_id FROM "TariffEffectivePeriod"
-       WHERE site_id = $1 AND effective_to IS NOT NULL AND effective_to < $2::date
-       ORDER BY effective_to DESC LIMIT 1`,
-      [siteId, todaySiteLocal]
-    )).rows[0]?.tariff_id
-    ?? (await client.query<{ tariff_id: number }>(
-      'SELECT tariff_id FROM "TariffEffectivePeriod" WHERE site_id = $1 ORDER BY effective_from ASC LIMIT 1',
-      [siteId]
-    )).rows[0]?.tariff_id
-    ?? null;
-  if (fallback === null) {
-    // No period left (the last plan was deleted): nothing may stay current, or reads and archive
-    // writes would keep pricing from a plan that is gone from the history. The tariff rows stay.
-    await client.query('UPDATE "Tariff" SET is_current = FALSE WHERE site_id = $1 AND is_current = TRUE', [siteId]);
-    return null;
-  }
-  // Demote before promoting so non-deferrable partial unique index tariff_current_uidx never trips on scan order.
-  await client.query(
-    'UPDATE "Tariff" SET is_current = FALSE WHERE site_id = $1 AND is_current = TRUE AND id <> $2',
-    [siteId, fallback]
-  );
-  await client.query(
-    'UPDATE "Tariff" SET is_current = TRUE WHERE id = $1 AND is_current = FALSE',
-    [fallback]
-  );
-  return Number(fallback);
-}
-
 function maxEnd(a: string | null, b: string | null): string | null {
   if (a === null || b === null) return null;
   return a >= b ? a : b;
@@ -642,111 +295,6 @@ function minNullableEnd(a: string | null, b: string | null): string | null {
   return a <= b ? a : b;
 }
 
-async function healVacatedIntervalWithTesla(
-  client: PoolClient,
-  siteId: string,
-  vacatedFrom: string,
-  vacatedTo: string | null
-): Promise<void> {
-  const spans = await loadExistingSpans(client, siteId);
-  const left = spans.find(s => s.effectiveTo === addCalendarDays(vacatedFrom, -1));
-  const right = vacatedTo !== null ? spans.find(s => s.effectiveFrom === addCalendarDays(vacatedTo, 1)) : undefined;
-
-  const canHealLeft = left?.source === 'tesla' && !isProtectedSpan(left);
-  const canHealRight = right?.source === 'tesla' && !isProtectedSpan(right);
-
-  if (canHealLeft && canHealRight && left.tariffId === right.tariffId) {
-    await applySpanMutationPlan(client, siteId, {
-      deleteIds: [left.id, right.id],
-      inserts: [{
-        tariffId: left.tariffId,
-        source: 'tesla',
-        effectiveFrom: left.effectiveFrom,
-        effectiveTo: right.effectiveTo,
-        updatedByUserId: left.updatedByUserId,
-        ...(left.selectionId !== undefined ? { selectionId: left.selectionId } : {}),
-        ...(left.choiceKind !== undefined ? { choiceKind: left.choiceKind } : {}),
-      }],
-    });
-    return;
-  }
-  if (canHealLeft) {
-    await applySpanMutationPlan(client, siteId, {
-      deleteIds: [left.id],
-      inserts: [{
-        tariffId: left.tariffId,
-        source: 'tesla',
-        effectiveFrom: left.effectiveFrom,
-        effectiveTo: vacatedTo,
-        updatedByUserId: left.updatedByUserId,
-        ...(left.selectionId !== undefined ? { selectionId: left.selectionId } : {}),
-        ...(left.choiceKind !== undefined ? { choiceKind: left.choiceKind } : {}),
-      }],
-    });
-    return;
-  }
-  if (canHealRight) {
-    await applySpanMutationPlan(client, siteId, {
-      deleteIds: [right.id],
-      inserts: [{
-        tariffId: right.tariffId,
-        source: 'tesla',
-        effectiveFrom: vacatedFrom,
-        effectiveTo: right.effectiveTo,
-        updatedByUserId: right.updatedByUserId,
-        ...(right.selectionId !== undefined ? { selectionId: right.selectionId } : {}),
-        ...(right.choiceKind !== undefined ? { choiceKind: right.choiceKind } : {}),
-      }],
-    });
-  }
-}
-
-/** Rate plan names are unique per site (ignoring case and edge spaces) so they never get confused. */
-async function planNameTaken(
-  client: PoolClient,
-  siteId: string,
-  name: string,
-  exceptTariffId: number | null
-): Promise<boolean> {
-  const clash = await client.query(
-    `SELECT 1 FROM "TariffEffectivePeriod" p JOIN "Tariff" t ON t.id = p.tariff_id
-     WHERE p.site_id = $1 AND p.source <> 'estimated' AND lower(btrim(t.name)) = lower(btrim($2))
-       AND ($3::int IS NULL OR t.id <> $3)
-     LIMIT 1`,
-    [siteId, name, exceptTariffId]
-  );
-  return (clash.rowCount ?? 0) > 0;
-}
-
-async function assertPlanNameAvailable(
-  client: PoolClient,
-  siteId: string,
-  name: string,
-  exceptTariffId: number | null
-): Promise<void> {
-  if (await planNameTaken(client, siteId, name, exceptTariffId)) {
-    throw new TariffValidationError(`A rate plan named "${name.trim()}" already exists. Choose a different name.`);
-  }
-}
-
-/**
- * Revisions of one public plan share its name, so converting a second one (often a dates-only
- * edit with no name field) would clash with the first. Keep the name, adding the start year.
- */
-export async function availableEstimateName(client: PoolClient, siteId: string, name: string, effectiveFrom: string): Promise<string> {
-  const base = name.trim();
-  // URDB names are already cut to the 64-character limit, so shorten the base to fit the suffix.
-  const withSuffix = (suffix: string) => `${base.slice(0, MAX_PLAN_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
-  const candidates = [base, withSuffix(` (${effectiveFrom.slice(0, 4)})`), withSuffix(` (${effectiveFrom})`)];
-  for (const candidate of candidates) {
-    if (!(await planNameTaken(client, siteId, candidate, null))) return candidate;
-  }
-  for (let suffix = 2; ; suffix++) {
-    const candidate = withSuffix(` (${effectiveFrom}, ${suffix})`);
-    if (!(await planNameTaken(client, siteId, candidate, null))) return candidate;
-  }
-}
-
 /** The owner's public plan pick for the current period; false when the utility changed or was skipped. */
 async function setPlanLabelOnClient(client: PoolClient, siteId: string, userId: string, label: string, expectedUtility: string): Promise<boolean> {
   const updated = await client.query(`UPDATE "SiteUtility" SET urdb_plan_label = $2, status = 'pending', attempt_count = 0, next_check_at = NULL, updated_by_user_id = $3, updated_at = now() WHERE site_id = $1 AND urdb_utility = $4 AND choice <> 'skipped'`, [siteId, label, userId, expectedUtility]);
@@ -755,96 +303,6 @@ async function setPlanLabelOnClient(client: PoolClient, siteId: string, userId: 
     return true;
   }
   return false;
-}
-
-export async function hydrateTariffs(
-  queryable: { query: PoolClient['query'] },
-  tariffIds: number[]
-): Promise<Map<number, Tariff>> {
-  const map = new Map<number, Tariff>();
-  if (tariffIds.length === 0) return map;
-
-  // Sequential on purpose: callers pass transaction clients, which must not run two queries at once.
-  const tariffsRes = await queryable.query<Tariff>(
-    'SELECT id, site_id, updated, name, version, is_current, content_hash, source, created_by_user_id, plan_name, plan_code FROM "Tariff" WHERE id = ANY($1::int[])',
-    [tariffIds]
-  );
-  const seasonsRes = await queryable.query<TariffSeason>(
-    'SELECT id, tariff_id, name, from_month, from_day, to_month, to_day, buy_rate, sell_rate FROM "TariffSeason" WHERE tariff_id = ANY($1::int[]) ORDER BY id ASC',
-    [tariffIds]
-  );
-  const seasonIds = seasonsRes.rows.map(s => Number(s.id));
-  const schedulesRes = seasonIds.length > 0
-    ? await queryable.query<TariffSchedule>(
-      `SELECT ts.id, ts.season_id, ts.name,
-              COALESCE(ts.buy_rate, s.buy_rate) AS buy_rate,
-              COALESCE(ts.sell_rate, s.sell_rate) AS sell_rate,
-              ts.from_day_of_week, ts.from_hour, ts.from_minute,
-              ts.to_day_of_week, ts.to_hour, ts.to_minute
-       FROM "TariffSchedule" ts
-       JOIN "TariffSeason" s ON ts.season_id = s.id
-       WHERE ts.season_id = ANY($1::int[])
-       ORDER BY ts.id ASC`,
-      [seasonIds]
-    )
-    : { rows: [] as TariffSchedule[] };
-
-  const schedulesBySeason = new Map<number, TariffSchedule[]>();
-  for (const row of schedulesRes.rows) {
-    const sid = Number(row.season_id);
-    const list = schedulesBySeason.get(sid) ?? [];
-    list.push({
-      id: Number(row.id),
-      season_id: sid,
-      name: row.name,
-      buy_rate: row.buy_rate === null ? null : Number(row.buy_rate),
-      sell_rate: row.sell_rate === null ? null : Number(row.sell_rate),
-      from_day_of_week: row.from_day_of_week === null ? null : Number(row.from_day_of_week),
-      from_hour: row.from_hour === null ? null : Number(row.from_hour),
-      from_minute: row.from_minute === null ? null : Number(row.from_minute),
-      to_day_of_week: row.to_day_of_week === null ? null : Number(row.to_day_of_week),
-      to_hour: row.to_hour === null ? null : Number(row.to_hour),
-      to_minute: row.to_minute === null ? null : Number(row.to_minute),
-    });
-    schedulesBySeason.set(sid, list);
-  }
-
-  const seasonsByTariff = new Map<number, TariffSeason[]>();
-  for (const row of seasonsRes.rows) {
-    const tid = Number(row.tariff_id);
-    const sid = Number(row.id);
-    const list = seasonsByTariff.get(tid) ?? [];
-    list.push({
-      id: sid,
-      tariff_id: tid,
-      name: row.name,
-      from_month: Number(row.from_month),
-      from_day: Number(row.from_day),
-      to_month: Number(row.to_month),
-      to_day: Number(row.to_day),
-      buy_rate: Number(row.buy_rate),
-      sell_rate: Number(row.sell_rate),
-      schedules: schedulesBySeason.get(sid) ?? [],
-    });
-    seasonsByTariff.set(tid, list);
-  }
-
-  for (const row of tariffsRes.rows) {
-    const tid = Number(row.id);
-    map.set(tid, {
-      ...row,
-      id: tid,
-      version: row.version === undefined ? undefined : Number(row.version),
-      seasons: seasonsByTariff.get(tid) ?? [],
-    });
-  }
-  return map;
-}
-
-function countProtectedResultingSpans(existing: ExistingSpan[], plan: SpanMutationPlan): number {
-  const retainedCount = existing.filter(row => !plan.deleteIds.includes(row.id) && (row.source !== 'estimated' || isProtectedSpan(row))).length;
-  const insertedCount = plan.inserts.filter(row => row.source !== 'estimated' || isProtectedSpan(row)).length;
-  return retainedCount + insertedCount;
 }
 
 export type ApplyTariffSelectionCandidate =
@@ -1475,7 +933,7 @@ export async function applyTariffSelectionOnClient(
     throw new TariffValidationError('Tesla restoration is only available for your rate plan.');
   }
 
-  let existing = await loadScopeSpans(client, siteId, scope);
+  let existing = await loadExistingSpans(client, siteId, scope);
   const selectionIds: number[] = [];
   const createdSelectionIds: number[] = [];
   let createdSelectionCount = 0;
@@ -1576,7 +1034,7 @@ export async function applyTariffSelectionOnClient(
           `UPDATE "TariffEffectivePeriod" SET selection_id = $3, updated_by_user_id = $4 WHERE site_id = $1 AND id = $2`,
           [siteId, exactExisting.id, selectionId, userId]
         );
-        existing = await loadScopeSpans(client, siteId, scope);
+        existing = await loadExistingSpans(client, siteId, scope);
       } else {
         const plan = computeSpanMutations(existing, {
           tariffId,
@@ -1589,8 +1047,8 @@ export async function applyTariffSelectionOnClient(
         if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
           throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
         }
-        await applyScopeSpanMutationPlan(client, siteId, scope, plan);
-        existing = await loadScopeSpans(client, siteId, scope);
+        await applySpanMutationPlan(client, siteId, plan, scope);
+        existing = await loadExistingSpans(client, siteId, scope);
         anyTimelineChange = true;
         trackReattribution(target.effectiveFrom, target.effectiveTo);
       }
@@ -1773,7 +1231,7 @@ export async function applyTariffSelectionOnClient(
       if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
         throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
       }
-      await applyScopeSpanMutationPlan(client, siteId, scope, plan);
+      await applySpanMutationPlan(client, siteId, plan, scope);
       anyTimelineChange = true;
       trackReattribution(effectiveFrom, effectiveTo);
     }
@@ -2202,7 +1660,7 @@ async function findIdempotentRetryOnClient(
   candidateRevisions?: readonly CandidateRevision[]
 ): Promise<ApplyTariffSelectionResult | null> {
   const { scope, effectiveFrom, effectiveTo, candidate, verifiedAgainstBill } = commit;
-  const currentSpans = await loadScopeSpans(client, siteId, scope);
+  const currentSpans = await loadExistingSpans(client, siteId, scope);
 
   if (candidate.kind === 'restore_tesla') {
     if (restorationTargets.length === 0) return null;
@@ -2764,7 +2222,7 @@ export class TariffTimelineRepo {
          ORDER BY id DESC LIMIT 1`,
         [siteId, request.candidate.name, newHash]
       )).rows[0];
-      const existing = await loadScopeSpans(pool, siteId, scope);
+      const existing = await loadExistingSpans(pool, siteId, scope);
       manualNameTaken = await planNameTakenAfterReplacement(
         pool,
         existing,
@@ -3637,7 +3095,7 @@ export class TariffTimelineRepo {
       const newHash = tariffContentHash(parsed);
       newTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
 
-      const existing = await loadReferenceSpans(client, siteId);
+      const existing = await loadExistingSpans(client, siteId, 'reference');
       assertLegacyMutationPreservesProtectedSpans(existing, validated.effectiveFrom, validated.effectiveTo);
       const selectionId = await insertTariffSelectionOnClient(client, {
         siteId,
@@ -3663,7 +3121,7 @@ export class TariffTimelineRepo {
       if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
         throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
       }
-      const inserted = await applyReferenceSpanMutationPlan(client, siteId, plan);
+      const inserted = await applySpanMutationPlan(client, siteId, plan, 'reference');
       createdPeriodId = inserted.find(row => row.tariffId === newTariffId)?.id ?? inserted.at(-1)?.id ?? 0;
       await applyEstimatesOnClient(client, siteId, today, 'reference');
       await bumpSiteTimelineRevisionOnClient(client, siteId);
@@ -3707,7 +3165,7 @@ export class TariffTimelineRepo {
       if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
       const today = siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC');
 
-      const existing = await loadReferenceSpans(client, siteId);
+      const existing = await loadExistingSpans(client, siteId, 'reference');
       const target = existing.find(s => s.id === periodId);
       if (!target) throw new TariffNotFoundError('Reference rate plan period not found');
 
@@ -3792,7 +3250,7 @@ export class TariffTimelineRepo {
       if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
         throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
       }
-      await applyReferenceSpanMutationPlan(client, siteId, plan);
+      await applySpanMutationPlan(client, siteId, plan, 'reference');
       await applyEstimatesOnClient(client, siteId, today, 'reference');
       await bumpSiteTimelineRevisionOnClient(client, siteId);
       await client.query('COMMIT');
@@ -3829,7 +3287,7 @@ export class TariffTimelineRepo {
       );
       if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
 
-      const target = (await loadReferenceSpans(client, siteId)).find(row => row.id === periodId);
+      const target = (await loadExistingSpans(client, siteId, 'reference')).find(row => row.id === periodId);
       if (target?.source === 'estimated' && !isProtectedSpan(target)) {
         throw new TariffValidationError('Estimated rate plans fill days without a plan. Add your rate plan to replace one.');
       }
@@ -4445,76 +3903,4 @@ export class TariffTimelineRepo {
       timeline: await this.getTimeline(siteId, userId),
     };
   }
-}
-
-async function loadScopeSpans(client: Pick<PoolClient, 'query'>, siteId: string, scope: TariffSelectionScope): Promise<ExistingSpan[]> {
-  return scope === 'actual' ? loadExistingSpans(client, siteId) : loadReferenceSpans(client, siteId);
-}
-
-async function applyScopeSpanMutationPlan(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string,
-  scope: TariffSelectionScope,
-  plan: SpanMutationPlan
-): Promise<void> {
-  if (scope === 'actual') {
-    await applySpanMutationPlan(client, siteId, plan);
-  } else {
-    await applyReferenceSpanMutationPlan(client, siteId, plan);
-  }
-}
-
-async function loadReferenceSpans(client: Pick<PoolClient, 'query'>, siteId: string): Promise<ExistingSpan[]> {
-  const res = await client.query<{
-    id: number;
-    tariff_id: number;
-    source: TariffSource;
-    effective_from: string;
-    effective_to: string | null;
-    updated_by_user_id: string | null;
-    selection_id?: number | null;
-    choice_kind?: TariffSelectionChoiceKind | null;
-  }>(
-    `SELECT p.id, p.tariff_id, p.source, p.effective_from::text, p.effective_to::text, p.updated_by_user_id,
-            p.selection_id,
-            (SELECT s.choice_kind FROM "TariffSelection" s WHERE s.id = p.selection_id) AS choice_kind
-     FROM "TariffReferencePeriod" p
-     WHERE ${billingOwnerSql('p')}
-     ORDER BY effective_from ASC, id ASC`,
-    [siteId]
-  );
-  return res.rows.map(r => ({
-    id: Number(r.id),
-    tariffId: Number(r.tariff_id),
-    source: r.source,
-    effectiveFrom: r.effective_from.slice(0, 10),
-    effectiveTo: r.effective_to ? r.effective_to.slice(0, 10) : null,
-    updatedByUserId: r.updated_by_user_id,
-    ...(r.selection_id !== undefined ? { selectionId: r.selection_id === null ? null : Number(r.selection_id) } : {}),
-    ...(r.choice_kind ? { choiceKind: r.choice_kind } : {}),
-  }));
-}
-
-async function applyReferenceSpanMutationPlan(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string,
-  plan: SpanMutationPlan
-): Promise<Array<{ id: number; tariffId: number }>> {
-  if (plan.deleteIds.length > 0) {
-    await client.query(
-      'DELETE FROM "TariffReferencePeriod" WHERE site_id = $1 AND id = ANY($2::int[])',
-      [siteId, plan.deleteIds]
-    );
-  }
-  const inserted: Array<{ id: number; tariffId: number }> = [];
-  for (const row of plan.inserts) {
-    const res = await client.query<{ id: number }>(
-      `INSERT INTO "TariffReferencePeriod"(site_id, tariff_id, effective_from, effective_to, updated_by_user_id, source, selection_id)
-       VALUES ($1, $2, $3::date, $4::date, $5, $6, $7)
-       RETURNING id`,
-      [siteId, row.tariffId, row.effectiveFrom, row.effectiveTo, row.updatedByUserId, row.source, row.selectionId ?? null]
-    );
-    inserted.push({ id: Number(res.rows[0]?.id ?? 0), tariffId: row.tariffId });
-  }
-  return inserted;
 }
