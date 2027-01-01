@@ -1,18 +1,17 @@
+import { readTeslaPlan } from './tesla-tou-sync';
 import { describe, expect, it } from 'vitest';
 import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
-import fixtureJson from './__fixtures__/tesla-tariff-two-season.json';
-import type { TariffV2 } from './tesla-client';
-import type { Tariff } from './db-types';
-import { parseTariffContent } from './importer/tariff-parser';
+import fixtureJson from '@/lib/__fixtures__/tesla-tariff-two-season.json';
+import type { TariffV2 } from '@/lib/tesla-client';
+import type { Tariff } from '@/lib/db-types';
+import { parseTariffContent } from '@/lib/importer/tariff-parser';
 import { decompileTariffToSeasons } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   applyTeslaAdjustments,
   buildTeslaTariff,
-  teslaContentHasDaySpecificSchedules,
   teslaPlansMatch,
-  seasonsFromTeslaContent,
   validateForTesla,
-} from './tesla-tou-sync';
+} from '../domain/tesla-plan';
 
 function win(
   touName: TimePeriodWindowInput['touName'],
@@ -53,8 +52,8 @@ describe('day-specific Tesla plans', () => {
 
   it('detects a Friday-only window that the Monday and Saturday shape hides', () => {
     const content = fridayOnlyContent();
-    expect(teslaContentHasDaySpecificSchedules(content)).toBe(true);
-    expect(teslaContentHasDaySpecificSchedules(buildTeslaTariff(fixtureJson as unknown as TariffV2, { name: 'Flat', seasons: [season()] }))).toBe(false);
+    expect(readTeslaPlan(content).daySpecific).toBe(true);
+    expect(readTeslaPlan(buildTeslaTariff(fixtureJson as unknown as TariffV2, { name: 'Flat', seasons: [season()] })).daySpecific).toBe(false);
   });
 
   it('treats a Sunday-only window as day-specific, so a changed Sunday never reads as equal', () => {
@@ -63,12 +62,12 @@ describe('day-specific Tesla plans', () => {
     content.seasons.Summer.tou_periods.ON_PEAK.periods.push({
       fromDayOfWeek: 6, toDayOfWeek: 6, fromHour: 6, fromMinute: 0, toHour: 8, toMinute: 0,
     });
-    expect(teslaContentHasDaySpecificSchedules(content)).toBe(true);
+    expect(readTeslaPlan(content).daySpecific).toBe(true);
   });
 
   it('does not match when either side is day-specific, even if the Monday and Saturday shapes agree', () => {
     const content = fridayOnlyContent();
-    const shape = seasonsFromTeslaContent(content);
+    const shape = readTeslaPlan(content).seasons;
     expect(teslaPlansMatch(shape, shape)).toBe(true);
     expect(teslaPlansMatch(shape, shape, { eitherDaySpecific: true })).toBe(false);
   });

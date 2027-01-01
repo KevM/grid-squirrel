@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool, PoolClient } from 'pg';
 import { safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
-import { createTariffTestDatabase } from '@/features/rate-plans/server/tariff-test-db';
+import { createTariffTestDatabase } from './tariff-test-db';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as Pool }));
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args),
     connect: () => local.database.connect(),

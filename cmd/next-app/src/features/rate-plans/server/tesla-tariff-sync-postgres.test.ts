@@ -1,24 +1,24 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
-import { createTariffTestDatabase } from '@/features/rate-plans/server/tariff-test-db';
+import { createTariffTestDatabase } from './tariff-test-db';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as Pool }));
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args),
     connect: () => local.database.connect(),
   },
 }));
-vi.mock('./energy-repo-factory', () => ({
+vi.mock('@/lib/energy-repo-factory', () => ({
   createEnergyRepo: () => ({ getCycleAggregates: async () => [] }),
 }));
 
 import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
-import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
-import { commitTariffSelection, previewTariffSelection } from '@/features/rate-plans/server/tariff-selection-service';
+import { TariffRepo } from './tariff-repo';
+import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffTimelineRepo } from './tariff-timeline-repo';
 import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 
 const TZ = 'America/Chicago';

@@ -1,20 +1,21 @@
-import { isPaused } from './emergency-controls';
+import * as tariffParser from '@/lib/importer/tariff-parser';
+import { isPaused } from '@/lib/emergency-controls';
 import { describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
-import fixtureJson from './__fixtures__/tesla-tariff-two-season.json';
+import fixtureJson from '@/lib/__fixtures__/tesla-tariff-two-season.json';
 import type { SiteTariffsTimelineResponse, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
-import type { EnergySiteInfo, TariffV2, TeslaClient } from './tesla-client';
-import { TeslaAuthError } from './tesla-client';
-import { TeslaConnectionRequiredError } from './tesla-refresh-outcome';
-import { ioSignal, withIoDeadline } from './io-deadline';
-import { buildTeslaTariff, applyTeslaAdjustments } from './tesla-tou-sync';
+import type { EnergySiteInfo, TariffV2, TeslaClient } from '@/lib/tesla-client';
+import { TeslaAuthError } from '@/lib/tesla-client';
+import { TeslaConnectionRequiredError } from '@/lib/tesla-refresh-outcome';
+import { ioSignal, withIoDeadline } from '@/lib/io-deadline';
+import { buildTeslaTariff, applyTeslaAdjustments } from '../domain/tesla-plan';
 import {
   commitTeslaSync,
   previewTeslaSync,
   TeslaSyncUnavailableError,
   type TeslaTariffSyncDeps,
 } from './tesla-tariff-sync-service';
-import type { ActiveActualPlan, SiteUtilityContextResult, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import type { ActiveActualPlan, SiteUtilityContextResult, TariffTimelineRepo } from './tariff-timeline-repo';
 import type { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 
 const BASE = fixtureJson as unknown as TariffV2;
@@ -176,6 +177,17 @@ async function reasonOf(promise: Promise<unknown>): Promise<string> {
 
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 describe('previewTeslaSync', () => {
+  it('parses the current tariff once for comparison and display', async () => {
+    const h = harness({ active: activePlan(), teslaContent: teslaContent(plan(0.42, 0.05), 'Other') });
+    const parse = vi.spyOn(tariffParser, 'parseTariffContent');
+    try {
+      await previewTeslaSync('s1', 'u1', h.deps);
+      expect(parse).toHaveBeenCalledTimes(1);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it('returns current, proposed, adjustments and estimated for a public plan', async () => {
     const publicSeasons = plan(0.04, 0.05); // ON_PEAK buy below export: Tesla raises it
     const h = harness({

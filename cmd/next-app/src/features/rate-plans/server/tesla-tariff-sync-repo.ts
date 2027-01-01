@@ -1,6 +1,6 @@
 import type { TeslaSyncStatus } from '@/features/rate-plans/contracts/tariff-contract';
 import type { Pool, PoolClient } from 'pg';
-import { pool as defaultPool } from './db';
+import { pool as defaultPool } from '@/lib/db';
 
 export type TeslaSyncFinalStatus = Exclude<TeslaSyncStatus, 'sending'>;
 
