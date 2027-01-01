@@ -29,7 +29,7 @@ import {
     fromMiPerKwh,
     toMiPerKwh,
     type EfficiencyUnit,
-} from '@/lib/ev-calendar/efficiency-units';
+} from '@/features/ev-calendar/domain/efficiency-units';
 
 interface ManageJobsDialogProps {
     open: boolean;

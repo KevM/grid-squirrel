@@ -6,10 +6,8 @@ import { summarizeBillUsage } from '../domain/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
-import {
-    getEvCalendarForecastForSite,
-    type EvCalendarForecastDTO,
-} from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
+import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import { pricePreviewBill } from './bill-pricing-wasm';
 import { logEvent } from '@/lib/observability';
 import type { SitePageDataResult } from '@/lib/site-service';

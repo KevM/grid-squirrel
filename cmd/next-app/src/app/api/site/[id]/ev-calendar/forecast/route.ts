@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 
 export const dynamic = 'force-dynamic';
 

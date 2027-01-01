@@ -17,7 +17,7 @@ Billing owns cycle dates, energy pricing, current bill reads and the Estimated B
 
 The loader and [outlook service](server/bill-outlook-service.ts) use [one eligibility rule](domain/can-project-bill.ts). Only a complete history with points, a tariff timeline and usable attribution warrants starting the household-pattern read for the outlook. The tab shares that promise and the weather read with EV planning. The calendar forecast is optional and stays separate from the projected total.
 
-[Smart Shift](../smart-shift/README.md) and [EV calendar](../../lib/ev-calendar/README.md) use current billing independently of the tab. The tab loader is for page composition. Calling it from a planner would start another EV forecast.
+[Smart Shift](../smart-shift/README.md) and [EV calendar](../ev-calendar/README.md) use current billing independently of the tab. The tab loader is for page composition. Calling it from a planner would start another EV forecast.
 
 ## Verification
 

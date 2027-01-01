@@ -81,7 +81,7 @@ vi.mock('@/lib/observability', async importOriginal => ({
 }));
 vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
 vi.mock('@/features/billing/server/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
-vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
+vi.mock('@/features/ev-calendar/server/ev-calendar-forecast-service', () => ({
     getEvCalendarForecastForSite: getEvForecastMock,
     EV_FORECAST_BILLING_OPTIONS: { includeOutlook: false, includeLoadTimingTimeline: true, loadTimingHorizonDays: 11, refreshStale: false },
 }));

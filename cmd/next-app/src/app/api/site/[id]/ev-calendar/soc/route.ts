@@ -2,9 +2,9 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
-import { EvCalendarRepo } from '@/lib/ev-calendar/ev-calendar-repo';
-import { VehicleSocRepo, VehicleSocValidationError } from '@/lib/ev-calendar/vehicle-soc-repo';
+import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
+import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
+import { VehicleSocRepo, VehicleSocValidationError } from '@/features/ev-calendar/server/vehicle-soc-repo';
 import { resolveCarDrivingSettings, snapCarCharge } from '@/features/smart-shift/domain/jobs';
 import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 

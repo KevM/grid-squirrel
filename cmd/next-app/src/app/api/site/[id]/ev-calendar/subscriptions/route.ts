@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
-import { EvCalendarRepo, EvCalendarValidationError } from '@/lib/ev-calendar/ev-calendar-repo';
-import { CalendarUrlError } from '@/lib/ev-calendar/ics-fetch';
+import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
+import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
+import { CalendarUrlError } from '@/features/ev-calendar/server/ics-fetch';
 
 export const dynamic = 'force-dynamic';
 

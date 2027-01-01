@@ -3,7 +3,7 @@ import { readCurrentBilling } from '@/features/billing/server/current-billing-se
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { logEvent } from '@/lib/observability';
-import { EV_FORECAST_BILLING_OPTIONS, getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import { EV_FORECAST_BILLING_OPTIONS, getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { SmartShiftJobsRepo } from './jobs-repo';
 import { evaluateSmartShiftForSite } from './evaluate';
 import { buildSmartShiftPresentation } from '../presentation/build-presentation';

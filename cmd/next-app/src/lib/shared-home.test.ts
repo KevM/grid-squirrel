@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { memberLabel } from './member-identity';
 import { memberInstallations } from './trmnl-devices';
 import { sharedHome } from './shared-home';
-import { EvCalendarRepo } from './ev-calendar/ev-calendar-repo';
+import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock('./db', () => ({ pool: { query } }));

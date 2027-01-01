@@ -1,5 +1,5 @@
 import { getCurrentUser } from '@/lib/auth-checks';
-import { syncEvCalendarAfterJobChange } from '@/lib/ev-calendar/job-sync-hook';
+import { syncEvCalendarAfterJobChange } from '@/features/ev-calendar/server/job-sync-hook';
 import { logEvent } from '@/lib/observability';
 
 type Changes = Omit<Parameters<typeof syncEvCalendarAfterJobChange>[0], 'siteId' | 'memberId'>;
