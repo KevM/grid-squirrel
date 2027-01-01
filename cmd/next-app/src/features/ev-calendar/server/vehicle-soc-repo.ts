@@ -83,16 +83,20 @@ const snapshotFilters = {
     direct: "AND source NOT IN ('estimated_drift', 'detected_charge')",
 } as const;
 
+function snapshotQuery(selection: keyof typeof snapshotFilters) {
+    return `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
+         FROM "VehicleSocSnapshot"
+         WHERE site_id = $1 ${snapshotFilters[selection]}
+         ORDER BY vehicle_job_id, recorded_at DESC, id DESC`;
+}
+
 export async function readVehicleSnapshots(
     db: Queryable,
     siteId: string,
     selection: keyof typeof snapshotFilters,
 ): Promise<Map<string, VehicleSocSnapshot>> {
     const res = await db.query<RawSnapshotRow>(
-        `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
-         FROM "VehicleSocSnapshot"
-         WHERE site_id = $1 ${snapshotFilters[selection]}
-         ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
+        snapshotQuery(selection),
         [siteId],
     );
     return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
@@ -127,6 +131,34 @@ export class VehicleSocRepo {
     /** Detected charges suppress duplicate detection, but drift does not. */
     latestConfirmedAnchorsBySite(siteId: string) {
         return readVehicleSnapshots(this.db, siteId, 'confirmed');
+    }
+
+    /** Read both snapshot selections and optional prompt dismissal from one database snapshot. */
+    async forecastChargeState(siteId: string, includeChargeDetection: boolean) {
+        type Row = (RawSnapshotRow & { kind: 'latest' | 'confirmed' } | { kind: null })
+            & { dismissed_at: Date | null };
+        const result = await this.db.query<Row>(
+            `WITH snapshots AS (
+                SELECT 'latest' AS kind, current_soc.* FROM (${snapshotQuery('latest')}) current_soc
+                UNION ALL
+                SELECT 'confirmed' AS kind, anchor.* FROM (${snapshotQuery('confirmed')}) anchor
+             )
+             SELECT snapshots.*, prompt.dismissed_at
+             FROM (SELECT CASE WHEN $2::boolean THEN
+                 (SELECT charge_ended_at FROM "SiteDetectedChargeDismissal" WHERE site_id = $1)
+             END AS dismissed_at) prompt
+             LEFT JOIN snapshots ON true`,
+            [siteId, includeChargeDetection],
+        );
+        const snapshotsByJob = new Map<string, VehicleSocSnapshot>();
+        const confirmedAnchorsByJob = new Map<string, VehicleSocSnapshot>();
+        for (const row of result.rows) {
+            // A dismissal can exist before any battery readings.
+            if (row.kind === null) continue;
+            const target = row.kind === 'latest' ? snapshotsByJob : confirmedAnchorsByJob;
+            target.set(row.vehicle_job_id, mapRow(row));
+        }
+        return { snapshotsByJob, confirmedAnchorsByJob, dismissedEndedAt: result.rows[0]?.dismissed_at ?? null };
     }
 
     /** Unified current-SoC getter used by planner and UI (v1 estimated + v2 measured seam). */

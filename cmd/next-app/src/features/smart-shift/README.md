@@ -15,7 +15,7 @@ Smart Shift owns the recommendation for when to run one. The [site page](../../a
 
 ## Presentation
 
-[The presentation model](presentation/presentation-model.ts) defines what the chart and details panel receive. [Period usage](presentation/period-usage.ts) groups each run by rate period, using the chronological timeline prepared once by the builder. The original timeline determines rate precedence. [Rate bars](presentation/rate-bars.ts) chooses badges and describes both choices. [The bank chart model](presentation/bank-chart-model.ts) supplies the SVG, period buttons and selected explanation from the same columns. [Geometry](presentation/bar-geometry.ts) positions the bars for the selected choice and available height.
+[The presentation model](presentation/presentation-model.ts) defines what the chart and details panel receive. [Period usage](presentation/period-usage.ts) groups each run by rate period, using one period index for the bars, table and [cost breakdown](presentation/cost-breakdown.ts). The original timeline determines rate precedence. Chronological order determines names and grouping. [Rate bars](presentation/rate-bars.ts) chooses badges and describes both choices. [The bank chart model](presentation/bank-chart-model.ts) supplies the SVG, period buttons and selected explanation from the same columns. [Geometry](presentation/bar-geometry.ts) positions the bars for the selected choice and available height.
 
 ## Why the loader exists
 

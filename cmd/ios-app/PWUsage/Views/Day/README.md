@@ -5,9 +5,13 @@ The day energy screen and the chart behind the Home preview.
 - `DayEnergyView` (+ `DayEnergyView+Navigation`) is the screen: a top-bar calendar date picker
   button (with a `Today` jump button on past days), `DayEnergyChart`, and `DayMetricToggleGrid`
   (compact 2×2 metric totals that double as chart series toggles). In landscape it switches to a
-  full-bleed canvas with `DayLandscapeTopBar` floating above the charts. It calls
-  `DashboardCoordinator.dayScreenAppeared()` when it opens and loads/pre-caches past days via
-  `DashboardCoordinator.flowDay(for:timeZone:)`.
+  full-bleed canvas with `DayLandscapeTopBar` floating above the charts. The screen owns
+  animations, the date picker, chart bindings and the SwiftUI task lifetime.
+- `DayEnergyBrowser` in `PWUsage/State/Day` owns selection and the clock. It requests historical
+  readings through `DashboardCoordinator.flowDay(for:timeZone:)` in the order planned by
+  `DayHistory` in PWUsageCore. The selected day loads before adjacent days. A new selection
+  cancels the old task, and only the current request can finish the loading indicator.
+  Site generation, time zone and local midnight participate in task identity.
 - `DayEnergyChart` (+ `DayEnergyChart+Plot`, `DayEnergyChart+Gestures`) is the Swift Charts view
   over a `DayChartModel` (PWUsageCore). `compact` is the Home preview (all four series, forecast,
   and subtle rate-band shading; no axes, readout or touches, so a tap reaches the Home link).
@@ -16,7 +20,7 @@ The day energy screen and the chart behind the Home preview.
   The full screen has a fixed-height readout bar, collapsible Energy and `DayBatterySocChart`
   disclosures, pinch-to-zoom, panning while zoomed, directional-lock day swipes, and instant drag
   scrubbing synced across both charts.
-- `DayEnergyNavigation` holds the day-range rules: `nil` is today, past days are unbounded, and forward
+- `DayEnergyNavigation` in PWUsageCore holds the day-range rules: `nil` is today, past days are unbounded, and forward
   stops at `maxDaysAhead` (7) for the arrows, swipes and calendar picker. A future day that becomes
   today after midnight resolves to `nil` (live readings); past days never collapse to today.
 - `DayEnergyPresentation` in `PWUsagePresentation/Energy` formats the scrub readout (including battery SoC), date titles, and the

@@ -1,9 +1,7 @@
-import { cmpEnd, effectiveDateBounds, spansOverlap } from './period-dates';
+import { effectiveDateBounds, remainingPeriods } from './period-dates';
 import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
-import { addCalendarDays } from '@/lib/calendar-day';
-import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
-import type { ParsedSchedule, ParsedSeason, ParsedTariff } from '@/lib/importer/tariff-parser';
-import { matchesScheduleForDay, sortSchedulesBySpecificity } from '@/lib/schedule';
+import type { TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
+export { compileSeasonsToParsedTariff, decompileTariffToSeasons } from './tariff-schedules';
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 
 /** Start of history for a re-attribution that must reach back before the earliest plan. */
@@ -223,176 +221,6 @@ export function validateTariffPlanInput(
   return { name, effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo, seasons };
 }
 
-function toParsedSchedules(windows: TimePeriodWindowInput[], fromDow: number, toDow: number): ParsedSchedule[] {
-  const out: ParsedSchedule[] = [];
-  for (const w of windows) {
-    const startMin = w.fromHour * 60 + w.fromMinute;
-    const endMin = w.toHour * 60 + w.toMinute;
-    if (startMin === 0 && endMin === 1440) {
-      out.push({
-        name: w.touName, buy_rate: w.buyRate, sell_rate: w.sellRate,
-        from_day_of_week: fromDow, to_day_of_week: toDow,
-        from_hour: 0, from_minute: 0, to_hour: 24, to_minute: 0,
-      });
-    } else if (endMin > startMin) {
-      out.push({
-        name: w.touName, buy_rate: w.buyRate, sell_rate: w.sellRate,
-        from_day_of_week: fromDow, to_day_of_week: toDow,
-        from_hour: w.fromHour, from_minute: w.fromMinute, to_hour: w.toHour, to_minute: w.toMinute,
-      });
-    } else {
-      // Split midnight-crossing windows cleanly for unambiguous SQL inspection while Schedule supports both.
-      out.push({
-        name: w.touName, buy_rate: w.buyRate, sell_rate: w.sellRate,
-        from_day_of_week: fromDow, to_day_of_week: toDow,
-        from_hour: w.fromHour, from_minute: w.fromMinute, to_hour: 24, to_minute: 0,
-      });
-      if (endMin > 0) {
-        out.push({
-          name: w.touName, buy_rate: w.buyRate, sell_rate: w.sellRate,
-          from_day_of_week: fromDow, to_day_of_week: toDow,
-          from_hour: 0, from_minute: 0, to_hour: w.toHour, to_minute: w.toMinute,
-        });
-      }
-    }
-  }
-  return out;
-}
-
-export function compileSeasonsToParsedTariff(name: string, seasons: TariffSeasonInput[]): ParsedTariff {
-  const parsedSeasons: ParsedSeason[] = seasons.map(season => {
-    const allWindows = [...season.weekdayPeriods, ...season.weekendPeriods];
-    const minBuy = Math.min(...allWindows.map(w => w.buyRate));
-    const minSell = Math.min(...allWindows.map(w => w.sellRate));
-    const schedules: ParsedSchedule[] = [
-      ...toParsedSchedules(season.weekdayPeriods, 0, 4),
-      ...toParsedSchedules(season.weekendPeriods, 5, 6),
-    ];
-    return {
-      name: season.name,
-      from_month: season.fromMonth,
-      from_day: season.fromDay ?? 1,
-      to_month: season.toMonth,
-      to_day: season.toDay ?? MONTH_MAX_DAYS[season.toMonth - 1],
-      buy_rate: minBuy,
-      sell_rate: minSell,
-      schedules,
-    };
-  });
-  return { name, seasons: parsedSeasons };
-}
-
-/** Tesla period labels vary ("Peak", "Off-Peak", "Mid-Peak"…); map recognised ones to the four known names. */
-function normalizeTouName(raw: string | null | undefined): TariffPeriodName {
-  if (raw && VALID_TOU_NAMES.has(raw as TariffPeriodName)) return raw as TariffPeriodName;
-  switch (raw?.toUpperCase().replace(/[^A-Z]/g, '')) {
-    case 'PEAK':
-    case 'ONPEAK':
-      return 'ON_PEAK';
-    case 'PARTIALPEAK':
-    case 'MIDPEAK':
-    case 'SHOULDER':
-      return 'PARTIAL_PEAK';
-    case 'SUPEROFFPEAK':
-      return 'SUPER_OFF_PEAK';
-    default:
-      return 'OFF_PEAK';
-  }
-}
-
-/**
- * Windows for one representative day. Boundaries are kept exact (a Tesla schedule can switch at
- * 06:07), so the result agrees with `Schedule` to the minute; the day is evaluated only at the
- * minutes where some schedule starts or ends.
- */
-function resolveDayWindows(
-  sortedSchedules: TariffSchedule[],
-  jsWeekday: number,
-  fallbackBuy: number,
-  fallbackSell: number
-): TimePeriodWindowInput[] {
-  const points = new Set<number>([0]);
-  for (const sch of sortedSchedules) {
-    if (sch.from_hour !== null && sch.from_hour !== undefined) points.add((sch.from_hour * 60 + (sch.from_minute ?? 0)) % 1440);
-    if (sch.to_hour !== null && sch.to_hour !== undefined) points.add((sch.to_hour * 60 + (sch.to_minute ?? 0)) % 1440);
-  }
-  const starts = [...points].sort((x, y) => x - y);
-
-  const windows: TimePeriodWindowInput[] = [];
-  starts.forEach((start, i) => {
-    const end = i + 1 < starts.length ? starts[i + 1] : 1440;
-    const match = sortedSchedules.find(sch => matchesScheduleForDay(jsWeekday, Math.floor(start / 60), start % 60, sch));
-    const touName = normalizeTouName(match?.name);
-    const rawName = match?.name?.trim() || undefined;
-    const cur = {
-      touName,
-      ...(rawName && rawName !== touName ? { periodKey: rawName } : {}),
-      buyRate: match?.buy_rate ?? fallbackBuy,
-      sellRate: match?.sell_rate ?? fallbackSell,
-    };
-    const prev = windows[windows.length - 1];
-    if (
-      prev
-      && prev.touName === cur.touName
-      && prev.periodKey === cur.periodKey
-      && prev.buyRate === cur.buyRate
-      && prev.sellRate === cur.sellRate
-    ) {
-      prev.toHour = Math.floor(end / 60);
-      prev.toMinute = end % 60;
-    } else {
-      windows.push({
-        ...cur,
-        fromHour: Math.floor(start / 60),
-        fromMinute: start % 60,
-        toHour: Math.floor(end / 60),
-        toMinute: end % 60,
-      });
-    }
-  });
-  return windows;
-}
-
-export function decompileTariffToSeasons(tariff: Tariff): TariffSeasonInput[] {
-  const same = (a: TimePeriodWindowInput[], b: TimePeriodWindowInput[]) => JSON.stringify(a) === JSON.stringify(b);
-  return (tariff.seasons ?? []).map(season => {
-    const sorted = sortSchedulesBySpecificity(season.schedules ?? []);
-    const day = (jsWeekday: number) => resolveDayWindows(sorted, jsWeekday, season.buy_rate, season.sell_rate);
-    // Canonical Monday (JS 1 -> Tesla 0) and Saturday (JS 6 -> Tesla 5) resolve layered Tesla rules into clean windows.
-    const weekdayPeriods = day(1);
-    const weekendPeriods = day(6);
-    const allDays = [day(0), weekdayPeriods, day(2), day(3), day(4), day(5), weekendPeriods];
-    const hasDaySpecific = [2, 3, 4, 5].some(d => !same(allDays[d], weekdayPeriods))
-      || !same(allDays[0], weekendPeriods);
-    return {
-      name: season.name || 'Season',
-      fromMonth: season.from_month,
-      toMonth: season.to_month,
-      fromDay: season.from_day,
-      toDay: season.to_day,
-      weekdayPeriods,
-      weekendPeriods,
-      ...(hasDaySpecific ? { dailyPeriods: allDays } : {}),
-    };
-  });
-}
-
-/**
- * True when some weekday differs from Monday, or Sunday from Saturday, in any season: the
- * weekday/weekend form `decompileTariffToSeasons` returns then hides those days, while billing
- * (`Schedule.getTariffPeriod`) prices each actual day. JS days: 0 = Sunday ... 6 = Saturday.
- */
-export function tariffHasDaySpecificSchedules(tariff: Tariff): boolean {
-  const same = (a: TimePeriodWindowInput[], b: TimePeriodWindowInput[]) => JSON.stringify(a) === JSON.stringify(b);
-  return (tariff.seasons ?? []).some(season => {
-    const sorted = sortSchedulesBySpecificity(season.schedules ?? []);
-    const day = (jsWeekday: number) => resolveDayWindows(sorted, jsWeekday, season.buy_rate, season.sell_rate);
-    const monday = day(1);
-    const saturday = day(6);
-    return [2, 3, 4, 5].some(d => !same(day(d), monday)) || !same(day(0), saturday);
-  });
-}
-
 export function computeSpanMutations(
   existing: ExistingSpan[],
   incoming: NewSpanRow
@@ -401,30 +229,18 @@ export function computeSpanMutations(
   const fragments: NewSpanRow[] = [];
 
   for (const span of existing) {
-    if (!spansOverlap(span.effectiveFrom, span.effectiveTo, incoming.effectiveFrom, incoming.effectiveTo)) {
-      continue;
-    }
+    const remaining = remainingPeriods(span, incoming);
+    if (!remaining) continue;
     deleteIds.push(span.id);
     const provenance = {
       ...(span.selectionId !== undefined ? { selectionId: span.selectionId } : {}),
       ...(span.choiceKind !== undefined ? { choiceKind: span.choiceKind } : {}),
     };
-    if (span.effectiveFrom < incoming.effectiveFrom) {
+    for (const dates of remaining) {
       fragments.push({
         tariffId: span.tariffId,
         source: span.source,
-        effectiveFrom: span.effectiveFrom,
-        effectiveTo: addCalendarDays(incoming.effectiveFrom, -1),
-        updatedByUserId: span.updatedByUserId,
-        ...provenance,
-      });
-    }
-    if (incoming.effectiveTo !== null && cmpEnd(span.effectiveTo, incoming.effectiveTo) > 0) {
-      fragments.push({
-        tariffId: span.tariffId,
-        source: span.source,
-        effectiveFrom: addCalendarDays(incoming.effectiveTo, 1),
-        effectiveTo: span.effectiveTo,
+        ...dates,
         updatedByUserId: span.updatedByUserId,
         ...provenance,
       });

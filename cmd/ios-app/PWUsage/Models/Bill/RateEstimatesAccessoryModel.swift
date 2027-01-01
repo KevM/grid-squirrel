@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PWUsageCore
 
 /// What the Home tab bar accessory offers: one estimate setup step, or the rate plan history guide.
 enum RateEstimatesAccessoryKind: Equatable, Sendable {

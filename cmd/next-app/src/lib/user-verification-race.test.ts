@@ -1,9 +1,10 @@
+import { UserVerification } from './user-verification';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { query, logEvent } = vi.hoisted(() => ({ query: vi.fn(), logEvent: vi.fn() }));
 vi.mock('./db', () => ({ pool: { query } }));
-vi.mock('./observability', () => ({ logEvent, flushLogEvents: vi.fn() }));
-import { UserRepo } from './user-repo';
+vi.mock('./observability', async original => ({ ...await original<typeof import('./observability')>(), logEvent, flushLogEvents: vi.fn() }));
+
 import { TeslaAuthError, type EnergySiteLiveStatus } from './tesla-client';
 
 const liveStatus: EnergySiteLiveStatus = {
@@ -46,7 +47,7 @@ describe('account verification races', () => {
     });
 
     it('does not let an old terminal failure disable a newer login', async () => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 changeStatus('active', true); // login saved new credentials
                 throw new TeslaAuthError('Old credential rejected');
@@ -62,7 +63,7 @@ describe('account verification races', () => {
     });
 
     it.each(['success', 'transient'])('does not let a late %s reactivate a newer revocation', async outcome => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 changeStatus('revoked', false);
                 if (outcome === 'transient') throw new Error('Tesla unavailable');
@@ -76,7 +77,7 @@ describe('account verification races', () => {
     });
 
     it('does not mark credentials missing when a login completes during client construction', async () => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => { changeStatus('active', true); return null; },
         });
         expect(state.is_active).toBe(true);
@@ -85,7 +86,7 @@ describe('account verification races', () => {
     });
 
     it('does not count a newer disabled account as active when its status label still says active', async () => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 changeStatus('active', false);
                 return liveStatus;
@@ -96,7 +97,7 @@ describe('account verification races', () => {
     });
 
     it('treats a refresh performed during verification as newer state', async () => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 changeStatus('active', true); // shared refresh changed the row
                 return liveStatus;
@@ -108,7 +109,7 @@ describe('account verification races', () => {
     });
 
     it('does not apply a successful check after the site is assigned to somebody else', async () => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 hasSite = false;
                 return liveStatus;
@@ -128,7 +129,7 @@ describe('account verification races', () => {
             }
             return implementation(sql, values);
         });
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' });
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' });
         expect(committed).toBe(0);
         expect(state.is_active).toBe(true);
         expect(result.status).toBe('active');
@@ -136,7 +137,7 @@ describe('account verification races', () => {
 
     it.each(['success', 'terminal', 'transient', 'no-token', 'no-sites'] as const)('still applies an unchanged %s result', async outcome => {
         hasSite = outcome !== 'no-sites';
-        const result = await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'u1' }, {
             createClient: async () => outcome === 'no-token' ? null : { getLiveStatus: async () => {
                 if (outcome === 'terminal') throw new TeslaAuthError('Rejected');
                 if (outcome === 'transient') throw new Error('Tesla unavailable');

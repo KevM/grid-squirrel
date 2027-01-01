@@ -87,6 +87,17 @@ describe('production observability', () => {
         expect(entries()[0]).toMatchObject({ route: '/products', method: 'RENDER', requestId: expect.any(String) });
     });
 
+    it('correlates Core initialization and site renders across distinct requests', async () => {
+        await observePage('/site/[id]', async () => logEvent('info', 'bill-pricing.wasm.initialized'))();
+        await observePage('/site/[id]', async () => {})();
+        await finishResponse();
+        const events = entries();
+        expect(events).toHaveLength(3);
+        expect(events[0].requestId).not.toBe(events[2].requestId);
+        expect(events[0].data).toEqual({ runtimeId: expect.any(String) });
+        expect(events[2].data).toEqual(events[0].data);
+    });
+
     it('keeps parallel stage timings on their own completion event without capturing results', async () => {
         let now = 100;
         vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -110,9 +121,11 @@ describe('production observability', () => {
         expect(await first).toBe('private result');
         await finishResponse();
         const completed = entries().filter(entry => entry.event === 'page.completed');
+        const runtimeId = (completed[0].data as { runtimeId: string }).runtimeId;
+        expect(runtimeId).toMatch(/^[a-f0-9-]{36}$/);
         expect(completed.map(entry => entry.data)).toEqual(expect.arrayContaining([
-            { tab: 'bill', usageMs: 50, projectionScheduleMs: 12 },
-            { tab: 'smart-shift', jobsMs: 7 },
+            { runtimeId, tab: 'bill', usageMs: 50, projectionScheduleMs: 12 },
+            { runtimeId, tab: 'smart-shift', jobsMs: 7 },
         ]));
         expect(entries()).toHaveLength(3);
         expect(entries().find(entry => entry.event === 'nested')?.data).toBeUndefined();

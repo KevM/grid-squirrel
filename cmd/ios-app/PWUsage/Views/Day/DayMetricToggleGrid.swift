@@ -1,15 +1,6 @@
 import PWUsageCore
 import SwiftUI
 
-/// Which series are currently toggled on for the day chart. Solar forecast follows Solar.
-struct DayChartFilter: Equatable {
-    var visibleSeries: Set<DayChartSeries> = Set(DayChartSeries.allCases)
-
-    var showsSolarForecast: Bool { visibleSeries.contains(.solar) }
-
-    static let all = DayChartFilter()
-}
-
 /// Compact grid of day totals that double as the chart's series toggles,
 /// saving vertical space so the chart stays the star without scrolling.
 /// A future day shows only its expected solar and usual use, since it has no grid or battery readings.
@@ -99,11 +90,7 @@ struct DayMetricToggleGrid: View {
         let isOn = filter.visibleSeries.contains(item.series)
         let tint = item.series.color
         return Button {
-            if isOn {
-                filter.visibleSeries.remove(item.series)
-            } else {
-                filter.visibleSeries.insert(item.series)
-            }
+            filter.toggle(item.series)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: item.symbol)

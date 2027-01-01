@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import { AiRatePlanHandoffModal, renderScopePreviewSection } from './AiRatePlanHandoffModal';
-import { TariffList, teslaDivergenceCopy } from './TariffList';
+import { TariffList } from './TariffList';
+import { teslaDivergenceCopy } from '../presentation/rate-plan-presentation';
 
 const baseTimeline: SiteTariffsTimelineResponse = {
   version: 2,
@@ -151,6 +152,14 @@ describe('TariffList v2 timeline', () => {
     expect(html).toContain('Sell');
     expect(html).toContain('Rate Plan');
     expect(html).toContain('Rate Period');
+  });
+
+  it('uses distinct gap explanations for the same dates in actual and comparison plans', () => {
+    const html = renderTimeline({ ...baseTimeline, referencePeriods: baseTimeline.periods });
+    const gap = 'Oct 1, 2025 – Dec 31, 2025';
+    expect(html).toContain(`${gap} · Uses nearest prior plan`);
+    expect(html).toContain(`${gap} · No fixed comparison yet`);
+    expect(html.split(`aria-label="Fill gap, ${gap}"`)).toHaveLength(3);
   });
 
   it('shows reattribution running and failed retry banners plus Tesla divergence notice', () => {

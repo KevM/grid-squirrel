@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 extension DashboardSheet {
@@ -15,40 +16,24 @@ extension DashboardSheet {
 /// utility, and the plan step can go back to the utility, so the owner makes one choice at a time.
 struct RateEstimatesSetupSheet: View {
     let utilityName: String?
-    @State private var prompt: RateEstimatesPrompt
-    @State private var utilityModel: UtilityPickerModel
-    @State private var planModel: UtilityPlanPickerModel
-    @State private var countryModel: SiteCountryPickerModel
+    @State private var setup: RateEstimatesSetupModel
 
     init(prompt: RateEstimatesPrompt, utilityName: String?, actions: TariffTimelineActions) {
         self.utilityName = utilityName
-        _prompt = State(initialValue: prompt)
-        _utilityModel = State(initialValue: UtilityPickerModel(
-            search: { try await actions.searchUtilities($0) },
-            setUtility: { try await actions.setUtility($0) },
-            skipUtility: { try await actions.skipUtility() }
-        ))
-        _planModel = State(initialValue: UtilityPlanPickerModel(
-            loadPlans: { try await actions.utilityPlans() },
-            selectPlan: { try await actions.setUtilityPlan($0) }
-        ))
-        _countryModel = State(initialValue: SiteCountryPickerModel(
-            inference: { await actions.siteCountryInference() },
-            save: { try await actions.setSiteCountry($0) }
-        ))
+        _setup = State(initialValue: RateEstimatesSetupModel(prompt: prompt, actions: actions.estimateSetup))
     }
 
     var body: some View {
-        switch prompt {
-        case .confirmCountry:
-            SiteCountryPickerView(model: countryModel, onPublicPlansAvailable: { prompt = .pickUtility })
-        case .pickUtility:
-            UtilityPickerView(model: utilityModel)
-        case .pickPlan:
+        switch setup.step {
+        case .country(let model):
+            SiteCountryPickerView(model: model, onPublicPlansAvailable: setup.chooseUtility)
+        case .utility(let model):
+            UtilityPickerView(model: model)
+        case .plan(let model):
             UtilityPlanPickerView(
                 utilityName: RateEstimatesPresentation.planPickerUtilityName(utilityName),
-                model: planModel,
-                onChangeUtility: { prompt = .pickUtility }
+                model: model,
+                onChangeUtility: setup.chooseUtility
             )
         }
     }

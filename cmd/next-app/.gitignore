@@ -50,4 +50,5 @@ next-env.d.ts
 /wasm/bill-pricing.wasm
 /wasm/pwusage-core.wasm
 /wasm/pwusage-core.wasm.br
+/wasm/pwusage-core.wasm.raw
 /public/wasm/

@@ -5,8 +5,6 @@ import type { SmartShiftComparisonDTO, SmartShiftEvaluationDTO } from '@/feature
 import {
   type SmartShiftChoiceID,
   type SmartShiftChoice,
-  type SmartShiftCostLine,
-  type SmartShiftCostBreakdown,
   type BetterJobHint,
   type SmartShiftScreenPresentation,
   SMART_SHIFT_COPY,
@@ -17,12 +15,12 @@ import {
   capitalized,
   roundedKwh,
   signedKwh,
-  periodTitle,
   gerund,
   resolveActionVerb,
   getBlockedMessage,
 } from './labels';
-import { type Draw, computeDraws, runKwh, periodRates, buildPeriodRows } from './period-usage';
+import { buildCostBreakdowns } from './cost-breakdown';
+import { type Draw, computeDraws, runKwh, periodIndex } from './period-usage';
 import { buildRateBars } from './rate-bars';
 
 const SAFETY_SHORTFALL_KWH = 3;
@@ -118,8 +116,6 @@ export function buildSmartShiftPresentation(
         return { kind: 'blocked', message: SMART_SHIFT_COPY.cannotCompareMessage };
     }
 
-    // Draws and the period table share chronological order. Rate lookup retains source precedence.
-    const timing = { ...model.timing, tariffTimeline: [...model.timing.tariffTimeline].sort((a, b) => a.start - b.start) };
     const { nowSec, billingCycleEndSec, currencyCode, minorUnit } = model;
     const timeZone = model.site.timezone;
     const isNow = comparison.recommendedStart <= comparison.horizonStart;
@@ -128,11 +124,11 @@ export function buildSmartShiftPresentation(
     const nowLabel = `${verb} now`;
 
     const money = (amount: number) => formatSmartShiftCurrency(amount, currencyCode);
-    const nameOf = (key: string) => periodTitle(key, timing);
-    const rates = periodRates(model.timing, currencyCode);
-    const { rateValue, rateText } = rates;
-    const startKwh = (key: string): number | null =>
-        comparison.lanes.find(l => l.periodKey === key)?.startKwh ?? null;
+    const rates = periodIndex(model.timing, comparison.lanes, currencyCode);
+    const { timing, lanes, nameOf, rateText } = rates;
+    const startKwh = (key: string) => lanes.get(key)?.startKwh ?? null;
+    const projectionEndDate = formatShortDate(comparison.projectionEnd, timeZone);
+    const recommendedWhen = isNow ? 'now' : formatWhen(comparison.recommendedStart, nowSec, timeZone);
 
     const bankPhrase = (key: string): string => {
         const kwh = startKwh(key) ?? 0;
@@ -145,7 +141,7 @@ export function buildSmartShiftPresentation(
         nowSec + runDuration,
         job,
         timing,
-        comparison.lanes,
+        lanes,
         lane => lane.projectedAfterStartNowKwh,
     );
     const laterDraws = computeDraws(
@@ -153,11 +149,11 @@ export function buildSmartShiftPresentation(
         comparison.recommendedEnd,
         job,
         timing,
-        comparison.lanes,
+        lanes,
         lane => lane.projectedAfterRecommendedKwh,
     );
 
-    const title = `${job.name} ${isNow ? 'now' : formatWhen(comparison.recommendedStart, nowSec, timeZone)}`;
+    const title = `${job.name} ${recommendedWhen}`;
 
     let subtitle: string;
     if (claimsSaving) {
@@ -196,7 +192,7 @@ export function buildSmartShiftPresentation(
         : [
               {
                   id: 'recommended',
-                  label: capitalized(formatWhen(comparison.recommendedStart, nowSec, timeZone)),
+                  label: capitalized(recommendedWhen),
                   price: money(comparison.recommendedCost),
                   caption: captionFor('recommended'),
               },
@@ -220,7 +216,7 @@ export function buildSmartShiftPresentation(
         }
         const projected =
             draw.fromBank > Math.max(startKwh(draw.key) ?? 0, 0) + 0.5 && draw.bankWithoutRun !== null
-                ? `, projected at ${signedKwh(draw.bankWithoutRun)} kWh by ${formatShortDate(comparison.projectionEnd, timeZone)}`
+                ? `, projected at ${signedKwh(draw.bankWithoutRun)} kWh by ${projectionEndDate}`
                 : '';
         return `${capitalized(timeStr)} it ${mostly}uses your ${period} bank${projected}, giving up ${rateText(draw.key, true)} in credit.`;
     };
@@ -241,7 +237,7 @@ export function buildSmartShiftPresentation(
             }
         }
     } else {
-        const timeStr = formatWhen(comparison.recommendedStart, nowSec, timeZone);
+        const timeStr = recommendedWhen;
         if (comparison.safety.kind === 'nowUnsafe') {
             const warning = `Starting now would draw on your ${nameOf(comparison.safety.periodKey)} bank, which a cloudy week could leave more than ${SAFETY_SHORTFALL_KWH} kWh short by ${formatShortDate(comparison.safetyEnd, timeZone)}.`;
             const laterMain = [...laterDraws].sort((a, b) => b.kwh - a.kwh)[0];
@@ -271,58 +267,13 @@ export function buildSmartShiftPresentation(
     }
 
     const { rateBars, slot } = buildRateBars({
-        comparison, timing, nowDraws, laterDraws, claimsSaving, nowSec, timeZone, currencyCode, rates,
+        comparison, nowDraws, laterDraws, claimsSaving, recommendedWhen, currencyCode, rates,
     });
 
-    const projectionEndDate = formatShortDate(comparison.projectionEnd, timeZone);
-    const projectionEndPhrase = comparison.projectionEndsAtRateChange
-        ? `by ${projectionEndDate}, when rates or plans change,`
-        : comparison.projectionEnd === billingCycleEndSec
-          ? `by ${projectionEndDate} (bill date),`
-          : `by ${projectionEndDate},`;
-
-    const makeBreakdown = (breakdownTitle: string, totalCost: number, draws: Draw[]): SmartShiftCostBreakdown => {
-        const lines: SmartShiftCostLine[] = [];
-        const breakdownNotes: string[] = [];
-        for (const draw of draws) {
-            const period = nameOf(draw.key);
-            const bought = draw.kwh - draw.fromBank;
-            if (draw.fromBank >= 0.05) {
-                lines.push({
-                    period,
-                    detail: `${draw.fromBank.toFixed(1)} kWh from your bank × ${rateText(draw.key, true)} credit`,
-                    amount: money(draw.fromBank * (rateValue(draw.key, true) ?? 0)),
-                });
-                if (draw.bankWithoutRun !== null) {
-                    const today = startKwh(draw.key) ?? 0;
-                    breakdownNotes.push(
-                        `${period} bank is ${signedKwh(today)} now, projecting ${signedKwh(draw.bankWithoutRun)} ${projectionEndPhrase} ${signedKwh(draw.bankWithoutRun - draw.kwh)} after this charge.`,
-                    );
-                }
-            }
-            if (bought >= 0.05) {
-                lines.push({
-                    period,
-                    detail: `${bought.toFixed(1)} kWh bought × ${rateText(draw.key, false)}`,
-                    amount: money(bought * (rateValue(draw.key, false) ?? 0)),
-                });
-            }
-        }
-        return {
-            title: breakdownTitle,
-            total: money(totalCost),
-            lines,
-            notes: breakdownNotes,
-        };
-    };
-
-    const startNowBreakdown = makeBreakdown(nowLabel, comparison.costNow, nowDraws);
-    const costBreakdowns = isNow
-        ? [startNowBreakdown]
-        : [
-              makeBreakdown(`${verb} ${formatWhen(comparison.recommendedStart, nowSec, timeZone)}`, comparison.recommendedCost, laterDraws),
-              startNowBreakdown,
-          ];
+    const costBreakdowns = buildCostBreakdowns({
+        comparison, rates, nowDraws, laterDraws, projectionEndDate, billingCycleEndSec,
+        nowLabel, recommendedLabel: `${verb} ${recommendedWhen}`, money, isNow,
+    });
 
     let ruledOutNote: string | null = null;
     if (comparison.ruledOut) {
@@ -354,14 +305,14 @@ export function buildSmartShiftPresentation(
             claimsSaving,
             choices,
             chartTitle: 'Distance to net zero',
-            chartSubtitle: `kWh owed or banked by ${formatShortDate(comparison.projectionEnd, timeZone)}`,
+            chartSubtitle: `kWh owed or banked by ${projectionEndDate}`,
             rateBars,
             slot,
             why,
             notes,
             ruledOutNote,
             costBreakdowns,
-            periodRows: buildPeriodRows(timing, currencyCode),
+            periodRows: rates.rows,
             assumptions: comparison.assumptions,
             betterJobHint,
             projection: evaluation.projection ?? null,

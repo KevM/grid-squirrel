@@ -1,3 +1,4 @@
+import { UserVerification } from './user-verification';
 import { readFileSync } from 'node:fs';
 import { decryptToken, encryptToken, tokenFingerprint } from './token-crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,7 +114,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
 
     it('verification releases a dead lease even when the access token still works', async () => {
         await pool.query(`UPDATE "User" SET is_refreshing = 1, refresh_lock_expires = $1, tesla_refresh_state = 'in_flight'`, [Date.now() - 10 * 60_000]);
-        await new UserRepo().verifyUserStatus({ id: 'owner' }, { createClient: async () => ({ getLiveStatus: async () => liveStatus }) });
+        await new UserVerification().verifyUserStatus({ id: 'owner' }, { createClient: async () => ({ getLiveStatus: async () => liveStatus }) });
         expect((await storedUser())).toMatchObject({ tesla_refresh_state: 'ready', is_refreshing: 0 });
     });
 
@@ -246,21 +247,21 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
     it('verification reaches an expired lease so the account can recover', async () => {
         await pool.query(`UPDATE "User" SET is_refreshing = 1, refresh_lock_expires = 1, tesla_refresh_state = 'in_flight'`);
         const createClient = vi.fn(async () => ({ getLiveStatus: async () => liveStatus }));
-        await new UserRepo().verifyUserStatus({ id: 'owner' }, { createClient });
+        await new UserVerification().verifyUserStatus({ id: 'owner' }, { createClient });
         expect(createClient).toHaveBeenCalled();
     });
 
     it('verification never clears uncertain exchange state or calls Tesla for it', async () => {
         await pool.query(`UPDATE "User" SET tesla_refresh_state = 'uncertain'`);
         const createClient = vi.fn();
-        await new UserRepo().verifyUserStatus({ id: 'owner' }, { createClient });
+        await new UserVerification().verifyUserStatus({ id: 'owner' }, { createClient });
         expect(createClient).not.toHaveBeenCalled();
         expect((await storedUser())).toMatchObject({ tesla_refresh_state: 'uncertain', is_active: true });
     });
 
     it('verification never reactivates a suspended account', async () => {
         await pool.query(`UPDATE "User" SET is_active = false`);
-        await new UserRepo().verifyUserStatus({ id: 'owner' }, {
+        await new UserVerification().verifyUserStatus({ id: 'owner' }, {
             createClient: async () => ({ getLiveStatus: async () => liveStatus }),
         });
         expect((await storedUser()).is_active).toBe(false);
@@ -421,7 +422,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
     });
 
     it('a late verification failure cannot revoke a newer login', async () => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'owner' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'owner' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 await setStoredTokens('login-access', 'login-refresh', `tesla_credential_generation = tesla_credential_generation + 1, tesla_refresh_state = 'ready', tesla_refresh_attempt_id = NULL, is_refreshing = 0, refresh_lock_expires = 0`);
                 throw new TeslaAuthError('Old grant rejected');
@@ -434,7 +435,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
     });
 
     it.each(['success', 'transient'])('a late verification %s cannot reactivate a revoked account', async outcome => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'owner' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'owner' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 await pool.query(`UPDATE "User" SET auth_status = 'revoked', is_active = false`);
                 if (outcome === 'transient') throw new Error('Tesla unavailable');
@@ -448,7 +449,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
     });
 
     it('retains a newer refresh performed by verification itself without marking it checked', async () => {
-        const result = await new UserRepo().verifyUserStatus({ id: 'owner' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'owner' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 await repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A');
                 return liveStatus;
@@ -459,7 +460,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
     });
 
     it('does not apply a verification for a site reassigned during the Tesla request', async () => {
-        await new UserRepo().verifyUserStatus({ id: 'owner' }, {
+        await new UserVerification().verifyUserStatus({ id: 'owner' }, {
             createClient: async () => ({ getLiveStatus: async () => {
                 await pool.query(`UPDATE "Site" SET user_id = 'somebody-else'`);
                 return liveStatus;
@@ -470,7 +471,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
 
     it.each(['success', 'terminal', 'transient', 'no-token', 'no-sites'] as const)('commits an unchanged verification %s', async outcome => {
         if (outcome === 'no-sites') await pool.query('TRUNCATE "Site"');
-        const result = await new UserRepo().verifyUserStatus({ id: 'owner' }, {
+        const result = await new UserVerification().verifyUserStatus({ id: 'owner' }, {
             createClient: async () => outcome === 'no-token' ? null : { getLiveStatus: async () => {
                 if (outcome === 'terminal') throw new TeslaAuthError('Rejected');
                 if (outcome === 'transient') throw new Error('Tesla unavailable');

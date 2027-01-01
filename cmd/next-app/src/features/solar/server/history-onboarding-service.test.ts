@@ -1,6 +1,6 @@
 import { PARTIAL_RETRIES } from '../domain/onboarding-retry';
 import { describe, expect, it, vi } from 'vitest';
-import type { SiteHistoryOnboardingRow, SaveOnboardingProgressInput } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow, SaveOnboardingProgressInput } from '@/features/solar/contracts/history-onboarding';
 import {
   runOnboardingStepForSite,
   type OnboardingServiceDeps,

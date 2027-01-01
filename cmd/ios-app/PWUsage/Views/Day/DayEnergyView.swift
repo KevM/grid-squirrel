@@ -1,11 +1,6 @@
 import PWUsageCore
 import SwiftUI
 
-struct DayCacheKey: Hashable {
-    let siteID: String
-    let dayStart: Date
-}
-
 /// One day of energy flows from the phone's history store (or fetched on demand for past days),
 /// with a top-bar calendar picker, animated swipe navigation, pinch-to-zoom, collapsible Energy and
 /// Battery SoC charts, compact metric toggle tiles in portrait, and full-bleed floating chrome in landscape.
@@ -15,13 +10,10 @@ struct DayEnergyView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
 
-    /// `nil` tracks today reactively as readings arrive; non-nil holds another site-local day's midnight,
-    /// a past day or a future one.
-    @State var selectedDayStart: Date?
-    @State var dayCache: [DayCacheKey: EnergyFlowDay] = [:]
-    @State var isLoadingPastDay = false
+    @State var browser: DayEnergyBrowser
     @State private var chartFilter = DayChartFilter.all
     @AppStorage("dayChart.showPowerChart") private var isPowerExpanded = true
     @AppStorage("dayChart.showBatterySoc") private var isSocExpanded = true
@@ -31,12 +23,11 @@ struct DayEnergyView: View {
     @State var swipeOffset: CGFloat = 0
     @State var landscapeSelectedTime: Date?
     @State var landscapeVisibleRange: ClosedRange<Date>?
-    /// Bumped each minute so the day labels and the Today button follow local midnight.
-    @State var clockTick = Date()
 
     init(coordinator: DashboardCoordinator, date: Date? = nil) {
         _coordinator = ObservedObject(wrappedValue: coordinator)
-        _selectedDayStart = State(initialValue: date)
+        _browser = State(initialValue: DayEnergyBrowser(
+            date: date, now: coordinator.now(), timeZone: coordinator.siteTimeZone ?? .current))
     }
 
     private var isLandscape: Bool { verticalSizeClass == .compact }
@@ -52,30 +43,17 @@ struct DayEnergyView: View {
         return calendar
     }
 
-    var todayStart: Date {
-        siteCalendar.startOfDay(for: coordinator.now())
+    private var request: DayHistoryRequest {
+        browser.request(scope: .init(
+            siteID: coordinator.selectedSiteID, generation: coordinator.siteGeneration, timeZone: timeZone))
     }
 
-    var activeDayStart: Date {
-        selectedDayStart ?? todayStart
-    }
-
-    var isViewingToday: Bool {
-        selectedDayStart == nil || siteCalendar.isDate(activeDayStart, inSameDayAs: todayStart)
-    }
-
-    /// A day after today: it has a forecast rather than readings.
-    var isViewingFuture: Bool {
-        !isViewingToday && activeDayStart > todayStart
-    }
-
-    var activeCacheKey: DayCacheKey {
-        DayCacheKey(siteID: coordinator.selectedSiteID, dayStart: activeDayStart)
-    }
+    private var activeDayStart: Date { request.day }
+    private var isViewingToday: Bool { request.isToday }
+    private var isViewingFuture: Bool { request.isFuture }
 
     private var activeDay: EnergyFlowDay? {
-        if isViewingToday { return coordinator.todayFlowDay }
-        return isViewingFuture ? nil : dayCache[activeCacheKey]
+        browser.history.readings(for: request, live: coordinator.todayFlowDay)
     }
 
     private var activeRateBands: [DayChartRateBand] {
@@ -172,7 +150,7 @@ struct DayEnergyView: View {
                 }
             } else {
                 dayContent(fillsHeight: true)
-                    .id(activeDayStart)
+                    .id(request)
                     .transition(dayTransition)
                     .offset(x: swipeOffset)
                     .padding(.horizontal, 16)
@@ -192,23 +170,31 @@ struct DayEnergyView: View {
             }
             if !isViewingToday {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Today") { selectDay(todayStart, animated: true) }
+                    Button("Today") { selectDay(nil, animated: true) }
                 }
             }
         }
         .sheet(isPresented: $isShowingDatePicker) {
             datePickerSheet
         }
-        .task(id: coordinator.selectedSiteID) { await coordinator.dayScreenAppeared() }
-        .task(id: activeCacheKey) { await loadActiveAndAdjacentDays() }
-        .onChange(of: activeCacheKey) { _, _ in
+        .onChange(of: phase) {
+            if phase == .active { browser.tick(now: coordinator.now(), timeZone: timeZone) }
+        }
+        .task(id: request.scope) { await coordinator.dayScreenAppeared() }
+        .task(id: request) { [target = request] in
+            await browser.load(target, current: { request == target }, fetch: { date in
+                await coordinator.flowDay(for: date, timeZone: target.scope.timeZone)
+            })
+        }
+        .onChange(of: request) { _, _ in
             landscapeSelectedTime = nil
             landscapeVisibleRange = nil
         }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                minuteElapsed()
+                guard !Task.isCancelled else { return }
+                browser.tick(now: coordinator.now(), timeZone: timeZone)
             }
         }
         .accessibilityIdentifier("day.screen")
@@ -226,11 +212,11 @@ struct DayEnergyView: View {
                 zoomedRangeText: landscapeZoomText,
                 onBack: { dismiss() },
                 onOpenDatePicker: { isShowingDatePicker = true },
-                onJumpToToday: { selectDay(todayStart, animated: true) },
+                onJumpToToday: { selectDay(nil, animated: true) },
                 onResetZoom: { landscapeVisibleRange = nil }
             )
             landscapeChartCanvas
-                .id(activeDayStart)
+                .id(request)
                 .transition(dayTransition)
                 .offset(x: swipeOffset)
                 .clipped()
@@ -242,7 +228,7 @@ struct DayEnergyView: View {
     }
 
     @ViewBuilder private var landscapeChartCanvas: some View {
-        if !isViewingToday, activeDay == nil, isLoadingPastDay {
+        if browser.history.isLoading(request) {
             ProgressView("Loading day…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let model, showsChart(model) {
@@ -303,7 +289,7 @@ struct DayEnergyView: View {
     }
 
     @ViewBuilder private func dayContent(fillsHeight: Bool) -> some View {
-        if !isViewingToday, activeDay == nil, isLoadingPastDay {
+        if browser.history.isLoading(request) {
             StatusCard {
                 ProgressView("Loading day…")
                     .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : 280)
@@ -361,7 +347,7 @@ struct DayEnergyView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     if !isViewingToday {
                         Button("Today") {
-                            selectDay(todayStart)
+                            selectDay(nil)
                             isShowingDatePicker = false
                         }
                     }

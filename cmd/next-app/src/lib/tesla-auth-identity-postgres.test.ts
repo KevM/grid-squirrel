@@ -8,7 +8,8 @@ vi.mock('./db', async importOriginal => ({ ...await importOriginal<typeof import
 const syncLogin = vi.hoisted(() => vi.fn());
 vi.mock('./site-membership-service', () => ({ SiteMembershipService: class { syncLogin = syncLogin; } }));
 
-import { KidNotFoundError, TeslaAuthService, type TeslaCallbackParams } from './tesla-auth-service';
+import { KidNotFoundError } from './tesla-signing-keys';
+import { TeslaAuthService, type TeslaCallbackParams } from './tesla-auth-service';
 import { UserRepo } from './user-repo';
 import type { SiteRepo } from './site-repo';
 import type { TeslaClient } from './tesla-client';

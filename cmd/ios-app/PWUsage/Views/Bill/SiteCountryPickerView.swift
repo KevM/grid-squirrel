@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 /// Sheet for the owner to say which country their home is in, when the saved home location
@@ -9,14 +10,7 @@ struct SiteCountryPickerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if let errorMessage = model.errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                }
+            RateSetupPickerList(submission: model.submission) {
                 if !model.suggestions.isEmpty, model.query.isEmpty {
                     Section("Near Your Home") {
                         rows(model.suggestions)
@@ -30,14 +24,8 @@ struct SiteCountryPickerView: View {
                     Text("Your home’s location stays on this iPhone; only the country you choose is saved.")
                 }
             }
-            .allowsHitTesting(!model.isSaving)
             .navigationTitle("Your Home’s Country")
             .searchable(text: $model.query, prompt: "Search countries")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
             .task { await model.load() }
             .onChange(of: model.outcome) { _, outcome in
                 switch outcome {
@@ -51,18 +39,12 @@ struct SiteCountryPickerView: View {
 
     private func rows(_ options: [SiteCountryOption]) -> some View {
         ForEach(options) { option in
-            Button {
-                Task { await model.select(option) }
-            } label: {
-                HStack {
-                    Text(option.name)
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 8)
-                    if model.savingCode == option.code {
-                        ProgressView()
-                    }
+            RateSetupChoiceRow(
+                id: option.code, choice: model.submission.choice, select: { await model.select(option) },
+                label: {
+                    Text(option.name).foregroundStyle(.primary)
                 }
-            }
+            )
         }
     }
 }

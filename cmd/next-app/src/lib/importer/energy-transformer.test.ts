@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { transformEnergyPoints, TransformContext } from './energy-transformer';
+import { Schedule } from '../schedule';
+import { describe, it, expect, vi } from 'vitest';
+import { historyContext, transformEnergyPoints, TransformContext } from './energy-transformer';
 import { EnergyHistoryEntry, SoeHistoryEntry } from '../tesla-client';
 
 function makeEntry(overrides: Partial<EnergyHistoryEntry> = {}): EnergyHistoryEntry {
@@ -32,8 +33,7 @@ function makeEntry(overrides: Partial<EnergyHistoryEntry> = {}): EnergyHistoryEn
 
 const CONTEXT: TransformContext = {
     siteId: 'site-123',
-    getTariffId: () => 1,
-    getTariffScheduleId: () => null,
+    attribution: () => ({ tariffId: 1, scheduleId: null }),
 };
 
 describe('transformEnergyPoints', () => {
@@ -115,14 +115,14 @@ describe('transformEnergyPoints', () => {
         expect(row.battery_soc).toBeNull();
     });
 
-    it('skips entries when getTariffId returns null', () => {
-        const ctx: TransformContext = { siteId: 'site-123', getTariffId: () => null, getTariffScheduleId: () => null };
+    it('skips entries when attribution returns null', () => {
+        const ctx: TransformContext = { siteId: 'site-123', attribution: () => null };
         const history = [makeEntry()];
         expect(transformEnergyPoints(history, [], ctx)).toHaveLength(0);
     });
 
     it('sets site_id and tariff_id from context', () => {
-        const ctx: TransformContext = { siteId: 'my-site', getTariffId: () => 42, getTariffScheduleId: () => null };
+        const ctx: TransformContext = { siteId: 'my-site', attribution: () => ({ tariffId: 42, scheduleId: null }) };
         const [row] = transformEnergyPoints([makeEntry()], [], ctx);
         expect(row.site_id).toBe('my-site');
         expect(row.tariff_id).toBe(42);
@@ -139,4 +139,36 @@ describe('transformEnergyPoints', () => {
         const [row] = transformEnergyPoints(history, [], CONTEXT);
         expect(row.battery_power).toBe(-100); // 20 charged - 120 discharged
     });
+});
+
+it.each([17, 0, -1])('resolves both IDs once per sample for schedule %i', id => {
+    const context = historyContext({
+        id: 'home', timezone: 'UTC',
+        tariffs: [
+            { id: 1, site_id: 'home', name: 'Default', updated: new Date(0), seasons: [] },
+            { id: 2, site_id: 'home', name: 'Active', updated: new Date(0), seasons: [{
+                id: 3, tariff_id: 2, name: 'Year', from_month: 1, from_day: 1, to_month: 12, to_day: 31,
+                buy_rate: 1, sell_rate: 0, schedules: [{
+                    id, season_id: 3, name: 'Morning', from_hour: 0, from_minute: 0, to_hour: 10,
+                    to_minute: 0, from_day_of_week: 0, to_day_of_week: 6, buy_rate: null, sell_rate: null,
+                }],
+            }] },
+        ],
+    });
+    const resolve = vi.spyOn(Schedule.prototype, 'getTariffPeriod');
+    try {
+        const rows = transformEnergyPoints([makeEntry({ timestamp: '2026-01-10T09:55Z' }), makeEntry()], [], context);
+        expect(resolve).toHaveBeenCalledTimes(2);
+        expect(rows).toMatchObject([
+            { tariff_id: 2, tariff_schedule_id: id < 0 ? null : id },
+            { tariff_id: 1, tariff_schedule_id: null },
+        ]);
+    } finally {
+        resolve.mockRestore();
+    }
+});
+
+it('omits unpriceable samples when there is no fallback tariff', () => {
+    const context = historyContext({ id: 'home', timezone: 'UTC', tariffs: [] });
+    expect(transformEnergyPoints([makeEntry()], [], context)).toEqual([]);
 });

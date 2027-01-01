@@ -1,13 +1,12 @@
+import { billingSetup } from '../domain/billing-setup';
 import { readBillingAvailability } from './billing-availability';
-import type { UsageData } from '@/lib/energy-repo';
+import type { UsageData } from '../domain/usage-types';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
 import { getCurrentCycleStart, getNextCycleStart } from '../domain/billing-cycle';
-import {
-    MOBILE_DASHBOARD_CONTRACT_VERSION,
-    type MobileBillSummary,
-} from '@/lib/mobile-dashboard-contract';
-import { buildMobileBillOutlook, buildBillLoadTiming, buildMobileLoadTiming, loadTimingHorizonEnd, summarizeBillUsage, TIMELINE_LOOKBACK_MS } from '../domain/mobile-bill-summary';
+import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
+import { buildCurrentBillSnapshot } from '../domain/current-bill-snapshot';
+import { loadTimingHorizonEnd, TIMELINE_LOOKBACK_MS } from '../domain/mobile-bill-summary';
 import { readProjectionSchedule, readProjectionTariffIds } from '@/lib/projection-schedule';
 import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from './mobile-bill-revision';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
@@ -26,7 +25,7 @@ type CurrentBillingResult =
 type CurrentBillingInternalResult =
     | { status: 'not-found' }
     | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
-    | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; tariffVersions: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
+    | { status: 'current'; setup: ReturnType<typeof billingSetup>; summary: MobileBillSummary; usage: UsageData[]; tariffVersions: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
 
 interface BillingOptions {
     includeOutlook?: boolean;
@@ -134,57 +133,21 @@ async function readCurrentBillingInternal(siteId: string, {
             console.warn('[current-billing] revision check failed:', error);
         }
     }
-    const usage = billing.value.usage;
-    // Keep the advertised watermark aligned with the usage snapshot so a concurrent import
-    // finishing after usage but before `getLatestTimestamp` cannot hide samples from delta merges.
-    const watermark = billing.value.outlook?.observedThrough ?? snapshot?.observedThrough;
-    const observedThrough = watermark ? new Date(watermark) : null;
-    // `buildBillOutlook` reports exclusive `lastSample + 5m`; convert to inclusive last-sample watermark.
-    const inclusiveObservedThrough = observedThrough && Number.isFinite(+observedThrough)
-        ? new Date(+observedThrough - 300_000)
-        : null;
-    const effectiveThrough = inclusiveObservedThrough
-        ? (latest && +latest < +inclusiveObservedThrough ? latest : inclusiveObservedThrough)
-        : latest;
-    const { estimatedCost, periods } = summarizeBillUsage(usage);
-    const timingParams = { schedule, usage, now, timezone: site.timezone };
-    let loadTiming: MobileBillSummary['loadTiming'] = null;
-    if (billing.status === 'complete') {
-        loadTiming = includeLoadTimingTimeline
-            ? buildMobileLoadTiming({
-                ...timingParams,
-                cycleEnd,
-                energyDataThrough: effectiveThrough,
-                hasRevision: includeOutlook && Boolean(revision),
-                lookaheadDays: loadTimingHorizonDays,
-            })
-            : buildBillLoadTiming(timingParams);
-    }
-
-    const summary: MobileBillSummary = {
-        version: MOBILE_DASHBOARD_CONTRACT_VERSION,
-        ...(includeOutlook && revision ? { revision } : {}),
-        site: { id: site.id, name: site.name, timezone: site.timezone },
-        currentBill: {
-            status: billing.status,
-            estimatedCost,
-            currency: currencyCode || 'USD',
-            cycleStart: cycleStart.toISOString(),
-            cycleEnd: cycleEnd.toISOString(),
-            periods,
-        },
-        loadTiming,
-        ...(tariffReattribution ? { tariffReattribution } : {}),
-        ...(includeOutlook ? { outlook: billing.status === 'complete' && billing.value.outlook
-            ? buildMobileBillOutlook(billing.value.outlook, schedule, cycleEnd, now)
-            : null } : {}),
-        sources: {
-            calculatedAt: now.toISOString(),
-            energyDataThrough: effectiveThrough?.toISOString() ?? null,
-        },
-    };
-    return { status: 'current', summary, usage, revision, energyDataThrough: effectiveThrough,
+    const { usage, outlook } = billing.value;
+    const { summary, energyDataThrough: effectiveThrough } = buildCurrentBillSnapshot({
+        site, now, cycleStart, cycleEnd, schedule, usage, status: billing.status,
+        currencyCode, latest, observedThrough: snapshot?.observedThrough, outlook,
+        tariffReattribution, revision, includeOutlook, includeLoadTimingTimeline, loadTimingHorizonDays,
+    });
+    return { status: 'current', setup: billingSetup(site), summary, usage, revision, energyDataThrough: effectiveThrough,
         tariffVersions: projection.selections };
+}
+
+// Setup and prices must describe the same site configuration.
+export async function readCurrentBillingWithSetup(siteId: string, options: BillingOptions) {
+    const result = await readCurrentBillingInternal(siteId, options);
+    if (result.status !== 'current') return result;
+    return { status: result.status, setup: result.setup, summary: result.summary } as const;
 }
 
 export async function readCurrentBilling(siteId: string, options: BillingOptions): Promise<CurrentBillingResult> {
