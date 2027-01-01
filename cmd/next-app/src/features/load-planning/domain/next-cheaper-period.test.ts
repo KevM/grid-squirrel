@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRelativeStart, findNextCheaperPeriod, findNextStartsByKey, periodKey } from './next-cheaper-period';
+import { formatRelativeStart, upcomingPeriods, buildMarginalByKey, periodKey } from './next-cheaper-period';
 import type { UsageData } from '@/lib/energy-repo';
 import { Schedule, type TariffPeriod } from '@/lib/schedule';
 import type { Tariff } from '@/lib/db-types';
@@ -79,7 +79,26 @@ function makeUsage(name: string, buyRate: number, sellRate: number, gridUsage: n
     };
 }
 
-describe('findNextCheaperPeriod', () => {
+function upcoming(schedule: Schedule, now: Date, cycle: UsageData[], zone: string) {
+    return upcomingPeriods(schedule, now, zone, schedule.getTariffPeriod(now), buildMarginalByKey(cycle), cycle);
+}
+
+describe('cheaper periods', () => {
+    it.each([48, 49])('keeps start labels independent of the comparison horizon at hour %i', hours => {
+        const now = new Date('2026-05-01T12:15:00Z');
+        const start = new Date(+now + hours * 3_600_000);
+        const schedule = makeStubSchedule([
+            makePeriod(1, 'Peak', 0.30, 0.03, now, new Date(+start - 1)),
+            makePeriod(2, 'Low', 0.10, 0.03, start, new Date(+start + 3_600_000)),
+        ]);
+        const result = upcoming(schedule, now, [
+            makeUsage('Peak', 0.30, 0.03, 5000),
+            makeUsage('Low', 0.10, 0.03, 5000),
+        ], 'UTC');
+        expect(result.starts.has('Low')).toBe(true);
+        expect(result.cheaper?.name).toBe(hours === 48 ? 'Low' : undefined);
+    });
+
     it('returns the next period whose marginal cost is lower than active', () => {
         const t0 = new Date(Date.UTC(2026, 2, 15, 18, 0, 0)); // 18:00 UTC
         const onPeak = makePeriod(/*id*/ 100, 'On-Peak', 0.30, 0.03,
@@ -95,7 +114,7 @@ describe('findNextCheaperPeriod', () => {
             makeUsage('Off-Peak', 0.10, 0.03, -50_000)     // net exporter → sell → 0.03
         ];
 
-        const result = findNextCheaperPeriod(schedule, t0, cycle, 'UTC', 48);
+        const result = upcoming(schedule, t0, cycle, 'UTC').cheaper;
         expect(result).not.toBeNull();
         expect(result!.name).toBe('Off-Peak');
         expect(result!.marginalCost).toBeCloseTo(0.03);
@@ -119,7 +138,7 @@ describe('findNextCheaperPeriod', () => {
             makeUsage('On-Peak', 0.30, 0.03, 100_000)     // net importer → 0.30
         ];
 
-        const result = findNextCheaperPeriod(schedule, t0, cycle, 'UTC', 48);
+        const result = upcoming(schedule, t0, cycle, 'UTC').cheaper;
         expect(result).toBeNull();
     });
 
@@ -139,7 +158,7 @@ describe('findNextCheaperPeriod', () => {
             makeUsage('Future', 0.35, 0.04, 100_000),
         ];
 
-        expect(findNextCheaperPeriod(makeStubSchedule([active, future]), t0, cycle, 'UTC', 48)).toBeNull();
+        expect(upcoming(makeStubSchedule([active, future]), t0, cycle, 'UTC').cheaper).toBeNull();
     });
 
     it('returns null when active period has no resolvable marginal cost', () => {
@@ -152,7 +171,7 @@ describe('findNextCheaperPeriod', () => {
             makeUsage('On-Peak', 0.30, 0.03, 100)  // |0.1 kWh| < 0.5 → neutral
         ];
 
-        const result = findNextCheaperPeriod(schedule, t0, cycle, 'UTC', 48);
+        const result = upcoming(schedule, t0, cycle, 'UTC').cheaper;
         expect(result).toBeNull();
     });
 
@@ -175,18 +194,18 @@ describe('findNextCheaperPeriod', () => {
         ];
         const schedule = makeStubSchedule([oldPeak, newOffPeak]);
 
-        expect(findNextCheaperPeriod(schedule, t0, cycle, 'UTC', 48)).toBeNull();
-        expect(findNextStartsByKey(schedule, t0, cycle, 'UTC').has(periodKey('Off-peak'))).toBe(false);
+        expect(upcoming(schedule, t0, cycle, 'UTC').cheaper).toBeNull();
+        expect(upcoming(schedule, t0, cycle, 'UTC').starts.has(periodKey('Off-peak'))).toBe(false);
     });
 
     it('returns null when no current period at now (gap)', () => {
         const schedule = makeStubSchedule([]);
         const t0 = new Date();
-        expect(findNextCheaperPeriod(schedule, t0, [], 'UTC', 48)).toBeNull();
+        expect(upcoming(schedule, t0, [], 'UTC').cheaper).toBeNull();
     });
 });
 
-describe('findNextStartsByKey', () => {
+describe('next starts', () => {
     it('returns the next start for each non-active period in the cycle', () => {
         // Walker should detect each schedule.id transition and record the
         // local-hour-aligned start of the new period for that key.
@@ -206,7 +225,7 @@ describe('findNextStartsByKey', () => {
             makeUsage('On-Peak', 0.30, 0.03, 100_000)
         ];
 
-        const result = findNextStartsByKey(schedule, t0, cycle, 'UTC');
+        const result = upcoming(schedule, t0, cycle, 'UTC').starts;
         // On-Peak first occurs at 20:00 UTC the same day.
         expect(result.get(periodKey('On-Peak')))
             .toEqual(new Date(Date.UTC(2026, 2, 15, 20, 0, 0)));
@@ -236,14 +255,14 @@ describe('findNextStartsByKey', () => {
             makeUsage('On-Peak', 0.30, 0.03, 100_000)
         ];
 
-        const result = findNextStartsByKey(schedule, t0, cycle, 'UTC');
+        const result = upcoming(schedule, t0, cycle, 'UTC').starts;
         expect(result.get(periodKey('On-Peak')))
             .toEqual(new Date(Date.UTC(2026, 2, 15, 20, 0, 0)));
     });
 
     it('returns empty map when no active period at now', () => {
         const schedule = makeStubSchedule([]);
-        const result = findNextStartsByKey(schedule, new Date(), [], 'UTC');
+        const result = upcoming(schedule, new Date(), [], 'UTC').starts;
         expect(result.size).toBe(0);
     });
 });
@@ -251,7 +270,7 @@ describe('findNextStartsByKey', () => {
 // Integration test against a real Schedule: regression coverage for the bug
 // where Schedule.getTariffPeriod returns start=end=query-time. The previous
 // walker advanced by `cursor.end + 1ms` and never crossed period boundaries,
-// causing findNextCheaperPeriod to always return null in production.
+// causing the cheaper-period search to always return null in production.
 describe('walker against real Schedule (regression)', () => {
     function buildTariff(): Tariff {
         return {
@@ -298,7 +317,7 @@ describe('walker against real Schedule (regression)', () => {
             makeUsage('Off-Peak', 0.10, 0.04, 500_000)
         ];
 
-        const result = findNextCheaperPeriod(schedule, now, cycle, 'America/Los_Angeles', 48);
+        const result = upcoming(schedule, now, cycle, 'America/Los_Angeles').cheaper;
         expect(result).not.toBeNull();
         expect(result!.name).toBe('Off-Peak');
         expect(result!.marginalCost).toBeCloseTo(0.10);
@@ -318,7 +337,7 @@ describe('walker against real Schedule (regression)', () => {
             makeUsage('Off-Peak', 0.10, 0.04, -200_000) // net exporter, marginal $0.04
         ];
 
-        const result = findNextStartsByKey(schedule, now, cycle, 'America/Los_Angeles');
+        const result = upcoming(schedule, now, cycle, 'America/Los_Angeles').starts;
         // Next On-Peak starts at 4 PM LA same day = 23:00 UTC Mar 16.
         expect(result.get(periodKey('On-Peak')))
             .toEqual(new Date(Date.UTC(2026, 2, 16, 23, 0, 0)));

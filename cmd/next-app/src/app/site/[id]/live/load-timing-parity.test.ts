@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeLoadTiming } from '@/features/load-planning/domain/load-timing';
 import { buildBillLoadTiming } from '@/features/billing/domain/mobile-bill-summary';
-import { findNextCheaperPeriod, findNextStartsByKey, formatRelativeStart } from '@/features/load-planning/domain/next-cheaper-period';
-import { computeMarginalCost } from '@/lib/marginal-cost';
 import { Schedule } from '@/lib/schedule';
 import type { UsageData } from '@/lib/energy-repo';
 import type { Tariff } from '@/lib/db';
@@ -32,30 +30,16 @@ function fixture(): { schedule: Schedule; cycle: UsageData[]; active: { name: st
     };
 }
 
-describe('live page parity: computeLoadTiming vs former inline logic', () => {
-    it('produces identical nextCheaper / activeIsCheapest / nextStarts', () => {
+describe('live page and mobile billing parity', () => {
+    it('shows the same observed prices and local start times across the evening gap', () => {
         const { schedule, cycle, active } = fixture();
         const now = new Date('2026-05-19T20:00:00Z');
-
-        // Former inline computation, reproduced verbatim:
-        const inlineNextCheaper = findNextCheaperPeriod(schedule, now, cycle, TZ);
-        const inlineNextCheaperPhrase = inlineNextCheaper ? formatRelativeStart(inlineNextCheaper.startsAt, now, TZ) : null;
-        const inlineStarts = findNextStartsByKey(schedule, now, cycle, TZ);
-        const inlineByKey = Object.fromEntries(
-            Array.from(inlineStarts.entries()).map(([k, s]) => [k, formatRelativeStart(s, now, TZ)])
-        );
-        const activeEntry = cycle.find((u) => (u.touName ?? 'Unknown') === active.name && (u.buyRate ?? 0) === active.buyRate && (u.sellRate ?? 0) === active.sellRate);
-        const am = activeEntry ? computeMarginalCost(activeEntry).marginalCost : null;
-        const inlineActiveIsCheapest = am !== null && activeEntry
-            ? cycle.every((u) => u === activeEntry || (computeMarginalCost(u).marginalCost ?? Infinity) >= am)
-            : false;
-
         const view = computeLoadTiming(schedule, cycle, now, TZ, active);
 
-        expect(view.nextCheaperPhrase).toEqual(inlineNextCheaperPhrase);
-        expect(view.nextCheaper?.name ?? null).toEqual(inlineNextCheaper?.name ?? null);
-        expect(view.nextStartPhraseByKey).toEqual(inlineByKey);
-        expect(view.activeIsCheapest).toEqual(inlineActiveIsCheapest);
+        expect(view.nextCheaperPhrase).toBe('today at 4 PM');
+        expect(view.nextCheaper).toEqual({ name: 'ON_PEAK', marginalCost: 0.08, phrase: 'today at 4 PM' });
+        expect(view.nextStartPhraseByKey).toEqual({ ON_PEAK: 'today at 4 PM', OFF_PEAK: 'tomorrow at 12 AM' });
+        expect(view.activeIsCheapest).toBe(false);
         expect(buildBillLoadTiming({ schedule, usage: cycle, now, timezone: TZ })).toEqual(view);
     });
 });

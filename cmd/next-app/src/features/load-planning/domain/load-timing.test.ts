@@ -1,5 +1,5 @@
 import { cyclePeriods } from './cycle-periods';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { computeLoadTiming } from './load-timing';
 import { Schedule } from '@/lib/schedule';
 import type { UsageData } from '@/lib/energy-repo';
@@ -34,6 +34,19 @@ function usage(touName: string, buyRate: number, sellRate: number, gridUsage: nu
 }
 
 describe('computeLoadTiming', () => {
+    it('resolves each hour once and stops when both searches are complete', () => {
+        const schedule = new Schedule([tariff()], TZ);
+        const resolve = vi.spyOn(schedule, 'getTariffPeriod');
+        const now = new Date('2026-05-19T20:00:00Z'); // 1 PM in Los Angeles
+        const view = computeLoadTiming(schedule, [
+            usage('OFF_PEAK', 0.20, 0.05, 5000),
+            usage('ON_PEAK', 0.50, 0.08, -9000),
+        ], now, TZ, { name: 'OFF_PEAK', buyRate: 0.20, sellRate: 0.05 });
+        expect(view.nextCheaper?.name).toBe('ON_PEAK');
+        expect(view.nextStartPhraseByKey.OFF_PEAK_LATE).toBe('today at 9 PM');
+        expect(resolve).toHaveBeenCalledTimes(12); // now through local midnight
+    });
+
     it('reports no tariff when schedule has no periods', () => {
         const schedule = new Schedule([], TZ);
         const view = computeLoadTiming(schedule, [], new Date(), TZ, null);
