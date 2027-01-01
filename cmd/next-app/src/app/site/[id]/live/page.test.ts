@@ -47,7 +47,7 @@ vi.mock('@/lib/energy-repo-factory', () => ({
     }),
 }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: m.teslaLive, refreshLiveStatus: m.teslaLive }));
-vi.mock('@/components/site/live/LiveDetailClient', () => ({
+vi.mock('@/features/live/components/LiveDetailClient', () => ({
     LiveDetailClient: function LiveDetailClient() { return null; },
 }));
 vi.mock('@/components/PageBreadcrumbs', () => ({ PageBreadcrumbs: () => null }));

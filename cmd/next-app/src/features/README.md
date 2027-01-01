@@ -5,6 +5,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Change | Start here |
 | --- | --- |
 | URL, authorization, cookies, request validation or HTTP status | [Pages and route handlers](../app) |
+| Live dashboard, today’s charts and period cards | [Live](live/README.md) |
 | Reserve holds, restoration and Live Activities | [Battery Saver](battery-saver/README.md) |
 | Saved jobs, driving efficiency, load timing, cycle surplus and cost to run a job | [Load planning](load-planning/README.md) |
 | Account removal, shared-home retention and reserve restoration | [Account deletion](account-deletion/README.md) |
