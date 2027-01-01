@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from 'react';
 
 const {
     loadMock,
+    installationsMock,
     memberEmailsMock,
     timelineMock,
     currentUserMock,
@@ -24,6 +25,7 @@ const {
     jobCookies,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
+    installationsMock: vi.fn(),
     memberEmailsMock: vi.fn(),
     timelineMock: vi.fn(),
     currentUserMock: vi.fn(),
@@ -60,6 +62,7 @@ vi.mock('next/server', () => ({ after: vi.fn() }));
 const returningMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { isReturningSetup = returningMock; } }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
+vi.mock('@/features/trmnl/server/trmnl-service', () => ({ TrmnlService: class { getInstallationsBySiteId = installationsMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
 vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: currentSessionMock, getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));
@@ -109,8 +112,6 @@ function readyResult(view: string) {
     return {
         status: 'ready',
         site: { id: 's1', name: 'Home', timezone: 'UTC', timezone_display_mode: 'SITE', installed: new Date('2023-11-14T17:09:47Z'), tariffs: [] },
-        installation: undefined,
-        installations: view === 'settings' ? [] : null,
         billingDay: 1, prevDateStr: '2026-10-01', nextDateStr: '2026-12-01', isCurrentPeriod: true,
         dateRangeLabel: 'Nov 1 - Dec 1, 2026', currentMonthVal: '2026-11', fullBillDateStr: '2026-11-01',
         usage: view === 'bill' ? [] : null, historyRevision: view === 'bill' ? 'rev-1' : null, activeTariffId: undefined, activeTouName: undefined,
@@ -178,6 +179,7 @@ describe('site page tabs', () => {
         currentSessionMock.mockResolvedValue(null);
         readHomeAdminRequestMock.mockResolvedValue(null);
         connectionMock.mockResolvedValue({ refresh_token: 'r' });
+        installationsMock.mockResolvedValue([]);
         memberEmailsMock.mockResolvedValue(['a@example.com']);
         currentUserMock.mockResolvedValue({ id: 'u1' });
         timelineMock.mockResolvedValue(null);
@@ -412,7 +414,9 @@ describe('site page tabs', () => {
         expect(panelProps).not.toHaveProperty('site.tariffs');
         expect(panelProps).not.toHaveProperty('site.installed');
         expect(panelProps).toMatchObject({ section: null });
-        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings', settingsSection: null });
+        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings' });
+        expect(currentUserMock).not.toHaveBeenCalled();
+        expect(installationsMock).not.toHaveBeenCalled();
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
     });
@@ -421,6 +425,7 @@ describe('site page tabs', () => {
         const { panelProps } = await render('settings', 'people');
         expect(panelProps).toMatchObject({ section: 'people', memberEmails: ['a@example.com'] });
         expect(memberEmailsMock).toHaveBeenCalledWith('s1');
+        expect(currentUserMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
     });
 
@@ -428,6 +433,7 @@ describe('site page tabs', () => {
         const { panelProps } = await render('settings', 'billing');
         expect(panelProps).toMatchObject({ section: 'billing' });
         expect(timelineMock).toHaveBeenCalledWith('s1', 'u1');
+        expect(currentUserMock).toHaveBeenCalledTimes(1);
         expect(memberEmailsMock).not.toHaveBeenCalled();
     });
 
@@ -441,10 +447,12 @@ describe('site page tabs', () => {
         }
     });
 
-    it('Connections requests TRMNL installations from the site service', async () => {
+    it('Connections requests token-free TRMNL installations', async () => {
         const { panelProps } = await render('settings', 'connections');
         expect(panelProps).toMatchObject({ section: 'connections' });
-        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings', settingsSection: 'connections' });
+        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings' });
+        expect(installationsMock).toHaveBeenCalledExactlyOnceWith('s1', { includeTokens: false });
+        expect(currentUserMock).toHaveBeenCalledTimes(1);
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
     });

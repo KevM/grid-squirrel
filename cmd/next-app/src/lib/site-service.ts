@@ -1,6 +1,6 @@
 import { isSessionRevoked } from './session-revocation-repo';
 import { assertTeslaConnection, isTeslaConnectionRequired } from './tesla-refresh-outcome';
-import { Site, SiteWithTariffs, TrmnlInstallation } from './db';
+import { Site, SiteWithTariffs } from './db';
 import { TeslaClient, TeslaClientConfig, isTeslaAuthError } from './tesla-client';
 import { SiteRepo } from './site-repo';
 import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
@@ -8,12 +8,10 @@ import { UserRepo, UserAuthState } from './user-repo';
 import { createEnergyRepo } from './energy-repo-factory';
 import { EnergyRepo, UsageData } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import { Importer } from './importer';
 import { logSessionRejection } from './observability';
 import { Schedule } from './schedule';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
-import type { SiteSettingsSection } from './site-settings';
 import { DEFAULT_SITE_TAB, type SiteTabId } from './site-tabs';
 import { readBillingAvailability } from '@/features/billing/server/billing-availability';
 import { readProjectionSchedule } from './projection-schedule';
@@ -37,7 +35,6 @@ export interface SiteServiceDeps {
     getAuthState?: (userId: string) => Promise<UserAuthState | null>;
     energyRepo?: Pick<EnergyRepo, 'hasData' | 'getUsageByTOU'> & Partial<Pick<EnergyRepo, 'getBillOutlook'>>;
     teslaTokenRepo?: Pick<TeslaTokenRepo, 'getLockedUserRefreshHandler'>;
-    trmnlService?: Pick<TrmnlService, 'getInstallationsBySiteId'>;
     teslaClientCreator?: (config: TeslaClientConfig) => TeslaClient;
     importerCreator?: (client: TeslaClient) => Pick<Importer, 'ensureSite'>;
     /** Optional request-memoized access check (e.g. `verifySiteAccess`) to avoid repeating auth DB queries. */
@@ -54,9 +51,6 @@ export type SitePageDataResult =
     | {
         status: 'ready';
         site: SiteWithTariffs;
-        installation: TrmnlInstallation | undefined;
-        /** Read only for the Connections settings page; null otherwise. */
-        installations: TrmnlInstallation[] | null;
         billingDay: number;
         prevDateStr: string;
         nextDateStr: string;
@@ -87,7 +81,6 @@ export type SitePageDataResult =
 export interface SitePageDataOptions {
     /** The selected tab. Each tab reads only what it shows; defaults to the bill. */
     view?: SiteTabId;
-    settingsSection?: SiteSettingsSection | null;
 }
 
 interface AuthorizedSitesOptions {
@@ -138,7 +131,6 @@ export class SiteService {
         }
 
         const siteRepo = this.deps.siteRepo;
-        const trmnlService = this.deps.trmnlService || new TrmnlService();
 
         // Fast path: use the cached site config and check hasData in parallel; only load
         // uncached Tesla tokens and construct the importer when recovery is actually needed.
@@ -320,16 +312,9 @@ export class SiteService {
         const currentMonthVal = `${startComponents.year}-${String(startComponents.month).padStart(2, '0')}`;
         const fullBillDateStr = `${startComponents.year}-${String(startComponents.month).padStart(2, '0')}-${String(billingDay).padStart(2, '0')}`;
 
-        const installations = view === 'settings' && options.settingsSection === 'connections'
-            ? await trmnlService.getInstallationsBySiteId(finalSite.id, { includeTokens: false })
-            : null;
-        const installation = installations?.[0];
-
         return {
             status: 'ready',
             site: finalSite,
-            installation,
-            installations,
             billingDay,
             prevDateStr: formatSiteDate(prevDate, finalSite.timezone),
             nextDateStr: formatSiteDate(nextDate, finalSite.timezone),
