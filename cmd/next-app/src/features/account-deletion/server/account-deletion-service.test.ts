@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
     sweep: vi.fn(),
 }));
 
-vi.mock('./auth-checks', () => ({ getCurrentUser: mocks.currentUser }));
-vi.mock('./site-repo', () => ({
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.currentUser }));
+vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
         invalidateCache = mocks.invalidateCache;
         repairConnection = mocks.repairConnection;
@@ -27,7 +27,7 @@ vi.mock('@/features/battery-saver/server/battery-hold-service', () => ({
     createSiteTeslaClient: mocks.createClient,
     restoreBattery: mocks.restoreBattery,
 }));
-vi.mock('./tesla-client-factory', () => ({
+vi.mock('@/lib/tesla-client-factory', () => ({
     createTeslaClientForSiteMember: mocks.createMemberClient,
 }));
 vi.mock('./account-deletion-repo', () => {
@@ -40,8 +40,8 @@ vi.mock('./account-deletion-repo', () => {
         },
     };
 });
-vi.mock('./history-archive/post-delete-sweep', () => ({ verifyAfterAccountDeletion: mocks.sweep }));
-vi.mock('./observability', () => ({
+vi.mock('@/lib/history-archive/post-delete-sweep', () => ({ verifyAfterAccountDeletion: mocks.sweep }));
+vi.mock('@/lib/observability', () => ({
     accountFingerprint: (userId: string) => `hash-of-${userId}`,
     logEvent: mocks.logEvent,
     observeRoute: (_path: string, handler: unknown) => handler,
@@ -49,7 +49,7 @@ vi.mock('./observability', () => ({
 
 import { NextRequest } from 'next/server';
 import { DELETE } from '@/app/api/user/route';
-import { requestAccountDeletion } from './account-deletion-request';
+import { requestAccountDeletion } from '@/features/account-deletion/components/account-deletion-request';
 import { ActiveBatterySaverError } from './account-deletion-repo';
 import { deleteAccount, getAccountDeletionSites } from './account-deletion-service';
 

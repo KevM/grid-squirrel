@@ -16,7 +16,7 @@ vi.mock('@/app/site/[id]/settings/actions', () => ({
 
 import { BillDateNav } from '@/features/billing/components/BillDateNav';
 import { BillingStartDayForm } from './BillingStartDayForm';
-import { AccountDeleteForm } from './account/AccountDeleteForm';
+import { AccountDeleteForm } from '@/features/account-deletion/components/AccountDeleteForm';
 import { Footer } from './Footer';
 import { CodeField } from './auth/CodeField';
 import { EmailLinkConfirm } from './auth/EmailLinkConfirm';

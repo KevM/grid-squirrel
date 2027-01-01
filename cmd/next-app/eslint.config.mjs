@@ -48,7 +48,7 @@ const eslintConfig = defineConfig([
     }
   },
   {
-    files: ["src/features/{smart-shift,billing,solar,battery-saver,load-planning,ev-calendar}/{components,contracts,domain,presentation}/**/*.{ts,tsx}", "src/features/{smart-shift,billing,solar,battery-saver,load-planning,ev-calendar}/*.ts"],
+    files: ["src/features/{smart-shift,billing,solar,battery-saver,load-planning,account-deletion,ev-calendar}/{components,contracts,domain,presentation}/**/*.{ts,tsx}", "src/features/{smart-shift,billing,solar,battery-saver,load-planning,account-deletion,ev-calendar}/*.ts"],
     ignores: ["**/*.test.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
