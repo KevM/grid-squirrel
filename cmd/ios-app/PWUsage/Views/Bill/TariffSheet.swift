@@ -12,19 +12,16 @@ struct TariffSheet: View {
     var billingCycle: UtilityBillingCycle?
 
     @Environment(\.scenePhase) private var scenePhase
-    @State var timeline: SiteTariffsTimelineResponse?
-    @State private var loadError: String?
+    @State var model = TariffTimelineModel()
+    var timeline: SiteTariffsTimelineResponse? { model.timeline }
     @State private var actionError: String?
-    @State private var isLoading = false
     @State private var isSyncing = false
     @State private var syncNotice: String?
     @State var offersTeslaSyncAfterApply = false
     @State private var isRetryingReattribution = false
     @State var activeModal: TariffSheetModal?
     @State private var pendingDeletion: TariffPeriodDTO?
-    @State private var minuteTick = Date()
     @State private var didOpenStartingAddForm = false
-    @State var didPullForUnconfirmedSync = false
     private let historyOfferDismissals = RateEstimatesAccessoryDismissals.sharedHistoryOffer
 
     var body: some View {
@@ -34,9 +31,11 @@ struct TariffSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         #endif
             .toolbar { toolbarContent }
-            .task(id: site.id) { await initialLoad() }
-            .task(id: pollingKey) { await pollWhileServerIsWorking() }
-            .task(id: scenePhase) { await refreshAndTickMinute() }
+            .task(id: site.id) { await model.open(load: actions.load, checkTesla: actions.refreshFromTesla) }
+            .task(id: model.pollingKey(siteID: site.id, paused: activeModal != nil)) {
+                await model.poll(paused: { activeModal != nil }, load: actions.load)
+            }
+            .task(id: scenePhase) { if scenePhase == .active { await model.tickMinutes() } }
             .onChange(of: timeline != nil, initial: true) { _, loaded in openStartingAddFormIfNeeded(loaded) }
             .sheet(item: $activeModal, onDismiss: reloadTimeline) { modalView(for: $0) }
             .confirmationDialog(
@@ -53,12 +52,12 @@ struct TariffSheet: View {
     private var contentView: some View {
         if let timeline {
             timelineScrollView(timeline)
-        } else if let loadError {
+        } else if let loadError = model.loadError {
             belowBillingCycle(HomeRetryScreen(
                 symbol: "exclamationmark.triangle", title: "Couldn't load rate plans",
                 message: loadError, actionTitle: "Try Again"
             ) {
-                await performLoad(showSpinner: true)
+                await model.refresh(showSpinner: true, load: actions.load)
             })
         } else {
             belowBillingCycle(ProgressView("Loading rate plans..."))
@@ -77,7 +76,7 @@ struct TariffSheet: View {
                     Label("Sync from Tesla", systemImage: "arrow.triangle.2.circlepath")
                 }
             }
-            .disabled(isSyncing || isLoading)
+            .disabled(isSyncing || model.isLoading)
         }
     }
 
@@ -98,7 +97,7 @@ struct TariffSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .background { SectionTheme.bill.screenBackground }
-            .homeRefreshable { await performLoad(showSpinner: false) }
+            .homeRefreshable { await model.refresh(load: actions.load) }
         }
     }
 
@@ -116,7 +115,7 @@ struct TariffSheet: View {
             },
             onChoosePlan: { activeModal = .estimates(.pickPlan) }
         )
-        if let actionError {
+        if let actionError = actionError ?? model.refreshError {
             errorBanner(actionError)
         }
         if let reattribution = data.reattribution {
@@ -139,7 +138,7 @@ struct TariffSheet: View {
         if offersTeslaSyncAfterApply, data.teslaSync.syncAvailable {
             teslaSyncPromptCard(onSend: openTeslaSync, onNotNow: { offersTeslaSyncAfterApply = false })
         }
-        ActiveRatePlanCardView(timeline: data, now: minuteTick, onChangePlan: data.supportsRatePlanSelection
+        ActiveRatePlanCardView(timeline: data, now: model.minuteTick, onChangePlan: data.supportsRatePlanSelection
             ? { activeModal = .changePlan(for: data) } : nil)
     }
 
@@ -189,7 +188,7 @@ struct TariffSheet: View {
         case .effectiveDates(let period):
             EffectiveDatesSheet(period: period) { periodID, patch in
                 let updated = try await actions.updatePeriod(periodID, patch)
-                timeline = updated
+                model.accept(updated)
             }
         case .estimates(let prompt):
             RateEstimatesSetupSheet(prompt: prompt, utilityName: timeline?.estimates?.utilityName, actions: actions)
@@ -201,11 +200,11 @@ struct TariffSheet: View {
                 onEnterManually: { activeModal = .editor(.add) }, onApplied: selectionApplied
             )
         case .aiHandoff:
-            RatePlanAiHandoffSheet(actions: actions.aiHandoff) { timeline = $0 }
+            RatePlanAiHandoffSheet(actions: actions.aiHandoff) { model.accept($0) }
         case .fixedComparison(let row):
             FixedComparisonChangeFlow(row: row, timeline: timeline, actions: actions, onApplied: selectionApplied)
         case .teslaSync:
-            TeslaSyncSheet(actions: actions.teslaSync, currency: timeline?.currency ?? "USD") { timeline = $0 }
+            TeslaSyncSheet(actions: actions.teslaSync, currency: timeline?.currency ?? "USD") { model.accept($0) }
         case .billingDay:
             billingDaySheet
         case .editor(let mode):
@@ -215,10 +214,10 @@ struct TariffSheet: View {
                 currency: timeline?.currency ?? "USD",
                 takenNames: mode.takenNames(among: timeline?.periods ?? []),
                 onCreate: { writeRequest in
-                    timeline = try await actions.createPeriod(writeRequest)
+                    model.accept(try await actions.createPeriod(writeRequest))
                 },
                 onUpdate: { periodID, patch in
-                    timeline = try await actions.updatePeriod(periodID, patch)
+                    model.accept(try await actions.updatePeriod(periodID, patch))
                 },
                 selection: timeline?.supportsRatePlanSelection == true ? actions.selection : nil,
                 onApplied: selectionApplied
@@ -244,7 +243,7 @@ struct TariffSheet: View {
 
     /// Estimate and editor sheets can change the plans they show, so reload when one closes.
     private func reloadTimeline() {
-        Task { await performLoad(showSpinner: false) }
+        Task { await model.refresh(load: actions.load) }
     }
 
     private var isDeletingBinding: Binding<Bool> {
@@ -272,74 +271,6 @@ struct TariffSheet: View {
         )
     }
 
-    private var isPresentingEditor: Bool { activeModal != nil }
-
-    /// Re-pricing or a pending estimate job still running on the server; nil once both settle.
-    private var pollInterval: Duration? {
-        RatePlansPolling.interval(
-            reattribution: timeline?.reattribution?.status,
-            estimates: timeline?.estimates?.status
-        )
-    }
-
-    private var pollingKey: String {
-        let token = timeline?.reattribution?.updatedAt ?? "none"
-        let estimates = timeline?.estimates?.status.rawValue ?? "none"
-        return "\(site.id)-\(isPresentingEditor)-\(pollInterval != nil)-\(token)-\(estimates)"
-    }
-
-    private func initialLoad() async {
-        await performLoad(showSpinner: timeline == nil)
-        await pullOnceForUnconfirmedSync()
-    }
-
-    private func performLoad(showSpinner: Bool) async {
-        if showSpinner { isLoading = true }
-        defer { if showSpinner { isLoading = false } }
-        do {
-            let loaded = try await actions.load()
-            timeline = loaded
-            loadError = nil
-        } catch is CancellationError {
-            return
-        } catch {
-            if timeline == nil {
-                loadError = error.localizedDescription
-            } else {
-                actionError = error.localizedDescription
-            }
-        }
-    }
-
-    private func pollWhileServerIsWorking() async {
-        while !Task.isCancelled && !isPresentingEditor, let interval = pollInterval {
-            do {
-                try await Task.sleep(for: interval)
-                guard !Task.isCancelled, !isPresentingEditor else { return }
-                timeline = try await actions.load()
-            } catch is CancellationError {
-                return
-            } catch {
-                return
-            }
-        }
-    }
-
-    private func refreshAndTickMinute() async {
-        guard scenePhase == .active else { return }
-        minuteTick = Date()
-        while !Task.isCancelled && scenePhase == .active {
-            let seconds = Calendar.current.component(.second, from: Date())
-            let delay = max(1, 60 - seconds)
-            do {
-                try await Task.sleep(for: .seconds(delay))
-                minuteTick = Date()
-            } catch {
-                return
-            }
-        }
-    }
-
     private func syncFromTesla() {
         actionError = nil
         syncNotice = nil
@@ -348,7 +279,7 @@ struct TariffSheet: View {
         Task {
             do {
                 let refreshed = try await actions.refreshFromTesla()
-                timeline = refreshed
+                model.accept(refreshed)
                 syncNotice = TeslaDivergenceCopy.syncNotice(previousTeslaPlan: previousTeslaPlan, refreshed: refreshed)
                 isSyncing = false
             } catch {
@@ -363,7 +294,7 @@ struct TariffSheet: View {
         isRetryingReattribution = true
         Task {
             do {
-                timeline = try await actions.retryReattribution()
+                model.accept(try await actions.retryReattribution())
                 isRetryingReattribution = false
             } catch {
                 isRetryingReattribution = false
@@ -376,7 +307,7 @@ struct TariffSheet: View {
         actionError = nil
         Task {
             do {
-                timeline = try await actions.deletePeriod(period.periodId)
+                model.accept(try await actions.deletePeriod(period.periodId))
             } catch {
                 actionError = error.localizedDescription
             }

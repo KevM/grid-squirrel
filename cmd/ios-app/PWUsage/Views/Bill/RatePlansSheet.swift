@@ -11,6 +11,7 @@ struct RatePlansSheet: View {
     var body: some View {
         NavigationStack {
             TariffSheet(site: site, actions: actions, startsAddingPlan: startsAddingPlan, scrollTarget: scrollTarget)
+                .id(site.id)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
