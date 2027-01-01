@@ -10,60 +10,9 @@ import {
   validateManualSolarLayout, type SolarSetupUpload,
 } from '../domain/layout-validation';
 
-interface RawSolarLayoutRow {
-  site_id: string;
-  latitude: string | number | null;
-  longitude: string | number | null;
-  location_source: LocationSource | null;
-  location_set_at: Date | string | null;
-  result: DetectedSolarLayoutDTO | null;
-  status: SolarLayoutRowStatus;
-  detected_at: Date | string | null;
-  attempted_at: Date | string | null;
-  detector_version: number | null;
-  result_latitude: string | number | null;
-  result_longitude: string | number | null;
-  result_location_source: LocationSource | null;
-  manual_layout: ManualSolarLayout | null;
-  manual_set_at: Date | string | null;
-  reveal_owed: boolean;
-  last_forecast_requested_at?: Date | string | null;
-  updated_at: Date | string;
-}
-
-function toNullableNum(value: string | number | null): number | null {
-  if (value === null || value === undefined) return null;
-  const num = Number(value);
-  return Number.isFinite(num) ? num : null;
-}
-
-function toNullableDate(value: Date | string | null | undefined): Date | null {
-  if (!value) return null;
-  return value instanceof Date ? value : new Date(value);
-}
-
-function mapRow(row: RawSolarLayoutRow): SiteSolarLayoutRow {
-  return {
-    siteId: row.site_id,
-    latitude: toNullableNum(row.latitude),
-    longitude: toNullableNum(row.longitude),
-    locationSource: row.location_source ?? null,
-    locationSetAt: toNullableDate(row.location_set_at),
-    result: row.result ?? null,
-    status: row.status,
-    detectedAt: toNullableDate(row.detected_at),
-    attemptedAt: toNullableDate(row.attempted_at),
-    detectorVersion: row.detector_version === null ? null : Number(row.detector_version),
-    resultLatitude: toNullableNum(row.result_latitude),
-    resultLongitude: toNullableNum(row.result_longitude),
-    resultLocationSource: row.result_location_source ?? null,
-    manualLayout: row.manual_layout ?? null,
-    manualSetAt: toNullableDate(row.manual_set_at),
-    revealOwed: Boolean(row.reveal_owed),
-    lastForecastRequestedAt: toNullableDate(row.last_forecast_requested_at),
-    updatedAt: toNullableDate(row.updated_at) ?? new Date(),
-  };
-}
+import { mapRow, type RawSolarLayoutRow } from './layout-row';
+import { writeLayout } from './layout-transaction';
+import { mergeSetup } from '../domain/setup-merge';
 
 /**
  * SQL form of `isUsableDetectedResult` over the stored row (old values inside an
@@ -95,28 +44,10 @@ export class SolarLayoutRepo {
     write: (client: PoolClient) => Promise<QueryResult<RawSolarLayoutRow>>,
     options: { locationChanged?: boolean } = {},
   ): Promise<QueryResult<RawSolarLayoutRow>> {
-    const client = await this.db.connect();
-    try {
-      await client.query('BEGIN');
-      const result = await write(client);
-      if (result.rows[0]) {
-        if (options.locationChanged) {
-          // A moved home changes drive distances even with an unchanged calendar ETag.
-          // Invalidate in the save transaction in case the follow-up sync never arrives.
-          await client.query(`UPDATE "SiteCalendarSubscription"
-            SET last_parsed_at = NULL, last_status = 'pending', updated_at = clock_timestamp()
-            WHERE site_id = $1`, [siteId]);
-        }
-        await client.query('DELETE FROM "SolarForecastCache" WHERE site_id = $1', [siteId]);
-      }
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    return writeLayout(this.db, siteId, async client => {
+      const value = await write(client);
+      return { value, invalidate: Boolean(value.rows[0]), locationChanged: options.locationChanged };
+    });
   }
 
   async getBySiteId(siteId: string): Promise<SiteSolarLayoutRow | null> {
@@ -337,9 +268,7 @@ export class SolarLayoutRepo {
     row: SiteSolarLayoutRow;
     applied: { location: boolean; manualLayout: boolean; result: boolean };
   }> {
-    const client = await this.db.connect();
-    try {
-      await client.query('BEGIN');
+    return writeLayout(this.db, siteId, async client => {
       await client.query(
         `INSERT INTO "SiteSolarLayout" (site_id, status) VALUES ($1, 'pending') ON CONFLICT (site_id) DO NOTHING`,
         [siteId],
@@ -350,34 +279,11 @@ export class SolarLayoutRepo {
       );
       const current = mapRow(locked.rows[0]);
 
-      const applyLocation = current.latitude === null && upload.location !== undefined;
-      const applyManual =
-        current.manualLayout === null && current.manualSetAt === null && upload.manualLayout !== undefined;
-
-      const location = applyLocation ? upload.location : undefined;
-      const lat = location ? roundCoord(location.latitude) : current.latitude;
-      const lon = location ? roundCoord(location.longitude) : current.longitude;
-
-      const incoming = upload.result;
-      // A usable upload fills in for any non-usable server result; a non-usable
-      // upload (a stale failure) only applies when the server has no result at all.
-      const resultToApply =
-        incoming !== undefined &&
-        (isUsableDetectedResult(incoming.result)
-          ? !isUsableDetectedResult(current.status === 'detected' ? current.result : null)
-          : current.result === null) &&
-        lat !== null &&
-        lon !== null &&
-        roundCoord(lat) === roundCoord(incoming.resultLatitude) &&
-        roundCoord(lon) === roundCoord(incoming.resultLongitude) &&
-        incoming.detectorVersion === CURRENT_SOLAR_DETECTOR_VERSION
-          ? incoming
-          : undefined;
-      const applyResult = resultToApply !== undefined;
-      const manualToApply = applyManual ? upload.manualLayout : undefined;
-
+      const { location, lat, lon, resultToApply, manualToApply, applied } = mergeSetup(current, upload);
+      const { location: applyLocation, manualLayout: applyManual, result: applyResult } = applied;
+      const invalidate = applyLocation || applyManual || applyResult;
       let row = current;
-      if (applyLocation || applyManual || applyResult) {
+      if (invalidate) {
         const updated = await client.query<RawSolarLayoutRow>(
           `UPDATE "SiteSolarLayout"
            SET latitude = CASE WHEN $2 THEN $3::numeric ELSE latitude END,
@@ -417,16 +323,9 @@ export class SolarLayoutRepo {
           ],
         );
         row = mapRow(updated.rows[0]);
-        await client.query('DELETE FROM "SolarForecastCache" WHERE site_id = $1', [siteId]);
       }
-      await client.query('COMMIT');
-      return { row, applied: { location: applyLocation, manualLayout: applyManual, result: applyResult } };
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+      return { value: { row, applied }, invalidate };
+    });
   }
 
   async acknowledgeReveal(siteId: string): Promise<void> {
