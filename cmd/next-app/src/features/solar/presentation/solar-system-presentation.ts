@@ -2,21 +2,10 @@ import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/features/
 import type { SiteSolarLayoutRow, SolarDayType } from '../contracts/layout';
 import { readStoredDayLedger } from '../domain/day-ledger';
 import {
-  isUsableDetectedResult, largestDetectedPlane, resolveEffectiveSolarLayout, type EffectiveSolarLayout,
+  largestDetectedPlane, resolveEffectiveSolarLayout, type EffectiveSolarLayout,
 } from '../domain/effective-layout';
 
-export type SolarSystemPhase =
-  | 'loading'
-  | 'waiting'
-  | 'needsLocation'
-  | 'needsReconnect'
-  | 'foundImproving'
-  | 'foundFinal'
-  | 'unavailable';
-
-export type SolarSystemAction = 'addLocation' | 'reconnectTesla' | 'useExactLocation';
-
-export type SolarSystemBannerMode = 'loading' | 'needsLocation' | 'found';
+import { solarSystemState, type SolarSystemPhase, type SolarSystemAction, type SolarSystemBannerMode } from './solar-system-state';
 
 export interface SolarSystemDayItem {
   day: string;
@@ -79,12 +68,6 @@ export function formatDaysCount(count: number): string {
   return count === 1 ? '1 day' : `${count.toLocaleString('en-US')} days`;
 }
 
-/**
- * Whether a stored detection can drive the forecast and the reveal. One rule for
- * the presentation, the forecast and the detection savers: status `detected`,
- * confidence `high` or `medium`, at least one plane. Lives here, not in the repo,
- * so client components can import this module without pulling in the database.
- */
 function formatWaitTime(target: Date, now: Date, timeZone: string): string {
   const sameDay =
     target.toLocaleDateString('en-CA', { timeZone }) === now.toLocaleDateString('en-CA', { timeZone });
@@ -104,40 +87,6 @@ function buildCountsText(downloadedDays: number, producingDays: number, clearDay
   if (downloadedDays <= 0) return '';
   const downloaded = `${formatDaysCount(downloadedDays)} downloaded`;
   return producingDays > 0 ? `${downloaded}, ${clearDays.toLocaleString('en-US')} clear` : downloaded;
-}
-
-function resolvePhase(params: {
-  onboarding: SiteHistoryOnboardingRow | null;
-  solarLayout: SiteSolarLayoutRow | null;
-  hasUsableDetected: boolean;
-  waitingUntil: Date | null;
-  now: Date;
-}): SolarSystemPhase {
-  const { onboarding, solarLayout, hasUsableDetected, waitingUntil, now } = params;
-  if (onboarding?.status === 'paused') return 'needsReconnect';
-
-  const isActive = onboarding?.status === 'active' || onboarding?.status === 'running';
-  if (hasUsableDetected) {
-    const confidence = solarLayout?.result?.confidence;
-    return confidence === 'high' || !isActive ? 'foundFinal' : 'foundImproving';
-  }
-
-  if (onboarding?.status === 'finished' && onboarding.finishReason === 'history_unavailable') {
-    return 'unavailable';
-  }
-
-  const hasLocation = solarLayout?.latitude !== null && solarLayout?.longitude !== null && solarLayout != null;
-  if (!hasLocation) return 'needsLocation';
-
-  if (
-    !onboarding ||
-    isActive ||
-    (onboarding.status === 'finished' && onboarding.finishReason === 'location_needed')
-  ) {
-    return waitingUntil && waitingUntil > now ? 'waiting' : 'loading';
-  }
-
-  return 'unavailable';
 }
 
 function parseIsoDayUtc(day: string | null | undefined): number | null {
@@ -202,27 +151,9 @@ export function buildSolarSystemPresentation(params: {
   const clearDays = onboarding?.clearDays ?? days.filter(d => d.type === 'clear').length;
   const countsText = buildCountsText(downloadedDays, producingDays, clearDays);
 
-  const hasManualLayout = Boolean(solarLayout?.manualLayout && solarLayout.manualLayout.systems.length > 0);
-  const hasUsableDetected = isUsableDetectedResult(solarLayout?.result ?? null);
   const effectiveLayout = resolveEffectiveSolarLayout(solarLayout);
-  const hasLocation = solarLayout?.latitude !== null && solarLayout?.longitude !== null && solarLayout != null;
-  const revealOwed = Boolean(solarLayout?.revealOwed && hasUsableDetected);
-
-  const nextAttempt = onboarding?.nextAttemptAt ?? null;
-  const waitingUntil =
-    userRetryAfter && nextAttempt
-      ? userRetryAfter > nextAttempt
-        ? userRetryAfter
-        : nextAttempt
-      : userRetryAfter ?? nextAttempt;
-
-  const phase = resolvePhase({
-    onboarding,
-    solarLayout,
-    hasUsableDetected,
-    waitingUntil,
-    now,
-  });
+  const { waitingUntil, ...state } = solarSystemState(onboarding, solarLayout, userRetryAfter, now);
+  const { phase, hasManualLayout, bannerMode } = state;
 
   let rowValue: string;
   let statusLine: string;
@@ -285,30 +216,6 @@ export function buildSolarSystemPresentation(params: {
     rowValue = 'Configured';
   }
 
-  let action: SolarSystemAction | null = null;
-  if (phase === 'needsLocation') {
-    action = 'addLocation';
-  } else if (phase === 'needsReconnect' && onboarding?.pauseReason === 'reconnect_tesla') {
-    action = 'reconnectTesla';
-  } else if (phase === 'unavailable' && solarLayout?.locationSource === 'estimated') {
-    action = 'useExactLocation';
-  }
-
-  const isActive = onboarding?.status === 'active' || onboarding?.status === 'running';
-  const showsForPhase =
-    phase === 'loading' || phase === 'waiting'
-      ? isActive
-      : phase === 'needsLocation'
-        ? onboarding !== null
-        : false;
-  const showsBanner = showsForPhase || revealOwed;
-
-  const bannerMode: SolarSystemBannerMode = revealOwed
-    ? 'found'
-    : phase === 'needsLocation'
-      ? 'needsLocation'
-      : 'loading';
-
   let bannerDetailText = '';
   if (bannerMode === 'found' && effectiveLayout) {
     const main = effectiveLayout.planes.reduce(
@@ -322,26 +229,19 @@ export function buildSolarSystemPresentation(params: {
   const wedgeAzimuthRange90 = largest?.azimuthRange90 ?? onboarding?.checkpointAzimuthRange90 ?? null;
 
   return {
-    phase,
+    ...state,
     rowValue,
     statusLine,
     countsText,
-    action,
-    showsBanner,
-    bannerMode,
     bannerTitle: 'Found your solar system',
     bannerDetailText,
     downloadedDays,
     checkedDays,
     historyRangeText,
-    isOnboardingActive: isActive,
     producingDays,
     clearDays,
     days,
-    hasLocation,
-    hasManualLayout,
     hasUsableLayout: Boolean(effectiveLayout),
-    revealOwed,
     teslaRetryAfter: userRetryAfter ? userRetryAfter.toISOString() : null,
     effectiveLayout,
     wedgeAzimuthRange90,
