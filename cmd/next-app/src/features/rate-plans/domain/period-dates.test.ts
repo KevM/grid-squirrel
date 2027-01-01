@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { clipPeriod, spansOverlap } from './period-dates';
+import { clipPeriod, spansOverlap, remainingPeriods, reviewPeriods } from './period-dates';
 
 const february = { effectiveFrom: '2024-02-01', effectiveTo: '2024-02-29' };
 
@@ -21,4 +21,23 @@ it('agrees with the overlap check on either side of a saved interval', () => {
     expect(clipPeriod(february, date, date) !== null)
       .toBe(spansOverlap(date, date, february.effectiveFrom, february.effectiveTo));
   }
+});
+
+it('distinguishes untouched, consumed and split periods across leap day', () => {
+  const ongoing = { effectiveFrom: '2024-01-01', effectiveTo: null };
+  const march = { effectiveFrom: '2024-03-01', effectiveTo: null };
+  expect(remainingPeriods(february, march)).toBeNull();
+  expect(remainingPeriods(february, ongoing)).toEqual([]);
+  const january = { effectiveFrom: '2024-01-01', effectiveTo: '2024-01-31' };
+  expect(remainingPeriods(ongoing, february)).toEqual([january, march]);
+  expect(reviewPeriods(ongoing, [march, february, february])).toEqual([january, february, march]);
+});
+
+it('clips review boundaries and keeps a one-day remainder', () => {
+  const last = { effectiveFrom: '2024-02-29', effectiveTo: '2024-02-29' };
+  const first = { effectiveFrom: '2024-01-01', effectiveTo: '2024-02-28' };
+  expect(remainingPeriods(february, first)).toEqual([last]);
+  expect(reviewPeriods(february, [first, { ...last, effectiveTo: null }])).toEqual([
+    { ...february, effectiveTo: first.effectiveTo }, last,
+  ]);
 });
