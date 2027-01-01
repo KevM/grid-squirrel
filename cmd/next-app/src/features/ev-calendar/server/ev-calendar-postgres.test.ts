@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
 import { Temporal } from '@js-temporal/polyfill';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
-import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
+import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import { runCalendarRetention } from './calendar-retention';
 import { locationHash } from './calendar-trips';
 import { EvCalendarRepo } from './ev-calendar-repo';

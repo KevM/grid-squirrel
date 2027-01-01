@@ -1,5 +1,5 @@
-import type { SiteLoadProfile } from './domain/jobs';
-import type { SmartShiftEvaluationDTO, SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from './contracts';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
+import type { SmartShiftEvaluationDTO, SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from '@/features/load-planning/contracts';
 
 export interface SmartShiftViewModel {
     state: 'ready' | 'no-jobs' | 'unavailable';

@@ -20,7 +20,7 @@ import {
     type JobTemplate,
     type SiteLoadProfile,
     type UpdateJobInput,
-} from '@/features/smart-shift/domain/jobs';
+} from '@/features/load-planning/domain/jobs';
 import {
     CROSSOVER_MI_PER_KWH,
     formatEfficiency,
@@ -29,7 +29,7 @@ import {
     fromMiPerKwh,
     toMiPerKwh,
     type EfficiencyUnit,
-} from '@/features/ev-calendar/domain/efficiency-units';
+} from '@/features/load-planning/domain/efficiency-units';
 
 interface ManageJobsDialogProps {
     open: boolean;

@@ -1,6 +1,6 @@
-import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type { VehicleCurrentSoc, VehicleSocSnapshot } from '../contracts/vehicle';
-import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
+import { CROSSOVER_MI_PER_KWH } from '@/features/load-planning/domain/efficiency-units';
 
 const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
 

@@ -4,12 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
 import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from '@/features/solar/server/open-meteo-client';
 import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
-import { estimateCarChargeWasm, evaluateSmartShiftWasm } from '@/features/smart-shift/server/wasm';
+import { estimateCarChargeWasm, evaluateSmartShiftWasm } from '@/features/load-planning/server/wasm';
 import type {
     SmartShiftLoadProfileDTO,
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningSlotDTO,
-} from '@/features/smart-shift/contracts';
+} from '@/features/load-planning/contracts';
 import { computeOpenMeteoForecastWasm, correctSolarForecastWasm } from '@/features/solar/server/solar-forecast-wasm';
 import type { OpenMeteoWeatherDTO, SolarActualsHourDTO, SolarForecastHourEnergy } from '@/features/solar/contracts/forecast';
 import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';

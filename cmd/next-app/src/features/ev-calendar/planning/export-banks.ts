@@ -4,7 +4,7 @@ import type {
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningContextDTO,
     SmartShiftTariffSegmentDTO,
-} from '@/features/smart-shift/contracts';
+} from '@/features/load-planning/contracts';
 import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 import { FORECAST_HORIZON_DAYS, HALF_HOUR_SECONDS } from './planning-units';
 

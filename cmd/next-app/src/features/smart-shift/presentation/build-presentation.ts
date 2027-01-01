@@ -1,5 +1,6 @@
+import { formatSmartShiftCurrency } from '@/features/load-planning/presentation/currency';
 import { formatTouName } from '@/lib/format-utils';
-import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type { SmartShiftViewModel } from '../view-model';
 import type {
     SmartShiftBalanceLaneDTO,
@@ -7,7 +8,7 @@ import type {
     SmartShiftEvaluationDTO,
     SmartShiftLoadTimingDTO,
     SmartShiftUnavailableReason,
-} from '@/features/smart-shift/contracts';
+} from '@/features/load-planning/contracts';
 
 export type SmartShiftChoiceID = 'recommended' | 'now';
 
@@ -116,15 +117,6 @@ export const SMART_SHIFT_COPY = {
 } as const;
 
 const SAFETY_SHORTFALL_KWH = 3;
-
-export function formatSmartShiftCurrency(amount: number, currencyCode: string, locale = 'en-US'): string {
-    return new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency: currencyCode,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(amount);
-}
 
 export function formatSmartShiftRate(rate: number, currencyCode: string, locale = 'en-US'): string {
     const formatted = new Intl.NumberFormat(locale, {

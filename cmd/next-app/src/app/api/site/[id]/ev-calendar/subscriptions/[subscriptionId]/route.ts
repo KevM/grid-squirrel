@@ -5,7 +5,7 @@ import { observeRoute, setLogContext } from '@/lib/observability';
 import { syncAfterCalendarEdit } from '@/features/ev-calendar/server/calendar-edit-refresh';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
 import { isCalendarColor } from '@/features/ev-calendar/contracts/calendar';
-import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
+import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 
 export const dynamic = 'force-dynamic';
 

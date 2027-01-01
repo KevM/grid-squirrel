@@ -28,5 +28,5 @@ npm test -- --run src/lib/emergency-rehearsal-postgres.test.ts src/features/batt
   src/features/rate-plans/server/tariff-timeline-repo-postgres.test.ts src/features/rate-plans/server/tariff-selection-audit-postgres.test.ts \
   src/features/rate-plans/server/tesla-tariff-sync-repo-postgres.test.ts src/features/rate-plans/server/tesla-tariff-sync-postgres.test.ts \
   src/lib/history-onboarding-postgres.test.ts src/features/solar/server/solar-forecast-postgres.test.ts \
-  src/features/smart-shift/server/jobs-postgres.test.ts src/lib/trmnl-installation-postgres.test.ts src/lib/session-revocation-postgres.test.ts \
+  src/features/load-planning/server/jobs-postgres.test.ts src/lib/trmnl-installation-postgres.test.ts src/lib/session-revocation-postgres.test.ts \
   src/lib/shared-home-postgres.test.ts src/features/ev-calendar/server/ev-calendar-postgres.test.ts "$@"

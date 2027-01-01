@@ -11,7 +11,7 @@ import { buildLoadPlanningContext } from '@/features/load-planning/domain/load-p
 import { buildGridHistory, GRID_HISTORY_DAYS } from '@/features/load-planning/domain/load-planning-grid-history';
 import { isNextCacheUnavailableError } from './next-cache-utils';
 import { householdPatternTag } from './energy-history/closed-day-cache';
-import type { SmartShiftPlanningContextDTO } from '@/features/smart-shift/contracts';
+import type { SmartShiftPlanningContextDTO } from '@/features/load-planning/contracts';
 
 const HOUSEHOLD_PATTERN_REVALIDATE_SECONDS = 60 * 60 * 26;
 

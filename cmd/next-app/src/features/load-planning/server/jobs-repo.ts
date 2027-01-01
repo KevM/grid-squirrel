@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
 import { estimateCarChargeWasm } from './wasm';
-import type { SmartShiftCarSettingsDTO } from '@/features/smart-shift/contracts';
+import type { SmartShiftCarSettingsDTO } from '@/features/load-planning/contracts';
 import {
     applyCarChargeQuickEdit,
     DEFAULT_CAR_DURATION_HOURS,
@@ -15,7 +15,7 @@ import {
     type JobSize,
     type SiteLoadProfile,
     type UpdateJobInput,
-} from '@/features/smart-shift/domain/jobs';
+} from '@/features/load-planning/domain/jobs';
 
 export async function deriveCarEnergyAndDuration(
     carSettings: SmartShiftCarSettingsDTO,

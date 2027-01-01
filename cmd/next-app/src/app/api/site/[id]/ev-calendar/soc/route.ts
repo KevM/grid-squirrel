@@ -5,8 +5,8 @@ import { observeRoute, setLogContext } from '@/lib/observability';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
 import { VehicleSocRepo, VehicleSocValidationError } from '@/features/ev-calendar/server/vehicle-soc-repo';
-import { snapCarCharge } from '@/features/smart-shift/domain/jobs';
-import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
+import { snapCarCharge } from '@/features/load-planning/domain/jobs';
+import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 
 export const dynamic = 'force-dynamic';
 

@@ -8,8 +8,8 @@ import {
     SmartShiftJobsNotFoundError,
     SmartShiftJobsRepo,
     SmartShiftJobsValidationError,
-} from '@/features/smart-shift/server/jobs-repo';
-import type { UpdateJobInput } from '@/features/smart-shift/domain/jobs';
+} from '@/features/load-planning/server/jobs-repo';
+import type { UpdateJobInput } from '@/features/load-planning/domain/jobs';
 import { refreshCalendar } from '../refresh-calendar';
 import { buildSmartShiftPresentation } from '@/features/smart-shift/presentation/build-presentation';
 import { evaluateSmartShiftForSite } from '@/features/smart-shift/server/evaluate';

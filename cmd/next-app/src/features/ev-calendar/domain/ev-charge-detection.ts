@@ -1,7 +1,7 @@
 import type { DetectedEvChargeCandidate, DetectedEvChargePrompt } from '../contracts/forecast';
 import { baselineBatteryKwh } from './vehicle-soc';
 import { energyToAveragePower } from '@/lib/energy-utils';
-import { resolveCarDrivingSettings, snapCarCharge, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { resolveCarDrivingSettings, snapCarCharge, type SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type { VehicleCurrentSoc, VehicleSocSnapshot } from '../contracts/vehicle';
 
 // Detects completed EV-scale home loads from 5-minute EnergyData so v1 can surface a 1-tap

@@ -32,8 +32,8 @@ const {
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: async () => ({ id: "u1" }), verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: isCrossOriginMock }));
 vi.mock('@/features/ev-calendar/server/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: syncHookMock }));
-vi.mock('@/features/smart-shift/server/jobs-repo', async () => {
-    const actual = await vi.importActual<typeof import('@/features/smart-shift/server/jobs-repo')>('@/features/smart-shift/server/jobs-repo');
+vi.mock('@/features/load-planning/server/jobs-repo', async () => {
+    const actual = await vi.importActual<typeof import('@/features/load-planning/server/jobs-repo')>('@/features/load-planning/server/jobs-repo');
     return {
         ...actual,
         SmartShiftJobsRepo: class {

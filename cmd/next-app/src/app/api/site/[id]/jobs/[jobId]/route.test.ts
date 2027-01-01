@@ -17,7 +17,7 @@ vi.mock('@/lib/observability', () => ({
     observeRoute: (_name: string, handler: () => Promise<Response>) => () => handler(),
     setLogContext: vi.fn(),
 }));
-vi.mock('@/features/smart-shift/server/jobs-repo', () => ({
+vi.mock('@/features/load-planning/server/jobs-repo', () => ({
     SmartShiftJobsNotFoundError: class extends Error {},
     SmartShiftJobsValidationError: class extends Error {},
     SmartShiftJobsRepo: class {
