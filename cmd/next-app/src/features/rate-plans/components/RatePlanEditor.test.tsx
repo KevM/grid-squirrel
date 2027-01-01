@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { SiteTariffsTimelineResponse, TariffSelectionRequest } from '@/features/rate-plans/contracts/tariff-contract';
 import { createRatePlanClient } from './rate-plan-client';
-import type { ReviewState } from '@/features/rate-plans/domain/rate-plan-editor';
+import type { ReviewState } from '@/features/rate-plans/domain/rate-plan-review';
 import { RatePlanChangeDialog } from './RatePlanChangeDialog';
 import { RatePlanReviewPanel } from './RatePlanReviewPanel';
 import { TariffList } from './TariffList';
@@ -100,7 +100,7 @@ describe('Change Plan dialog', () => {
     const html = renderDialog(timeline(), {
       kind: 'fill_gap',
       scope: 'actual',
-      gap: { from: '2025-07-01', to: '2025-12-31', afterPeriodId: 3 },
+      gap: { from: '2025-07-01', to: '2025-12-31' },
     });
     expect(html).toContain('Fill Gap in Your Rate Plan');
     expect(html).toContain('Missing dates Jul 1, 2025 – Dec 31, 2025');

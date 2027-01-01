@@ -16,7 +16,9 @@ import type {
 } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TariffSource } from '@/lib/db-types';
 import type { TeslaSyncStatus } from '@/features/rate-plans/contracts/tariff-contract';
-import { formatCalendarDate, MONTH_DAYS, PERIOD_LABELS } from '@/features/rate-plans/domain/rate-plan-editor';
+import { formatCalendarDate } from '@/features/rate-plans/domain/rate-plan-dates';
+import { MONTH_MAX_DAYS } from '@/features/rate-plans/domain/season-calendar';
+import { TOU_PERIOD_LABELS } from '@/lib/format-utils';
 
 /**
  * Owner-facing copy for the web rate plan editor, matching iOS's RatePlanSourcePresentation,
@@ -201,8 +203,8 @@ export function monthAbbreviation(month: number): string {
  */
 export function seasonDateLabel(season: { fromMonth: number; fromDay?: number; toMonth: number; toDay?: number }): string {
   const fromDay = season.fromDay ?? 1;
-  const toDay = season.toDay ?? MONTH_DAYS[season.toMonth - 1];
-  const wholeMonths = fromDay === 1 && toDay === MONTH_DAYS[season.toMonth - 1];
+  const toDay = season.toDay ?? MONTH_MAX_DAYS[season.toMonth - 1];
+  const wholeMonths = fromDay === 1 && toDay === MONTH_MAX_DAYS[season.toMonth - 1];
   if (wholeMonths) return `${monthAbbreviation(season.fromMonth)} – ${monthAbbreviation(season.toMonth)}`;
   return `${monthAbbreviation(season.fromMonth)} ${fromDay} – ${monthAbbreviation(season.toMonth)} ${toDay}`;
 }
@@ -222,7 +224,7 @@ export function rateChange(
   currency: string
 ): string {
   const side = (slot: TariffComparisonSlotRate | null) =>
-    slot ? `${PERIOD_LABELS[slot.touName]} ${formatRate(slot[rate], currency)}` : 'None';
+    slot ? `${TOU_PERIOD_LABELS[slot.touName]} ${formatRate(slot[rate], currency)}` : 'None';
   const oldText = side(before);
   const newText = side(after);
   return oldText === newText ? newText : `${oldText} → ${newText}`;
@@ -294,14 +296,14 @@ export function teslaSyncWasSent(outcome: string): boolean {
 }
 
 export interface TeslaAdjustmentLike {
-  period: keyof typeof PERIOD_LABELS;
+  period: keyof typeof TOU_PERIOD_LABELS;
   side: 'buy' | 'sell';
   to: number;
   reason: 'raised_to_sell' | 'negative_to_zero';
 }
 
 export function teslaAdjustmentLine(adjustment: TeslaAdjustmentLike, currency: string): string {
-  const period = PERIOD_LABELS[adjustment.period];
+  const period = TOU_PERIOD_LABELS[adjustment.period];
   const price = formatRate(adjustment.to, currency);
   if (adjustment.reason === 'raised_to_sell') {
     return `Tesla will store ${period} buy as ${price} (raised to match the ${price} export rate).`;

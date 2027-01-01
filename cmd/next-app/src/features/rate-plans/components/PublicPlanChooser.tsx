@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { PublicUtilityPlanDTO, PublicUtilityPlansResponse, SiteTariffsTimelineResponse, TariffSelectionScope } from '@/features/rate-plans/contracts/tariff-contract';
 import type { RatePlanClient } from './rate-plan-client';
 import { ISO_3166_1_ALPHA_2_CODES } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { formatCalendarDate, latestOnly } from '@/features/rate-plans/domain/rate-plan-editor';
+import { formatCalendarDate } from '@/features/rate-plans/domain/rate-plan-dates';
+import { latestOnly } from '@/features/rate-plans/domain/rate-plan-review';
 import {
   PUBLIC_PLANS_US_ONLY,
   PUBLIC_SOURCE_FOOTER,
