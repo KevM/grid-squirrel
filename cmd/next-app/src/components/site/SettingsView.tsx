@@ -12,7 +12,7 @@ import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
 import { BatterySaverQuickLink } from './BatterySaverQuickLink';
 import { BillingSettings } from './BillingSettings';
 import { Connections } from './Connections';
-import { EvCalendarSettings } from './EvCalendarSettings';
+import { EvCalendarSettings } from '@/features/ev-calendar/components/EvCalendarSettings';
 import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPanels';
 import { SystemCostsEditor } from '@/features/solar/components/SystemCostsEditor';
 import { SolarSystemCard } from '@/features/solar/components/SolarSystemCard';

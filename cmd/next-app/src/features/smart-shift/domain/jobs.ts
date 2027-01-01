@@ -1,6 +1,6 @@
 import metadata from '@/lib/job-metadata.generated.json';
 import { jobRules } from '@/lib/job-rules';
-import { CROSSOVER_MI_PER_KWH } from '@/lib/ev-calendar/efficiency-units';
+import { CROSSOVER_MI_PER_KWH } from '@/features/ev-calendar/domain/efficiency-units';
 import type {
     SmartShiftCarSettingsDTO,
     SmartShiftLoadProfileDTO,

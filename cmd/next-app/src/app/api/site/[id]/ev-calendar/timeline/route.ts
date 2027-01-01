@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
-import { Conflict, parseRequest } from '@/lib/ev-calendar/timeline-alternatives';
-import { getTimeline } from '@/lib/ev-calendar/timeline-service';
+import { Conflict, parseRequest } from '@/features/ev-calendar/planning/timeline-alternatives';
+import { getTimeline } from '@/features/ev-calendar/planning/timeline-service';
 import { logEvent, observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 

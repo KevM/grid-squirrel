@@ -22,7 +22,7 @@ async function main() {
     // Imported after bootstrap-env so DATABASE_URL is loaded before the pool is created.
     const { pool } = await import('../src/lib/db');
     const { backfillTeslaTokens } = await import('../src/lib/tesla-token-backfill');
-    const { reencryptCalendarUrls } = await import('../src/lib/ev-calendar/calendar-secret-backfill');
+    const { reencryptCalendarUrls } = await import('../src/features/ev-calendar/server/calendar-secret-backfill');
     try {
         console.log(`${dryRun ? 'Dry run: ' : ''}encrypting Tesla tokens in batches of ${batchSize}...`);
         const result = await backfillTeslaTokens(pool, {

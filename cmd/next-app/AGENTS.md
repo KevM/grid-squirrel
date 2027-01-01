@@ -205,7 +205,7 @@ record's segment timeline.
   - Calendar EV trips (Apple Maps Server API, optional): `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`,
     `APPLE_MAPS_PRIVATE_KEY` (the `.p8` PEM). Unset means calendar sync records `maps_unavailable`.
     Never persist Maps results (Apple Attachment 6); see
-    [`src/lib/ev-calendar/README.md`](src/lib/ev-calendar/README.md).
+    [`src/features/ev-calendar/README.md`](src/features/ev-calendar/README.md).
 
 ## Authentication quick reference
 

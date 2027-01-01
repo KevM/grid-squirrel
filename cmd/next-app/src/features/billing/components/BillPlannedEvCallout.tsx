@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import {
     formatBillPlannedEvFunding,
     formatBillPlannedEvHeadline,
     formatCharge1Summary,
     needsSeparateStopWarning,
     formatCharge2Summary,
-} from '@/lib/ev-calendar/forecast-presentation';
+} from '@/features/ev-calendar/presentation/forecast-presentation';
 
 interface BillPlannedEvCalloutProps {
     siteId: string;

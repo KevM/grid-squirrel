@@ -1,11 +1,11 @@
 import type { NextRequest } from 'next/server';
 import { expect, it, vi } from 'vitest';
 import { authorizeCron } from '@/lib/cron-auth';
-import { runCalendarRetention } from '@/lib/ev-calendar/calendar-retention';
+import { runCalendarRetention } from '@/features/ev-calendar/server/calendar-retention';
 import { GET } from './route';
 
 vi.mock('@/lib/cron-auth', () => ({ authorizeCron: vi.fn(() => null) }));
-vi.mock('@/lib/ev-calendar/calendar-retention', () => ({ runCalendarRetention: vi.fn() }));
+vi.mock('@/features/ev-calendar/server/calendar-retention', () => ({ runCalendarRetention: vi.fn() }));
 vi.mock('@/lib/observability', () => ({
     observeRoute: (_path: string, handler: unknown) => handler,
     logEvent: vi.fn(),

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { appleMapsCredentialsFromEnv, appleMapsJsToken } from '@/lib/ev-calendar/apple-maps-client';
+import { appleMapsCredentialsFromEnv, appleMapsJsToken } from '@/features/ev-calendar/server/apple-maps-client';
 
 export const dynamic = 'force-dynamic';
 
