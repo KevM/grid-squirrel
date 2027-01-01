@@ -6,6 +6,13 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 - `domain/rate-plan-editor.ts` owns editing and review decisions. Use `domain/rate-plan-eligibility.ts` to determine available sources.
 - `presentation/rate-plan-presentation.ts` formats plan dates, ranges and sync status.
 
+## Restoring Tesla rates
+
+[Selection spans](server/selection-spans.ts) split a displayed plan at saved original boundaries.
+[Restoration](server/tariff-restoration.ts) records the covered parts of each original and resolves
+them when the owner restores a plan. Both use [inclusive site dates](domain/period-dates.ts).
+Preserve the distinction between the selection that replaced a plan and the original Tesla selection.
+
 ## History and selection
 
 - [Effective period selection](domain/effective-period.ts) selects the covering plan, then the nearest prior or earliest plan for gaps. Billing, display and export-rate comparisons share this choice. [Timeline response assembly](server/timeline-response.ts) maps loaded rows to the timeline and review snapshots without querying the database.
