@@ -7,10 +7,10 @@
  */
 
 import { Temporal } from '@js-temporal/polyfill';
-import { EnergyData } from '../db';
+import type { EnergyData } from '../db-types';
 import { energyToAveragePower, wattsToKilowatts, kilowattsToWatts } from '../energy-utils';
 import { buildSocCheckpoints, SocSample } from '../soc-checkpoints';
-import { escapeHtml } from '../trmnl-renderer';
+import { escapeHtml } from '../escape-html';
 import type { TrmnlSolarForecast } from './types';
 
 const CHART_FONT_FAMILY = '"TRMNL12", "TRMNL16", "TRMNL21", "NicoPups", "Inter Variable", Inter, sans-serif';

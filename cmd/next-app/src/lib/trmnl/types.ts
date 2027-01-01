@@ -1,5 +1,5 @@
-import { EnergyData } from '../db';
-import { TrmnlComponentConfig } from '../trmnl-component-config';
+import type { EnergyData } from '../db-types';
+import type { TrmnlComponentConfig } from '../trmnl-component-config';
 import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { TodayForecast } from '../today-chart-forecast';
 

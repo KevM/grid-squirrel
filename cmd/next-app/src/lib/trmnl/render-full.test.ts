@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { TrmnlRenderer } from '../trmnl-renderer';
+import { TrmnlRenderer } from './renderer';
 import type { RenderContext } from './types';
 import type { TrmnlComponentConfig } from '../trmnl-component-config';
 import type { EnergyData } from '../db';

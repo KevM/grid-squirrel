@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TrmnlRenderer } from '../trmnl-renderer';
+import { TrmnlRenderer } from './renderer';
 import { DEFAULT_TRMNL_COMPONENT_CONFIG } from '../trmnl-component-config';
 import { buildTrmnlDemoContext } from './demo-screen';
 import type { RenderContext } from './types';

@@ -1,5 +1,5 @@
 import { BRAND_NAME } from '../../brand';
-import { escapeHtml } from '../escape-html';
+import { escapeHtml } from '../../escape-html';
 import { buttonHtml, httpsUrl, paragraphHtml, renderEmail } from './email-layout';
 
 const labels = {
