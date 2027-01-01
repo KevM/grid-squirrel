@@ -50,7 +50,9 @@ Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site
 [History input rules](domain/urdb/history-periods.ts) validate dates and fixed comparisons before
 any provider requests. The [history service](server/urdb/history-service.ts) loads the same eligible
 utility and site-local history window for previews and saves. Expand actual rates before comparison
-rates under one deadline. The timeline repository still owns the locked, append-only write.
+rates under one deadline. [History writes](server/write-rate-history.ts), [country changes](server/write-rate-country.ts) and
+[utility settings](server/write-site-utility.ts) share a [transaction](server/utility-transaction.ts).
+Queue the full changed date range before commit and release the connection before invalidating the cache.
 
 ## AI handoff files
 
