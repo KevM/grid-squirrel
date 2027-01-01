@@ -89,3 +89,19 @@ it('refreshes only the edited preview and preserves rotation order on save', asy
         vi.useRealTimers();
     }
 });
+
+it('never marks a newer edit saved when a previous save completes', async () => {
+    const pending = Promise.withResolvers<Response>();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return pending.promise;
+        if (url === '/api/sites') return Response.json([{ id: 'a', name: 'Lake' }]);
+        if (url.startsWith('/api/trmnl/markup')) return Response.json({ markup: 'preview' });
+        return Response.json({ site_id: 'a', component_screens: [] });
+    });
+    render(<Page />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Changes' }));
+    fireEvent.click(screen.getByLabelText('Grid'));
+    await act(async () => { pending.resolve(Response.json({ success: true })); });
+    expect(screen.queryByText('Settings saved.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeTruthy();
+});

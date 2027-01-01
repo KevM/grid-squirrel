@@ -1,3 +1,6 @@
+import { numberScreens } from '../domain/screen-order';
+import type { TrmnlComponentScreen } from '../domain/trmnl-component-config';
+
 export interface ManageInitialLoadResult {
     redirecting: boolean;
     sites: { id: string; name: string; utility: string }[];
@@ -147,4 +150,21 @@ export function createManageLaunchController() {
             return entry;
         },
     };
+}
+
+export async function saveScreens(
+    uuid: string, pluginSettingId: number | null, selectedSite: string, componentScreens: TrmnlComponentScreen[],
+) {
+    const res = await fetch('/api/trmnl/manage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            uuid,
+            site_id: selectedSite,
+            plugin_setting_id: pluginSettingId,
+            component_screens: numberScreens(componentScreens)
+        })
+    });
+
+    return res.status;
 }
