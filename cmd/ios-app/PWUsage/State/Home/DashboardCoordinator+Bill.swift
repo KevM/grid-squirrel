@@ -3,9 +3,6 @@ import PWUsageCore
 
 extension DashboardCoordinator {
     func performBill(siteID: String, generation: Int) async {
-        defer {
-            if generation == siteGeneration { billTask = nil }
-        }
         do {
             let response: MobileBillResponse
             if let conditionalAPI = api as? any MobileConditionalDashboardDataAPI {

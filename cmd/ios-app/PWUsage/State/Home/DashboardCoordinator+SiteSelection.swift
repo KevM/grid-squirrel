@@ -35,7 +35,7 @@ extension DashboardCoordinator {
         if canRequestAccountData { siteStore?.selectWidgetSite(siteID) }
         Task { await refreshTodayFlowDay(); await refreshUsualDailyUse() }
         guard isForeground, canRequestAccountData else { return }
-        startRaiseRefresh { [self] in await refreshDue() }
+        scheduler.startRaise { [self] in await refreshDue() }
         // The destination view isn't re-inserted on a site switch, so re-run the enhancement or it stays basic.
         Task { await loadTimingDetailAppeared(surface: nil) }
     }

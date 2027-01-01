@@ -77,7 +77,7 @@ extension DashboardCoordinatorTests {
 
         let refresh = Task { await coordinator.refreshAll(trigger: .userGesture) }
         await api.waitUntilTodayRequestStarts()
-        coordinator.todayTask?.cancel()
+        coordinator.scheduler[.today]?.cancel()
         api.failPendingRequests(PWUsageAPIError.recoverableServerError(statusCode: 500))
         await refresh.value
 

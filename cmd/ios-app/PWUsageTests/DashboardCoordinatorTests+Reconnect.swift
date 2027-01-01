@@ -113,7 +113,7 @@ extension DashboardCoordinatorTests {
         // The confirmation parks on power while another refresh's Today request lands first.
         let confirm = Task { await coordinator.refreshAll(trigger: .automaticRecovery) }
         try await eventually { api.pendingPower != nil }
-        await coordinator.performToday(siteID: "site-1", generation: coordinator.siteGeneration, mode: .automatic)
+        await coordinator.requestToday(mode: .automatic).value
         #expect(api.summary.todaySiteIDs.count == todayRequests + 1)
         api.resumePower()
         await confirm.value
