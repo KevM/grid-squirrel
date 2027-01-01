@@ -107,7 +107,7 @@ extension PWUsageAppModelTests {
         let model = try makeModel(api: api)
         await model.openBatteryHold(siteID: "site-1")
         let coordinator = try #require(model.coordinator)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(coordinator.isBatteryHoldSheetPresented)
         #expect(coordinator.batteryHold.response?.hold?.status == .active)
         #expect(api.holdCommands.isEmpty)

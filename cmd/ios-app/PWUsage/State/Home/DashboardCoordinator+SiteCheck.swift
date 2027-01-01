@@ -7,7 +7,7 @@ extension DashboardCoordinator {
             // Invalidate outstanding responses without clearing the permitted offline snapshot.
             sessionVerified = false
             isForeground = false
-            batteryHold.suspend()
+            batteryHoldModel.state.suspend()
             stopTimer()
             siteGeneration += 1
             solar.invalidate()
@@ -34,7 +34,7 @@ extension DashboardCoordinator {
     func resumeAfterSiteCheck() {
         guard launchSiteCheckHasFailed else { return evCalendar.resumeDeferredForecast() }
         launchSiteCheckHasFailed = false
-        reconcileInterruptedCommand()
+        batteryHoldModel.reconcileInterruptedCommand()
         evCalendar.forecast.awaitsSession = false
         if bill.response == nil { bill.isUnavailable = false }
         if solar.connection == .notConnected { solar.connection = .checking }

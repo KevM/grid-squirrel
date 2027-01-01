@@ -240,10 +240,15 @@ The tariff sheet reads saved seasons, periods, rates, and current activity with 
 
 ## Battery hold sheet
 
+`State/BatteryHold/BatteryHoldModel.swift` owns status, polling, reserve previews,
+command verification and recovery. The dashboard supplies the current session,
+charge readings and activity updates. Smart Shift checks once while idle and
+keeps polling an active hold. The sheet polls throughout setup. After an
+interruption the model reconciles with saved status and never resends a command.
+
 The battery button beside the Load Timing gear opens a native sheet using the
 existing `GET` and `POST /api/site/[id]/battery-hold` endpoint and authenticated
-cookie transport. Hold status refreshes once per minute while Load Timing or the
-sheet is visible, and on foregrounding. This status GET only reads saved state.
+cookie transport. Polling uses a one-minute interval. This status GET only reads saved state.
 Only explicit hold/stop commands invoke Tesla controls. The toolbar uses
 an unaccented battery glyph while idle, and an accented battery with the
 confirmed hold reserve while active (not live battery charge). The accessibility label identifies the

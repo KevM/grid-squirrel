@@ -266,7 +266,7 @@ extension DashboardCoordinator {
         if error as? PWUsageAPIError == .requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED") {
             if endpoint == .power { livePowerNeedsConnection = true }
             requiresTeslaReconnect = true
-            batteryHold.failure = .needsReauthentication
+            batteryHoldModel.connectionRequired()
         }
         switch endpoint {
         case .today:
@@ -283,9 +283,7 @@ extension DashboardCoordinator {
 
     func teslaConnectionRestored() {
         guard !livePowerNeedsConnection, !requiresTeslaCommandReauthorization else { return }
-        if requiresTeslaReconnect, batteryHold.failure == .needsReauthentication {
-            batteryHold.failure = nil
-        }
+        if requiresTeslaReconnect { batteryHoldModel.connectionRestored() }
         requiresTeslaReconnect = false
     }
 

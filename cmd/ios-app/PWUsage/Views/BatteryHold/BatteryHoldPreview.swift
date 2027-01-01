@@ -15,7 +15,7 @@
             BatteryHoldSheet(coordinator: coordinator, site: site)
                 .task {
                     await coordinator.refreshAll(trigger: .userGesture)
-                    await coordinator.refreshBatteryHold()
+                    await coordinator.batteryHoldModel.refresh()
                 }
         }
     }

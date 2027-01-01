@@ -10,20 +10,20 @@ struct BatteryHoldCoordinatorTests {
     func commands() async throws {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(coordinator.batteryHold.isCurrent)
         api.commandResult = .init(status: .succeeded, hold: try Self.hold(), current: nil)
         api.response = .init(hold: try Self.hold(), notice: nil)
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(coordinator.batteryHold.response?.hold?.targetReserve == 80)
         api.commandResult = .init(status: .reserveChanged, hold: nil, current: 45)
         api.response = .init(hold: nil, notice: try Self.hold(cancelled: true))
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
         #expect(coordinator.batteryHold.response?.hold == nil)
         #expect(coordinator.batteryHold.response?.notice?.cancelledObservedReserve == 45)
         api.commandResult = .init(status: .succeeded, hold: nil, current: nil)
         api.response = .init(hold: nil, notice: nil)
-        await coordinator.sendBatteryHoldCommand(.dismiss)
+        await coordinator.batteryHoldModel.send(.dismiss)
         #expect(coordinator.batteryHold.response?.notice == nil)
         #expect(api.commands.count == 3)
     }
@@ -33,9 +33,9 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         api.response = .init(hold: try Self.hold(), notice: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         coordinator.verifyCommandAccess = { _ in throw URLError(.notConnectedToInternet) }
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
         #expect(api.commands.isEmpty)
     }
 
@@ -44,15 +44,15 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         api.response = .init(hold: try Self.hold(), notice: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.error = URLError(.notConnectedToInternet)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(coordinator.batteryHold.response?.hold != nil)
         #expect(coordinator.batteryHold.isCurrent == false)
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
         #expect(api.commands.isEmpty)
         api.error = nil
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(coordinator.batteryHold.isCurrent)
     }
 
@@ -60,16 +60,16 @@ struct BatteryHoldCoordinatorTests {
     func commandErrors() async {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.error = PWUsageAPIError.requestRejected(statusCode: 409, message: "needs_reauth")
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(coordinator.batteryHold.failure == .needsReauthentication)
         #expect(coordinator.requiresTeslaReconnect)
         let choiceCoordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         api.error = nil
-        await choiceCoordinator.refreshBatteryHold()
+        await choiceCoordinator.batteryHoldModel.refresh()
         api.error = PWUsageAPIError.requestRejected(statusCode: 422, message: "needs_choice")
-        await choiceCoordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await choiceCoordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(choiceCoordinator.batteryHold.requiresReserveChoice)
         #expect(choiceCoordinator.batteryHold.failure == .needsChoice)
     }
@@ -78,16 +78,16 @@ struct BatteryHoldCoordinatorTests {
     func reserveSyncPending() async throws {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.error = PWUsageAPIError.requestRejected(statusCode: 409, message: "reserve_sync_pending")
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(coordinator.batteryHold.failure == .reserveSyncPending)
         #expect(coordinator.batteryHold.isCurrent)
         #expect(coordinator.batteryHold.failure?.message.contains("last Battery Saver") == true)
         api.error = nil
         api.commandResult = .init(status: .succeeded, hold: try Self.hold(), current: nil)
         api.response = .init(hold: try Self.hold(), notice: nil)
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(coordinator.batteryHold.failure == nil)
         #expect(coordinator.batteryHold.response?.hold != nil)
     }
@@ -96,9 +96,9 @@ struct BatteryHoldCoordinatorTests {
     func pausedStart() async throws {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.error = PWUsageAPIError.requestRejected(statusCode: 503, message: "battery_saver_starts_paused")
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(coordinator.batteryHold.failure == .startsPaused)
         #expect(coordinator.batteryHold.failure?.message ==
             String(localized: "Battery Saver starts are temporarily paused. Try again later."))
@@ -108,10 +108,10 @@ struct BatteryHoldCoordinatorTests {
 
         api.error = nil
         api.response = .init(hold: try Self.hold(), notice: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(coordinator.batteryHold.failure == nil)
         api.response = .init(hold: nil, notice: nil)
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
         #expect(api.commands.last == .restore(expectedHoldID: 1))
         #expect(coordinator.batteryHold.response?.hold == nil)
     }
@@ -120,9 +120,9 @@ struct BatteryHoldCoordinatorTests {
     func genericStartFailure() async {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.error = PWUsageAPIError.recoverableServerError(statusCode: 503)
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(coordinator.batteryHold.failure == .unavailable)
         #expect(!coordinator.batteryHold.isCurrent)
     }
@@ -132,11 +132,11 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         api.response = .init(hold: try Self.hold(), notice: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.pauseCommand = true
-        let pending = Task { await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) }
+        let pending = Task { await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1)) }
         await api.waitForCommand()
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
         #expect(api.commands.count == 1)
         coordinator.selectSite("site-2")
         api.resume()
@@ -151,11 +151,11 @@ struct BatteryHoldCoordinatorTests {
         let observer = ConfirmationRecorder()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         coordinator.batteryHoldActivityObserver = observer
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         let hold = try Self.hold()
         api.pauseCommand = true
         api.commandResult = .init(status: .succeeded, hold: hold, current: nil)
-        let pending = Task { await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto))) }
+        let pending = Task { await coordinator.batteryHoldModel.send(.park(.init(mode: .auto))) }
         await api.waitForCommand()
         coordinator.launchSiteCheckFailed()
         if reconnectFirst { coordinator.authenticationRestored() }
@@ -179,10 +179,10 @@ struct BatteryHoldCoordinatorTests {
         let observer = ConfirmationRecorder()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         coordinator.batteryHoldActivityObserver = observer
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.pauseCommand = true
         api.commandResult = .init(status: .succeeded, hold: try Self.hold(), current: nil)
-        let pending = Task { await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto))) }
+        let pending = Task { await coordinator.batteryHoldModel.send(.park(.init(mode: .auto))) }
         await api.waitForCommand()
         coordinator.launchSiteCheckFailed()
         api.resume()
@@ -198,15 +198,15 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         api.response = .init(hold: try Self.hold(), notice: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.response = .init(hold: nil, notice: nil)
         api.pauseCommand = command
         api.pauseRead = !command
         let pending = Task {
             if command {
-                await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+                await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
             } else {
-                await coordinator.refreshBatteryHold()
+                await coordinator.batteryHoldModel.refresh()
             }
         }
         await api.waitForCommand()
@@ -224,7 +224,7 @@ struct BatteryHoldCoordinatorTests {
             #expect(coordinator.batteryHold.response?.hold != nil)
             #expect(!coordinator.batteryHold.isCurrent)
             api.pauseRead = false
-            await coordinator.refreshBatteryHold()
+            await coordinator.batteryHoldModel.refresh()
         }
         #expect(coordinator.batteryHold.isCurrent)
         #expect(coordinator.batteryHold.response?.hold == nil)
@@ -234,13 +234,13 @@ struct BatteryHoldCoordinatorTests {
     func signInRequired() async {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.error = PWUsageAPIError.signInRequired
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(coordinator.requiresSignIn)
         #expect(coordinator.batteryHold.response == nil)
         let reads = api.readCount
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(api.readCount == reads)
     }
 
@@ -249,7 +249,7 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         api.pauseRead = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        let pending = Task { await coordinator.refreshBatteryHold() }
+        let pending = Task { await coordinator.batteryHoldModel.refresh() }
         await api.waitForCommand()
         coordinator.authenticationInvalidated()
         api.resume()
@@ -263,11 +263,11 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         api.response = .init(hold: try Self.hold(), notice: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(coordinator.batteryHoldStateOfCharge(at: .now) == nil)
         #expect(BatteryHoldPresentation.canControl(state: coordinator.batteryHold, at: .now))
         api.response = .init(hold: nil, notice: nil)
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
         #expect(api.commands == [.restore(expectedHoldID: 1)])
     }
 
@@ -276,9 +276,9 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         var now = Date.now
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, now: { now }, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         now = now.addingTimeInterval(121)
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         #expect(api.commands.isEmpty)
         #expect(BatteryHoldPresentation.toolbarAccessibilityLabel(state: coordinator.batteryHold, at: now)
             .contains("unknown"))
@@ -293,12 +293,12 @@ struct BatteryHoldCoordinatorTests {
 
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, now: { now }, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(BatteryHoldPresentation.toolbarAccessibilityLabel(state: coordinator.batteryHold, at: now)
             == "Battery Saver. Open Battery Saver.")
 
         api.response = .init(hold: try Self.hold(), notice: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(BatteryHoldPresentation.toolbarAccessibilityLabel(state: coordinator.batteryHold, at: now)
             == "Battery Saver on, saving your Powerwall at 80%. Open Battery Saver.")
     }
@@ -308,7 +308,7 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         api.pauseRead = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        let pending = Task { await coordinator.refreshBatteryHold() }
+        let pending = Task { await coordinator.batteryHoldModel.refresh() }
         await api.waitForCommand()
         pending.cancel()
         api.resume()
@@ -323,12 +323,12 @@ struct BatteryHoldCoordinatorTests {
         let api = BatteryHoldAPISpy()
         var now = Date.now
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, now: { now }, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         now = now.addingTimeInterval(30)
-        await coordinator.refreshBatteryHold(force: false)
+        await coordinator.batteryHoldModel.refresh(force: false)
         #expect(api.readCount == 1)
         now = now.addingTimeInterval(30)
-        await coordinator.refreshBatteryHold(force: false)
+        await coordinator.batteryHoldModel.refresh(force: false)
         #expect(api.readCount == 2)
     }
 
@@ -338,24 +338,24 @@ struct BatteryHoldCoordinatorTests {
         let observer = ConfirmationRecorder()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         coordinator.batteryHoldActivityObserver = observer
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(observer.events == ["refreshed:nil"])
 
         api.commandResult = .init(status: .succeeded, hold: try Self.hold(), current: nil)
         api.response = .init(hold: try Self.hold(), notice: nil)
-        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        await coordinator.batteryHoldModel.send(.park(.init(mode: .auto)))
         let holdID = try Self.hold().id
         #expect(observer.events.suffix(2) == ["started:\(holdID)", "refreshed:\(holdID)"])
 
         api.commandResult = .init(status: .succeeded, hold: nil, current: nil)
         api.response = .init(hold: nil, notice: nil)
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1))
         #expect(observer.events.suffix(2) == ["stopped:\(holdID)", "refreshed:nil"])
         #expect(observer.siteIDs == Set(["site-1"]))
 
         let before = observer.events.count
         api.error = URLError(.timedOut)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(observer.events.count == before)
     }
 
