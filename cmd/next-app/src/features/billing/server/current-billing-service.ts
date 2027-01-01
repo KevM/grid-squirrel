@@ -1,18 +1,14 @@
 import { readBillingAvailability } from './billing-availability';
-import type { BillOutlookHistory } from '../domain/bill-outlook-history';
 import type { UsageData } from '@/lib/energy-repo';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
 import { getCurrentCycleStart, getNextCycleStart } from '../domain/billing-cycle';
 import {
     MOBILE_DASHBOARD_CONTRACT_VERSION,
-    type MobileBillOutlook,
     type MobileBillSummary,
 } from '@/lib/mobile-dashboard-contract';
-import { buildBillLoadTiming, buildMobileLoadTiming, loadTimingHorizonEnd, summarizeBillUsage, TIMELINE_LOOKBACK_MS } from '../domain/mobile-bill-summary';
+import { buildMobileBillOutlook, buildBillLoadTiming, buildMobileLoadTiming, loadTimingHorizonEnd, summarizeBillUsage, TIMELINE_LOOKBACK_MS } from '../domain/mobile-bill-summary';
 import { readProjectionSchedule, readProjectionTariffIds } from '@/lib/projection-schedule';
-import { Schedule } from '@/lib/schedule';
-import { buildLoadTimingTimeline } from '@/features/load-planning/domain/load-timing-timeline';
 import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from './mobile-bill-revision';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { getSiteReattributionStatus } from '@/features/rate-plans/server/tariff-reattribution';
@@ -31,29 +27,6 @@ type CurrentBillingInternalResult =
     | { status: 'not-found' }
     | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
     | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; tariffVersions: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
-
-export function buildMobileBillOutlook(
-    outlook: BillOutlookHistory,
-    schedule: Schedule,
-    cycleEnd: Date,
-    now: Date,
-): MobileBillOutlook {
-    return {
-        ...outlook,
-        tariffTimeline: buildLoadTimingTimeline(
-            schedule,
-            new Date(outlook.observedThrough),
-            cycleEnd,
-            new Date(Math.min(+now, +cycleEnd)),
-        ).map(segment => {
-            const match = schedule.getTariffPeriod(new Date(segment.start));
-            return {
-                ...segment,
-                periodName: match?.schedule.name || 'Unknown',
-            };
-        }),
-    };
-}
 
 async function readCurrentBillingInternal(siteId: string, {
     includeOutlook = false,
