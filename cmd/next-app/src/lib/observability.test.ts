@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { IoDeadlineError, ioFailureDetails } from './io-deadline';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { recordAuthLimit, errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext, setRequestMetrics } from './observability';
+import { recordAuthLimit, errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext, setPageTab, timePageStage, setRequestMetrics } from './observability';
 
 const mocks = vi.hoisted(() => ({
     callbacks: [] as Array<() => unknown>,
@@ -85,6 +85,38 @@ describe('production observability', () => {
         await finishResponse();
         expect(entries().map(entry => entry.event)).toEqual(['tesla.refresh.succeeded', 'page.completed']);
         expect(entries()[0]).toMatchObject({ route: '/products', method: 'RENDER', requestId: expect.any(String) });
+    });
+
+    it('keeps parallel stage timings on their own completion event without capturing results', async () => {
+        let now = 100;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const gate = Promise.withResolvers<string>();
+        const projected = Promise.withResolvers<void>();
+        const first = observePage('/site/[id]', async () => {
+            setPageTab('bill');
+            const usage = timePageStage('usageMs', () => gate.promise);
+            await timePageStage('projectionScheduleMs', async () => { now += 12; });
+            projected.resolve();
+            logEvent('info', 'nested');
+            return usage;
+        })();
+        await projected.promise;
+        await observePage('/site/[id]', async () => {
+            setPageTab('smart-shift');
+            await timePageStage('jobsMs', async () => { now += 7; });
+        })();
+        now = 150;
+        gate.resolve('private result');
+        expect(await first).toBe('private result');
+        await finishResponse();
+        const completed = entries().filter(entry => entry.event === 'page.completed');
+        expect(completed.map(entry => entry.data)).toEqual(expect.arrayContaining([
+            { tab: 'bill', usageMs: 50, projectionScheduleMs: 12 },
+            { tab: 'smart-shift', jobsMs: 7 },
+        ]));
+        expect(entries()).toHaveLength(3);
+        expect(entries().find(entry => entry.event === 'nested')?.data).toBeUndefined();
+        expect(JSON.stringify(entries())).not.toContain('private result');
     });
 
     it('exports rejection reasons and preserves redirects without exposing the redirect destination', async () => {

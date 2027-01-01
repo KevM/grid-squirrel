@@ -475,6 +475,29 @@ describe('site page tabs', () => {
         expect(timelineMock).not.toHaveBeenCalled();
     });
 
+    it('reports only the normalized tab and timings for the work that ran', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+        try {
+            await render('smart-shift');
+            await render('private-query-value');
+            const events = info.mock.calls.filter(([name]) => name === 'page.completed').map(([, data]) => data);
+            const ms = expect.any(Number);
+            expect(events).toHaveLength(2);
+            expect(events[0]).toMatchObject({
+                tab: 'smart-shift', reauthMs: ms, siteDataMs: ms, dashboardMs: ms, connectionMs: ms,
+                tabMs: ms, currentBillingMs: ms, smartShiftMs: ms, jobsMs: ms, evForecastMs: ms,
+                solarForecastMs: ms, patternMs: ms, memberMs: ms,
+            });
+            expect(events[0]).not.toHaveProperty('billPricingMs');
+            expect(events[1]).toMatchObject({ tab: 'bill', billPricingMs: ms });
+            expect(events[1]).not.toHaveProperty('billOutlookMs');
+            expect(events[1]).not.toHaveProperty('smartShiftMs');
+            expect(JSON.stringify(events)).not.toContain('private-query-value');
+        } finally {
+            info.mockRestore();
+        }
+    });
+
     it('smart-shift warms Wasm, renders LazySmartShiftView, disables DataSyncer page refresh, and skips Bill and Settings queries', async () => {
         const { tabs, dataSyncer, panelName } = await render('smart-shift');
         expect(tabs?.props.activeTab).toBe('smart-shift');

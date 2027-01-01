@@ -193,6 +193,44 @@ Unknown or unauthorized requests retain request IDs without trusting query
 parameters as authenticated site identities.
 No new database queries or Tesla calls are needed for telemetry.
 
+### Site page timings
+
+For a slow dashboard, start with the server handler's `page.completed` event.
+Compare the same tab and deployment. The timer ends when the handler returns,
+before the browser finishes loading. Each stage reports elapsed milliseconds
+rounded to the nearest integer. A missing field means the stage was skipped
+or still pending when the handler returned. Early exits can lack a tab.
+
+```apl
+['pwusage']
+| where environment == "production" and route == "/site/[id]" and event == "page.completed"
+| project _time, commit, requestId, durationMs, tab = data.tab,
+    reauth = data.reauthMs, site = data.siteDataMs, dashboard = data.dashboardMs,
+    tabWork = data.tabMs
+| order by durationMs desc
+| take 20
+```
+
+Inspect the slowest stage on that request. Parent timings include their
+children and parallel reads overlap, so don't add the fields together.
+
+- `reauthMs` measures the session and connection gate before WASM warmup.
+- `siteDataMs` includes `siteAccessMs`, parallel `siteConfigMs` and `hasDataMs`,
+  any recovery, and `siteBillingMs`. Bill reads check `historyRevisionMs` before
+  `usageMs` and the optional parallel `projectionScheduleMs`.
+- `dashboardMs` covers parallel `visitMs`, `connectionMs`, `settingsMs`,
+  `homeAdminMs` and `returningSetupMs`. The lazy `memberMs` lookup can run here
+  or in a tab loader.
+- `tabMs` covers Estimated Bill (`billPricingMs`, `billOutlookMs`) or Smart Shift
+  (`currentBillingMs`, `jobsMs`, `smartShiftMs`). Both can share `patternMs`
+  and `solarForecastMs` with `evForecastMs`. Forecast and recommendation
+  timings include waits for shared inputs.
+
+Match `bill-pricing.wasm.initialized` by `requestId` to see when that render
+started a cold load. Initialization overlaps page work. A render can also
+reuse an instance another request started. Check `page.failed` and
+`page.redirected` separately for requests that did not complete normally.
+
 ### Top-level fields and the `data` map
 
 The Axiom dataset has a fixed field limit (256 on the current plan), so only a
