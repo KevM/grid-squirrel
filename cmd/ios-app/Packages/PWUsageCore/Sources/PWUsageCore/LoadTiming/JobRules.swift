@@ -1,5 +1,13 @@
 /// Numeric rules used directly by native clients and compiled for synchronous browser edits.
 public enum JobRules {
+    static let tagLimit = 10
+    static let tagLength = 32
+
+    /// Calendar tags are lowercase ASCII after the platform trims and case-folds the input.
+    static func tagCharacter(_ code: UInt32) -> Bool {
+        (97 ... 122).contains(code) || (48 ... 57).contains(code) || code == 95 || code == 45
+    }
+
     public static let step = 5.0
     public static let kmPerMile = 1.609344
     public static let minimum = 0.5
@@ -36,6 +44,12 @@ public enum JobRules {
 }
 
 #if arch(wasm32) && hasFeature(Embedded)
+    @_cdecl("tagLimit") public func tagLimit() -> Int32 { Int32(JobRules.tagLimit) }
+    @_cdecl("tagLength") public func tagLength() -> Int32 { Int32(JobRules.tagLength) }
+    @_cdecl("tagCharacter") public func tagCharacter(_ code: UInt32) -> Int32 {
+        JobRules.tagCharacter(code) ? 1 : 0
+    }
+
     @_cdecl("snap") public func snap(_ value: Double) -> Double { JobRules.snap(value) }
     @_cdecl("target") public func target(_ current: Double, _ desired: Double) -> Double {
         JobRules.target(current, desired)
