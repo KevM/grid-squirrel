@@ -62,7 +62,7 @@ Run `npm test -- --run src/features/ev-calendar/planning` for scheduling, timeli
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
-injected dependencies:
+injected dependencies. Read the active calendar revision before loading settings. Defer the trip flags and ignored locations until planning, then check the full basis again inside the write transaction.
 
 1. **Fetch** (`ics-fetch.ts`): `webcal://` → `https://`, HTTPS only, no embedded credentials, every
    resolved address must be public (checked in the socket `lookup` hook, so DNS rebinding cannot
