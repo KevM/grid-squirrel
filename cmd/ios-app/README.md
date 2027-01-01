@@ -292,6 +292,9 @@ A site's bill start day defaults to 1 on the server, so a stored 1 cannot say wh
 
 ## Tariff sheet
 
+`RatePlanHistoryQuestion` builds the guide’s choices and defaults. `RatePlanHistoryReview` keeps
+visible rows tied to their original spans for edits. The core flow owns answers, undo and saved periods.
+
 `TariffTimelineRepository` in `PWUsage/State/Home` pairs saved rate plans with their ETags.
 Edits preserve the full receipt, validate the returned home and compare pricing inputs before the dashboard reprices a bill.
 A read that overlaps a successful edit cannot replace that edit. `TariffSession` checks the

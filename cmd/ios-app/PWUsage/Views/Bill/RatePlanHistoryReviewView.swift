@@ -4,27 +4,20 @@ import SwiftUI
 /// The last step: every span the walk filled in, newest first, behind the greyed Tesla row. Change
 /// reopens that answer; Save Rate Plans writes the periods.
 struct RatePlanHistoryReviewView: View {
-    let flow: RatePlanHistoryFlow
+    let review: RatePlanHistoryReview
     let model: RatePlanHistoryModel
     let currency: String
-    let teslaRow: RatePlanHistoryPresentation.TeslaRow?
-    @State private var changingFixedSpan: ChangingFixedSpan?
-
-    /// The plan whose fixed comparison is being changed, by its index in `flow.spans`.
-    private struct ChangingFixedSpan: Identifiable {
-        let index: Int
-        var id: Int { index }
-    }
+    @State private var changingFixedSpan: RatePlanHistoryReview.Change?
 
     var body: some View {
-        HistoryStepFrame(title: RatePlanHistoryPresentation.question(flow)) {
+        HistoryStepFrame(title: review.title) {
             VStack(spacing: 0) {
-                if let teslaRow {
-                    timelineRow(isLast: shown.isEmpty, dot: Color.secondary) { teslaCard(teslaRow) }
+                if let teslaRow = review.teslaRow {
+                    timelineRow(isLast: review.rows.isEmpty, dot: Color.secondary) { teslaCard(teslaRow) }
                 }
-                ForEach(Array(shown.enumerated()), id: \.element.index) { position, item in
-                    timelineRow(isLast: position == shown.count - 1, dot: Color.emphasis) {
-                        spanCard(item.span, index: item.index)
+                ForEach(review.rows) { row in
+                    timelineRow(isLast: row.isLast, dot: Color.emphasis) {
+                        spanCard(row)
                     }
                 }
             }
@@ -49,22 +42,16 @@ struct RatePlanHistoryReviewView: View {
             .font(.headline)
             .controlSize(.large)
         }
-        .sheet(item: $changingFixedSpan) { target in fixedChangeSheet(forSpanAt: target.index) }
-    }
-
-    private func fixedChangeSheet(forSpanAt index: Int) -> some View {
-        FixedComparisonGuideChange(
-            options: flow.fixedOptions(forSpanAt: index),
-            range: flow.spans.indices.contains(index) ? (flow.spans[index].from, flow.spans[index].endDate) : ("", nil),
-            currency: currency,
-            utilityName: flow.history.utilityName
-        ) { choice in
-            model.update { $0.chooseFixed(choice, forSpanAt: index) }
+        .sheet(item: $changingFixedSpan) { target in
+            FixedComparisonGuideChange(
+                options: target.options,
+                range: (target.span.from, target.span.endDate),
+                currency: currency,
+                utilityName: review.utilityName
+            ) { choice in
+                model.update { target.apply(choice, to: &$0) }
+            }
         }
-    }
-
-    private var shown: [(index: Int, span: RatePlanHistoryFlow.Span)] {
-        flow.reviewSpans
     }
 
     private func timelineRow(
@@ -95,25 +82,25 @@ struct RatePlanHistoryReviewView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func spanCard(_ span: RatePlanHistoryFlow.Span, index: Int) -> some View {
+    private func spanCard(_ row: RatePlanHistoryReview.Row) -> some View {
         CardContainer(padding: 15, cornerRadius: 16, spacing: 6) {
             VStack(alignment: .leading, spacing: 6) {
-                if span.assumed {
+                if row.assumed {
                     HistoryPill(text: RatePlanHistoryPresentation.assumedPill, tint: .orange)
                 }
-                Text(RatePlanHistoryPresentation.spanTitle(span)).font(.headline)
-                Text(RatePlanHistoryPresentation.spanRange(span)).font(.subheadline)
+                Text(row.title).font(.headline)
+                Text(row.range).font(.subheadline)
             }
             .accessibilityElement(children: .combine)
             Button(RatePlanHistoryPresentation.changeTitle) {
-                model.update { $0.reopenSpan(at: index) }
+                model.update { $0.reopenSpan(at: row.id) }
             }
             .font(.subheadline)
             Divider()
             FixedComparisonRowsView(
-                rows: flow.comparisonRows(forSpanAt: index),
+                rows: row.comparisons,
                 currency: currency,
-                onChangeAll: { changingFixedSpan = ChangingFixedSpan(index: index) }
+                onChangeAll: { changingFixedSpan = review.change(for: row.id) }
             )
         }
     }
