@@ -347,6 +347,16 @@ describe('site page tabs', () => {
             searchParams: Promise.resolve({}),
         });
         expect(loadHouseholdPatternMock).toHaveBeenCalledTimes(1);
+        expect(readCurrentBillingMock).not.toHaveBeenCalled();
+        const evOptions = getEvForecastMock.mock.calls[0][1];
+        await evOptions.deps.readBilling('s1', { loadTimingHorizonDays: 11 });
+        expect(readCurrentBillingMock).toHaveBeenCalledWith('s1', {
+            loadTimingHorizonDays: 11,
+            cycleUsage: {
+                siteId: 's1', timezone: 'UTC', usage: [], observedThrough: '2026-11-19T00:00:00Z',
+                start: new Date('2026-11-01'), end: new Date('2026-12-01'),
+            },
+        });
         const outlookPattern = loadBillOutlookMock.mock.calls[0][0].householdPattern;
         expect(outlookPattern).toBeInstanceOf(Promise);
         expect(getEvForecastMock.mock.calls[0][1].householdPattern).toBe(outlookPattern);
