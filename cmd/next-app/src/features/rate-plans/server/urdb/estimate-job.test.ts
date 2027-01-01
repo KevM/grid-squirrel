@@ -23,7 +23,10 @@ vi.mock('@/lib/energy-repo-factory', () => ({
   createEnergyRepo: () => ({ getCycleAggregates: async () => [] }),
 }));
 
-import { ownerPlanMatchesUtility, previewUrdbEstimatesForSite, referenceDesiredSpans, runUrdbEstimatesCron, runUrdbEstimatesForSite, type UrdbApi } from './estimate-job';
+import { type UrdbApi } from './memoised-api';
+import { ownerPlanMatchesUtility, referenceDesiredSpans } from './revisions';
+import { previewUrdbEstimatesForSite } from './estimate-preview';
+import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from './estimate-job';
 import type { RevisionSpan } from '@/features/rate-plans/domain/urdb/match';
 import type { UrdbRate } from '@/lib/urdb/types';
 import effective from '@/lib/urdb/__fixtures__/we-energies-effective-2026-04-28.json';
