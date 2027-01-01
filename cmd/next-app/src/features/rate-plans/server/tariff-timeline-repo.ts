@@ -1,8 +1,6 @@
 import { billingOwnerSql } from '@/lib/utility-service-billing';
-import {
-  buildBatchAiHandoffPreviewWithDetails,
-  TariffAiHandoffConflictError,
-} from './tariff-ai-preview';
+import { commitSelection } from './selection-transaction';
+import { applyHandoff, type HandoffInput } from './apply-handoff';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import type { RateCountrySource, RatePlanEligibility, Tariff, TariffSchedule, TariffSelectionScope, TariffSource } from '@/lib/db-types';
@@ -1011,43 +1009,10 @@ export class TariffTimelineRepo {
     siteId: string,
     input: ApplyTariffSelectionInput
   ): Promise<ApplyTariffSelectionResult & { timeline: SiteTariffsTimelineResponse }> {
-    const client = await pool.connect();
-    let result: ApplyTariffSelectionResult;
-    let reattribution: EnqueueReattributionParams | null = null;
-    let queued: EnqueuedReattribution | null = null;
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{ timezone: string }>(
-        'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
-        [siteId]
-      );
-      if (!siteRes.rows[0]) throw new TariffNotFoundError('Site not found');
-      const today = siteLocalDateString(new Date(), siteRes.rows[0].timezone || 'UTC');
-      result = await applyTariffSelectionOnClient(client, siteId, today, input);
-      if (input.scope === 'actual' && result.reattributionRange) {
-        reattribution = {
-          siteId,
-          fromDate: result.reattributionRange.fromDate,
-          toDate: result.reattributionRange.toDate,
-          requestedByUserId: input.userId,
-          trigger: 'update',
-        };
-        queued = await enqueueReattributionOnClient(client, reattribution);
-      }
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    if (!result.unchanged) {
-      new SiteRepo().invalidateCache(siteId);
-    }
-    if (reattribution && queued) {
-      logReattributionEnqueued(reattribution, queued);
-    }
+    const result = await commitSelection(siteId, input.userId, input.scope, (client, site) => {
+      const today = siteLocalDateString(new Date(), site.timezone || 'UTC');
+      return applyTariffSelectionOnClient(client, siteId, today, input);
+    });
     return {
       ...result,
       timeline: await this.getTimeline(siteId, input.userId),
@@ -1060,28 +1025,8 @@ export class TariffTimelineRepo {
   ): Promise<ApplyTariffSelectionResult & { timeline: SiteTariffsTimelineResponse }> {
     const { userId, commit, publicRate, resolvePublicPlan, deriveEligibility } = input;
     const now = input.now ?? new Date();
-    const client = await pool.connect();
-    let result: ApplyTariffSelectionResult;
-    let reattribution: EnqueueReattributionParams | null = null;
-    let queued: EnqueuedReattribution | null = null;
-
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{
-        id: string;
-        timezone: string;
-        currency: string;
-        rate_country?: string | null;
-      }>(
-        `SELECT id, timezone,
-                COALESCE(json -> 'tariff_content_v2' ->> 'currency', json ->> 'currency', 'USD') AS currency,
-                rate_country
-         FROM "Site" WHERE id = $1 FOR UPDATE`,
-        [siteId]
-      );
-      const site = siteRes.rows[0];
-      if (!site) throw new TariffNotFoundError('Site not found');
-
+    const result = await commitSelection(siteId, userId, commit.scope, async (client, site) => {
+      let result: ApplyTariffSelectionResult;
       const timezone = site.timezone || 'UTC';
       const currency = site.currency || 'USD';
       const today = siteLocalDateString(now, timezone);
@@ -1300,32 +1245,9 @@ export class TariffTimelineRepo {
           await bumpSiteTimelineRevisionOnClient(client, siteId);
           result.unchanged = false;
         }
-        if (commit.scope === 'actual' && result.reattributionRange) {
-          reattribution = {
-            siteId,
-            fromDate: result.reattributionRange.fromDate,
-            toDate: result.reattributionRange.toDate,
-            requestedByUserId: userId,
-            trigger: 'update',
-          };
-          queued = await enqueueReattributionOnClient(client, reattribution);
-        }
       }
-
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    if (!result.unchanged) {
-      new SiteRepo().invalidateCache(siteId);
-    }
-    if (reattribution && queued) {
-      logReattributionEnqueued(reattribution, queued);
-    }
+      return result;
+    });
     logEvent('info', 'tariff.selection.committed', {
       scope: commit.scope,
       candidateKind: commit.candidate.kind,
@@ -1365,149 +1287,9 @@ export class TariffTimelineRepo {
 
   async commitAiHandoffSelections(
     siteId: string,
-    input: {
-      userId: string;
-      rawInput: string;
-      expectedReviewHash: string;
-      verifiedAgainstBill: boolean;
-      now?: Date;
-    }
+    input: HandoffInput
   ): Promise<import('@/features/rate-plans/contracts/tariff-contract').TariffAiHandoffCommitResponse> {
-    const { userId, rawInput, expectedReviewHash, verifiedAgainstBill } = input;
-    const now = input.now ?? new Date();
-    const client = await pool.connect();
-    const selectionIds: number[] = [];
-    const tariffIds: number[] = [];
-    let appliedActualCount = 0;
-    let appliedReferenceCount = 0;
-    let reattributionFrom: string | null = null;
-    let reattributionTo: string | null = null;
-    let hasReattribution = false;
-    let reattribution: EnqueueReattributionParams | null = null;
-    let queued: EnqueuedReattribution | null = null;
-
-    try {
-      await client.query('BEGIN');
-      const siteRes = await client.query<{
-        id: string;
-        timezone: string;
-        currency: string;
-        rate_country?: string | null;
-      }>(
-        `SELECT id, timezone,
-                COALESCE(json -> 'tariff_content_v2' ->> 'currency', json ->> 'currency', 'USD') AS currency,
-                rate_country
-         FROM "Site" WHERE id = $1 FOR UPDATE`,
-        [siteId]
-      );
-      const site = siteRes.rows[0];
-      if (!site) throw new TariffNotFoundError('Site not found');
-
-      const timezone = site.timezone || 'UTC';
-      const currency = (site.currency || 'USD').trim().toUpperCase();
-      const today = siteLocalDateString(now, timezone);
-      const eligibility = deriveRatePlanEligibility(site.rate_country ?? null);
-
-      const actualSpans = await loadScopeSelectionSpans(client, siteId, 'actual', userId);
-      const referenceSpans = await loadScopeSelectionSpans(client, siteId, 'reference', userId);
-
-      const built = buildBatchAiHandoffPreviewWithDetails({
-        siteId,
-        timezone,
-        currency,
-        todaySiteLocal: today,
-        eligibility,
-        rawInput,
-        actualSpans,
-        referenceSpans,
-      });
-
-      if (built.response.reviewHash !== expectedReviewHash) {
-        throw new TariffAiHandoffConflictError(built.response);
-      }
-
-      const effectiveVerified = verifiedAgainstBill || built.citesUtilityBill;
-
-      for (const item of [...built.changedActual, ...built.changedReference]) {
-        const res = await applyTariffSelectionOnClient(client, siteId, today, {
-          scope: item.scope,
-          effectiveFrom: item.period.effectiveFrom,
-          effectiveTo: item.period.effectiveTo,
-          userId,
-          verifiedAgainstBill: effectiveVerified,
-          candidate: {
-            kind: 'manual',
-            name: item.period.name,
-            seasons: item.period.seasons,
-            holidaysUseWeekendSchedule: true,
-          },
-          candidateKindOverride: 'ai_handoff',
-          allowMinuteResolution: true,
-          reviewHash: item.preview.reviewHash,
-        });
-        selectionIds.push(...res.selectionIds);
-        tariffIds.push(...res.tariffIds);
-        if (!res.unchanged) {
-          if (item.scope === 'actual') appliedActualCount += 1;
-          else appliedReferenceCount += 1;
-        }
-        if (item.scope === 'actual' && res.reattributionRange) {
-          if (!hasReattribution) {
-            hasReattribution = true;
-            reattributionFrom = res.reattributionRange.fromDate;
-            reattributionTo = res.reattributionRange.toDate;
-          } else {
-            reattributionFrom = minDate(reattributionFrom as string, res.reattributionRange.fromDate);
-            reattributionTo = maxEnd(reattributionTo, res.reattributionRange.toDate);
-          }
-        }
-      }
-
-      if (hasReattribution && reattributionFrom !== null) {
-        reattribution = {
-          siteId,
-          fromDate: reattributionFrom,
-          toDate: reattributionTo,
-          requestedByUserId: userId,
-          trigger: 'update',
-        };
-        queued = await enqueueReattributionOnClient(client, reattribution);
-      }
-
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    const unchanged = appliedActualCount === 0 && appliedReferenceCount === 0;
-    if (!unchanged) {
-      new SiteRepo().invalidateCache(siteId);
-    }
-    if (reattribution && queued) {
-      logReattributionEnqueued(reattribution, queued);
-    }
-    logEvent('info', 'tariff.ai_handoff.committed', {
-      appliedActualCount,
-      appliedReferenceCount,
-      unchanged,
-      verifiedAgainstBill,
-      accountId: accountFingerprint(userId),
-    });
-
-    return {
-      selectionIds,
-      tariffIds: [...new Set(tariffIds)],
-      appliedActualCount,
-      appliedReferenceCount,
-      unchanged,
-      reattributionRange:
-        hasReattribution && reattributionFrom !== null
-          ? { fromDate: reattributionFrom, toDate: reattributionTo }
-          : null,
-      timeline: await this.getTimeline(siteId, userId),
-    };
+    const result = await applyHandoff(siteId, input);
+    return { ...result, timeline: await this.getTimeline(siteId, input.userId) };
   }
 }

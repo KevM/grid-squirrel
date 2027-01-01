@@ -30,6 +30,7 @@ import { TariffRepo } from './tariff-repo';
 import { loadRestorationTargets } from './tariff-restoration';
 import { loadScopeSelectionSpans } from './selection-spans';
 import { applyTariffSelectionOnClient } from './apply-selection';
+import { commitSelection } from './selection-transaction';
 import { editPeriod } from './period-edit';
 import { TariffTimelineRepo } from './tariff-timeline-repo';
 import { recomputeIsCurrentTariff } from './tariff-period-store';
@@ -55,6 +56,36 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
     clientQueries.length = 0;
     mocks.connectMock.mockResolvedValue(fakeClient);
     clientQueryHandler = async () => ({ rows: [], rowCount: 0 });
+  });
+
+  it('preserves the selection failure when rollback also fails', async () => {
+    const error = new Error('review failed');
+    clientQueryHandler = async sql => {
+      if (sql === 'ROLLBACK') throw new Error('rollback failed');
+      return { rows: [{ timezone: 'UTC' }] };
+    };
+    await expect(commitSelection('s1', 'u1', 'mixed', async () => { throw error; })).rejects.toBe(error);
+    expect(fakeClient.release).toHaveBeenCalledExactlyOnceWith(true);
+    expect(mocks.invalidateCacheMock).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('never queues reference changes and skips invalidation for retries (unchanged %s)', async unchanged => {
+    const steps: string[] = [];
+    clientQueryHandler = async sql => {
+      steps.push(sql);
+      return { rows: [{ timezone: 'UTC' }] };
+    };
+    vi.mocked(fakeClient.release).mockImplementationOnce(() => { steps.push('release'); });
+    if (!unchanged) mocks.invalidateCacheMock.mockImplementationOnce(() => { steps.push('invalidate'); });
+    await commitSelection('s1', 'u1', 'reference', async () => {
+      steps.push('apply');
+      return { unchanged, reattributionRange: { fromDate: '2026-01-01', toDate: null } };
+    });
+    expect(steps).toEqual([
+      'BEGIN', expect.stringContaining('FOR UPDATE'), 'apply', 'COMMIT', 'release',
+      ...(unchanged ? [] : ['invalidate']),
+    ]);
+    expect(mocks.invalidateCacheMock).toHaveBeenCalledTimes(unchanged ? 0 : 1);
   });
 
   it.each([true, false])('preserves the period error and discards only a failed rollback (%s)', async fails => {

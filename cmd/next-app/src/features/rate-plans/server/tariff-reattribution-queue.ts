@@ -1,3 +1,4 @@
+import { minDate, maxEnd } from '../domain/period-dates';
 import type { PoolClient } from 'pg';
 import type { SiteTariffReattributionRow } from '@/lib/db-types';
 import { accountFingerprint, logEvent } from '@/lib/observability';
@@ -41,16 +42,6 @@ export function toDTO(row: SiteTariffReattributionRow): ReattributionStatusDTO {
   };
 }
 
-function minDate(a: string, b: string): string {
-  return a <= b ? a : b;
-}
-
-function maxNullableDate(a: string | null, b: string | null): string | null {
-  if (a === null || b === null) return null;
-  return a >= b ? a : b;
-}
-
-
 /**
  * Queue (or widen) the site's re-attribution job on `client`, inside the caller's transaction.
  * A tariff mutation calls this before it commits so the edit and its job land together or not at all.
@@ -81,7 +72,7 @@ export async function enqueueReattributionOnClient(
     const oldFrom = formatDateCol(existing.from_date) ?? params.fromDate;
     const oldTo = formatDateCol(existing.to_date);
     effectiveFrom = minDate(oldFrom, params.fromDate);
-    effectiveTo = maxNullableDate(oldTo, params.toDate);
+    effectiveTo = maxEnd(oldTo, params.toDate);
   }
 
   // Dates in a gap after this range are priced from the nearest earlier plan (the fallback in
