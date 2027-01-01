@@ -25,8 +25,8 @@ public struct DayPeriodDraft: Identifiable, Equatable, Hashable, Sendable {
     }
 
     init(from window: TimePeriodWindowInput) {
-        let start = max(0, min(47, window.fromHour * 2 + (window.fromMinute >= 30 ? 1 : 0)))
-        let rawEnd = window.toHour == 24 ? 48 : max(0, min(47, window.toHour * 2 + (window.toMinute >= 30 ? 1 : 0)))
+        let start = min(47, RateScheduleRules.slot(window.fromHour, window.fromMinute))
+        let rawEnd = RateScheduleRules.slot(window.toHour, window.toMinute)
         id = UUID()
         touName = window.touName
         startSlot = start
@@ -40,10 +40,7 @@ public struct DayPeriodDraft: Identifiable, Equatable, Hashable, Sendable {
     }
 
     public var slotDuration: Int {
-        if isAllDay { return 48 }
-        if endSlot > startSlot { return endSlot - startSlot }
-        if endSlot < startSlot { return (48 - startSlot) + endSlot }
-        return 0
+        RateScheduleRules.duration(startSlot, endSlot)
     }
 
     public func toInput() -> TimePeriodWindowInput? {
@@ -51,16 +48,14 @@ public struct DayPeriodDraft: Identifiable, Equatable, Hashable, Sendable {
               case .success(let sell) = RateInput.parse(sellRateText) else {
             return nil
         }
-        let fromHour = startSlot / 2
-        let fromMinute = (startSlot % 2) * 30
-        let normalizedEnd = endSlot == 48 ? 24 : endSlot / 2
-        let endMinute = endSlot == 48 ? 0 : (endSlot % 2) * 30
+        let start = RateScheduleRules.requestMinute(startSlot, end: false)
+        let end = RateScheduleRules.requestMinute(endSlot, end: true)
         return TimePeriodWindowInput(
             touName: touName,
-            fromHour: fromHour,
-            fromMinute: fromMinute,
-            toHour: normalizedEnd,
-            toMinute: endMinute,
+            fromHour: start / 60,
+            fromMinute: start % 60,
+            toHour: end / 60,
+            toMinute: end % 60,
             buyRate: buy,
             sellRate: sell
         )
@@ -189,8 +184,7 @@ public struct SeasonDraft: Identifiable, Equatable, Hashable, Sendable {
             return
         }
         let target = list[longestIndex]
-        let splitOffset = target.slotDuration / 2
-        let splitSlot = (target.startSlot + splitOffset) % 48
+        let splitSlot = RateScheduleRules.split(target.startSlot, target.endSlot)
         let originalEnd = target.endSlot == 48 && target.startSlot != 0 ? 48 : target.endSlot
         let nextType = Self.nextPeriodType(after: target.touName, in: list)
         list[longestIndex].endSlot = splitSlot
@@ -304,12 +298,9 @@ public struct SeasonDraft: Identifiable, Equatable, Hashable, Sendable {
     /// The type a freshly added period starts with: whatever usually follows the one it splits off.
     /// After Peak that is Off-Peak; otherwise Peak first, then Mid-Peak.
     private static func nextPeriodType(after current: TariffPeriodName, in list: [DayPeriodDraft]) -> TariffPeriodName {
-        let hasPeak = list.contains { $0.touName == .onPeak }
-        switch current {
-        case .onPeak, .superOffPeak: return .offPeak
-        case .offPeak: return hasPeak ? .partialPeak : .onPeak
-        case .partialPeak: return hasPeak ? .offPeak : .onPeak
-        }
+        let periods = TariffPeriodName.allCases
+        guard let code = periods.firstIndex(of: current) else { return .offPeak }
+        return periods[RateScheduleRules.nextPeriod(code, hasPeak: list.contains { $0.touName == .onPeak })]
     }
 
     /// Periods run forward from midnight in the editor, so one that crosses midnight
@@ -351,24 +342,12 @@ public struct SeasonDraft: Identifiable, Equatable, Hashable, Sendable {
 
     private static func validateSlots(_ windows: [DayPeriodDraft]) -> ScheduleIssue? {
         guard !windows.isEmpty else { return .missingPeriods }
-        var coverage = [Int](repeating: 0, count: 48)
+        var coverage: Int64 = 0
         for window in windows {
-            guard window.slotDuration >= 1 else {
-                return .zeroLengthPeriod
-            }
-            if window.isAllDay {
-                for slot in 0 ..< 48 { coverage[slot] += 1 }
-            } else if window.startSlot < window.endSlot {
-                for slot in window.startSlot ..< window.endSlot { coverage[slot] += 1 }
-            } else {
-                for slot in window.startSlot ..< 48 { coverage[slot] += 1 }
-                for slot in 0 ..< window.endSlot { coverage[slot] += 1 }
-            }
+            guard window.slotDuration >= 1 else { return .zeroLengthPeriod }
+            coverage = RateScheduleRules.adding(window.startSlot, window.endSlot, to: coverage)
         }
-        guard coverage.allSatisfy({ $0 == 1 }) else {
-            return .incompleteDayCoverage
-        }
-        return nil
+        return coverage == RateScheduleRules.fullDay ? nil : .incompleteDayCoverage
     }
 
     private static func windowsMatch(_ lhs: [DayPeriodDraft], _ rhs: [DayPeriodDraft]) -> Bool {

@@ -1,3 +1,5 @@
+import { embeddedRules } from './embedded-rules';
+import artifact from './rate-schedule-rules.generated.json';
 import { isCalendarDate } from './calendar-date';
 import type {
   TariffPeriodDTO,
@@ -12,7 +14,7 @@ import { TOU_PERIOD_LABELS } from './format-utils';
 
 /**
  * State for the web rate plan editor. Dates have no default; every draft change discards the
- * review; only the server validates, splits dates, compares and saves. Mirrors the iOS
+ * review. The server validates the full plan, splits dates, compares and saves. Mirrors the iOS
  * RatePlanChangeModel and RatePlanReviewModel.
  */
 
@@ -150,33 +152,45 @@ export function seasonPeriods(season: SeasonDraft): TariffPeriodName[] {
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-function minutesOf(time: string): number | null {
-  const match = /^(\d{2}):(\d{2})$/.exec(time);
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+const schedule = embeddedRules<{
+  slot(hour: number, minute: number): number;
+  duration(start: number, end: number): number;
+  split(start: number, end: number): number;
+  nextPeriod(current: number, hasPeak: boolean): number;
+  rate(value: number, decimals: number): number;
+  adding(start: number, end: number, covered: number): number;
+  fullDay(): number;
+  requestMinute(slot: number, end: boolean): number;
+}>(artifact);
+
+// Core uses Tesla's cheapest-first order, independent of the price list display order.
+const periodCodes: TariffPeriodName[] = ['SUPER_OFF_PEAK', 'OFF_PEAK', 'PARTIAL_PEAK', 'ON_PEAK'];
+
+function boundary(time: string): number | null {
+  const match = /^(\d{2}):(00|30)$/.exec(time);
+  if (!match || Number(match[1]) > 23) return null;
+  return schedule.slot(Number(match[1]), Number(match[2]));
 }
 
-/** Minutes a slot runs; an equal start and end is the whole day. */
-function slotLength(slot: ScheduleSlotDraft): number {
-  const from = minutesOf(slot.from);
-  const to = minutesOf(slot.to);
-  if (from === null || to === null) return 0;
-  return (to - from + 1440) % 1440 || 1440;
-}
-
-/**
- * Adds a rate period by splitting the longest one at its half hour nearest the middle, as
- * iOS's addTimePeriod does, so the day stays covered. The new half gets the next unused period.
- */
 export function addScheduleSlot(slots: ScheduleSlotDraft[]): ScheduleSlotDraft[] {
-  const longest = slots.reduce((best, slot, i) => (slotLength(slot) > slotLength(slots[best]) ? i : best), 0);
+  if (!slots.length) return [allDaySlot()];
+  let longest = -1;
+  let length = 0;
+  let split = -1;
+  slots.forEach((slot, index) => {
+    const start = boundary(slot.from);
+    const end = boundary(slot.to);
+    if (start === null || end === null) return;
+    const duration = schedule.duration(start, end);
+    if (duration <= length) return;
+    longest = index;
+    length = duration;
+    split = schedule.split(start, end);
+  });
+  if (split < 0) return slots;
   const target = slots[longest];
-  const length = slotLength(target);
-  const from = minutesOf(target.from);
-  const used = new Set(slots.map(s => s.touName));
-  const touName = PERIOD_ORDER.find(name => !used.has(name)) ?? 'OFF_PEAK';
-  if (from === null || length < 60) return [...slots, allDaySlot(touName)];
-  const split = (from + Math.floor(length / 60) * 30) % 1440;
-  const splitClock = `${pad2(Math.floor(split / 60))}:${pad2(split % 60)}`;
+  const touName = periodCodes[schedule.nextPeriod(periodCodes.indexOf(target.touName), slots.some(s => s.touName === 'ON_PEAK'))];
+  const splitClock = clock(Math.floor(split / 2), (split % 2) * 30);
   const next = [...slots];
   next.splice(longest, 1, { ...target, to: splitClock }, { touName, from: splitClock, to: target.to });
   return next;
@@ -187,7 +201,7 @@ function clock(hour: number, minute: number): string {
 }
 
 /** Manual plans use half-hour boundaries; like iOS's DayPeriodDraft, a copied 6:07 becomes 6:00. */
-const halfHour = (minute: number) => (minute >= 30 ? 30 : 0);
+const halfHour = (minute: number) => schedule.slot(0, minute) * 30;
 
 function slotFromWindow(w: TimePeriodWindowInput): ScheduleSlotDraft {
   return {
@@ -250,17 +264,9 @@ export type ParsedPlan = { ok: true; name: string; seasons: TariffSeasonInput[] 
 
 function parseRate(raw: string): number | null {
   const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0 ? value : null;
-}
-
-function parseClock(raw: string): { hour: number; minute: number } | null {
-  const match = /^(\d{2}):(\d{2})$/.exec(raw.trim());
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  return hour <= 23 && minute <= 59 ? { hour, minute } : null;
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) return null;
+  const rate = schedule.rate(Number(trimmed), trimmed.split('.')[1]?.length ?? 0);
+  return Number.isFinite(rate) ? rate : null;
 }
 
 function parseSlots(
@@ -269,29 +275,28 @@ function parseSlots(
   where: string
 ): TimePeriodWindowInput[] | string {
   const parsed: TimePeriodWindowInput[] = [];
+  let coverage = 0;
   for (const slot of slots) {
-    const from = parseClock(slot.from);
-    const to = parseClock(slot.to);
-    if (!from || !to) return `Choose start and end times for ${where}, ${PERIOD_LABELS[slot.touName]}.`;
-    const price = prices.get(slot.touName) as { buyRate: number; sellRate: number };
-    const endsAtMidnight = to.hour === 0 && to.minute === 0;
+    const start = boundary(slot.from);
+    const end = boundary(slot.to);
+    if (start === null || end === null) return `Choose start and end times for ${where}, ${PERIOD_LABELS[slot.touName]}.`;
+    coverage = schedule.adding(start, end, coverage);
+    const from = schedule.requestMinute(start, false);
+    const to = schedule.requestMinute(end, true);
     parsed.push({
       touName: slot.touName,
-      fromHour: from.hour,
-      fromMinute: from.minute,
-      // The server reads 24:00 as the end of the day; a 00:00 end otherwise reads as zero length.
-      toHour: endsAtMidnight ? 24 : to.hour,
-      toMinute: endsAtMidnight ? 0 : to.minute,
-      ...price,
+      fromHour: Math.floor(from / 60),
+      fromMinute: from % 60,
+      toHour: Math.floor(to / 60),
+      toMinute: to % 60,
+      ...prices.get(slot.touName)!,
     });
   }
+  if (coverage !== schedule.fullDay()) return `Cover all 24 hours for ${where} without gaps or overlaps.`;
   return parsed;
 }
 
-/**
- * Turns the form into the server's seasons. Only checks what the form itself can get wrong
- * (blank or non-numeric fields); coverage, overlaps and bounds are the server's to validate.
- */
+/** Validate daily schedules in Core. The server still validates the full plan before saving. */
 export function parseManualDraft(draft: ManualPlanDraft): ParsedPlan {
   const name = draft.name.trim();
   if (!name) return { ok: false, problem: 'Enter a name for this rate plan.' };
@@ -314,9 +319,9 @@ export function parseManualDraft(draft: ManualPlanDraft): ParsedPlan {
       const rate = season.rates[period] ?? { buy: '', sell: '' };
       if (rate.buy.trim() === '') return { ok: false, problem: `Enter the buy price for ${label}.` };
       const buyRate = parseRate(rate.buy);
-      if (buyRate === null) return { ok: false, problem: `Enter a buy price of 0 or more for ${label}.` };
+      if (buyRate === null) return { ok: false, problem: `Enter a buy price from 0 to 10 with up to 5 decimal places for ${label}.` };
       const sellRate = rate.sell.trim() === '' ? 0 : parseRate(rate.sell);
-      if (sellRate === null) return { ok: false, problem: `Enter a sell price of 0 or more for ${label}.` };
+      if (sellRate === null) return { ok: false, problem: `Enter a sell price from 0 to 10 with up to 5 decimal places for ${label}.` };
       prices.set(period, { buyRate, sellRate });
     }
     const weekday = parseSlots(season.weekday, prices, `${seasonName} weekdays`);
@@ -360,9 +365,11 @@ export function fixedComparisonSeasons(buyRate: number, sellRate: number): Tarif
 
 export function parseFixedComparisonDraft(draft: FixedComparisonDraft): ParsedPlan {
   const buyRate = parseRate(draft.buy);
-  if (buyRate === null) return { ok: false, problem: 'Enter the price per kWh.' };
+  if (buyRate === null) {
+    return { ok: false, problem: draft.buy.trim() ? 'Enter a price from 0 to 10 with up to 5 decimal places.' : 'Enter the price per kWh.' };
+  }
   const sellRate = draft.sell.trim() === '' ? 0 : parseRate(draft.sell);
-  if (sellRate === null) return { ok: false, problem: 'Enter an export credit of 0 or more.' };
+  if (sellRate === null) return { ok: false, problem: 'Enter an export credit from 0 to 10 with up to 5 decimal places.' };
   return {
     ok: true,
     name: draft.name.trim() || FIXED_COMPARISON_DEFAULT_NAME,

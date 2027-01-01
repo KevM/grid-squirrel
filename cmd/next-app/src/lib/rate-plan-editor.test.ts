@@ -197,7 +197,7 @@ describe('manual rates', () => {
     draft.name = 'Mine';
     expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Enter the buy price for All Year, Off-Peak.' });
     draft.seasons[0].rates.OFF_PEAK = { buy: '0.2', sell: '-1' };
-    expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Enter a sell price of 0 or more for All Year, Off-Peak.' });
+    expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Enter a sell price from 0 to 10 with up to 5 decimal places for All Year, Off-Peak.' });
     draft.seasons[0].rates.OFF_PEAK = { buy: '0.2', sell: '0' };
     draft.seasons[0].weekday[0].from = '';
     expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Choose start and end times for All Year weekdays, Off-Peak.' });
@@ -420,4 +420,52 @@ describe('latestOnly', () => {
       throw new Error('should not run');
     });
   });
+});
+
+describe('shared Core schedule rules', () => {
+  it('adds Off-Peak after a longer Peak period and leaves a half-hour slot alone', () => {
+    const split = addScheduleSlot([
+      { touName: 'OFF_PEAK', from: '00:00', to: '08:00' },
+      { touName: 'ON_PEAK', from: '08:00', to: '00:00' },
+    ]);
+    expect(split[2]).toEqual({ touName: 'OFF_PEAK', from: '16:00', to: '00:00' });
+    const short = [{ touName: 'ON_PEAK' as const, from: '00:00', to: '00:30' }];
+    expect(addScheduleSlot(short)).toEqual(short);
+  });
+
+  it('rejects gaps, double coverage, off-grid times and zero-length periods', () => {
+    const draft = allDayManualDraft();
+    draft.name = 'Home';
+    const season = draft.seasons[0];
+    season.rates.OFF_PEAK = { buy: '0.2', sell: '' };
+    for (const [from, to] of [['01:00', '00:00'], ['00:00', '01:00'], ['00:15', '00:00'], ['01:00', '01:00']]) {
+      season.weekday = [{ touName: 'OFF_PEAK', from, to }];
+      expect(parseManualDraft(draft).ok).toBe(false);
+    }
+    season.weekday = [allDaySlot(), allDaySlot()];
+    expect(parseManualDraft(draft).ok).toBe(false);
+  });
+
+  it('applies the same price ceiling and precision to fixed comparisons', () => {
+    const plan = (buy: string) => parseFixedComparisonDraft({ name: '', buy, sell: '' });
+    expect(plan('10').ok).toBe(true);
+    expect(plan('10.01').ok).toBe(false);
+    expect(plan('0.123456').ok).toBe(false);
+    expect(plan('0.12345').ok).toBe(true);
+  });
+});
+
+it('accepts every complementary pair of half-hour windows, including overnight pairs', () => {
+  const draft = allDayManualDraft();
+  draft.name = 'Two periods';
+  const season = draft.seasons[0];
+  season.rates.OFF_PEAK = { buy: '0.2', sell: '' };
+  const clocks = Array.from({ length: 48 }, (_, slot) =>
+    String(Math.floor(slot / 2)).padStart(2, '0') + (slot % 2 ? ':30' : ':00'));
+  for (const from of clocks) {
+    for (const to of clocks) {
+      season.weekday = [{ touName: 'OFF_PEAK', from, to }, { touName: 'OFF_PEAK', from: to, to: from }];
+      expect(parseManualDraft(draft).ok, `${from} to ${to}`).toBe(from !== to);
+    }
+  }
 });

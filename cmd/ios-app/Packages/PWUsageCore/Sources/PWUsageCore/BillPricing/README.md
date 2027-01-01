@@ -21,3 +21,7 @@ Everything that prices a bill or edits a rate plan without touching the UI:
 **Tests:** `Tests/PWUsageCoreTests/BillPricing/`. `Fixtures/BillPricing/` holds server-generated
 timelines and flows that billing cycle, Savings and timeline tests read. Shared fixtures: `Support/TariffTimelineFixture.swift` and
 `Support/RatePlanResponseFixture.swift`.
+
+`RateScheduleRules` defines half-hour boundaries, schedule coverage, split choices, price
+validation and request times for native and Web editors. Keep the file freestanding for
+[Embedded Swift](../../../../../../next-app/README.md#shared-smart-shift-rules).

@@ -22,3 +22,4 @@ JS
 }
 compile LoadTiming/JobRules job-rules snap target power display canonical
 compile LoadTiming/ChargeWindowRules charge-window-rules __heap_base price preferred project
+compile BillPricing/RateScheduleRules rate-schedule-rules slot duration split nextPeriod requestMinute adding fullDay rate
