@@ -255,7 +255,7 @@ Preview can report `home_window_required` without disclosing any private absence
   display order. A timeline plans preceding cars once per request. Each alternative
   starts from their remaining export cushion and skips cars later in the order.
 - `timeline-projection.ts` reconciles the selected car’s unrounded battery energy
-  against the planner. It credits overnight charging as time elapses and counts
+  against the planner. It records settled balances once, credits overnight charging as time elapses and counts
   usual driving once. Shared driving contributes anonymous demand. Only the
   viewer’s trips carry trip IDs. Unknown levels after depletion or a required
   charging stop are null.

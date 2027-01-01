@@ -60,35 +60,50 @@ export function projectTimeline(plan: VehicleChargePlanDTO, trace: TimelineTrace
     const pct = (kwh: number) => Math.round(Math.min(100, Math.max(0, kwh * 100 / capacity)) * 100) / 100;
     const floor = plan.comfortFloorPct * capacity / 100;
 
-    // Driving settles at the end of each leg. At midnight (or another
-    // boundary inside a session), credit only the elapsed charging time.
+    // Preserve the planner's order of operations and full precision. Entry i
+    // is the settled balance before change i, without any in-flight charge.
+    const settled = [initial];
+    const charges: Change[] = [];
+    for (const c of changes) {
+        if (![c.start, c.end, c.batteryKwh].every(Number.isFinite) || c.end < c.start) return null;
+        settled.push(settled[settled.length - 1] - c.batteryKwh);
+        if (c.sessionKey) charges.push(c);
+    }
+
     function batteryAt(ms: number, before?: Change) {
-        let level = initial;
-        for (const c of changes) {
-            if (c === before) continue;
-            if (c.end <= ms) level -= c.batteryKwh;
-            else if (c.sessionKey && c.start < ms) level -= c.batteryKwh * (ms - c.start) / (c.end - c.start);
+        // Start immediately before all events ending at this instant. A trip
+        // ending as a charge begins counts, even when the charge itself does not.
+        let lo = 0;
+        let hi = changes.length;
+        while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (changes[mid].end < ms) lo = mid + 1;
+            else hi = mid;
+        }
+        let level = settled[lo];
+        for (let i = lo; i < changes.length && changes[i].end === ms; i++) {
+            if (changes[i] !== before) level -= changes[i].batteryKwh;
+        }
+        for (const c of charges) {
+            if (c.start < ms && ms < c.end) level -= c.batteryKwh * (ms - c.start) / (c.end - c.start);
         }
         return level;
     }
 
-    let level = initial;
     let firstShortfallAt: string | null = initial < floor ? now.toISOString() : null;
     let unknownFrom = Infinity;
     let awaitingStop = plan.status === 'exceeds_capacity' ||
         Boolean(plan.needsChargingStop && !sessions.some(s => s.charge.needsChargingStop));
     const points = [];
     for (const [index, c] of changes.entries()) {
-        if (![c.start, c.end, c.batteryKwh].every(Number.isFinite) || c.end < c.start) return null;
+        const level = settled[index];
         // A daily allowance can settle during an overnight session. Count
         // elapsed energy for that checkpoint without adding it twice.
-        const overlapping = sessions.find(({ charge }) =>
-            Date.parse(charge.startAt) < c.end && Date.parse(charge.endAt) > c.end);
-        const partial = overlapping && !c.sessionKey
+        const overlapping = !c.sessionKey && charges.some(charge => charge.start < c.end && c.end < charge.end);
+        const partial = overlapping
             ? batteryAt(c.end, c) - level : 0;
         const before = c.sessionKey ? batteryAt(c.start, c) : level + partial;
-        level -= c.batteryKwh;
-        const after = level + partial;
+        const after = settled[index + 1] + partial;
         if (after > capacity + 1e-6) return null;
         const low = after < floor - 1e-6;
         if (low && !firstShortfallAt) firstShortfallAt = iso(Math.max(+now, c.start));

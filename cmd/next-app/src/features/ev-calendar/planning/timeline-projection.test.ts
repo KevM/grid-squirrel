@@ -98,3 +98,28 @@ it('matches the overnight projection decoded by PWUsageCore', async () => {
         points: wire.points, days: wire.days, sessions: wire.sessions, firstShortfallAt: wire.firstShortfallAt,
     });
 });
+
+it('reads each charge timestamp once even with many intervening trips', () => {
+    const { plan, trace } = fixture();
+    const charge = plan.charge1!;
+    const { startAt, endAt } = charge;
+    let reads = 0;
+    Object.defineProperties(charge, {
+        startAt: { get() { reads++; return startAt; } },
+        endAt: { get() { reads++; return endAt; } },
+    });
+    expect(projectTimeline(plan, trace, now, 'UTC')?.points).toHaveLength(16);
+    expect(reads).toBe(2);
+});
+
+it('settles simultaneous trips before a charge and credits only elapsed energy at midnight', () => {
+    const { plan, trace } = fixture();
+    plan.charge2 = null;
+    trace.consumption = [1, 2].map(tripId => ({
+        tripId, start: at(11), end: at(12), endpoint: 'home', batteryKwh: 8,
+    }));
+    trace.expectedKwh = 16;
+    const result = projectTimeline(plan, trace, now, 'UTC');
+    expect(result?.points.at(-1)).toMatchObject({ kind: 'charge', beforePct: 48, afterPct: 80 });
+    expect(result?.days.map(day => day.endPct)).toEqual([64, 80]);
+});
