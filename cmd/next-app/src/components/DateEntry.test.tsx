@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BillDateNav } from '@/features/billing/components/BillDateNav';
 import LoadAnalysisClientPage from './LoadAnalysisClientPage';
-import { SystemCostsEditor } from './site/solar-analysis/SystemCostsEditor';
+import { SystemCostsEditor } from '@/features/solar/components/SystemCostsEditor';
 import { DateField } from './ui/DateField';
 
 const push = vi.fn();

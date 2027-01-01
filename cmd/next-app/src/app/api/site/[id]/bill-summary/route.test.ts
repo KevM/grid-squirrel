@@ -31,8 +31,8 @@ vi.mock('@/lib/energy-repo', async (importOriginal) => {
 });
 
 import { GET } from './route';
-import { OpenMeteoClient } from '@/lib/open-meteo-client';
-import { SolarForecastRepo } from '@/lib/solar-forecast-repo';
+import { OpenMeteoClient } from '@/features/solar/server/open-meteo-client';
+import { SolarForecastRepo } from '@/features/solar/server/solar-forecast-repo';
 import type { Tariff, TariffSeason, TariffSchedule } from '@/lib/db';
 import { calculate } from '@/lib/test-support/bill-fixture';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';

@@ -10,7 +10,7 @@ import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import {
     getSolarForecastForSite,
     type SolarForecastResult,
-} from '../solar-forecast-service';
+} from '@/features/solar/server/solar-forecast-service';
 import { EV_FORECAST_BILLING_OPTIONS, planHousehold, planningRates } from './timeline-inputs';
 import type { VehicleChargePlanDTO } from './charge-planner';
 import { defaultCalendarSyncDeps, syncSiteCalendars, type CalendarSyncDeps, type SiteCalendarSyncResult } from './calendar-sync-service';

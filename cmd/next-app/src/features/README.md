@@ -5,6 +5,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Change | Start here |
 | --- | --- |
 | URL, authorization, cookies, request validation or HTTP status | [Pages and route handlers](../app) |
+| Panel layout, forecasts, health, savings and payback | [Solar](solar/README.md) |
 | Cycle dates, pricing, current bills and the Estimated Bill tab | [Billing](billing/README.md) |
 | Job editing, timing recommendations and the Smart Shift tab | [Smart Shift](smart-shift/README.md) |
 | Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](../lib/ev-calendar/README.md) |

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import type { SiteSolarLayoutRow } from '@/lib/solar-layout-repo';
-import { OpenMeteoClient } from '@/lib/open-meteo-client';
-import { SolarForecastRepo } from '@/lib/solar-forecast-repo';
+import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
+import { OpenMeteoClient } from '@/features/solar/server/open-meteo-client';
+import { SolarForecastRepo } from '@/features/solar/server/solar-forecast-repo';
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock('@/lib/observability', () => ({
   setLogContext: vi.fn(),
 }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.site; } }));
-vi.mock('@/lib/solar-layout-repo', () => ({
+vi.mock('@/features/solar/server/solar-layout-repo', () => ({
   SolarLayoutRepo: class { getBySiteId = mocks.layout; acknowledgeReveal = mocks.ack; },
 }));
 vi.mock('@/lib/history-onboarding-repo', () => ({

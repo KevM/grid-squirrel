@@ -43,7 +43,7 @@ vi.mock('@/lib/observability', async importOriginal => ({
 vi.mock('qrcode', () => ({ default: { toDataURL: mocks.toDataURL } }));
 
 vi.mock('@/lib/today-refresh', () => ({ refreshLiveStatus: mocks.refreshLive, refreshTodayData: mocks.refreshToday }));
-vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: mocks.getSolarForecast }));
+vi.mock('@/features/solar/server/solar-forecast-service', () => ({ getSolarForecastForSite: mocks.getSolarForecast }));
 
 vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: mocks.verifySiteAccess

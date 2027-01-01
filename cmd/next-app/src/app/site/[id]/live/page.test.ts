@@ -35,7 +35,7 @@ vi.mock('@/lib/site-store/load-site-store-initial', () => ({
 vi.mock('@/features/billing/server/current-billing-service', () => ({
     readCurrentBilling: m.readCurrentBilling,
 }));
-vi.mock('@/lib/solar-forecast-service', () => ({
+vi.mock('@/features/solar/server/solar-forecast-service', () => ({
     getSolarForecastForSite: m.getSolarForecast,
 }));
 vi.mock('@/lib/energy-repo-factory', () => ({

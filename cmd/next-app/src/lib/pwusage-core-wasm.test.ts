@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
-import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from './open-meteo-client';
+import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from '@/features/solar/server/open-meteo-client';
 import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
 import { estimateCarChargeWasm, evaluateSmartShiftWasm } from '@/features/smart-shift/server/wasm';
 import type {
@@ -10,22 +10,11 @@ import type {
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningSlotDTO,
 } from '@/features/smart-shift/contracts';
-import {
-    computeOpenMeteoForecastWasm,
-    correctSolarForecastWasm,
-    type OpenMeteoWeatherDTO,
-    type SolarActualsHourDTO,
-    type SolarForecastHourEnergy,
-} from './solar-forecast-wasm';
-import {
-    classifySolarDaysWasm,
-    decodeDayLedger,
-    detectSolarLayoutWasm,
-    encodeDayLedger,
-    evaluateHistoryCheckpointWasm,
-    type SolarLayoutDTO,
-    type SolarLayoutSample,
-} from './solar-layout-wasm';
+import { computeOpenMeteoForecastWasm, correctSolarForecastWasm } from '@/features/solar/server/solar-forecast-wasm';
+import type { OpenMeteoWeatherDTO, SolarActualsHourDTO, SolarForecastHourEnergy } from '@/features/solar/contracts/forecast';
+import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
+import { decodeDayLedger, encodeDayLedger } from '@/features/solar/domain/day-ledger';
+import type { SolarLayoutDTO, SolarLayoutSample } from '@/features/solar/contracts/layout';
 
 const shouldTestWasm = Boolean(process.env.CI) || existsSync('wasm/pwusage-core.wasm');
 

@@ -1,3 +1,4 @@
+import { builtinModules } from "node:module";
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
@@ -47,11 +48,14 @@ const eslintConfig = defineConfig([
     }
   },
   {
-    files: ["src/features/{smart-shift,billing}/{components,domain,presentation}/**/*.{ts,tsx}", "src/features/{smart-shift,billing}/*.ts"],
+    files: ["src/features/{smart-shift,billing,solar}/{components,contracts,domain,presentation}/**/*.{ts,tsx}", "src/features/{smart-shift,billing,solar}/*.ts"],
     ignores: ["**/*.test.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
-        paths: [{ name: "react-markdown", message: "Use @/components/ui/Markdown." }],
+        paths: [
+          { name: "react-markdown", message: "Use @/components/ui/Markdown." },
+          ...builtinModules.map(name => ({ name, message: "Keep Node built-ins in server modules." })),
+        ],
         patterns: [{
           group: ["**/server/**", "**/lib/db", "pg", "node:*"],
           message: "Keep browser-facing feature code independent of server modules. Use contracts or the view model for data types.",

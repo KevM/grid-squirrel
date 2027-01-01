@@ -6,13 +6,9 @@ import { observeRoute, setLogContext } from '@/lib/observability';
 import { validateSiteRateCountryInput } from '@/lib/rate-plan-eligibility';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
-import {
-  SolarLayoutRepo,
-  SolarLayoutValidationError,
-  validateCoordinates,
-  validateLocationSource,
-} from '@/lib/solar-layout-repo';
-import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/lib/solar-system-body';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import { SolarLayoutValidationError, validateCoordinates, validateLocationSource } from '@/features/solar/domain/layout-validation';
+import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/features/solar/server/solar-system-body';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';

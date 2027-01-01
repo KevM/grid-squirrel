@@ -14,7 +14,7 @@ import { energyToAveragePower } from '@/lib/energy-utils';
 import type { LatestStoredReadingSeed } from '@/lib/site-store/live-detail-view';
 import { loadAuthorizedSiteStoreData } from '@/lib/site-store/load-site-store-initial';
 import type { SiteStoreInitialData } from '@/lib/site-store/site-store';
-import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
+import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { errorFields, logEvent } from '@/lib/observability';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { LiveDetailClient } from '@/components/site/live/LiveDetailClient';

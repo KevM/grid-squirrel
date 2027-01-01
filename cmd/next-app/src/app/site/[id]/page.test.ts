@@ -73,7 +73,7 @@ vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock })
 vi.mock('@/features/billing/server/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
 vi.mock('@/features/smart-shift/server/jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
-vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
+vi.mock('@/features/solar/server/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/features/smart-shift/server/evaluate', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
 vi.mock('@/lib/observability', async importOriginal => ({
     ...(await importOriginal<typeof import('@/lib/observability')>()),
@@ -92,7 +92,7 @@ vi.mock('@/components/site/SiteTabPanels', () => ({
     LazySmartShiftView: function LazySmartShiftView() { return null; },
 }));
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
-vi.mock('@/components/site/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
+vi.mock('@/features/solar/components/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
 vi.mock('@/components/site/HomeAdminRequestCard', () => ({ HomeAdminRequestCard: function HomeAdminRequestCard() { return null; } }));
 vi.mock('@/features/billing/components/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
 vi.mock('@/features/billing/components/BillSummary', () => ({ BillSummary: () => null }));

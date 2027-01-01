@@ -12,8 +12,9 @@ vi.mock('./db', () => ({
 }));
 
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
-import { CURRENT_SOLAR_DETECTOR_VERSION, SolarLayoutRepo, type SolarSetupUpload } from './solar-layout-repo';
-import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from './solar-layout-wasm';
+import { CURRENT_SOLAR_DETECTOR_VERSION, type SolarSetupUpload } from '@/features/solar/domain/layout-validation';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from '@/features/solar/contracts/layout';
 
 describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration (isolated PostgreSQL)', () => {
   let pool: Pool;

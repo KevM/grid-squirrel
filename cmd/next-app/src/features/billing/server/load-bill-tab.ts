@@ -4,7 +4,7 @@ import { loadBillOutlookViewModel } from './bill-outlook-service';
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
 import { summarizeBillUsage } from '../domain/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
-import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
+import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
 import {
     getEvCalendarForecastForSite,

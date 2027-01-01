@@ -4,7 +4,7 @@ import { evaluateBillOutlookWasm } from './bill-outlook-wasm';
 import type { CachedHouseholdPattern } from '@/lib/household-pattern-cache';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from '@/lib/household-pattern-service';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
-import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 
 export interface BillOutlookSolarForecastInput {
     intervals: SolarForecastIntervalDTO[];
