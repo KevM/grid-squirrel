@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import NILMChart from '@/features/history/components/NILMChart';
 import { DateNavigator, DateNavigatorButton, DateNavigatorContent } from '@/components/ui/DateNavigator';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -9,11 +9,9 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
 import { DateField } from '@/components/ui/DateField';
-import { subscribeToHistoryChanges } from '@/features/site-state/history-events';
-import { changedDaysTouchDate } from '@/features/history/domain/day-ranges';
-import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/features/history/domain/history-days-urls';
-import { mapDaysToHistoryView, type HistoryPowerPoint } from '../domain/history-chart';
-import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
+import { useHistoryChart } from '../use-history-chart';
+import { historyPickerMinDate } from '../domain/history-days-urls';
+import type { DayRecordJson } from '@/lib/day-records';
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
 
@@ -28,25 +26,6 @@ interface LoadAnalysisClientPageProps {
     displayMode: 'SITE' | 'BROWSER';
     historyAccess: HistoryAccess | null;
     installed: string;
-}
-
-interface SiteDaysResponse {
-    version: number;
-    timeZone: string;
-    days: DayRecordJson[];
-    nextFrom: string | null;
-    /** First site-local day that can hold data; Tesla has nothing before it. */
-    historyStart?: string;
-}
-
-/**
- * Warm the browser cache with a neighbouring date's read. The body is read to the end so the browser
- * stores the whole response; failures are ignored (the navigation simply fetches again).
- */
-function prefetchDays(url: string): void {
-    fetch(url)
-        .then(res => (res.ok ? res.arrayBuffer() : null))
-        .catch(() => undefined);
 }
 
 function formatYmd(ymd: string): string {
@@ -103,15 +82,6 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         router.push(`${pathname}?${params.toString()}`);
     };
 
-    const [loadedKey, setLoadedKey] = useState<string | null>(null);
-    const [data, setData] = useState<HistoryPowerPoint[]>([]);
-    const [dayStatus, setDayStatus] = useState<DayRecordJson['status'] | null>(null);
-    const [historyStart, setHistoryStart] = useState<string | null>(null);
-    const [totals, setTotals] = useState<DayEnergyTotals | null>(null);
-    const requestKey = `${siteId}|${date}|${displayMode}`;
-    const [readFailed, setReadFailed] = useState(false);
-    const loading = loadedKey !== requestKey;
-
     const displayDateStr = React.useMemo(() => {
         const [y, m, d] = date.split('-').map(Number);
         const dt = new Date(Date.UTC(y, m - 1, d));
@@ -140,83 +110,9 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         () => false,
     );
 
-    // Re-reads after a sync or for today's live refresh: always revalidate, never reuse a cached copy.
-    const fetchData = React.useCallback(async (showLoading = true) => {
-        if (!siteId) return;
-        if (showLoading) setLoadedKey(null);
-        try {
-            const url = historyDaysUrl(siteId, date, displayMode);
-            const res = await fetch(url, { cache: 'no-cache' });
-            if (!res.ok) throw new Error('Failed to fetch day records');
-            const json = await res.json() as SiteDaysResponse;
-            const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
-            setReadFailed(false);
-            setData(view.points);
-            setDayStatus(view.status);
-            setHistoryStart(json.historyStart ?? null);
-            setTotals(view.totals);
-        } catch (err) {
-            console.error(err);
-        } finally {
-            setLoadedKey(`${siteId}|${date}|${displayMode}`);
-        }
-    }, [siteId, date, displayMode]);
-
-    useEffect(() => {
-        if (!siteId) return;
-        let cancelled = false;
-        const url = historyDaysUrl(siteId, date, displayMode);
-        fetch(url)
-            .then((res) => {
-                if (!res.ok) throw new Error('Failed to fetch day records');
-                return res.json() as Promise<SiteDaysResponse>;
-            })
-            .then((json) => {
-                if (cancelled) return;
-                const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
-                setReadFailed(false);
-                setData(view.points);
-                setDayStatus(view.status);
-                setHistoryStart(json.historyStart ?? null);
-                setTotals(view.totals);
-                setLoadedKey(`${siteId}|${date}|${displayMode}`);
-                // Arrow navigation then reads finished neighbours from the browser cache.
-                for (const neighbour of neighbourHistoryDaysUrls(siteId, date, displayMode, todayDateStrInTimeZone(siteTimezone), minDate)) {
-                    prefetchDays(neighbour);
-                }
-            })
-            .catch((err) => {
-                if (cancelled) return;
-                console.error(err);
-                // A failed navigation must never relabel the previous day's chart.
-                setData([]);
-                setTotals(null);
-                setDayStatus(null);
-                setHistoryStart(null);
-                setReadFailed(true);
-                setLoadedKey(`${siteId}|${date}|${displayMode}`);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [siteId, date, displayMode, siteTimezone, minDate]);
-
-    // The page's sync imported days near this one: re-read the chart. History
-    // fetches on the client, so a server refresh alone would not update it.
-    useEffect(() => subscribeToHistoryChanges(siteId, days => {
-        if (changedDaysTouchDate(days, date)) fetchData(false);
-    }), [siteId, date, fetchData]);
-
-    // Live Refresh for Today
-    useEffect(() => {
-        if (!isToday || savedOnly) return;
-
-        const interval = setInterval(() => {
-            fetchData(false);
-        }, 300000); // 5 minutes
-
-        return () => clearInterval(interval);
-    }, [isToday, savedOnly, fetchData]);
+    const { points: data, status: dayStatus, totals, historyStart, loading, readFailed } = useHistoryChart({
+        siteId, date, displayMode, siteTimezone, minDate, live: isToday && !savedOnly,
+    });
 
     const today = todayDateStrInTimeZone(siteTimezone);
     const selectDate = (next: string) => {

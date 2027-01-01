@@ -9,3 +9,5 @@
 Keep chart reads separate from fills. The stored-day API and [full history access rules](../../lib/full-history/README.md) remain authoritative.
 
 The [History tab](components/HistoryTab.tsx) loads lazily. [Chart projection](domain/history-chart.ts) converts five-minute samples once for both display modes. Site mode uses stored totals. Browser mode clips neighbouring records to the selected local day and totals only those samples.
+
+[Chart reads](use-history-chart.ts) share one lifecycle for navigation, sync notifications and live refresh. Only the latest request can update the selected chart.
