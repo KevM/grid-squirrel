@@ -17,7 +17,7 @@ vi.mock('@/lib/observability', () => ({
   setLogContext: vi.fn(),
 }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.getSite; } }));
-vi.mock('@/lib/history-onboarding-service', () => ({
+vi.mock('@/features/solar/server/history-onboarding-service', () => ({
   runOnboardingStepForSite: mocks.runOnboardingStepForSite,
 }));
 vi.mock('@/lib/history-onboarding-repo', () => ({

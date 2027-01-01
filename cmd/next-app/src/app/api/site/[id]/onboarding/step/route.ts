@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
-import { runOnboardingStepForSite } from '@/lib/history-onboarding-service';
+import { runOnboardingStepForSite } from '@/features/solar/server/history-onboarding-service';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';

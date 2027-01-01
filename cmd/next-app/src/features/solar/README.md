@@ -23,3 +23,11 @@ From the web app, run the feature tests with the current Swift Wasm build. The r
 - `npm run test:hold:postgres` includes the forecast lease and cache tests.
 
 The location picker and initial dashboard setup use the [home location client](home-location-client.ts). Search labels remain local to the picker. Save the country code only when present.
+
+## History onboarding
+
+The [onboarding service](server/history-onboarding-service.ts) runs both the scheduled walk and
+interactive steps. Both claim a lease before importing. Retries retain the last assessed ledger
+and use the [retry policy](domain/onboarding-retry.ts) for partial or busy imports. Tesla throttling
+also records the provider deadline against the connection owner. The shared onboarding repository
+remains available to site setup and activity tracking.
