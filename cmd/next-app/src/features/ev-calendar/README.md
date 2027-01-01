@@ -331,3 +331,5 @@ compares candidates and projects battery headroom. TypeScript owns the calendar,
 bank keys and household ordering. Regenerate with the [Web build instructions](../../../README.md#shared-smart-shift-rules).
 
 [Calendar settings](components/EvCalendarSettings.tsx) owns form state and action feedback. Its [client](components/settings-client.ts) handles subscription requests and ignored places. Only creation sends the private feed URL.
+
+[Calendar subscriptions](server/calendar-subscriptions.ts) owns feed storage and its shared summary columns. Only the sync read selects encrypted URLs, HTTP validators and the owner email. Forecast reads report whether the household has active calendars even when the viewer has none. Subscription, trip and ignored-place edits use the same [site edit transaction](server/calendar-transaction.ts) to invalidate only the editor’s feeds.
