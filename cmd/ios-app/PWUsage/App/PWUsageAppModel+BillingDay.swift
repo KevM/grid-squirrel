@@ -40,28 +40,16 @@ extension PWUsageAppModel {
     /// asks. Only the billing fields of sites already installed change, and a failure changes nothing.
     func refreshBillingDays() async {
         guard sessionVerified, !isDemo else { return }
-        let before = sites
-        guard let fetched = try? await api.fetchSites() else { return }
-        var updated = sites
-        for index in updated.indices {
-            // A save made while the request was in flight is newer than the response.
-            let started = before.first { $0.id == updated[index].id }
-            guard started?.billingDay == updated[index].billingDay,
-                  started?.billingDayConfirmed == updated[index].billingDayConfirmed,
-                  let match = fetched.first(where: { $0.id == updated[index].id }),
-                  match.billingDay != updated[index].billingDay
-                  || match.billingDayConfirmed != updated[index].billingDayConfirmed
-            else { continue }
-            let notice = updated[index].homeAdminNoticeKey
-            updated[index] = MobileSite(
-                id: updated[index].id, name: updated[index].name, utility: updated[index].utility,
-                billingDay: match.billingDay, billingDayConfirmed: match.billingDayConfirmed)
-            updated[index].homeAdminNoticeKey = notice
-        }
+        let generation = siteInstallGeneration
+        let refresh = BillingDayRefresh(sites: sites)
+        guard let fetched = try? await api.fetchSites(),
+              generation == siteInstallGeneration, sessionVerified else { return }
+        let updated = refresh.merging(fetched, into: sites)
         guard updated != sites else { return }
+        let previous = sites.first { $0.id == selectedSiteID }
         sites = updated
         siteStore?.storeSites(sites)
-        if let siteID = selectedSiteID, let match = updated.first(where: { $0.id == siteID }) {
+        if let previous, let match = updated.first(where: { $0.id == previous.id }), match != previous {
             coordinator?.billingDay = match.billingDay
             await coordinator?.refreshBill(trigger: .automaticRecovery)
         }

@@ -2,6 +2,7 @@
 
 Everything that prices a bill or edits a rate plan without touching the UI:
 
+- `BillingDayRefresh` reconciles remote billing settings with current homes. The app model owns fetching and bill reloading.
 - **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, today's
   TOU-netted cost projection (`TodayCostCalculator`), and Bill Outlook projections and shifts. The
   server builds the cycle bill; the app no longer assembles one.
