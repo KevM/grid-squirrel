@@ -189,7 +189,7 @@ set:
 | `https://auth.tesla.com/oauth2/v3/nts` | `/oauth2/v3/discovery/thirdparty/keys` |
 | `https://auth.tesla.com/oauth2/v3` | `/oauth2/v3/discovery/keys` |
 
-Tesla issues `/nts` tokens. We resolve the JWKS URI from the token issuer's own
+Tesla issues `/nts` tokens. The signing key module (`tesla-signing-keys.ts`) resolves the JWKS URI from the token issuer's own
 discovery document and cache it for **one hour**. Each issuer has its own
 JWKS client. Concurrent logins share discovery for that issuer, and expiry
 triggers rediscovery without discarding the key cache unless the URI changes.
@@ -215,7 +215,7 @@ total is a deliberate bound on how long we will verify against a key set we
 cannot currently refresh, not an accident of configuration; stale use is logged
 loudly.
 
-There is a degraded path (`tesla-auth-service.ts`) that completes login when
+There is a degraded path (`tesla-id-token.ts` and `tesla-auth-service.ts`) that completes login when
 `jwks-rsa` reports `SigningKeyNotFoundError`: it bypasses signature verification
 and validates the claims plus an authenticated TLS `getUserInfo` call instead.
 An unreachable or rate-limited endpoint must never map to that error; those fail
