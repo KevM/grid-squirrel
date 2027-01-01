@@ -73,7 +73,7 @@ extension DashboardCoordinator {
             return .cancelled
         }
         invalidateSolarLayout()
-        mapStopsModel.reset()
+        evTripCache.mapStops.reset()
         async let planning: Void = loadSolarPlanningDetail(manual: false)
         await syncSavedLocation(siteID: confirmedSiteID, generation: generation)
         await planning
@@ -209,20 +209,12 @@ extension DashboardCoordinator {
                 evCalendarTask = nil
             }
             if let trips, forecast.hasCalendars, forecast.hasStaleTripEstimates != true {
-                if !preserveMapStops { mapStopsModel.reset() }
-                installEditedTrips(trips, for: forecast)
+                evTripCache.install(trips, for: forecast, preserveMapStops: preserveMapStops)
             }
             await applyEvCalendarForecast(forecast, generation: generation)
         } else {
             await refreshAfterCalendarEdit()
         }
-    }
-
-    func installEditedTrips(_ trips: [EvTripForecast], for forecast: EvCalendarForecast) {
-        evTripsRequest.reset()
-        evTripsRequest.requestedFor = forecast.generatedAt
-        evTrips = trips.map(EvSavedTrip.init)
-        evTripsLoadedFor = forecast.generatedAt
     }
 
     func waitForLocationSync() async -> Bool {

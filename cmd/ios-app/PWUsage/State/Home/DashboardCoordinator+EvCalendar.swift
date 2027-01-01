@@ -30,8 +30,8 @@ extension DashboardCoordinator {
         evForecastRefreshFailed = false
         evHandledExpiry = nil
         evForecastAwaitsSession = false
-        dropEvTrips()
         guard evCalendarAPI != nil else {
+            evTripCache.reset()
             evForecastState = .unsupported
             return
         }
@@ -44,14 +44,11 @@ extension DashboardCoordinator {
         }
         let saved = !awaitingLocationForecast && snapshot?.forecast.siteId == selectedSiteID ? snapshot : nil
         evForecastState = .waiting(saved: saved)
-        evTrips = saved?.trips ?? []
+        evTripCache.reset(saved: saved?.trips ?? [])
     }
 
-    /// Trips have landed for the forecast on screen; before that, or after a failed request, nothing is known of
-    /// the calendar.
-    var evTripsAreKnown: Bool {
-        evTripsLoadedFor != nil && evTripsLoadedFor == evForecastState.forecast?.generatedAt
-    }
+    var evTrips: [EvSavedTrip] { evTripCache.trips }
+    var evTripsAreKnown: Bool { evTripCache.knowsTrips(for: loadedEvForecast) }
 
     /// Whether an answer that began under `generation` for `siteID` may still be shown or saved.
     private func canApplyEvAnswer(siteID: String, generation: Int) -> Bool {
@@ -74,61 +71,19 @@ extension DashboardCoordinator {
         }
     }
 
-    /// Forgets the trips, and the stops that follow them, and lets answers still on the wire go unheard. For
-    /// sign-out, a home switch and a home without calendars.
-    private func dropEvTrips() {
-        evTrips = []
-        evTripsLoadedFor = nil
-        evTripsRequest.reset()
-        mapStopsModel.reset()
-    }
-
-    /// Share one coordinator-owned trip fetch per live forecast timestamp unless forced.
-    /// Cancelling a caller leaves the shared request running.
     func refreshEvTripsIfNeeded(force: Bool, afterLocationSave: Bool = false) async {
-        // Queue page and mutation reads behind the sync, then use the latest verified forecast.
         if !afterLocationSave, !(await waitForLocationSync()) { return }
-        guard canRequestAccountData, let evCalendarAPI, let forecast = loadedEvForecast,
-              forecast.hasCalendars else { return }
-        let key = forecast.generatedAt
-        if !force, evTripsRequest.requestedFor == key {
-            await evTripsRequest.task?.value
-            return
-        }
-        evTripsRequest.requestedFor = key
-        evTripsRequest.token += 1
-        let token = evTripsRequest.token
+        guard let evCalendarAPI else { return }
         let siteID = selectedSiteID
         let generation = siteGeneration
-        let task = Task {
-            await fetchEvTrips(api: evCalendarAPI, key: key, token: token, siteID: siteID, generation: generation)
-        }
-        evTripsRequest.task = task
-        await task.value
-    }
-
-    private func fetchEvTrips(api: any EvCalendarAPI, key: String, token: Int, siteID: String, generation: Int) async {
-        do {
-            let response = try await api.fetchEvCalendarTrips(siteID: siteID)
-            // Only the newest request, for the forecast still on screen, may publish or save.
-            guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evTripsRequest.token,
-                  let current = loadedEvForecast, current.hasCalendars, current.generatedAt == key else {
-                releaseEvTripsGate(key: key, token: token, generation: generation)
-                return
-            }
-            evTrips = response.trips.map(EvSavedTrip.init)
-            evTripsLoadedFor = key
-            saveEvPlan(forecast: current)
-        } catch {
-            releaseEvTripsGate(key: key, token: token, generation: generation)
-        }
-    }
-
-    /// A request that did not land must not leave the gate claiming trips were fetched for `key`.
-    private func releaseEvTripsGate(key: String, token: Int, generation: Int) {
-        if generation == siteGeneration, token == evTripsRequest.token, evTripsRequest.requestedFor == key {
-            evTripsRequest.requestedFor = nil
-        }
+        await evTripCache.refresh(
+            force: force, api: evCalendarAPI,
+            currentForecast: { [self] in
+                guard isCurrentEvSession(siteID: siteID, generation: generation),
+                      loadedEvForecast?.siteId == siteID else { return nil }
+                return loadedEvForecast
+            },
+            save: saveEvPlan)
     }
 
     /// Wait for all job writes so the plan reflects the new charge level. Ignore switches to another home.
@@ -222,7 +177,7 @@ extension DashboardCoordinator {
         let siteID = selectedSiteID
         let generation = siteGeneration
         if !afterLocationSave, !(await waitForLocationSync()) { return false }
-        if afterEdit { dropEvTrips() }
+        if afterEdit { evTripCache.reset() }
         guard await requestCalendarForecast(mode: mode, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // A dismissed sheet still owes the verified home its status update.
@@ -254,7 +209,7 @@ extension DashboardCoordinator {
     /// After an uncertain write, keep the last complete plan until both reads succeed.
     func refreshAfterTripEdit() async {
         guard await waitForLocationSync() else { return }
-        evTripsRequest.reset()
+        evTripCache.cancelRequest()
         _ = await requestCalendarForecast(mode: .withTrips, bypassCooldown: true)
     }
 
@@ -297,10 +252,9 @@ extension DashboardCoordinator {
     ) throws {
         try validateRequestedForecast(forecast, siteID: siteID)
         if let trips {
-            installEditedTrips(trips, for: forecast)
+            evTripCache.install(trips, for: forecast, preserveMapStops: true)
         } else if mode == .sync {
-            evTripsRequest.reset()
-            evTripsLoadedFor = nil
+            evTripCache.invalidate()
         }
     }
 
@@ -354,7 +308,7 @@ extension DashboardCoordinator {
               generation.map({ $0 == siteGeneration }) ?? true else { return }
         if forecast.hasStaleTripEstimates == true {
             requireFreshEvDistances()
-            dropEvTrips()
+            evTripCache.reset()
             evCalendarLastLoadedAt = nil
             evForecastState = .failed(saved: nil)
             evForecastRefreshFailed = true
@@ -364,7 +318,7 @@ extension DashboardCoordinator {
         }
         evForecastState = .loaded(forecast)
         if !forecast.hasCalendars {
-            dropEvTrips()
+            evTripCache.reset()
         }
         saveEvPlan(forecast: forecast)
         evCalendarLastLoadedAt = now()

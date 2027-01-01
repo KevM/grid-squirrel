@@ -1,5 +1,5 @@
 extension DashboardCoordinator {
-    var evMapStops: EvMapStops? { mapStopsModel.stops }
+    var evMapStops: EvMapStops? { evTripCache.mapStops.stops }
 
     /// For the full-screen map, which loads its own list: asks for the page's trips again if they failed, because
     /// the stops wait for them, and then for the stops. Both go through their usual gates.
@@ -12,7 +12,7 @@ extension DashboardCoordinator {
         guard let evCalendarAPI else { return }
         let siteID = selectedSiteID
         let generation = siteGeneration
-        await mapStopsModel.refresh(
+        await evTripCache.mapStops.refresh(
             force: force, siteID: siteID, api: evCalendarAPI,
             isCurrent: { [self] in isCurrentEvSession(siteID: siteID, generation: generation) },
             plannedKeys: { [self] in

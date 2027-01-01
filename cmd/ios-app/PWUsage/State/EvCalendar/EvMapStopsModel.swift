@@ -17,10 +17,14 @@ final class EvMapStopsModel {
         self.now = now
     }
 
-    func reset() {
+    func cancelRequest() {
         token += 1
         task?.cancel()
         task = nil
+    }
+
+    func reset() {
+        cancelRequest()
         lastFailureAt = nil
         stops = nil
     }

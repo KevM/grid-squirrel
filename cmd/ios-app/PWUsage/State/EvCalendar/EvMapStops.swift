@@ -26,19 +26,3 @@ struct EvMapStops: Equatable {
         keys.isSubset(of: plannedKeys) && now.timeIntervalSince(fetchedAt) < Self.reuseInterval
     }
 }
-
-/// One shared trip request per forecast.
-struct EvTripsRequest {
-    /// Counts resets and requests, so only the newest request may apply its answer.
-    var token = 0
-    /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
-    var requestedFor: String?
-    var task: Task<Void, Never>?
-
-    mutating func reset() {
-        token += 1
-        task?.cancel()
-        task = nil
-        requestedFor = nil
-    }
-}

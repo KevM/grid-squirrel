@@ -60,12 +60,10 @@ final class DashboardCoordinator: ObservableObject {
     var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
     @Published var evForecastState: EvForecastState = .unsupported
-    @Published var evTrips: [EvSavedTrip] = []
+    let evTripCache: EvTripCache
     // A stepper save and the editor's final save can overlap across tabs.
     @Published var calendarEditsInFlight = 0
     var isUpdatingTrips: Bool { calendarEditsInFlight > 0 }
-    /// The `generatedAt` of the forecast whose trips have landed, so "no trips" is only claimed from real data.
-    var evTripsLoadedFor: String?
     @Published var evCalendarError: String?
     @Published var evForecastRefreshFailed = false
     /// The latest plan end already answered with a fresh fetch, so a still-expired answer isn't asked for again.
@@ -211,11 +209,8 @@ final class DashboardCoordinator: ObservableObject {
     var evCalendarRequestToken = 0
     var evCalendarLastLoadedAt: Date?
     var evPlanStore = EvPlanStore.shared
-    var evTripsRequest = EvTripsRequest()
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
-    /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
-    let mapStopsModel: EvMapStopsModel
     var evChargeNotificationScheduler: EvChargeNotificationScheduler? = .shared
 
     struct PlanningContextCacheEntry {
@@ -257,7 +252,7 @@ final class DashboardCoordinator: ObservableObject {
         self.planningAPI = planningAPI
         self.accountScopeID = accountScopeID
         self.now = now
-        mapStopsModel = EvMapStopsModel(now: now)
+        evTripCache = EvTripCache(now: now)
         self.cadenceNow = cadenceNow
         self.timerInterval = timerInterval
         self.siteStore = siteStore
