@@ -1,10 +1,11 @@
+import { billCurrencySymbol, billNavigation } from '@/features/billing/presentation/bill-navigation';
 import type { Metadata } from 'next';
 import {readBillingAvailability} from '@/features/billing/server/billing-availability';
 import { Temporal } from '@js-temporal/polyfill';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
-import { getSiteLocalDate, addMonthsInSiteTimezone } from '@/lib/date-utils';
+import { getSiteLocalDate, formatSiteDate } from '@/lib/date-utils';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
@@ -85,83 +86,24 @@ export default async function UsagePage({ params, searchParams }: {
         end = getSiteLocalDate(nextDay.year, nextDay.month, nextDay.day, site.timezone);
 
         isCustomRange = true;
-    } else if (queryDate) {
-        // Specific Billing Cycle Mode: snap the requested date to the cycle
-        // containing it, then end at the next cycle start. The billing day
-        // re-anchors each month (Jan 31 → Feb 28 → Mar 31); deriving the end
-        // from the query date's own day via a 35-day pivot overshot short
-        // months (Jan 31 + 35d lands in March → a "one-month" bill spanning
-        // Jan 31 – Mar 31).
-        const [y, m, d] = queryDate.split('-').map(Number);
-        const refDate = [y, m, d].every(Number.isFinite)
-            ? getSiteLocalDate(y, m, d, site.timezone) // overflow constrains (2026-02-31 → Feb 28)
+    } else {
+        const [year, month, day] = (queryDate ?? '').split('-').map(Number);
+        const refDate = queryDate && [year, month, day].every(Number.isFinite)
+            ? getSiteLocalDate(year, month, day, site.timezone)
             : new Date();
         start = getCurrentCycleStart(site.billing_start_day, refDate, site.timezone);
-        end = getNextCycleStart(site.billing_start_day, start, site.timezone);
-    } else {
-        // Default to Current Billing Cycle (computed in the site's timezone).
-        const now = new Date();
-        start = getCurrentCycleStart(site.billing_start_day, now, site.timezone);
         end = getNextCycleStart(site.billing_start_day, start, site.timezone);
     }
 
     const siteJson = site.json as import('@/lib/tesla-client').EnergySiteInfo | null;
-    const currencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
-    let currencySymbol = '$';
-    if (currencyCode === 'GBP') {
-        currencySymbol = '£';
-    } else if (currencyCode === 'EUR') {
-        currencySymbol = '€';
-    }
+    const currencySymbol = billCurrencySymbol(siteJson?.tariff_content_v2?.currency);
 
     const billing = await readBillingAvailability(()=>repo.getUsageByTOU(id, start, end),[]);
     const usage=billing.value;
 
-    // Convert UTC instant to site-local date components for display
-    const getSiteLocalComponents = (utcDate: Date) => {
-        const instant = Temporal.Instant.from(utcDate.toISOString());
-        const zoned = instant.toZonedDateTimeISO(site.timezone);
-        return {
-            year: zoned.year,
-            month: zoned.month,
-            day: zoned.day
-        };
-    };
-
-    // Format dates using site-local date components (for URLs and display)
-    const fmtDate = (d: Date) => {
-        const { year, month, day } = getSiteLocalComponents(d);
-        return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    };
-
-    // Format the last included instant in the site's timezone.
-    const displayEnd = new Date(end.getTime() - 1);
-
-    // Previous and Next month links (only relevant for non-custom)
-    // Use timezone-aware month arithmetic to handle sites east of UTC correctly
-    const prevDate = addMonthsInSiteTimezone(start, -1, site.timezone);
-    const nextDate = getNextCycleStart(site.billing_start_day, start, site.timezone);
-
-
-    // Check if next month would be in the future
-    const currentDate = new Date();
-    // For custom range, "Current Period" check is less relevant for "Next" button logic,
-    // but useful for avoiding future dates generally?
-    const isCurrentPeriod = !isCustomRange && (currentDate >= start && currentDate < end);
-
-    const getDisplayLabel = (d: Date, includeYear: boolean) => {
-        const mNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        const { year, month, day } = getSiteLocalComponents(d);
-        if (includeYear) return `${mNames[month - 1]} ${day}, ${year}`;
-        return `${mNames[month - 1]} ${day}`;
-    };
-
-    const dateRangeLabel = `${getDisplayLabel(start, false)} - ${getDisplayLabel(displayEnd, true)}`;
-
-    // Usage Page is always viewing "full bill", so current val matches start
-    const startLocal = getSiteLocalComponents(start);
-    const currentMonthVal = `${startLocal.year}-${String(startLocal.month).padStart(2, '0')}`;
-    const fullBillDateStr = `${startLocal.year}-${String(startLocal.month).padStart(2, '0')}-${String(site.billing_start_day || 1).padStart(2, '0')}`;
+    const navigation = billNavigation(start, end, site.billing_start_day, site.timezone);
+    const now = new Date();
+    const isCurrentPeriod = !isCustomRange && now >= start && now < end;
 
     return (
         <PageShell
@@ -183,15 +125,11 @@ export default async function UsagePage({ params, searchParams }: {
                         timeZone={site.timezone}
                         siteId={id}
                         billingDay={site.billing_start_day || 1}
-                        prevDateStr={fmtDate(prevDate)}
-                        nextDateStr={fmtDate(nextDate)}
+                        {...navigation}
                         isCurrentPeriod={isCurrentPeriod}
-                        dateRangeLabel={dateRangeLabel}
-                        currentMonthVal={currentMonthVal}
-                        fullBillDateStr={fullBillDateStr}
                         isCustomRange={isCustomRange}
-                        customStart={isCustomRange ? fmtDate(start) : undefined}
-                        customEnd={isCustomRange ? fmtDate(displayEnd) : undefined}
+                        customStart={isCustomRange ? navigation.fullBillDateStr : undefined}
+                        customEnd={isCustomRange ? formatSiteDate(new Date(end.getTime() - 1), site.timezone) : undefined}
                         />
                     )}
                 />

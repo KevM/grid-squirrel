@@ -10,9 +10,9 @@ import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-c
 import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import { pricePreviewBill } from '@/features/billing/server/bill-pricing-wasm';
 import { logEvent } from '@/lib/observability';
-import type { SitePageDataResult } from '@/lib/site-service';
+import type { SiteBillingData } from '@/features/billing/server/load-site-billing';
 
-type BillTabData = Pick<Extract<SitePageDataResult, { status: 'ready' }>,
+type BillTabData = Pick<SiteBillingData,
     'site' | 'usage' | 'isCurrentPeriod' | 'outlook' | 'billingStatus' | 'start' | 'end'
 >;
 
