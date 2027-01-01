@@ -146,6 +146,12 @@ Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to 
 
 When checking a server-side problem by hand, match the host to the build. Check `PWUSAGE_DEBUG_API_ORIGIN` before assuming which host a Debug build talks to: a `curl` against one host says nothing about what a build pointed at the other sees. Note that a `401` means the route exists but rejected the unauthenticated request, while a `404` means the route is not deployed at that host. The two are easy to conflate when only one host is checked.
 
+## Solar history storage
+
+`SolarHistoryArchive` owns the in-memory snapshot, migration of legacy days, protected file writes
+and deletion for each account and home. `SolarHistoryYearFiles` reads the packed years in order.
+The decoder checks series lengths against their masks and counts before unpacking a year.
+
 ## Solar history synchronization
 
 `SolarHistoryStore` owns one `SolarHistorySyncQueue` on its actor. Forecast and bill syncs take turns
