@@ -1,6 +1,6 @@
 'use client';
 
-import { returningSetupExplanation } from './site/ReturningSetupNotice';
+import { returningSetupExplanation } from './ReturningSetupNotice';
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { updateBillingStartDay } from '@/features/settings/actions/site-preferences';

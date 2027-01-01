@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -8,8 +8,7 @@ import { Checkbox } from '@/components/ui/Form';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { HomeAdminRequest } from '@/lib/home-admin-request';
 
-const subscribe = () => () => {};
-const neverHidden = () => false;
+import { useNoticeDismissal } from '../use-notice-dismissal';
 
 type Props = { siteId: string; name: string; request: HomeAdminRequest; settings: boolean };
 
@@ -17,7 +16,6 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
     const router = useRouter();
     const claim = request.status === 'claimable';
     const [open, setOpen] = useState(claim);
-    const [hidden, setHidden] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [saved, setSaved] = useState<'accept' | 'withdraw' | 'claim'>();
@@ -30,17 +28,11 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
         : declined
             ? 'home-admin-declined-' + request.dismissKey
             : 'home-admin-' + request.status + '-' + request.key;
-    const dismissed = useSyncExternalStore(subscribe, () => {
-        try { return (persistent ? localStorage : sessionStorage).getItem(dismissal) === '1'; } catch { return false; }
-    }, neverHidden);
-    function dismiss() {
-        setHidden(true);
-        try { (persistent ? localStorage : sessionStorage).setItem(dismissal, '1'); } catch { /* In-memory dismissal still works. */ }
-    }
+    const { dismissed, dismiss } = useNoticeDismissal(dismissal, persistent ? 'device' : 'session');
     const pending = request.status === 'pending' || saved === 'accept';
     const held = request.status === 'held';
     const stale = request.status === 'stale';
-    if (!settings && (hidden || dismissed)) return null;
+    if (!settings && dismissed) return null;
     if (declined) return (
         <SectionCard className="mb-4" title="Home admin request declined"
             description={`We couldn’t approve your request for ${name}. Your existing access hasn’t changed.`}>

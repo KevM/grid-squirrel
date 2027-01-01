@@ -10,7 +10,7 @@ import {
 } from '@/features/settings/actions/site-preferences';
 import { BillingStartDayForm } from '@/features/settings/components/BillingStartDayForm';
 import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';
-import { SiteSetup } from './SiteSetup';
+import { SiteSetup } from '@/features/dashboard/components/SiteSetup';
 import { TimezoneDisplayForm } from '@/features/settings/components/TimezoneDisplayForm';
 
 vi.mock('@/lib/auth-required-client', () => ({

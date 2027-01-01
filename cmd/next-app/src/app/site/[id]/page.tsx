@@ -2,7 +2,7 @@ import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPa
 import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
-import { HomeAdminRequestCard } from '@/components/site/HomeAdminRequestCard';
+import { HomeAdminRequestCard } from '@/features/dashboard/components/HomeAdminRequestCard';
 import { readHomeAdminRequest } from '@/lib/home-admin-request';
 import { getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
@@ -23,14 +23,14 @@ import { loadBillTab } from '@/features/estimated-bill/server/load-bill-tab';
 import { warmPreviewBillPricing } from '@/features/billing/server/bill-pricing-wasm';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
 import { DataSyncer } from '@/features/history/components/DataSyncer';
-import { ReturningSetupNotice } from '@/components/site/ReturningSetupNotice';
-import { SiteSetup } from '@/components/SiteSetup';
+import { ReturningSetupNotice } from '@/features/dashboard/components/ReturningSetupNotice';
+import { SiteSetup } from '@/features/dashboard/components/SiteSetup';
 import { BillDateNav } from '@/features/billing/components/BillDateNav';
 
-import { SiteTabs } from '@/components/site/SiteTabs';
+import { SiteTabs } from '@/features/dashboard/components/SiteTabs';
 import { SolarOnboardingBanner } from '@/features/solar/components/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/features/estimated-bill/components/EstimatedBillView';
-import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
+import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/features/dashboard/components/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/lib/site-tabs';

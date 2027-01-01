@@ -89,19 +89,19 @@ vi.mock('@/features/ev-calendar/server/ev-calendar-forecast-service', () => ({
     EV_FORECAST_BILLING_OPTIONS: { includeOutlook: false, includeLoadTimingTimeline: true, loadTimingHorizonDays: 11, refreshStale: false },
 }));
 // Client components are opaque here: the test inspects which one the page chose.
-vi.mock('@/components/site/SiteTabPanels', () => ({
+vi.mock('@/features/dashboard/components/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },
     LazySettingsView: function LazySettingsView() { return null; },
     LazySmartShiftView: function LazySmartShiftView() { return null; },
 }));
-vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
+vi.mock('@/features/dashboard/components/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
 vi.mock('@/features/solar/components/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
-vi.mock('@/components/site/HomeAdminRequestCard', () => ({ HomeAdminRequestCard: function HomeAdminRequestCard() { return null; } }));
+vi.mock('@/features/dashboard/components/HomeAdminRequestCard', () => ({ HomeAdminRequestCard: function HomeAdminRequestCard() { return null; } }));
 vi.mock('@/features/estimated-bill/components/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
 vi.mock('@/features/billing/components/BillSummary', () => ({ BillSummary: () => null }));
 vi.mock('@/features/billing/components/BillDateNav', () => ({ BillDateNav: () => null }));
 vi.mock('@/features/history/components/DataSyncer', () => ({ DataSyncer: () => null }));
-vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
+vi.mock('@/features/dashboard/components/SiteSetup', () => ({ SiteSetup: () => null }));
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SignInRequired } from '@/components/auth/SignInRequired';

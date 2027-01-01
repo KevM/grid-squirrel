@@ -24,3 +24,11 @@ it('can still be dismissed with storage disabled', () => {
     fireEvent.click(screen.getByText('Dismiss'));
     expect(screen.queryByText('Dismiss')).toBeNull();
 });
+
+it('scopes an in-memory dismissal to the current site when storage is blocked', () => {
+    vi.stubGlobal('localStorage', undefined);
+    const view = render(<ReturningSetupNotice siteId="setup-one" />);
+    fireEvent.click(screen.getByText('Dismiss'));
+    view.rerender(<ReturningSetupNotice siteId="setup-two" />);
+    expect(screen.getByText('Dismiss')).toBeTruthy();
+});
