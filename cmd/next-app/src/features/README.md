@@ -34,6 +34,10 @@ The [ESLint configuration](../../eslint.config.mjs) checks static imports and re
 
 Use `npm test -- --run scripts/feature-imports.test.ts` to check these rules against example modules. The [cycle test](../../scripts/import-cycles.test.ts) follows relative and `@/` static imports and re-exports across production TypeScript files in `src`. It prints the path back to the importing module. Use explicit `import type` or `export type` for type-only dependencies. Lazy imports and CommonJS calls are outside this check.
 
+The same test also checks direct runtime imports between feature folders. Different files can form a feature cycle even when every file is individually acyclic. The failure lists a real import for each step. Paths through shared libraries are covered by the file check only.
+
+Keep composition above both inputs. For example, Estimated Bill combines Billing and EV calendar. EV calendar reads Billing directly, and both Smart Shift and EV calendar use Load Planning for shared job data.
+
 When a cycle appears, look for a helper or contract that both modules can import directly. For example, the history store and the tariff queue share [day SQL](../lib/energy-history/day-sql.ts). Run `npm test -- --run scripts/import-cycles.test.ts` to verify the fix.
 
 ## Moving the next feature
