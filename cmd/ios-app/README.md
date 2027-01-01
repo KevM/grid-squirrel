@@ -172,6 +172,8 @@ the verified account and home, cancels requests when access changes and restores
 
 `SavingsFlowSync` checks local coverage before starting a billing-cycle backfill. It cancels on a home change and checks access before refreshing dependent charts.
 
+`UsualUseWindow` reads the previous 28 site-local days for household use. Failed reads preserve the last estimate, while a successful read with fewer than seven complete days clears it.
+
 Signed-in Bill Savings and the Solar System Savings, Payback and Panel Health sections read
 `GET /api/site/<id>/solar-analysis` through the regular authenticated client. A site may be waiting for
 its first scheduled result, and each analysis section has its own prerequisites. The app retains the
