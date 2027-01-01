@@ -1,3 +1,4 @@
+import { dayToEnergyRows, latestSlotPower, todayPeriodsFromRows } from './day-energy';
 import { describe, expect, it } from 'vitest';
 import { dayRecordJson, type DayRecordJson } from '@/lib/day-records';
 import type { EnergyData, Tariff } from '@/lib/db-types';
@@ -7,12 +8,8 @@ import { sumTodayRows } from '@/lib/today-totals';
 import {
     activePeriodKey,
     buildSparklines,
-    dayToEnergyRows,
     deriveActiveTariffLabel,
     deriveLoadHeadroom,
-    latestSlotPower,
-    todayPeriodsFromDay,
-    todayTotalsFromDay,
     type PriorCycleBalances,
 } from './derive';
 
@@ -155,7 +152,7 @@ describe('deriveLoadHeadroom', () => {
     });
 });
 
-describe('dayToEnergyRows and todayTotalsFromDay', () => {
+describe('dayToEnergyRows and sumTodayRows', () => {
     it('skips null slots, clips past now, and matches sumTodayRows on identical samples', () => {
         const dayStart = new Date('2026-12-02T00:00:00.000Z');
         const samples = [
@@ -187,23 +184,23 @@ describe('dayToEnergyRows and todayTotalsFromDay', () => {
             battery_power: s.batteryWh,
             battery_soc: s.batterySoc,
         }));
-        expect(todayTotalsFromDay(json, now)).toEqual(sumTodayRows(serverRows));
+        expect(sumTodayRows(derivedRows)).toEqual(sumTodayRows(serverRows));
     });
 });
 
-describe('todayPeriodsFromDay', () => {
+describe('todayPeriodsFromRows', () => {
     it('groups today slots by TOU period up to now and handles null schedule', () => {
         const record = day('2026-12-02', slot => ({ solar: 100, grid: slot >= 192 ? -50 : 25, load: 50 }), 200);
         record.batteryWh = Array(SLOTS).fill(0);
         const now = new Date('2026-12-02T16:20:00.000Z'); // slots 0..196 -> 192 Off-Peak + 5 Peak slots
         const schedule = new Schedule(touTariffs(), 'UTC');
-        const grouped = todayPeriodsFromDay(record, schedule, now);
+        const grouped = todayPeriodsFromRows(dayToEnergyRows(record, now), schedule);
         expect(grouped).toEqual([
             { touName: 'Off-Peak', tariff: { id: 1 }, solarProduction: 192 * 100, homeUsage: 192 * 50, gridUsage: 192 * 25 },
             { touName: 'Peak', tariff: { id: 1 }, solarProduction: 5 * 100, homeUsage: 5 * 50, gridUsage: 5 * -50 },
         ]);
 
-        const unknownOnly = todayPeriodsFromDay(record, null, new Date('2026-12-02T00:05:00.000Z'));
+        const unknownOnly = todayPeriodsFromRows(dayToEnergyRows(record, new Date('2026-12-02T00:05:00.000Z')), null);
         expect(unknownOnly).toEqual([
             { touName: 'Unknown', tariff: { id: 0 }, solarProduction: 200, homeUsage: 100, gridUsage: 50 },
         ]);
@@ -211,13 +208,22 @@ describe('todayPeriodsFromDay', () => {
 });
 
 describe('latestSlotPower', () => {
+    it('prefers the regular slot when a sample has the same timestamp', () => {
+        const record = day('2026-12-02', () => ({ solar: 100, grid: 25, load: 50 }), 1);
+        record.batteryWh = [0];
+        record.extraSamples = [{ timestamp: record.dayStart, solarWh: 1, gridWh: 0, loadWh: 1, batteryWh: 0, batterySoc: null }];
+        const rows = dayToEnergyRows(record, new Date(record.dayStart));
+        expect(rows).toHaveLength(2);
+        expect(latestSlotPower(rows)?.solarPower).toBe(1200);
+    });
+
     it('returns average watts of the latest non-null slot at or before now using LIVE battery sign', () => {
         const record = day('2026-12-02', () => ({ solar: 100, grid: -20, load: 50 }), 4);
         // Stored batteryWh +30 Wh (charging) -> average -360 W in LIVE convention (+ = discharge)
         record.batteryWh = [0, 0, 30, 0, ...Array(SLOTS - 4).fill(null)];
         record.batterySoc = [50, 51, 52, 53, ...Array(SLOTS - 4).fill(null)];
         // Slot 3 is at 00:15, slot 2 is at 00:10; clip at 00:12
-        const result = latestSlotPower(record, new Date('2026-12-02T00:12:00.000Z'));
+        const result = latestSlotPower(dayToEnergyRows(record, new Date('2026-12-02T00:12:00.000Z')));
         expect(result).toEqual({
             timestamp: new Date('2026-12-02T00:10:00.000Z'),
             solarPower: 1200,
@@ -238,7 +244,7 @@ describe('activePeriodKey', () => {
 });
 
 describe('off-grid samples in DayRecordJson', () => {
-    it('preserves off-grid samples in dayRecordJson, dayToEnergyRows, todayTotalsFromDay, and latestSlotPower', () => {
+    it('preserves off-grid samples in dayRecordJson, dayToEnergyRows, sumTodayRows, and latestSlotPower', () => {
         const dayStart = new Date('2026-12-02T00:00:00.000Z');
         const offGridTs = new Date('2026-12-02T00:00:00.123Z');
         const record = dayRecordJson({
@@ -263,8 +269,8 @@ describe('off-grid samples in DayRecordJson', () => {
         const rows = dayToEnergyRows(record, now);
         expect(rows).toHaveLength(1);
         expect(rows[0].timestamp).toEqual(offGridTs);
-        expect(todayTotalsFromDay(record, now).solarKwh).toBeCloseTo(0.1);
-        expect(latestSlotPower(record, now)).toMatchObject({
+        expect(sumTodayRows(rows).solarKwh).toBeCloseTo(0.1);
+        expect(latestSlotPower(rows)).toMatchObject({
             timestamp: offGridTs,
             solarPower: 1200,
             loadPower: 600,
