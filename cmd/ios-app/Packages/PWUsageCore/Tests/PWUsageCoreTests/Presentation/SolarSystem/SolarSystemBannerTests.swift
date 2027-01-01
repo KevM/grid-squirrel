@@ -1,7 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
-import SwiftUI
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Solar System banner")
@@ -30,6 +29,23 @@ struct SolarSystemBannerTests {
         return (SolarSystemBannerModel(presentation: presentation, status: status), presentation)
     }
 
+    @Test func glideRespectsTheLabelAndDisappearsAtRest() throws {
+        let model = banner(status(location: home, days: 1)).0
+        var clocks = SolarSystemBannerClocks()
+        clocks.observe(days: [], now: now)
+        clocks.observe(days: model.days, now: now)
+        func dots(_ elapsed: Double) -> [SolarSystemFlight.Dot] {
+            SolarSystemFlight.bannerDots(
+                model: model, clocks: clocks, at: now + elapsed,
+                track: .init(size: CGSize(width: 200, height: 48), radius: 15, isInline: false, trackStart: 150))
+        }
+        let dot = try #require(dots(SolarSystemBannerClocks.glideDuration / 2).first)
+        #expect((150 ... 196).contains(dot.position.x))
+        #expect(dot.position.y == 24)
+        #expect(dot.opacity == 1)
+        #expect(dots(2).isEmpty)
+    }
+
     @Test func loadingCarriesTheStoredDaysWithTheirColors() {
         let (model, presentation) = banner(status(location: home, days: 30))
         #expect(presentation.showsBanner)
@@ -40,28 +56,6 @@ struct SolarSystemBannerTests {
         // The three newest days are downloaded but not yet sorted.
         #expect(model.days.suffix(3).allSatisfy { $0.type == nil })
         #expect(!model.isPaused)
-    }
-
-    @MainActor
-    @Test func loadingLabelMatchesLandscapeInPortrait() throws {
-        guard #available(iOS 26.0, *) else { return }
-        let (model, _) = banner(status(location: home, days: 16))
-        // Compare the same leading region with no dots in flight. The compass,
-        // title and count should render identically even on a narrow phone.
-        func label(width: CGFloat) throws -> Data {
-            let view = SolarSystemBanner(model: model, clocks: .init(), onOpen: {})
-                .frame(width: width, height: 48)
-                .frame(width: 280, alignment: .leading)
-                .clipped()
-                .dynamicTypeSize(.large)
-            let renderer = ImageRenderer(content: view)
-            return try #require(renderer.uiImage?.pngData())
-        }
-        let landscape = try label(width: 640)
-        for width: CGFloat in [320, 360, 390] {
-            let portrait = try label(width: width)
-            #expect(portrait == landscape)
-        }
     }
 
     @Test func aTeslaLimitPausesTheDots() {

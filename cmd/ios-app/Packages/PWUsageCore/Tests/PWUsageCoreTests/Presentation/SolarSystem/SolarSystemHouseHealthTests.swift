@@ -1,7 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
-import SwiftUI
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Solar System house health")
@@ -70,15 +69,14 @@ struct SolarSystemHouseHealthTests {
         #expect(!winterOverlay.isSunShaded)
 
         // Shaded color is darker than unshaded color.
-        let env = EnvironmentValues()
-        let lit = SolarSystemColors.shaded(
+        let lit = SolarSystemColors.shadedRGB(
             SolarSystemColors.panel, normal: eastNormal, sun: morningOverlay.sunVector, isShaded: false
-        ).resolve(in: env)
-        let dark = SolarSystemColors.shaded(
+        )
+        let dark = SolarSystemColors.shadedRGB(
             SolarSystemColors.panel, normal: eastNormal, sun: morningOverlay.sunVector, isShaded: true
-        ).resolve(in: env)
-        #expect(dark.blue < lit.blue)
-        #expect(dark.green < lit.green)
+        )
+        #expect(dark.z < lit.z)
+        #expect(dark.y < lit.y)
 
         let moment = try #require(
             SolarHouseHealthOverlay.firstShadedMoment(
@@ -204,22 +202,6 @@ struct SolarSystemHouseHealthTests {
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(cleanOverlay.dirtAmount == 0)
         #expect(SolarSystemColors.panel(dirtAmount: 0) == SolarSystemColors.panel)
-    }
-
-    @MainActor
-    @Test("Demo session provides active soiling, summer shading and multi-year aging")
-    func demoSessionProvidesSolarHealth() async throws {
-        let suiteName = "demo-solar-health-\(UUID().uuidString)"
-        defer { DemoSession.tearDown(suiteName: suiteName) }
-        let model = DemoSession.makeModel(suiteName: suiteName, timerInterval: nil, isDemo: true)
-        let health = try #require(model.demoSolarHealth)
-        try await eventually(timeout: .seconds(5)) {
-            health.report != nil && !health.isRunning
-        }
-        let report = try #require(health.report)
-        #expect(report.dirtLevel.isActive)
-        #expect(report.changeOverTime.years.count == 3)
-        #expect(report.shading.isShaded)
     }
 
     @Test("Default year matches last fitted report year when newest year has no capacity fit")

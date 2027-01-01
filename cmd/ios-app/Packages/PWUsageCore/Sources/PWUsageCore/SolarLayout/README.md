@@ -27,6 +27,10 @@ Historical Solar Health still filters by install date and requires known geometr
   layout record of its own. See the iOS README's "Solar setup cache".
 - `PWUsage/State/Home/DashboardCoordinator+SolarLayout.swift` and `PWUsage/Views/Solar/`.
 
+The app uses `PWUsagePresentation/SolarSystem` for scene geometry, reveal timing, banner motion,
+manual panel summaries and health score formatting. Its tests run in
+`Tests/PWUsageCoreTests/Presentation/SolarSystem`. SwiftUI drawing and demo integration stay in the app suite.
+
 **Tests:** `Tests/PWUsageCoreTests/SolarLayout/`, with fixtures in `Fixtures/SolarLayout/` (year
 fixtures are opt-in with `run-core-tests.sh --full`). Shared fixture:
 `Support/ManualSolarLayoutFixtures.swift`.

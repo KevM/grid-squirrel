@@ -175,23 +175,3 @@ struct SiteHistoryPresentation: Equatable {
         return date.formatted(style)
     }
 }
-
-/// Compass names for a direction in degrees.
-enum SolarSystemCompass {
-    private static let abbreviations = [
-        "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
-    private static let names = [
-        "north", "north-northeast", "northeast", "east-northeast", "east", "east-southeast", "southeast",
-        "south-southeast", "south", "south-southwest", "southwest", "west-southwest", "west", "west-northwest",
-        "northwest", "north-northwest"]
-
-    private static func index(_ azimuth: Double) -> Int {
-        let normalized = (azimuth.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
-        return Int((normalized / 22.5).rounded()) % 16
-    }
-
-    /// "SSW".
-    static func abbreviation(_ azimuth: Double) -> String { abbreviations[index(azimuth)] }
-    /// "south-southwest", for VoiceOver.
-    static func name(_ azimuth: Double) -> String { names[index(azimuth)] }
-}

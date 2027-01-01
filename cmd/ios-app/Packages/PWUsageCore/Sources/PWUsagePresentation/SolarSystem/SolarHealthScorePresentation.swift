@@ -88,7 +88,7 @@ struct SolarHealthScorePresentation: Equatable {
         numberStyle: IntegerFormatStyle<Int>
     ) -> String {
         let rated = score.ratedEfficiency.formatted(percentStyle)
-        let nameplate = SolarSystemDetailsRows.kilowatts(score.nameplateKw)
+        let nameplate = SolarSystemFormatting.kilowatts(score.nameplateKw)
         let low = Int((SolarHealthClassifier.healthyEfficiencyRange.lowerBound * 100).rounded())
             .formatted(numberStyle)
         let high = SolarHealthClassifier.healthyEfficiencyRange.upperBound.formatted(percentStyle)

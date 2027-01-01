@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 
 extension SiteHistoryStatus {
     /// The tests' shorthand: `storedDays` typed by `dayTypes`, as the server's presentation would
