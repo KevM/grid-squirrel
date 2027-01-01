@@ -107,7 +107,7 @@ describe('compact energy format v2 (samples only)', () => {
 
 it('preserves web and TRMNL cycle billing across historical rate/version changes', async () => {
     const { EnergyRepo } = await import('../energy-repo');
-    const { aggregateUsage } = await import('../tou-aggregation');
+    const { aggregateUsage } = await import('@/features/trmnl/domain/tou-aggregation');
     const { Schedule } = await import('../schedule');
     const tariffs = [1, 3].map(id => ({ id, site_id: 'site', name: 'Utility', updated: start }));
     const schedules = [2, 4].map((id, index) => ({ id, season_id: id, name: 'ON_PEAK', buy_rate: index ? 0.31 : 0.30, sell_rate: 0.04,

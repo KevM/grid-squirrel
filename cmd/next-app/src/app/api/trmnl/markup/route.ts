@@ -27,7 +27,9 @@ import {
 import { TrmnlInstallationRepo } from '@/features/trmnl/server/trmnl-installation-repo';
 import { continueUrl } from '@/lib/continue-logic';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
-import { aggregateUsage } from '@/lib/tou-aggregation';
+import { selectBatteryReading } from '@/features/trmnl/domain/battery-reading';
+import { displayBill } from '@/features/trmnl/presentation/display-bill';
+import { aggregateUsage } from '@/features/trmnl/domain/tou-aggregation';
 import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 import { addDaysInSiteTimezone, getSiteMidnight } from '@/lib/date-utils';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
@@ -40,7 +42,6 @@ const TRMNL_POLL_INTERVAL_MS = 15 * 60 * 1000;
 const TESLA_REFRESH_MIN_INTERVAL_MS = 14 * 60 * 1000;
 const LIVE_STATUS_CACHE_TTL_MS = 16 * 60 * 1000;
 const READINGS_DELAYED_MS = 4 * TRMNL_POLL_INTERVAL_MS;
-const SOC_STALE_AFTER_MS = 20 * 60 * 1000;
 
 async function handleGET(request: Request) {
     if (await isPaused('trmnl_paused')) return pausedResponse();
@@ -301,17 +302,7 @@ async function handleGET(request: Request) {
         const todaySolar = todayTotals.solarKwh;
 
 
-        let currency = '$';
-        if (currencyCode === 'GBP') {
-            currency = '£';
-        } else if (currencyCode === 'EUR') {
-            currency = '€';
-        }
-
-        const costStr = totalBillCost.toFixed(2);
-        const isCredit = totalBillCost < 0;
-        const displayCost = !billingAvailable ? '--' : isCredit ? `+${currency}${Math.abs(totalBillCost).toFixed(2)}` : `${currency}${costStr}`;
-        const costLabel = !billingAvailable ? 'Pricing unavailable' : isCredit ? 'Total Credit' : 'Total Cost';
+        const { currency, displayCost, costLabel } = displayBill(totalBillCost, currencyCode, billingAvailable);
 
         // Check for active period (needed for highlighting current TOU)
         const currentPeriod = schedule.getTariffPeriod(new Date());
@@ -329,42 +320,9 @@ async function handleGET(request: Request) {
             : undefined;
 
 
-        let batterySoc: number | null = null;
-        let batteryStatus: 'charging' | 'discharging' | 'idle' = 'idle';
-
-        const latestLiveStatus = liveStatus as EnergySiteLiveStatus | undefined;
-        const sourceTime = latestLiveStatus?.timestamp ? Date.parse(latestLiveStatus.timestamp) : NaN;
-        const liveStatusAgeMs = lastLiveRefreshAt > 0 && lastLiveRefreshAt <= nowMs
-            && Number.isFinite(sourceTime) && sourceTime <= nowMs
-            ? nowMs - Math.min(lastLiveRefreshAt, sourceTime) : null;
-        const isSocStale = liveStatusAgeMs === null || liveStatusAgeMs > SOC_STALE_AFTER_MS;
-        const isFresh = (ts: Date | null | undefined): ts is Date => {
-            if (!ts) return false;
-            const ageMs = nowMs - ts.getTime();
-            return ageMs >= 0 && ageMs <= SOC_STALE_AFTER_MS;
-        };
-        const latestDbSocFromLatestRow = (
-            typeof latestData?.batterySoc === 'number' &&
-            isFresh(latestTimestamp)
-        ) ? latestData.batterySoc : null;
-        const latestDbSocFromSeries = (
-            latestSeriesSoc !== null &&
-            isFresh(latestSeriesSoc.timestamp)
-        ) ? latestSeriesSoc.value : null;
-
-        if (latestLiveStatus && !isSocStale) {
-            if (typeof latestLiveStatus.percentage_charged === 'number') {
-                batterySoc = latestLiveStatus.percentage_charged;
-            }
-            const power = latestLiveStatus.battery_power || 0;
-            if (power < -50) batteryStatus = 'charging';
-            else if (power > 50) batteryStatus = 'discharging';
-        }
-        if (batterySoc === null && typeof latestDbSocFromLatestRow === 'number') {
-            batterySoc = latestDbSocFromLatestRow;
-        } else if (batterySoc === null && typeof latestDbSocFromSeries === 'number') {
-            batterySoc = latestDbSocFromSeries;
-        }
+        const { batterySoc, batteryStatus, liveStatusAgeMs, isSocStale } = selectBatteryReading({
+            liveStatus, lastLiveRefreshAt, nowMs, latestData, latestSeriesSoc,
+        });
 
         // Prepare Render Context
 

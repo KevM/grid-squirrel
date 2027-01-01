@@ -1,22 +1,11 @@
-import { SiteWithTariffs, EnergyData, Tariff, TariffSchedule } from './db';
-import { CycleAggregateRow } from './energy-repo';
-import { Schedule } from './schedule';
+import type { TariffGroup } from '../contracts/usage';
+import type { SiteWithTariffs, EnergyData, Tariff, TariffSchedule } from '@/lib/db-types';
+import type { CycleAggregateRow } from '@/lib/energy-repo';
+import type { Schedule } from '@/lib/schedule';
 import { priceBillUsage } from '@/features/billing/domain/bill-pricing';
 
 export interface TouAggregationResult {
-    tariffGroups: {
-        tariffId: number;
-        tariffName: string;
-        periods: {
-            touName: string;
-            label: string;
-            home: number;
-            grid: number;
-            solar: number;
-            battery: number;
-            cost: number;
-        }[];
-    }[];
+    tariffGroups: TariffGroup[];
     totalBillCost: number;
     seriesData: EnergyData[];
     latestSeriesSoc: { value: number; timestamp: Date } | null;

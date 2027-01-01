@@ -9,3 +9,9 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 [Device projection](server/trmnl-devices.ts) filters by installer and supplies the same [device contract](contracts/devices.ts) to web settings and the devices API. Client components only need the current screen, connection date and identifiers. Keep pending rows, credentials and provider JSON on the server.
 
 [Authentication](../../../../../Authentication.md#workflow-2-trmnl-install-and-configuration) covers setup and callback verification. The [repository](server/trmnl-installation-repo.ts) owns atomic installation claims. Preserve the [loose pending flow](../../../../../DesignDecisions.md#3-loose-pending-trmnl-installation-flow) across webhook retries.
+
+## Dashboard readings
+
+[Usage aggregation](domain/tou-aggregation.ts) groups bill periods for the display using Billing’s canonical pricing. [Bill labels](presentation/display-bill.ts) distinguish unavailable totals from zero. [Battery selection](domain/battery-reading.ts) checks both source and cache age, then tries the latest stored row and chart samples in order. Only current live power determines charging direction.
+
+The [markup route](../../app/api/trmnl/markup/route.ts) owns authorization, cached reads, response headers and background refresh scheduling.

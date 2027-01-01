@@ -23,8 +23,8 @@ Primary implementation files:
 - `cmd/next-app/src/app/api/trmnl/markup/route.ts`
 - `cmd/next-app/src/app/api/trmnl/webhook/route.ts`
 - `cmd/next-app/src/app/api/trmnl/uninstall/route.ts`
-- `cmd/next-app/src/lib/trmnl-auth.ts`
-- `cmd/next-app/src/lib/trmnl-service.ts`
+- `cmd/next-app/src/features/trmnl/server/trmnl-auth.ts`
+- `cmd/next-app/src/features/trmnl/server/trmnl-service.ts`
 
 Reviewed on: February 16, 2026.
 
