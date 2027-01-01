@@ -16,8 +16,8 @@ import {
 import {
   reconcileRefreshedSmartShift,
   resolveServerUpdate,
-  SmartShiftView,
-} from './SmartShiftView';
+} from '../presentation/job-selection';
+import { SmartShiftView } from './SmartShiftView';
 
 const { routerRefreshMock } = vi.hoisted(() => ({
   routerRefreshMock: vi.fn(),
