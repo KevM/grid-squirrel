@@ -13,9 +13,9 @@ extension DashboardCoordinator {
         let generation = siteGeneration
         guard await waitForLocationSync() else { return }
         // A sync or request already running may find the calendar. Asking before it has its trips would fail it.
-        while evCalendarReloads.isRunning || evCalendarTask != nil {
+        while evCalendarReloads.isRunning || evForecast.task != nil {
             await evCalendarReloads.wait()
-            _ = await evCalendarTask?.value
+            _ = await evForecast.task?.value
             guard generation == siteGeneration, !Task.isCancelled else { return }
         }
         guard !subscriptions.allSatisfy({ evForecastCovers(subscriptionID: $0.id) }) else { return }
@@ -29,7 +29,7 @@ extension DashboardCoordinator {
     }
 }
 
-/// The calendar syncs and reloads under way. Each spans a forecast and then its trips, so `evCalendarTask` alone
+/// The calendar syncs and reloads under way. Each spans a forecast and then its trips, so `evForecast.task` alone
 /// can't say when one has finished.
 @MainActor
 final class EvCalendarReloads {

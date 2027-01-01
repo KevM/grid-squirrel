@@ -12,8 +12,6 @@ extension DashboardCoordinator {
         historySync?.cancel()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        evCalendarError = nil
-        evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
         livePowerNeedsConnection = false
         requiresTeslaReconnect = false

@@ -106,12 +106,11 @@ extension DashboardCoordinator {
         if selectedSiteID == scope.siteID {
             invalidateSolarLayout()
             invalidateLocationPlan()
-            evForecastState = .failed(saved: nil)
-            evForecastRefreshFailed = true
+            evForecast.failWaitingPlan()
         } else {
             markLocationPending(for: scope)
         }
-        await evChargeNotificationScheduler?.clearPendingNotifications(for: scope.siteID)
+        await evForecast.reminders.clearPending(for: scope.siteID)?.value
     }
 
     // A committed location needs a complete sync even when its sheet disappears.
@@ -119,7 +118,7 @@ extension DashboardCoordinator {
     private func syncSavedLocation(siteID: String, generation: Int) async {
         // Record the committed move before another sync or a home switch can intervene.
         invalidateLocationPlan()
-        let cleanup = evChargeNotificationScheduler?.beginClearingPendingNotifications(for: siteID)
+        let cleanup = evForecast.reminders.clearPending(for: siteID)
         // Only the latest save owns the waiting state and can release queued readers.
         let previous = locationCalendarSync
         previous?.cancel()
@@ -132,8 +131,7 @@ extension DashboardCoordinator {
             if !Task.isCancelled, isCurrentEvSession(siteID: siteID, generation: generation),
                case .waiting = evForecastState {
                 // A cancelled transport can return without publishing a result.
-                evForecastState = .failed(saved: nil)
-                evForecastRefreshFailed = true
+                evForecast.failWaitingPlan()
             }
         }
         locationCalendarSync = sync
@@ -142,14 +140,10 @@ extension DashboardCoordinator {
 
     private func invalidateLocationPlan() {
         // A pre-move response must not validate the new home while reminder cleanup waits.
-        evCalendarTask?.cancel()
-        evCalendarTask = nil
-        evCalendarRequestToken += 1
         // A location change invalidates the live forecast as well as its trips.
         // Keep the last complete offline snapshot untouched until a new forecast arrives.
         requireFreshEvDistances()
         restoreEvPlan(loadSaved: false)
-        evCalendarLastLoadedAt = nil
     }
 
     /// Another device can move this home. Persist the same validation requirement
@@ -204,9 +198,7 @@ extension DashboardCoordinator {
         if revision == evLocationRevision, !awaitingLocationForecast {
             if trips != nil || forecast.hasStaleTripEstimates == true {
                 // An earlier read cannot supersede the edited trips or verify the new location.
-                evCalendarRequestToken += 1
-                evCalendarTask?.cancel()
-                evCalendarTask = nil
+                evForecast.cancel()
             }
             if let trips, forecast.hasCalendars, forecast.hasStaleTripEstimates != true {
                 evTripCache.install(trips, for: forecast, preserveMapStops: preserveMapStops)

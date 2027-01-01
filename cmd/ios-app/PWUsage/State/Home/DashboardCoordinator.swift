@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 import PWUsageCore
-import UserNotifications
 
 @MainActor
 final class DashboardCoordinator: ObservableObject {
@@ -59,18 +58,10 @@ final class DashboardCoordinator: ObservableObject {
     /// Told about confirmed hold state only; it can never change the hold.
     var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
-    @Published var evForecastState: EvForecastState = .unsupported
-    let evTripCache: EvTripCache
+    let evForecast: EvForecastModel
     // A stepper save and the editor's final save can overlap across tabs.
     @Published var calendarEditsInFlight = 0
     var isUpdatingTrips: Bool { calendarEditsInFlight > 0 }
-    @Published var evCalendarError: String?
-    @Published var evForecastRefreshFailed = false
-    /// The latest plan end already answered with a fresh fetch, so a still-expired answer isn't asked for again.
-    var evHandledExpiry: Date?
-    /// The page asked for the forecast before the launch site check had passed; it is fetched once it does.
-    var evForecastAwaitsSession = false
-    @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
     @Published var focusedEvVehicleJobID: String?
     @Published var solarForecastState: SolarForecastEnhancementState = .basic
     @Published var solarForecastConnection: SolarForecastConnectionState = .checking
@@ -200,18 +191,12 @@ final class DashboardCoordinator: ObservableObject {
     /// Unlike in-flight reads, a saved location survives temporary loss of connectivity.
     var awaitingLocationForecast = false
     var locationCalendarSync: Task<Void, Never>?
-    var evCalendarTask: Task<Bool, Never>?
-    var evCalendarForceSync = false
     let evCalendarReloads = EvCalendarReloads()
     // Advances before the trip read. The published revision waits for the trip list too.
     var evLocationRevision = 0
     @Published var evLocationSyncRevision = 0
-    var evCalendarRequestToken = 0
-    var evCalendarLastLoadedAt: Date?
-    var evPlanStore = EvPlanStore.shared
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
-    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = .shared
 
     struct PlanningContextCacheEntry {
         let response: MobileLoadPlanningContextResponse
@@ -252,7 +237,7 @@ final class DashboardCoordinator: ObservableObject {
         self.planningAPI = planningAPI
         self.accountScopeID = accountScopeID
         self.now = now
-        evTripCache = EvTripCache(now: now)
+        evForecast = EvForecastModel(now: now)
         self.cadenceNow = cadenceNow
         self.timerInterval = timerInterval
         self.siteStore = siteStore
@@ -349,12 +334,8 @@ final class DashboardCoordinator: ObservableObject {
         batteryHold = BatteryHoldState()
         restoreEvPlan(loadSaved: false)
         launchSiteCheckHasFailed = false
-        evCalendarError = nil
-        evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
-        if let scheduler = evChargeNotificationScheduler {
-            _ = scheduler.beginClearingNotifications()
-        }
+        evForecast.reminders.signOut()
         today.response = nil
         today.isRestored = false
         livePowerNeedsConnection = false

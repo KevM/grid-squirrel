@@ -81,7 +81,7 @@ extension EvForecastExpiryTests {
         first.cancel()
         api.releaseForecast()
         await first.value
-        #expect(coordinator.evHandledExpiry == nil)
+        #expect(coordinator.evForecast.handledExpiry == nil)
         api.holdForecast = false
         api.forecast = made("2099-01-01T06:00:00Z", at: "2026-12-10T11:00:00Z")
         await coordinator.refetchExpiredEvForecast()
@@ -151,7 +151,7 @@ extension EvForecastExpiryTests {
         api.holdForecast = true
         let sync = Task { await coordinator.refreshEvCalendarForecast(forceSync: true) }
         try await eventually { api.forecastIsPending }
-        let running = try #require(coordinator.evCalendarTask)
+        let running = try #require(coordinator.evForecast.task)
         let cover = Task { await coordinator.loadEvForecast(covering: both) }
         for _ in 0 ..< 20 { await Task.yield() }
         #expect(!running.isCancelled)

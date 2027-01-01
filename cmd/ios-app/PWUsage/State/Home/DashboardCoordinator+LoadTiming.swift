@@ -26,7 +26,7 @@ extension DashboardCoordinator {
     func loadTimingDetailAppeared(manual: Bool = false, surface: SolarForecastSurface? = .smartShift) async {
         guard canRequestAccountData, !Task.isCancelled else {
             // Before the site check has passed nothing can be asked; the forecast follows once it does.
-            if !requiresSignIn { evForecastAwaitsSession = true }
+            if !requiresSignIn { evForecast.awaitsSession = true }
             return
         }
         if let surface { solarSurfaceAppeared(surface) }

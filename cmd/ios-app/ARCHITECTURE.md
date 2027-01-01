@@ -68,9 +68,13 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 - A file belongs to the feature whose screen or lifecycle consumes it.
 - Cross-target code lives in `Shared`.
 - `State` holds app coordinators, stores, and actors.
+- `State/EvCalendar/EvForecastModel.swift` owns charging plan state, persistence, shared refreshes,
+  cooldown and expiry. The dashboard verifies the session and location before applying a response.
+  `EvChargeReminders` reads permission and saved charge choices, scheduling only from a live forecast.
+  `EvChargeNotificationScheduler` serializes device notification changes and sign-out cleanup.
 - `State/EvCalendar/EvTripCache.swift` owns the shared trip list, its verification against the live
   forecast and the in-flight read. It owns `EvMapStopsModel` so clearing trips also clears in-memory
-  pins. `DashboardCoordinator` checks the session and saves the forecast and trips together through
+  pins. `EvForecastModel` saves the forecast and trips together through
   `EvPlanStore`. The Trips editor keeps its own mutable list and publishes confirmed edits to the cache.
 - A declaration belongs in one place; access-level changes are only to promote `private`/`fileprivate` to `internal` for cross-file extensions.
 

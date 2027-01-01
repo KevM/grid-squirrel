@@ -39,9 +39,9 @@ extension EvCalendarLocationTests {
         defer { api.releaseForecast() }
         let first = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
         try await eventually { api.forecastIsPending }
-        let token = coordinator.evCalendarRequestToken
+        let token = coordinator.evForecast.revision
         let second = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
-        try await eventually { coordinator.evCalendarRequestToken != token }
+        try await eventually { coordinator.evForecast.revision != token }
         api.releaseForecast()
         try await eventually { api.forcedSyncCount == 2 && api.forecastIsPending }
         #expect(!coordinator.evForecastRefreshFailed)
@@ -196,7 +196,7 @@ extension EvCalendarLocationTests {
             siteID: "site-a", syncStatus: hasOwnFeed ? "ok" : nil, hasStaleTripEstimates: true)
         let before = api.fetchCount
         coordinator.authenticationRestored()
-        try await eventually { api.fetchCount > before && coordinator.evCalendarTask == nil }
+        try await eventually { api.fetchCount > before && coordinator.evForecast.task == nil }
         #expect(coordinator.loadedEvForecast == nil)
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
         api.forecast = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: false)

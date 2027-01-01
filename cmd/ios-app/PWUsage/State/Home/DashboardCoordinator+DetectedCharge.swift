@@ -26,7 +26,7 @@ extension DashboardCoordinator {
             return true
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return false }
-            evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not confirm charge."
+            evForecast.errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not confirm charge."
             return false
         }
     }
@@ -45,7 +45,7 @@ extension DashboardCoordinator {
             await applyMutationForecast(forecast, generation: generation, revision: revision)
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
-            evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not dismiss prompt."
+            evForecast.errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not dismiss prompt."
         }
     }
 }
