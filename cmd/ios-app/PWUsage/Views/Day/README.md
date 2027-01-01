@@ -29,7 +29,7 @@ links the preview to this screen once the day has readings. Demo mode fills the 
 through `DemoAPI`, so it needs nothing of its own.
 
 Future days (tomorrow through today + 7) render `DayChartModel(futureDayStart:...)` from the solar
-forecast and the household's usual-use pattern (`coordinator.householdPattern`). They never call
+forecast and the household's usual-use pattern (`coordinator.solar.householdPattern`). They never call
 `flowDay(for:timeZone:)`, are not cached or prewarmed, and show "No forecast yet" when no forecast
 covers the day. The chart draws `expectedUse` as a dashed line in the Home colour while Home is on,
 and hides the battery SoC disclosure. `DayMetricToggleGrid(expected:)` shows only "Expected solar"

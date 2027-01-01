@@ -27,7 +27,7 @@ extension LoadTimingView {
             // the solar settings open once it has gone.
             .sheet(item: $detailsSnapshot, onDismiss: openPendingSolarSettings) { snapshot in
                 SmartShiftDetailsView(
-                    snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() },
+                    snapshot: snapshot, solarForecast: { coordinator.solar.diagnostics() },
                     onChoiceChange: { choice in
                         pickedChoice = PickedChoice(jobID: snapshot.jobID, choice: choice)
                     },

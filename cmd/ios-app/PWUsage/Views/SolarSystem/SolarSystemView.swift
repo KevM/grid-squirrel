@@ -34,7 +34,7 @@ struct SolarSystemView: View {
     @State private var savingsSheet: SolarSavingsSheet?
 
     private var stored: (location: SolarHomeLocation?, layout: SolarLayout?)? {
-        guard case .enabled(let location, let layout, _)? = coordinator.solarLayoutStatus else { return nil }
+        guard case .enabled(let location, let layout, _)? = coordinator.solar.layoutStatus else { return nil }
         return (location, layout)
     }
 
@@ -80,7 +80,7 @@ struct SolarSystemView: View {
         }
         .onChange(of: healthReport) { coordinator.markSolarAnalysisFindingsSeen() }
         .onChange(of: solarHealth?.hasUnreadFinding) { solarHealth?.markFindingsSeen() }
-        .onDisappear { coordinator.solarSurfaceDisappeared(.settings) }
+        .onDisappear { coordinator.solar.disappeared(.settings) }
         .task(id: site.id) {
             record = await coordinator.manualLayoutRecord()
             await coordinator.solarSettingsAppeared()
@@ -185,7 +185,7 @@ struct SolarSystemView: View {
                 } header: {
                     systemHeader(hasLayout: layout != nil)
                 }
-            } else if coordinator.solarLayoutStatus == nil {
+            } else if coordinator.solar.layoutStatus == nil {
                 Section { Text("Checking solar forecast availability…") }
             } else if stored == nil {
                 Section { Text("Solar forecasting isn’t available for this site yet.") }

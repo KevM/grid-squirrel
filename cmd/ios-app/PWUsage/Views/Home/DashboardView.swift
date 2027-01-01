@@ -258,7 +258,7 @@ struct DashboardView: View {
         guard !coordinator.today.isRestored, let day = coordinator.todayFlowDay else { return tiles }
         let sparklines = PowerSparklines.daySoFar(
             day: day,
-            solarForecast: coordinator.solarForecastPublication?.intervals ?? []
+            solarForecast: coordinator.solar.publication?.intervals ?? []
         )
         return TodayEnergyPresentation.applying(sparklines, to: tiles)
     }

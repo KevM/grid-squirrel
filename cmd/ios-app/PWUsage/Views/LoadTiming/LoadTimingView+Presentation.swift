@@ -178,19 +178,19 @@ extension LoadTimingView {
             hasTariff: false, hasCycleData: false, activeIsCheapest: false, periods: [], pricingPeriods: [],
             tariffTimeline: [], nextCheaper: nil, nextCheaperPhrase: nil, nextStartPhraseByKey: [:])
         let availability = LoadTimingForecastPresentation.forecastAvailability(
-            .init(state: coordinator.solarForecastState,
-                  connection: coordinator.forecastConnectionForConsumers,
-                  cause: coordinator.solarForecastUnavailableCause,
-                  reason: coordinator.solarForecastUnavailableReason,
-                  forecastFetchedAt: coordinator.publishedForecastFetchedAt,
+            .init(state: coordinator.solar.state,
+                  connection: coordinator.solar.consumerConnection,
+                  cause: coordinator.solar.unavailableCause,
+                  reason: coordinator.solar.unavailableReason,
+                  forecastFetchedAt: coordinator.solar.fetchedAt,
                   now: now),
-            usesAutomaticForecast: coordinator.usesAutomaticSolarForecast,
-            automaticStatus: coordinator.solarLayoutStatus
+            usesAutomaticForecast: coordinator.solar.usesAutomaticForecast,
+            automaticStatus: coordinator.solar.layoutStatus
         )
         // One evaluator per pass, so every Job shares the projection's plan.
-        let intervals = coordinator.publishedForecastIntervals
+        let intervals = coordinator.solar.intervals
         // Without a usable forecast, the household pattern's grid history still projects the banks.
-        let context = coordinator.loadPlanningContext ?? coordinator.householdPattern
+        let context = coordinator.solar.loadPlanningContext ?? coordinator.solar.householdPattern
         let evaluate = SmartShiftPresentation.evaluator(.init(
             now: now, timing: timing, forecast: availability, intervals: intervals, context: context,
             balanceSourceTime: response.sources.energyDataThrough, billingCycleEnd: response.currentBill.cycleEnd,

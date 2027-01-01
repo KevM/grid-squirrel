@@ -63,8 +63,8 @@ struct DemoSessionTests {
         #expect(coordinator.bill.response?.site.name == "Sample home")
         #expect(coordinator.today.response?.day != nil)
         #expect(coordinator.bill.response?.loadTiming?.nextCheaper?.name == "Off-peak")
-        #expect(coordinator.forecastConnectionForConsumers == .ready)
-        #expect(coordinator.solarForecastState == .enhanced)
+        #expect(coordinator.solar.consumerConnection == .ready)
+        #expect(coordinator.solar.state == .enhanced)
     }
 
     @Test("Smart Shift has the demo's cars, trips and stops, and keeps them out of the real app's plans and reminders")

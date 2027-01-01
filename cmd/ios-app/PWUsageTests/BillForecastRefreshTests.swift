@@ -9,24 +9,24 @@ struct BillForecastRefreshTests {
     func freshForecastSurvivesRefresh() async throws {
         let harness = await AutomaticForecastHarness()
         await harness.coordinator.loadTimingDetailAppeared()
-        let published = try #require(harness.coordinator.publishedForecastIntervals)
+        let published = try #require(harness.coordinator.solar.intervals)
         let now = harness.coordinator.now()
 
-        harness.coordinator.solarForecastState = .loadingWithBasic
+        harness.coordinator.solar.state = .loadingWithBasic
 
-        #expect(harness.coordinator.pricingForecastIntervals(at: now) == published)
+        #expect(harness.coordinator.solar.pricingForecastIntervals(at: now) == published)
     }
 
     @Test("A stale forecast does not price the bill, whatever the state")
     func staleForecastIsDropped() async throws {
         let harness = await AutomaticForecastHarness()
         await harness.coordinator.loadTimingDetailAppeared()
-        let fetchedAt = try #require(harness.coordinator.publishedForecastFetchedAt)
+        let fetchedAt = try #require(harness.coordinator.solar.fetchedAt)
         let stale = fetchedAt.addingTimeInterval(LoadTimingForecastPresentation.maximumForecastAge + 1)
 
-        #expect(harness.coordinator.pricingForecastIntervals(at: stale).isEmpty)
-        harness.coordinator.solarForecastState = .loadingWithBasic
-        #expect(harness.coordinator.pricingForecastIntervals(at: stale).isEmpty)
+        #expect(harness.coordinator.solar.pricingForecastIntervals(at: stale).isEmpty)
+        harness.coordinator.solar.state = .loadingWithBasic
+        #expect(harness.coordinator.solar.pricingForecastIntervals(at: stale).isEmpty)
     }
 
     @Test("A failed forecast does not price the bill")
@@ -35,9 +35,9 @@ struct BillForecastRefreshTests {
         await harness.coordinator.loadTimingDetailAppeared()
         let now = harness.coordinator.now()
 
-        harness.coordinator.solarForecastState = .failedWithBasic
+        harness.coordinator.solar.state = .failedWithBasic
 
-        #expect(harness.coordinator.pricingForecastIntervals(at: now).isEmpty)
+        #expect(harness.coordinator.solar.pricingForecastIntervals(at: now).isEmpty)
     }
 
     @Test("The projection waits for the first forecast load to finish")
@@ -55,7 +55,7 @@ struct BillForecastRefreshTests {
         let harness = await AutomaticForecastHarness()
         await harness.automatic.setHold(true)
         let pending = Task { await harness.coordinator.loadTimingDetailAppeared(surface: nil) }
-        try await eventually { harness.coordinator.householdPattern != nil }
+        try await eventually { harness.coordinator.solar.householdPattern != nil }
 
         #expect(harness.coordinator.billProjectionIsPending(at: harness.coordinator.now()))
 
@@ -67,7 +67,7 @@ struct BillForecastRefreshTests {
     @Test("A site without a forecast stops waiting once the load finishes")
     func settlesWithoutForecast() async {
         let harness = await AutomaticForecastHarness()
-        harness.coordinator.historyEnabled = false
+        harness.coordinator.solar.historyEnabled = false
 
         await harness.coordinator.loadTimingDetailAppeared(surface: nil)
 
@@ -97,10 +97,10 @@ struct BillForecastRefreshTests {
     func reloadWaitsOnlyWhenStale() async throws {
         let harness = await AutomaticForecastHarness()
         await harness.coordinator.loadTimingDetailAppeared(surface: nil)
-        let fetchedAt = try #require(harness.coordinator.publishedForecastFetchedAt)
+        let fetchedAt = try #require(harness.coordinator.solar.fetchedAt)
         let stale = fetchedAt.addingTimeInterval(LoadTimingForecastPresentation.maximumForecastAge + 1)
 
-        harness.coordinator.solarForecastState = .loadingWithBasic
+        harness.coordinator.solar.state = .loadingWithBasic
 
         #expect(!harness.coordinator.billProjectionIsPending(at: fetchedAt))
         #expect(harness.coordinator.billProjectionIsPending(at: stale))

@@ -6,7 +6,7 @@ extension DashboardCoordinator {
     /// Handles the retained Smart Shift tab's foreground callback.
     func loadTimingDetailForegrounded(isSelected: Bool) async {
         guard isSelected else {
-            solarSurfaceDisappeared(.smartShift)
+            solar.disappeared(.smartShift)
             return
         }
         await loadTimingDetailAppeared()
@@ -16,7 +16,7 @@ extension DashboardCoordinator {
     /// The shared planning path reuses context and solar caches without fetching live Tesla data.
     func billOutlookAppeared(markVisible: Bool = true) async {
         guard !Task.isCancelled else { return }
-        if markVisible { solarSurfaceAppeared(.bill) }
+        if markVisible { solar.appeared(.bill) }
         await refreshBill(trigger: .screenAppearance)
         guard !Task.isCancelled else { return }
         await loadTimingDetailAppeared(surface: nil)
@@ -29,43 +29,10 @@ extension DashboardCoordinator {
             if !requiresSignIn { evCalendar.forecast.awaitsSession = true }
             return
         }
-        if let surface { solarSurfaceAppeared(surface) }
+        if let surface { solar.appeared(surface) }
         async let evRefresh: Bool = evCalendar.refreshForecast(forceSync: manual)
         await loadSolarPlanningDetail(manual: manual)
         _ = await evRefresh
-    }
-
-    func loadSolarPlanningDetail(manual: Bool) async {
-        let operation = beginForecastOperation()
-        forecastOperationPending = true
-        defer {
-            if operation == forecastGeneration { finishForecastOperation() }
-        }
-        guard let planningAPI else {
-            solarForecastState = .basic
-            solarForecastConnection = .notConnected
-            return
-        }
-        let siteID = selectedSiteID
-        let status = await solarLayoutLookup(siteID: siteID, operation: operation)
-        guard operation == forecastGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
-        if historySync != nil, status != .disabled {
-            await loadAutomaticForecast(
-                siteID: siteID, api: planningAPI, operation: operation, status: status, manual: manual)
-            return
-        }
-        resetForecastEnhancement(state: .basic, connection: .notConnected)
-        await loadHouseholdPattern(siteID: siteID, api: planningAPI, operation: operation)
-    }
-
-    /// The forecast-free path's household pattern: the same cached request the
-    /// Solcast path makes, so the pattern costs at most one request a day.
-    func loadHouseholdPattern(siteID: String, api: any MobileLoadPlanningDataAPI, operation: Int) async {
-        async let billRefresh: Void = refreshBill(trigger: .screenAppearance)
-        let outcome = await planningContext(siteID: siteID, api: api)
-        await billRefresh
-        guard operation == forecastGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
-        householdPattern = outcome.context
     }
 
     struct PlanningContextOutcome {
@@ -164,7 +131,7 @@ extension DashboardCoordinator {
     /// import, which can take many seconds and would be cancelled along with it.
     func loadTimingDetailRefreshed() async {
         guard canRequestAccountData else { return }
-        invalidateSolarLayout()
+        solar.invalidateLayout()
         async let fullRefresh: Void = refreshAll(trigger: .userGesture, showingBillEarly: true)
         await loadTimingDetailAppeared(manual: true, surface: nil)
         await fullRefresh

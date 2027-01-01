@@ -1,73 +1,66 @@
-import Combine
 import Foundation
 import PWUsageCore
 
 extension DashboardCoordinator {
-    /// The automatic forecast's view of this site, for Smart Shift's "Copy diagnostics".
-    func solarForecastDiagnostics() async -> SmartShiftDiagnostics.SolarForecast? {
-        guard accountScopeID != nil else { return nil }
-        let publication = solarForecastPublication
-        var diagnostics = SmartShiftDiagnostics.SolarForecast(
-            publication: publication, now: now(),
-            recommendationUsable: publication != nil,
-            lastErrorDescription: nil,
-            lastRefresh: solarForecastAttempt?.outcome,
-            unavailableCause: solarForecastUnavailableCause,
-            connection: forecastConnectionForConsumers, state: solarForecastState,
-            unavailableReason: solarForecastUnavailableReason
-        )
-        diagnostics.automaticProviderID = solarForecastAttempt?.providerID?.rawValue
-        diagnostics.automaticRefreshOutcome = solarForecastAttempt.map { "\($0.outcome)" }
-        diagnostics.automaticDiagnostic = solarForecastAttempt?.diagnostic
-        diagnostics.source = publication.map { SmartShiftForecastSource(publication: $0, now: now()) }
-        return diagnostics
+    var solarScope: SolarForecastSiteScope? {
+        accountScopeID.map { SolarForecastSiteScope(accountScopeID: $0, siteID: selectedSiteID) }
+    }
+
+    func billProjectionIsPending(at now: Date) -> Bool {
+        canRequestAccountData && solar.billProjectionIsPending(at: now)
     }
 
     func refreshSolarForecast(manual: Bool) async {
+        await loadSolarPlanningDetail(manual: manual, purpose: .forecastOnly)
+    }
+
+    func loadSolarPlanningDetail(manual: Bool, purpose: SolarForecastModel.Purpose = .planning) async {
         guard canRequestAccountData else { return }
-        let operation = beginForecastOperation()
-        forecastOperationPending = true
-        defer { if operation == forecastGeneration { finishForecastOperation() } }
-        guard accountScopeID != nil else {
-            solarForecastState = .basic
-            return
-        }
         let siteID = selectedSiteID
-        let status = await solarLayoutLookup(siteID: siteID, operation: operation)
-        guard operation == forecastGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
-        if historySync != nil, status != .disabled {
-            guard let planningAPI else {
-                clearAutomaticPublication()
-                return
-            }
-            await loadAutomaticForecast(
-                siteID: siteID, api: planningAPI, operation: operation, status: status, manual: manual)
-            return
+        let planning = planningAPI.map { api in
+            { @MainActor @Sendable [self] in await forecastInput(siteID: siteID, api: api) }
         }
-        clearAutomaticPublication()
+        await solar.refresh(purpose: purpose, manual: manual, planning: planning)
     }
 
-    func beginForecastOperation() -> Int {
-        forecastOperationPending = false
-        forecastGeneration += 1
-        return forecastGeneration
+    private func forecastInput(
+        siteID: String, api: any MobileLoadPlanningDataAPI
+    ) async -> SolarForecastModel.PlanningInput {
+        let before = billSuccessGeneration
+        async let billRefresh: Void = refreshBill(trigger: .screenAppearance)
+        let outcome = await planningContext(siteID: siteID, api: api)
+        await billRefresh
+        return .init(context: outcome.context, unavailableReason: outcome.unavailableReason,
+                     billSucceeded: billSuccessGeneration > before || billIsFresh(at: now()),
+                     billSiteID: bill.response?.site.id, billTimeZone: bill.response?.site.timezone)
     }
 
-    func finishForecastOperation() {
-        forecastOperationPending = false
-        // Leaving a tab can cancel the first lookup before it produces an answer.
-        if !Task.isCancelled { forecastLoadSettled = true }
+    /// The layout record for `scope` changed (a new server body arrived): look the layout up again so
+    /// the forecast follows it.
+    func solarSetupChanged(scope: SolarForecastSiteScope) {
+        guard scope == solarScope, canRequestAccountData, solar.historyEnabled else { return }
+        solar.invalidateLayout()
+        Task { [weak self] in
+            guard let self, scope == solarScope, canRequestAccountData, solar.historyEnabled else { return }
+            await loadTimingDetailAppeared(surface: nil)
+        }
     }
 
-    func resetForecastEnhancement(state: SolarForecastEnhancementState, connection: SolarForecastConnectionState) {
-        loadPlanningContext = nil
-        solarForecastState = state
-        solarForecastConnection = connection
-        solarForecastUnavailableCause = nil
-        solarForecastUnavailableReason = nil
-        solarForecastSaveFailure = false
-        solarForecastSource = nil
-        solarForecastPublication = nil
-        solarForecastAttempt = nil
+    func configureHistorySync() {
+        // Whichever path ran the sync (forecast actuals, layout lookup), the week card's usual use follows it.
+        historySync?.onSynced = { [weak self] scope in
+            guard let self, scope == solarScope else { return }
+            Task { [weak self] in await self?.refreshUsualDailyUse() }
+        }
+        historySync?.onHistoryDisabled = { [weak self] scope in
+            guard let self, scope == solarScope else { return }
+            let needsReload = solar.historyDisabled()
+            if needsReload {
+                Task { [weak self] in
+                    guard let self, scope == solarScope else { return }
+                    await loadTimingDetailAppeared(surface: nil)
+                }
+            }
+        }
     }
 }

@@ -12,11 +12,11 @@ extension EvForecastExpiryTests {
     /// What the page shows for `job` with the coordinator's own forecast state, the way the view builds it.
     func pageContent(_ job: LoadProfile, _ coordinator: DashboardCoordinator, now: Date) -> SmartShiftPageContent {
         let availability = LoadTimingForecastPresentation.forecastAvailability(
-            .init(state: coordinator.solarForecastState, connection: coordinator.forecastConnectionForConsumers,
-                  cause: coordinator.solarForecastUnavailableCause, reason: coordinator.solarForecastUnavailableReason,
-                  forecastFetchedAt: coordinator.publishedForecastFetchedAt, now: now),
-            usesAutomaticForecast: coordinator.usesAutomaticSolarForecast,
-            automaticStatus: coordinator.solarLayoutStatus)
+            .init(state: coordinator.solar.state, connection: coordinator.solar.consumerConnection,
+                  cause: coordinator.solar.unavailableCause, reason: coordinator.solar.unavailableReason,
+                  forecastFetchedAt: coordinator.solar.fetchedAt, now: now),
+            usesAutomaticForecast: coordinator.solar.usesAutomaticForecast,
+            automaticStatus: coordinator.solar.layoutStatus)
         let priced = Menu.pricing(
             state: coordinator.evCalendar.forecast.state, forecast: availability, now: now).price(job)
         return SmartShiftPageContent.resolve(
@@ -47,10 +47,10 @@ extension EvForecastExpiryTests {
         let coordinator = makeCoordinator(api, clock: clock)
         coordinator.sessionVerified = false
         coordinator.launchSiteCheckFailed()
-        #expect(coordinator.solarForecastConnection == .notConnected)
+        #expect(coordinator.solar.connection == .notConnected)
         coordinator.authenticationRestored()
-        #expect(coordinator.solarForecastConnection == .checking, "looked up again, not left as failed")
-        try await eventually { !coordinator.forecastOperationPending && api.fetchCount == 1 }
+        #expect(coordinator.solar.connection == .checking, "looked up again, not left as failed")
+        try await eventually { !coordinator.solar.isPending && api.fetchCount == 1 }
     }
 
     @Test("Switching homes while the launch check is failing leaves the new home failed, not waiting")
@@ -64,7 +64,7 @@ extension EvForecastExpiryTests {
         #expect(coordinator.evCalendar.forecast.state == .failed(saved: nil))
         #expect(coordinator.evCalendar.forecast.refreshFailed)
         #expect(coordinator.refreshSettled)
-        #expect(coordinator.solarForecastConnection == .notConnected)
+        #expect(coordinator.solar.connection == .notConnected)
     }
 
     // MARK: - A fetch that was cancelled is not a handled one
