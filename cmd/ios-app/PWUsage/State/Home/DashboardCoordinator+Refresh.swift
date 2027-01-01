@@ -65,23 +65,6 @@ extension DashboardCoordinator {
         }
     }
 
-    private func startTodayTaskIfNeeded(
-        trigger: RefreshTrigger, revalidatingHistory: Bool,
-        since start: DashboardRefreshScheduler.Checkpoint
-    ) {
-        guard scheduler.needsToday(since: start, forceImport: trigger == .userGesture,
-                                   historyChanged: today.response?.status == .changed) else { return }
-        let through = todayEnergyDataThrough
-        let historyIsStale = through.map { now().timeIntervalSince($0) > 60 * 60 } ?? true
-        let importIsPending = today.response?.status == .pending
-        let usesShortInterval = (revalidatingHistory && historyIsStale) || importIsPending
-        let interval = usesShortInterval ? Self.liveInterval : Self.summaryInterval
-        guard trigger.skipsCadence || todayAwaitsFetch
-            || today.cadence.isDue(at: cadenceNow(), interval: .seconds(interval)) else { return }
-        refreshSettled = false
-        requestToday(mode: trigger == .userGesture ? .force : .automatic)
-    }
-
     private func ensureTariffTimelineIfNeeded(generation: Int) {
         guard generation == siteGeneration, scheduler[.tariffs] == nil, canFetchTariffs, canRequestAccountData,
               activeTariffTimeline == nil || tariffsAwaitsFetch else { return }
