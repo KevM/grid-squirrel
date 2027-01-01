@@ -104,7 +104,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
 
     beforeEach(async () => {
         await pool.query(`DELETE FROM "SiteMember" WHERE site_id='s1' AND user_id='u2'`);
-        await pool.query('TRUNCATE "SiteSolarLayout", "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
+        await pool.query('TRUNCATE "SiteDetectedChargeDismissal", "SiteSolarLayout", "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
         await pool.query(`
             INSERT INTO "SiteLoadProfile" (id, site_id, name, kind, energy_kwh, duration_hours, car_settings)
             VALUES ('ioniq', 's1', 'Ioniq 5', 'car', 30, 4, '{"capacityKwh":77}'),
@@ -659,6 +659,15 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             INSERT INTO "SiteMember" (site_id,user_id) VALUES ('s1','u1')`);
     });
 
+    it('returns a dismissal without readings only when detecting charges', async () => {
+        const ended = new Date('2026-12-01T00:00:00Z');
+        await soc.dismissDetectedCharge('s1', ended);
+        expect(await soc.forecastChargeState('s1', true)).toEqual({
+            snapshotsByJob: new Map(), confirmedAnchorsByJob: new Map(), dismissedEndedAt: ended,
+        });
+        expect((await soc.forecastChargeState('s1', false)).dismissedEndedAt).toBeNull();
+    });
+
     it('selects different anchors for current charge, charge detection and completed driving', async () => {
         const recordedAt = new Date('2026-12-01T00:00:00Z');
         await soc.record('s1', 'ioniq', { socPct: 65, source: 'manual', confidence: 'anchored', recordedAt });
@@ -667,6 +676,11 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             socPct: 0, unclampedSocPct: -3, source: 'estimated_drift', confidence: 'estimated', recordedAt,
         });
 
+        expect(await soc.forecastChargeState('s1', true)).toEqual({
+            snapshotsByJob: await soc.latestBySite('s1'),
+            confirmedAnchorsByJob: await soc.latestConfirmedAnchorsBySite('s1'),
+            dismissedEndedAt: null,
+        });
         expect((await soc.latestBySite('s1')).get('ioniq')).toMatchObject({ socPct: 0, unclampedSocPct: -3 });
         expect((await soc.latestConfirmedAnchorsBySite('s1')).get('ioniq')?.socPct).toBe(76);
         expect((await readVehicleSnapshots(pool, 's1', 'direct')).get('ioniq')?.socPct).toBe(65);
