@@ -7,6 +7,10 @@ final class DashboardRefreshScheduler {
     enum Endpoint { case today, bill, power, tariffs }
 
     private var requests: [Endpoint: Task<Void, Never>] = [:]
+    enum FollowUp { case todayFlow, usualUse, planning, reminders, solarAnalysis }
+
+    private var followUps: [FollowUp: Task<Void, Never>] = [:]
+    private var pending: [FollowUp: @MainActor () async -> Void] = [:]
     private var session = 0
     private var raise: Task<Void, Never>?
     private var timerToken: UUID?
@@ -128,9 +132,35 @@ final class DashboardRefreshScheduler {
         return task
     }
 
+    /// Cache restoration and live responses can request the same work on one turn.
+    /// Keep only the newest queued request. If a read has started, run one more pass
+    /// with the latest inputs when it finishes, without starting a parallel read.
+    @discardableResult
+    func schedule(
+        _ kind: FollowUp, operation: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        pending[kind] = operation
+        if let running = followUps[kind] { return running }
+        let session = session
+        let task = Task {
+            defer {
+                if session == self.session { followUps[kind] = nil }
+            }
+            while session == self.session, !Task.isCancelled,
+                  let next = pending.removeValue(forKey: kind) {
+                await next()
+            }
+        }
+        followUps[kind] = task
+        return task
+    }
+
     /// A site switch keeps the foreground timer, but must not join old requests.
     func reset() {
         session += 1
+        for work in followUps.values { work.cancel() }
+        followUps.removeAll()
+        pending.removeAll()
         for request in requests.values { request.cancel() }
         requests.removeAll()
         raise?.cancel()

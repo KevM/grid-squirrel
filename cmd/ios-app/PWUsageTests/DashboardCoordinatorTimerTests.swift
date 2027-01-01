@@ -3,6 +3,40 @@ import Foundation
 import Testing
 
 extension DashboardCoordinatorTests {
+    @Test("Invalidation stops polling and queued work even without a scene transition")
+    func invalidateBeforeRaise() async {
+        let api = DashboardAPISpy()
+        let coordinator = DashboardCoordinator(
+            siteID: "home", api: api, now: Date.init, timerInterval: .seconds(60)
+        )
+        coordinator.scenePhaseChanged(isActive: true)
+        #expect(coordinator.pollingTimerIsActive)
+        let queued = coordinator.scheduler.schedule(.planning) { Issue.record("Retired planning request") }
+        coordinator.authenticationInvalidated()
+        await queued.value
+        #expect(queued.isCancelled)
+        #expect(!coordinator.isForeground)
+        #expect(!coordinator.pollingTimerIsActive)
+        #expect(!coordinator.canRequestAccountData)
+        #expect(api.todaySiteIDs.isEmpty)
+    }
+
+    @Test("A site switch cancels old follow-ups without replacing the active timer")
+    func switchRetainsPolling() async throws {
+        let coordinator = DashboardCoordinator(
+            siteID: "first", api: DashboardAPISpy(), now: Date.init, timerInterval: .seconds(60)
+        )
+        coordinator.scenePhaseChanged(isActive: true)
+        defer { coordinator.scenePhaseChanged(isActive: false) }
+        let original = try #require(coordinator.scheduler.timer)
+        let queued = coordinator.scheduler.schedule(.solarAnalysis) { Issue.record("Old solar analysis") }
+        coordinator.selectSite("second")
+        await queued.value
+        #expect(queued.isCancelled)
+        #expect(coordinator.scheduler.timer == original)
+        #expect(coordinator.selectedSiteID == "second")
+    }
+
     @Test("Cancelling a refresh caller stops before the bill leg without throwing")
     func cancellingRefreshCallerStopsBeforeTheBill() async {
         let api = DashboardAPISpy()

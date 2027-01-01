@@ -93,9 +93,6 @@ extension DashboardCoordinator {
         guard generation == siteGeneration else { return }
         if error as? PWUsageAPIError == .signInRequired {
             authenticationInvalidated()
-            requiresSignIn = true
-            isForeground = false
-            stopTimer()
             return
         }
         if error as? PWUsageAPIError == .requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED") {
@@ -141,23 +138,5 @@ extension DashboardCoordinator {
 
     func isAbandonedRequest() -> Bool {
         Task.isCancelled
-    }
-
-    func startTimer() {
-        scheduler.startTimer(interval: timerInterval) { [weak self] in
-            guard let self, isForeground, canRequestAccountData else { return false }
-            await refreshDue()
-            return true
-        }
-    }
-
-    func stopTimer() {
-        scheduler.stopTimer()
-    }
-
-    func cancelInFlightRequests() {
-        scheduler.reset()
-        savingsFlowSync.cancel()
-        solarAnalysis.cancelRefresh()
     }
 }

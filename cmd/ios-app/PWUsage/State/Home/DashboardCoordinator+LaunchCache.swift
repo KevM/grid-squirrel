@@ -53,10 +53,7 @@ extension DashboardCoordinator {
         }
         // Attempts stay nil: every launch/site switch still refreshes immediately.
         holdStaleReadings(at: now())
-        if todayFlowDay == nil {
-            // Fall back to the history store when no today day record was cached in SiteStore.
-            Task { await refreshTodayFlowDay() }
-        }
-        Task { await refreshUsualDailyUse() }
+        // A cached Today record already supplied the chart. The weekly estimate still needs history.
+        scheduleHistoryReadings(includeToday: todayFlowDay == nil)
     }
 }
