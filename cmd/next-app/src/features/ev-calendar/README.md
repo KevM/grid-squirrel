@@ -50,6 +50,8 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Forecast charges](domain/forecast-charges.ts) orders planner sessions for the timeline and bill. Calculate totals before moving stop-dependent sessions into fields understood by newer clients.
 
+[Charge summaries](presentation/forecast-presentation.ts) supplies Smart Shift and Estimated Bill with first and later sessions and a separate stop warning only when needed. Use one formatter per forecast.
+
 ## Charge planning
 
 [planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
