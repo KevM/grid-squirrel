@@ -47,7 +47,7 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
             },
             jobsRepo: { listOrSeed: async () => jobs },
             calendarRepo: {
-                listSubscriptions: async () => [{
+                forecastSubscriptions: async () => ({ hasCalendars: true, visible: [{
                     id: 'sub-1',
                     siteId: 'site-1',
                     label: 'Family',
@@ -59,7 +59,7 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
                     lastStatus: 'ok',
                     createdAt: '2026-12-01T00:00:00Z',
                     updatedAt: '2026-12-07T15:58:00Z',
-                }],
+                }] }),
                 listTripForecasts: async () => [{
                     id: 1,
                     subscriptionId: 'sub-1',
@@ -78,17 +78,20 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
                 pruneFinishedTrips,
             },
             socRepo: {
-                latestBySite: async () => new Map([
-                    ['car-1', {
-                        id: 1,
-                        vehicleJobId: 'car-1',
-                        socPct: 40,
-                        source: 'estimated_drift',
-                        confidence: 'estimated',
-                        recordedAt: '2026-12-07T08:00:00Z',
-                    }],
-                ]),
-                getDismissedChargeEndedAt: async () => null,
+                forecastChargeState: async () => ({
+                    snapshotsByJob: new Map([
+                        ['car-1', {
+                            id: 1,
+                            vehicleJobId: 'car-1',
+                            socPct: 40,
+                            source: 'estimated_drift',
+                            confidence: 'estimated',
+                            recordedAt: '2026-12-07T08:00:00Z',
+                        }],
+                    ]),
+                    confirmedAnchorsByJob: new Map(),
+                    dismissedEndedAt: null,
+                }),
             },
             syncCalendars,
             readBilling: async () => ({
@@ -159,24 +162,34 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
             readRecentEnergy: async () => [],
         },
     };
-    options.deps!.viewerRepo = options.deps!.calendarRepo;
     return { now, jobs, syncCalendars, pruneFinishedTrips, options };
 }
 
 describe('getEvCalendarForecastForSite', () => {
+    it('starts energy history before pruning but reads battery state only afterwards', async () => {
+        const { options, pruneFinishedTrips } = scenario();
+        const energy = vi.fn(async () => []);
+        options.deps!.readRecentEnergy = energy;
+        const snapshots = vi.spyOn(options.deps!.socRepo!, 'forecastChargeState');
+        await getEvCalendarForecastForSite('site-1', options);
+        expect(energy).toHaveBeenCalledTimes(1);
+        expect(energy).toHaveBeenCalledBefore(pruneFinishedTrips);
+        expect(pruneFinishedTrips).toHaveBeenCalledBefore(snapshots);
+    });
+
     it('records only elapsed stages on the page and omits work skipped without subscriptions', async () => {
         const info = vi.spyOn(console, 'info').mockImplementation(() => {});
         try {
             const { options } = scenario();
             const render = observePage('/site/[id]', () => getEvCalendarForecastForSite('site-1', options));
             await render();
-            options.deps!.calendarRepo!.listSubscriptions = async () => [];
+            options.deps!.calendarRepo!.forecastSubscriptions = async () => ({ hasCalendars: false, visible: [] });
             options.includeChargeDetection = false;
             await render();
             const events = info.mock.calls.filter(([name]) => name === 'page.completed').map(([, data]) => data.ev);
             const ms = expect.any(Number);
             expect(events[0]).toMatchObject({
-                subscriptionsMs: ms, jobsMs: ms, viewerMs: ms, pruneMs: ms, vehicleMs: ms,
+                subscriptionsMs: ms, energyMs: ms, jobsMs: ms, pruneMs: ms, vehicleMs: ms,
                 tripsMs: ms, billingMs: ms, patternMs: ms, solarMs: ms, planMs: ms,
             });
             expect(Object.values(events[0]).every(Number.isFinite)).toBe(true);
@@ -189,10 +202,9 @@ describe('getEvCalendarForecastForSite', () => {
     it.each([true, false])('reports unrefreshed household distances without exposing the owner (viewer calendar %s)', async owns => {
         const { options } = scenario();
         const repo = options.deps!.calendarRepo!;
-        const [owner] = await repo.listSubscriptions('site-1');
+        const [owner] = (await repo.forecastSubscriptions('site-1')).visible;
         const visible = owns ? [{ ...owner, id: 'mine' }] : [];
-        options.deps!.viewerRepo = { listSubscriptions: async () => visible };
-        repo.listSubscriptions = async () => [...visible, { ...owner, lastParsedAt: null, lastStatus: 'pending' }];
+        options.deps!.calendarRepo!.forecastSubscriptions = async () => ({ hasCalendars: true, visible });
         const [trip] = await repo.listTripForecasts('site-1');
         // An edit can force a reparse without changing any distances.
         expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
@@ -202,7 +214,6 @@ describe('getEvCalendarForecastForSite', () => {
         expect(stale?.syncStatus).toBe(owns ? 'ok' : null);
         expect(stale?.hasStaleTripEstimates).toBe(true);
         repo.listTripForecasts = async () => [trip];
-        repo.listSubscriptions = async () => [...visible, owner];
         expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
     });
 
@@ -210,11 +221,10 @@ describe('getEvCalendarForecastForSite', () => {
         'requires a new household estimate for a distance-less trip (%s) after moving', async skipReason => {
             const { options, jobs } = scenario();
             const repo = options.deps!.calendarRepo!;
-            const [owner] = await repo.listSubscriptions('site-1');
+            const [owner] = (await repo.forecastSubscriptions('site-1')).visible;
             const [trip] = await repo.listTripForecasts('site-1');
             const mine = { ...owner, id: 'mine' };
-            options.deps!.viewerRepo = { listSubscriptions: async () => [mine] };
-            repo.listSubscriptions = async () => [mine, { ...owner, lastParsedAt: null }];
+            options.deps!.calendarRepo!.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [mine] });
             const skipped = { ...trip, homeChanged: true, skipReason, distanceMiles: null };
             repo.listTripForecasts = async () => [skipped];
             const result = await getEvCalendarForecastForSite('site-1', options);
@@ -231,11 +241,11 @@ describe('getEvCalendarForecastForSite', () => {
     it('keeps fresh driving estimates usable when another feed failed and its routes were cleared', async () => {
         const { options, syncCalendars } = scenario();
         const repo = options.deps!.calendarRepo!;
-        const [healthy] = await repo.listSubscriptions('site-1');
+        const [healthy] = (await repo.forecastSubscriptions('site-1')).visible;
         const broken = { ...healthy, id: 'broken', lastParsedAt: null, lastStatus: 'http_error' };
-        repo.listSubscriptions = async () => [{ ...healthy, lastParsedAt: null }, broken];
+        repo.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [{ ...healthy, lastParsedAt: null }, broken] });
         syncCalendars.mockImplementation(async () => {
-            repo.listSubscriptions = async () => [healthy, broken];
+            repo.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [healthy, broken] });
             return { status: 'ok', subscriptions: [] };
         });
         const forecast = await getEvCalendarForecastForSite('site-1', options);
@@ -246,7 +256,7 @@ describe('getEvCalendarForecastForSite', () => {
 
     it('keeps shared energy planning but hides other calendar metadata and refuses forced fetches', async () => {
         const { syncCalendars, options } = scenario();
-        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        options.deps!.calendarRepo!.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [] });
         const forecast = await getEvCalendarForecastForSite('site-1', { ...options, forceSync: true });
         expect(forecast?.hasCalendars).toBe(true);
         expect(forecast?.subscriptions.length).toBe(0);
@@ -265,7 +275,7 @@ describe('getEvCalendarForecastForSite', () => {
             { ...trip, id: 3, departAt: null },
         ];
         const owner = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
-        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        options.deps!.calendarRepo!.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [] });
         const viewer = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
         expect(owner.dailyTotals[0].tripCount).toBe(1);
         expect(owner.dailyTotals[1].tripCount).toBe(2);
@@ -286,7 +296,7 @@ describe('getEvCalendarForecastForSite', () => {
         repo.listTripForecasts = async () => [{ ...trip, departAt: '2026-12-08T07:45:00Z',
             startAt: '2026-12-08T08:15:00Z', endAt: '2026-12-08T09:00:00Z' }];
         const owner = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
-        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        options.deps!.calendarRepo!.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [] });
         const viewer = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
         expect(owner.dailyTotals[1].tripCount).toBe(1);
         expect(viewer.dailyTotals[0].tripCount).toBe(1);
@@ -354,7 +364,7 @@ describe('getEvCalendarForecastForSite', () => {
             departAt: `2026-12-${day}T16:00:00Z`, startAt: `2026-12-${day}T17:00:00Z`,
             endAt: `2026-12-${day}T18:00:00Z`,
         }));
-        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        options.deps!.calendarRepo!.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [] });
         const forecast = (await getEvCalendarForecastForSite('site-1', options))!;
         const car = forecast.vehicles[0];
         const sessions = [car.charge1!, car.charge2!, ...(car.additionalCharges ?? [])];
@@ -407,7 +417,7 @@ describe('getEvCalendarForecastForSite', () => {
         const { syncCalendars, options } = scenario();
         const scheduled: Array<() => Promise<void>> = [];
         const staleSub = {
-            ...(await options.deps!.calendarRepo!.listSubscriptions('site-1'))[0],
+            ...((await options.deps!.calendarRepo!.forecastSubscriptions('site-1')).visible)[0],
             lastFetchedAt: '2026-12-07T10:00:00Z',
             lastParsedAt: '2026-12-07T10:00:00Z',
         };
@@ -418,10 +428,9 @@ describe('getEvCalendarForecastForSite', () => {
             scheduleBackground: (fn) => { scheduled.push(fn); },
             deps: {
                 ...options.deps,
-                viewerRepo: { listSubscriptions: async () => [staleSub] },
                 calendarRepo: {
                     ...options.deps!.calendarRepo!,
-                    listSubscriptions: async () => [staleSub],
+                    forecastSubscriptions: async () => ({ hasCalendars: true, visible: [staleSub] }),
                 },
             },
         });
@@ -451,7 +460,7 @@ describe('getEvCalendarForecastForSite', () => {
                 jobsRepo: { listOrSeed },
                 calendarRepo: {
                     ...options.deps!.calendarRepo!,
-                    listSubscriptions: async () => [],
+                    forecastSubscriptions: async () => ({ hasCalendars: false, visible: [] }),
                 },
                 readBilling,
                 loadPattern,
@@ -472,21 +481,19 @@ describe('getEvCalendarForecastForSite', () => {
 
     it('skips all battery reads for a calendar household without cars', async () => {
         const { options } = scenario();
-        const latestBySite = vi.fn();
-        const latestConfirmedAnchorsBySite = vi.fn();
-        const getDismissedChargeEndedAt = vi.fn();
+        const forecastChargeState = vi.fn();
         const readRecentEnergy = vi.fn();
         const forecast = await getEvCalendarForecastForSite('site-1', {
             ...options, jobs: Promise.resolve([]), syncIfStale: false,
             deps: {
                 ...options.deps, readRecentEnergy,
-                socRepo: { latestBySite, latestConfirmedAnchorsBySite, getDismissedChargeEndedAt },
+                socRepo: { forecastChargeState },
             },
         });
         expect(forecast?.hasCalendars).toBe(true);
         expect(forecast?.vehicles).toEqual([]);
         expect(forecast?.detectedCharge).toBeNull();
-        for (const read of [latestBySite, latestConfirmedAnchorsBySite, getDismissedChargeEndedAt, readRecentEnergy]) {
+        for (const read of [forecastChargeState, readRecentEnergy]) {
             expect(read).not.toHaveBeenCalled();
         }
     });
@@ -559,12 +566,10 @@ describe('calendar feedback', () => {
 
     it('ignores troubleshooting details for feeds no longer visible after sync', async () => {
         const { options, syncCalendars } = scenario();
-        const [mine] = await options.deps!.calendarRepo!.listSubscriptions('site-1');
-        options.deps!.viewerRepo = {
-            listSubscriptions: vi.fn()
-                .mockResolvedValueOnce([mine, { ...mine, id: 'removed' }])
-                .mockResolvedValueOnce([mine]),
-        };
+        const [mine] = (await options.deps!.calendarRepo!.forecastSubscriptions('site-1')).visible;
+        options.deps!.calendarRepo!.forecastSubscriptions = vi.fn()
+            .mockResolvedValueOnce({ hasCalendars: true, visible: [mine, { ...mine, id: 'removed' }] })
+            .mockResolvedValueOnce({ hasCalendars: true, visible: [mine] });
         options.forceSync = true;
         options.deps!.calendarRepo!.listTripForecasts = async () => [];
         syncCalendars.mockResolvedValueOnce({
@@ -583,9 +588,9 @@ describe('calendar feedback', () => {
         const { options, jobs } = scenario();
         jobs.push({ ...jobs[0], id: 'car-2' });
         const repo = options.deps!.calendarRepo!;
-        const [sub] = await repo.listSubscriptions('site-1');
+        const [sub] = (await repo.forecastSubscriptions('site-1')).visible;
         const [trip] = await repo.listTripForecasts('site-1');
-        repo.listSubscriptions = async () => [{ ...sub, taggedOnly: true }];
+        repo.forecastSubscriptions = async () => ({ hasCalendars: true, visible: [{ ...sub, taggedOnly: true }] });
         repo.listTripForecasts = async () => [{ ...trip, endAt: '2026-12-01T00:00:00Z' }];
         const empty = await getEvCalendarForecastForSite('site-1', options);
         expect(empty?.calendarSummary).toContain('matching car tag');
@@ -628,13 +633,13 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         vi.spyOn(SiteRepo.prototype, 'getSite').mockImplementation(deps.siteRepo!.getSite);
         vi.spyOn(SmartShiftJobsRepo.prototype, 'list').mockResolvedValue(jobs);
         const seed = vi.spyOn(SmartShiftJobsRepo.prototype, 'listOrSeed').mockRejectedValue(new Error('unexpected seed'));
-        vi.spyOn(EvCalendarRepo.prototype, 'listSubscriptions').mockImplementation(deps.calendarRepo!.listSubscriptions);
+        vi.spyOn(EvCalendarRepo.prototype, 'listSubscriptions').mockImplementation(async id => (await deps.calendarRepo!.forecastSubscriptions(id)).visible);
         vi.spyOn(EvCalendarRepo.prototype, 'listTripForecasts').mockImplementation(deps.calendarRepo!.listTripForecasts);
         vi.spyOn(EvCalendarRepo.prototype, 'getSiteContext').mockResolvedValue({ timeZone: 'UTC', home: null, memberEmails: [] });
         const pending = vi.spyOn(EvCalendarRepo.prototype, 'hasPendingDriving').mockResolvedValue(false);
         vi.spyOn(EvCalendarRepo.prototype, 'vehicleUnavailability').mockResolvedValue(new Map());
         vi.spyOn(EvCalendarRepo.prototype, 'pruneFinishedTrips').mockImplementation(pruneFinishedTrips);
-        vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(deps.socRepo!.latestBySite);
+        vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(async id => (await deps.socRepo!.forecastChargeState(id, false)).snapshotsByJob);
         vi.spyOn(VehicleSocRepo.prototype, 'latestConfirmedAnchorsBySite').mockResolvedValue(new Map());
         vi.spyOn(await import('@/features/billing/server/current-billing-service'), 'readCurrentBilling').mockImplementation(deps.readBilling!);
         vi.spyOn(await import('@/features/load-planning/server/household-pattern-service'), 'loadHouseholdPatternForSite').mockImplementation(deps.loadPattern!);

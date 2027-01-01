@@ -15,14 +15,8 @@ final class UtilityPlanPickerModel {
     static let saveFailureMessage = "Couldn’t save your rate plan. Check your connection and try again."
 
     private(set) var state: State = .loading
-    /// The plan label being saved or just saved; nil while nothing is chosen.
-    private(set) var choice: PickerChoice?
-    private(set) var isSaving = false
-    private(set) var errorMessage: String?
-    private(set) var isDone = false
-
-    @ObservationIgnored private let confirmationHold: Duration
-    @ObservationIgnored var sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    let submission: PickerSubmission<Void>
+    @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private let loadPlans: () async throws -> [UtilityPlanDTO]
     @ObservationIgnored private let selectPlan: (String) async throws -> Void
 
@@ -31,7 +25,7 @@ final class UtilityPlanPickerModel {
         loadPlans: @escaping () async throws -> [UtilityPlanDTO],
         selectPlan: @escaping (String) async throws -> Void
     ) {
-        self.confirmationHold = confirmationHold
+        submission = PickerSubmission(confirmationHold: confirmationHold)
         self.loadPlans = loadPlans
         self.selectPlan = selectPlan
     }
@@ -41,29 +35,23 @@ final class UtilityPlanPickerModel {
     }
 
     func load() async {
+        guard !submission.isSaving, !submission.isDone else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
         state = .loading
         do {
-            state = .loaded(try await loadPlans())
+            let plans = try await loadPlans()
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            state = .loaded(plans)
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             state = .failed
         }
     }
 
     func select(_ plan: UtilityPlanDTO) async {
-        guard !isSaving else { return }
-        isSaving = true
-        errorMessage = nil
-        choice = .saving(plan.label)
-        defer { isSaving = false }
-        do {
+        await submission.submit(id: plan.label, failureMessage: Self.saveFailureMessage) {
             try await selectPlan(plan.label)
-            choice = .saved(plan.label)
-            try? await sleep(confirmationHold)
-            isDone = true
-        } catch {
-            choice = nil
-            errorMessage = Self.saveFailureMessage
         }
     }
 }

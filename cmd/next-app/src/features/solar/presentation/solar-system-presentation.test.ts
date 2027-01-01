@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow } from '@/features/solar/contracts/history-onboarding';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import { SolarSystemCompass, buildSolarSystemPresentation } from './solar-system-presentation';
 import { resolveEffectiveSolarLayout } from '../domain/effective-layout';

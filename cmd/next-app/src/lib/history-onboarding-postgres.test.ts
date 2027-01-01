@@ -68,6 +68,31 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     await pool.query(`UPDATE "User" SET tesla_history_retry_after = NULL, is_active = true, auth_status = 'active', tesla_refresh_state = 'ready' WHERE id = 'u1'`);
   });
 
+  it('shares lease exclusion and expiry between interactive and scheduled workers', async () => {
+    const repo = new HistoryOnboardingRepo();
+    await repo.ensureActive('s1', '2026-11-28');
+    expect(await repo.claimLease('s1', 'interactive', 60)).toMatchObject({ lockId: 'interactive' });
+    expect(await repo.claimNextDue('cron', 60, 1)).toEqual([]);
+    await pool.query(`UPDATE "SiteHistoryOnboarding" SET lock_expires_at = now() - interval '1 minute'`);
+    expect(await repo.claimNextDue('cron', 60, 1)).toMatchObject([{ siteId: 's1', lockId: 'cron', connectionUserId: 'u1' }]);
+    expect(await repo.pauseForAuth('s1', 'interactive', 'sign_in')).toBeNull();
+    expect(await repo.claimLease('s1', 'second', 60)).toBeNull();
+  });
+
+  it.each(['site', 'user'])('resumes a paused %s without losing its checked range', async scope => {
+    const repo = new HistoryOnboardingRepo();
+    await repo.ensureActive('s1', '2026-11-28');
+    await repo.claimLease('s1', 'worker', 60);
+    await repo.pauseForAuth('s1', 'worker', 'reconnect_tesla');
+    await pool.query(`UPDATE "SiteHistoryOnboarding" SET failures = 3, next_attempt_at = now(), wait_reason = 'retrying'`);
+    const count = scope === 'site' ? await repo.resumePausedForSite('s1') : await repo.resumePausedForUser('u1');
+    expect(count).toBe(1);
+    expect(await repo.getBySiteId('s1')).toMatchObject({
+      status: 'active', failures: 0, nextAttemptAt: null, waitReason: null,
+      pauseReason: null, oldestChecked: '2026-11-28', checkedUntil: '2026-11-28',
+    });
+  });
+
   it('schedules onboard-history-trigger every 5 minutes and gates on healthy unthrottled due sites', async () => {
     const job = (
       await pool.query<{ schedule: string; command: string }>(

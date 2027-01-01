@@ -56,7 +56,7 @@ struct UtilityPickerModelTests {
     func shortQueriesDoNotSearch() async throws {
         let stub = UtilityStub()
         let model = stub.model()
-        model.query = " a "
+        model.search.query = " a "
         try await staysTrue { stub.searched.isEmpty && model.searchState == .idle }
     }
 
@@ -65,7 +65,7 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         stub.immediate["pac"] = ["Pacific Gas & Electric"]
         let model = stub.model()
-        model.query = "pac"
+        model.search.query = "pac"
         try await eventually { model.searchState == .results(["Pacific Gas & Electric"]) }
         #expect(stub.searched == ["pac"])
     }
@@ -75,7 +75,7 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         stub.immediate["pac"] = ["PacifiCorp", "Pacific Power", "PacifiCorp"]
         let model = stub.model()
-        model.query = "pac"
+        model.search.query = "pac"
         try await eventually { model.searchState == .results(["PacifiCorp", "Pacific Power"]) }
     }
 
@@ -84,8 +84,8 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         stub.immediate["abc"] = ["ABC Power"]
         let model = stub.model(debounce: .milliseconds(10))
-        model.query = "ab"
-        model.query = "abc"
+        model.search.query = "ab"
+        model.search.query = "abc"
         try await eventually { model.searchState == .results(["ABC Power"]) }
         #expect(stub.searched == ["abc"])
     }
@@ -95,11 +95,11 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         stub.immediate["pa"] = ["Pacific Power", "Park Electric"]
         let model = stub.model()
-        model.query = "pa"
+        model.search.query = "pa"
         try await eventually { model.searchState == .results(["Pacific Power", "Park Electric"]) }
 
         let previous = model.searchState
-        model.query = "pac"
+        model.search.query = "pac"
         #expect(model.searchState == previous)
         try await eventually { stub.pending["pac"] != nil }
         #expect(model.searchState == previous)
@@ -112,9 +112,9 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         stub.immediate["abc"] = ["Newer"]
         let model = stub.model()
-        model.query = "ab"
+        model.search.query = "ab"
         try await eventually { stub.searched == ["ab"] }
-        model.query = "abc"
+        model.search.query = "abc"
         try await eventually { model.searchState == .results(["Newer"]) }
         stub.pending["ab"]?.resume(returning: ["Older"])
         try await staysTrue { model.searchState == .results(["Newer"]) }
@@ -125,9 +125,9 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         stub.immediate["pac"] = ["Pacific Gas & Electric"]
         let model = stub.model()
-        model.query = "pac"
+        model.search.query = "pac"
         try await eventually { model.searchState != .idle }
-        model.query = "p"
+        model.search.query = "p"
         #expect(model.searchState == .idle)
     }
 
@@ -135,9 +135,9 @@ struct UtilityPickerModelTests {
     func lateResultAfterShortQueryIsDropped() async throws {
         let stub = UtilityStub()
         let model = stub.model()
-        model.query = "ab"
+        model.search.query = "ab"
         try await eventually { stub.searched == ["ab"] }
-        model.query = "a"
+        model.search.query = "a"
         stub.pending["ab"]?.resume(returning: ["Late"])
         try await staysTrue { model.searchState == .idle }
     }
@@ -147,7 +147,7 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         stub.immediate["zzz"] = []
         let model = stub.model()
-        model.query = "zzz"
+        model.search.query = "zzz"
         try await eventually { model.searchState == .empty(query: "zzz") }
     }
 
@@ -155,7 +155,7 @@ struct UtilityPickerModelTests {
     func failedSearchIsReported() async throws {
         let stub = UtilityStub()
         let model = stub.model()
-        model.query = "pac"
+        model.search.query = "pac"
         try await eventually { stub.searched == ["pac"] }
         stub.pending["pac"]?.resume(throwing: StubFailure())
         try await eventually { model.searchState == .failed }
@@ -165,9 +165,9 @@ struct UtilityPickerModelTests {
     func cancelSearchDropsLateAnswer() async throws {
         let stub = UtilityStub()
         let model = stub.model()
-        model.query = "pac"
+        model.search.query = "pac"
         try await eventually { stub.searched == ["pac"] }
-        model.cancelSearch()
+        model.search.cancel()
         stub.pending["pac"]?.resume(returning: ["Pacific Gas & Electric"])
         try await staysTrue { model.searchState == .idle }
     }
@@ -178,8 +178,8 @@ struct UtilityPickerModelTests {
         let model = stub.model()
         await model.select("Pacific Gas & Electric")
         #expect(stub.selected == ["Pacific Gas & Electric"])
-        #expect(model.isDone)
-        #expect(model.errorMessage == nil)
+        #expect(model.submission.isDone)
+        #expect(model.submission.errorMessage == nil)
     }
 
     @Test("A failed save shows a message and does not finish")
@@ -188,9 +188,9 @@ struct UtilityPickerModelTests {
         stub.setFailure = StubFailure()
         let model = stub.model()
         await model.select("Pacific Gas & Electric")
-        #expect(!model.isDone)
-        #expect(model.errorMessage != nil)
-        #expect(model.choice == nil)
+        #expect(!model.submission.isDone)
+        #expect(model.submission.errorMessage != nil)
+        #expect(model.submission.choice == nil)
     }
 
     @Test("The chosen utility shows as saved for a moment before the picker finishes")
@@ -198,17 +198,17 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         let model = stub.model(confirmationHold: .milliseconds(300))
         var holdGate: CheckedContinuation<Void, Never>?
-        model.sleep = { _ in
+        model.submission.sleep = { _ in
             await withCheckedContinuation { holdGate = $0 }
         }
         let saving = Task { await model.select("Pacific Gas & Electric") }
         try await eventually { holdGate != nil }
-        #expect(model.choice == .saved("Pacific Gas & Electric"))
-        #expect(!model.isDone)
-        #expect(model.isSaving)
+        #expect(model.submission.choice == .saved("Pacific Gas & Electric"))
+        #expect(!model.submission.isDone)
+        #expect(model.submission.isSaving)
         holdGate?.resume()
         await saving.value
-        #expect(model.isDone)
+        #expect(model.submission.isDone)
     }
 
     @Test("A refined search cannot remove the selected row during confirmation")
@@ -216,18 +216,18 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         let model = try await pendingRefinement(stub)
         var confirmation: CheckedContinuation<Void, Never>?
-        model.sleep = { _ in await withCheckedContinuation { confirmation = $0 } }
+        model.submission.sleep = { _ in await withCheckedContinuation { confirmation = $0 } }
         let save = Task { await model.select("Park Electric") }
         try await eventually { confirmation != nil }
         defer { confirmation?.resume() }
         stub.pending["pac"]?.resume(returning: ["Pacific Power"])
         try await staysTrue {
-            model.choice == .saved("Park Electric") && model.searchState == .results(["Park Electric"])
+            model.submission.choice == .saved("Park Electric") && model.searchState == .results(["Park Electric"])
         }
         confirmation?.resume()
         confirmation = nil
         await save.value
-        #expect(model.isDone)
+        #expect(model.submission.isDone)
     }
 
     @Test("A failed selection or skip reveals the refined results received while saving", arguments: [true, false])
@@ -251,15 +251,15 @@ struct UtilityPickerModelTests {
         stub.saveGate = nil
         await save.value
         try await eventually { model.searchState == .results(["Pacific Power"]) }
-        #expect(model.errorMessage != nil)
+        #expect(model.submission.errorMessage != nil)
     }
 
     private func pendingRefinement(_ stub: UtilityStub) async throws -> UtilityPickerModel {
         stub.immediate["pa"] = ["Park Electric"]
         let model = stub.model()
-        model.query = "pa"
+        model.search.query = "pa"
         try await eventually { model.searchState == .results(["Park Electric"]) }
-        model.query = "pac"
+        model.search.query = "pac"
         try await eventually { stub.pending["pac"] != nil }
         return model
     }
@@ -270,7 +270,7 @@ struct UtilityPickerModelTests {
         let model = stub.model()
         await model.skip()
         #expect(stub.skipCount == 1)
-        #expect(model.isDone)
+        #expect(model.submission.isDone)
     }
 
     @Test("A failed skip shows a message and does not finish")
@@ -279,7 +279,7 @@ struct UtilityPickerModelTests {
         stub.setFailure = StubFailure()
         let model = stub.model()
         await model.skip()
-        #expect(!model.isDone)
-        #expect(model.errorMessage != nil)
+        #expect(!model.submission.isDone)
+        #expect(model.submission.errorMessage != nil)
     }
 }

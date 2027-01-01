@@ -2,6 +2,7 @@
 
 Everything that prices a bill or edits a rate plan without touching the UI:
 
+- Public rate setup rules choose the next step and normalize utility searches. The app owns picker state.
 - `BillingDayRefresh` reconciles remote billing settings with current homes. The app model owns fetching and bill reloading.
 - **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, today's
   TOU-netted cost projection (`TodayCostCalculator`), and Bill Outlook projections and shifts. The

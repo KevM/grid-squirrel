@@ -1,3 +1,4 @@
+import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { readBillingAvailability } from '@/features/billing/server/billing-availability';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
@@ -33,7 +34,7 @@ export async function loadDisplay(
         tariffRepo.getTariffsForSite(site.id),
         tariffRepo.getSchedulesForSite(site.id),
         siteRepo.getSiteCurrencyCode(site.id),
-        siteRepo.getLiveRefreshState(site.id),
+        new SiteRefreshRepo().getLiveRefreshState(site.id),
         showChart ? getSolarForecastForSite(site, { now, allowBlockingRefresh: false, scheduleBackground })
             .catch((error: unknown) => {
                 logEvent('warn', 'trmnl.solar-forecast-failed', errorFields(error));

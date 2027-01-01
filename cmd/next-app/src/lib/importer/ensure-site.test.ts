@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Importer } from './importer';
-import { SiteRepo } from './site-repo';
-import { UserRepo } from './user-repo';
+import { Importer } from './index';
+import { SiteRepo } from '../site-repo';
+import { UserRepo } from '../user-repo';
 import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
-import type { TeslaClient, EnergySiteInfo, TariffV2 } from './tesla-client';
-import fixtureJson from './__fixtures__/tesla-tariff-two-season.json';
+import type { TeslaClient, EnergySiteInfo, TariffV2 } from '../tesla-client';
+import fixtureJson from '../__fixtures__/tesla-tariff-two-season.json';
 import { TeslaTariffSyncRepo, type TeslaSyncAttempt } from '@/features/rate-plans/server/tesla-tariff-sync-repo';
 
 // A fresh-site placeholder stores json = {}, and a failed first import can leave the

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // Real date-utils (no UTC stub) so site-local days and DST behave as in production.
-vi.mock('./db', () => ({ pool: { query: vi.fn(), connect: vi.fn() } }));
+vi.mock('../db', () => ({ pool: { query: vi.fn(), connect: vi.fn() } }));
 
-import { Importer } from './importer';
-import type { EnergyHistoryEntry, TeslaClient } from './tesla-client';
-import type { SiteWithTariffs } from './db';
+import { Importer } from './index';
+import type { EnergyHistoryEntry, TeslaClient } from '../tesla-client';
+import type { SiteWithTariffs } from '../db';
 
 function entry(timestamp: string): EnergyHistoryEntry {
     return {

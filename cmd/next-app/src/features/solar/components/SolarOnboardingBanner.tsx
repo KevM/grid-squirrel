@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { createOnboardingRefreshNotifier } from '@/lib/onboarding-refresh-notifier';
 import { siteSettingsHref } from '@/lib/site-settings';
-import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow } from '@/features/solar/contracts/history-onboarding';
 import { startOnboardingPoll, type SolarSystemResponse } from './onboarding-poller';
 import type { SolarSystemPresentation } from '../presentation/solar-system-presentation';
 

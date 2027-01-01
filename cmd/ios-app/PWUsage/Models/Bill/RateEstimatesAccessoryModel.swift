@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PWUsageCore
 
 /// The site ids whose Home accessory the owner dismissed with Not now. Only the accessory is hidden;
 /// Bill and Solar System keep offering the same setup. A second store (`historyOffer`) holds the

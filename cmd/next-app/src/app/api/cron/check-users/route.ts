@@ -9,7 +9,7 @@ export const maxDuration = 60;
 import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
 import { isDevDatabase } from '@/lib/history-archive/bucket-guard';
-import { UserRepo } from '@/lib/user-repo';
+import { UserVerification } from '@/lib/user-verification';
 import { reconcileDueMemberships } from '@/lib/site-membership-daily';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
 import { SiteRepo } from '@/lib/site-repo';
@@ -31,7 +31,7 @@ async function handleGET(request: NextRequest) {
 
         logEvent('info', 'cron.check-users.started');
         flushLogEvents();
-        const userRepo = new UserRepo();
+        const verification = new UserVerification();
         const shared = siteMembershipEnabled();
         const deadline = shared ? Date.now() + 50_000 : Infinity;
         // Read-only backstop for crashes or failed follow-up. Only the operator
@@ -49,7 +49,7 @@ async function handleGET(request: NextRequest) {
         }
         if (shared) await new SiteRepo().repairAllConnections();
         const memberships = shared ? await reconcileDueMemberships(deadline) : null;
-        const result = await userRepo.verifyAllUserStatuses(deadline);
+        const result = await verification.verifyAllUserStatuses(deadline);
 
         let oauthCleanup: OAuthCleanupCounts | null = null;
         try {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TeslaRateLimitError, type TeslaClient } from './tesla-client';
-import type { DayRecordStatus, EmptyDayState } from './energy-history/day-attribution';
+import { TeslaRateLimitError, type TeslaClient } from '../tesla-client';
+import type { DayRecordStatus, EmptyDayState } from '../energy-history/day-attribution';
 
 const mocks = vi.hoisted(() => ({
     coverage: vi.fn(),
@@ -9,19 +9,19 @@ const mocks = vi.hoisted(() => ({
 }));
 const TZ = 'America/Chicago';
 const site = { fresh_history_start: null as Date | null, id: 'site', timezone: TZ, installed: new Date('2025-01-01'), user_id: 'owner', tariffs: [{ id: 1, seasons: [] }] };
-vi.mock('./site-repo', () => ({ SiteRepo: class { async getSite() { return site; } invalidateCache() {} } }));
-vi.mock('./user-repo', () => ({ UserRepo: class { updateLastChecked = mocks.updateLastChecked; updateUserStatus = mocks.updateUserStatus; getAuthRestoredAtForSite = async () => null; } }));
-vi.mock('./energy-repo', () => ({ EnergyRepo: class {
+vi.mock('../site-repo', () => ({ SiteRepo: class { async getSite() { return site; } invalidateCache() {} } }));
+vi.mock('../user-repo', () => ({ UserRepo: class { updateLastChecked = mocks.updateLastChecked; updateUserStatus = mocks.updateUserStatus; getAuthRestoredAtForSite = async () => null; } }));
+vi.mock('../energy-repo', () => ({ EnergyRepo: class {
     static getSiteMidnight = (d: Date, tz: string) => getSiteMidnightReal(d, tz);
 } }));
-vi.mock('./energy-repo-factory', () => ({
+vi.mock('../energy-repo-factory', () => ({
     createEnergyRepo: () => ({ getDailyCoverage: mocks.coverage }),
 }));
-vi.mock('./import-lock', () => ({ withImportLock: async <T>(_r: unknown, _o: unknown, callback: () => Promise<T>) => ({ status: 'acquired', value: await callback() }) }));
-vi.mock('./db', () => ({ pool: {} }));
+vi.mock('../import-lock', () => ({ withImportLock: async <T>(_r: unknown, _o: unknown, callback: () => Promise<T>) => ({ status: 'acquired', value: await callback() }) }));
+vi.mock('../db', () => ({ pool: {} }));
 
-import { getSiteMidnight as getSiteMidnightReal } from './date-utils';
-import { Importer } from './importer';
+import { getSiteMidnight as getSiteMidnightReal } from '../date-utils';
+import { Importer } from './index';
 
 // 2026-10-20 in Chicago (CDT): midnight is 05:00Z.
 const day = new Date('2026-10-20T05:00:00Z');
