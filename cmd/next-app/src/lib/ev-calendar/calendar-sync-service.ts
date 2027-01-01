@@ -1,3 +1,4 @@
+import { weatherArea } from './weather-area';
 import { isPaused } from '../emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
 import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
@@ -82,6 +83,7 @@ export interface CalendarSyncDeps {
 }
 
 export interface TransientMapStop extends LocatedPlace {
+    weatherLocation?: LatLng;
     eventUidHash: string;
     vehicleJobId: string;
     date: string;
@@ -533,11 +535,13 @@ async function loadTransientMapStops(
         const coords = coordsByLocation.get(trip.location);
         if (!coords) continue;
         if (2 * haversineMiles(context.home, coords) > subscription.maxRoundTripMiles) continue;
+        const weatherLocation = trip.weatherLocation ?? weatherArea(trip.location);
         stops.push({
             eventUidHash: trip.eventUidHash,
             vehicleJobId: trip.vehicleJobId,
             date: trip.localDate,
             title: trip.displayTitle,
+            ...(weatherLocation ? { weatherLocation } : {}),
             latitude: coords.latitude,
             longitude: coords.longitude,
             ...(coords.applePlaceId ? { applePlaceId: coords.applePlaceId } : {}),

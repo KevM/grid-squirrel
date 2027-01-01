@@ -1,6 +1,187 @@
 import PWUsageCore
 import SwiftUI
 
+extension DestinationHour {
+    var visiblePrecipitationChance: Double? {
+        let percent = (chance * 100).rounded()
+        return percent > 0 ? percent / 100 : nil
+    }
+
+    func formattedTemperature(locale: Locale) -> String {
+        temperature.formatted(.measurement(width: .abbreviated, usage: .weather,
+                                           numberFormatStyle: .number.precision(.fractionLength(0))).locale(locale))
+    }
+}
+
+private struct TripConditions: View {
+    @Environment(\.locale) private var locale
+    let hour: DestinationHour
+
+    var body: some View {
+        let temperature = hour.formattedTemperature(locale: locale)
+        HStack(spacing: 4) {
+            Image(systemName: hour.symbol).symbolRenderingMode(.monochrome)
+            Text(temperature)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(hour.condition), \(temperature)")
+    }
+}
+
+private struct TripPrecipitation: View {
+    let hour: DestinationHour
+
+    var body: some View {
+        if let chance = hour.visiblePrecipitationChance {
+            HStack(spacing: 3) {
+                Image(systemName: hour.precipitationSymbol)
+                Text(chance, format: .percent)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(precipitationDescription)
+        }
+    }
+
+    private var precipitationDescription: String {
+        guard let chance = hour.visiblePrecipitationChance else { return "" }
+        let type = hour.precipitation == .none ? "precipitation" : hour.precipitation.description
+        return "\(chance.formatted(.percent)) chance of \(type)"
+    }
+}
+
+struct TripEventSummary: View {
+    @Environment(\.tripWeather) private var weather
+    @Environment(\.timeZone) private var zone
+    let trip: EvTripForecast
+    let point: EvTimeline.Point?
+    let minimum: Double
+    var preview: EvTimeline.Point?
+    var expanded: Bool?
+    var travelTime: TimeInterval?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            tripHeading
+            if let hour = weather[trip.stableKey], hour.visiblePrecipitationChance != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        battery
+                        TripPrecipitation(hour: hour)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        battery
+                        TripPrecipitation(hour: hour)
+                    }
+                }
+            } else {
+                battery
+            }
+        }
+    }
+
+    private var time: some View {
+        HStack {
+            if expanded != nil { EvCalendarMarker(subscriptionID: trip.subscriptionId) }
+            if let start = EvTimeline.instant(trip.startAt) {
+                eventTimes(start).font(.caption)
+            }
+            if let expanded {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+            }
+        }
+    }
+
+    static func leaveBy(start: Date, departure: Date?, chained: Bool, travelTime: TimeInterval?) -> Date? {
+        let drive = chained ? travelTime : departure.map { start.timeIntervalSince($0) }
+        guard let drive, drive.isFinite, drive > 0 else { return nil }
+        let seconds = start.timeIntervalSince1970 - drive - 5 * 60
+        return Date(timeIntervalSince1970: floor(seconds / 60) * 60)
+    }
+
+    private var localCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar
+    }
+
+    @ViewBuilder private func eventTimes(_ start: Date) -> some View {
+        let event = Text(start, style: .time).foregroundStyle(.secondary)
+        if let leave = Self.leaveBy(start: start, departure: point.flatMap { EvTimeline.instant($0.startAt) },
+                                    chained: trip.chainedFromPrevious, travelTime: travelTime) {
+            let calendar = localCalendar
+            let style = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
+            let format = calendar.isDate(start, inSameDayAs: leave) ? style : style.weekday(.abbreviated)
+            let reminder = Text("Leave by \(leave, format: format)").fontWeight(.semibold)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    event
+                    Text("·").foregroundStyle(.secondary)
+                    reminder
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    event
+                    reminder
+                }
+            }
+        } else {
+            event
+        }
+    }
+
+    @ViewBuilder private var tripHeading: some View {
+        let title = Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
+        if let hour = weather[trip.stableKey] {
+            let conditions = TripConditions(hour: hour)
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 5) {
+                    time
+                    HStack(spacing: 8) {
+                        title
+                        conditions
+                    }
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        time
+                        conditions
+                    }
+                    title
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    time
+                    title
+                    conditions
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                time
+                title
+            }
+        }
+    }
+
+    // The original label owns the row height even when a preview adds a low-battery warning.
+    @ViewBuilder private var battery: some View {
+        if let point {
+            TimelineLevel(point: point, minimum: minimum)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(preview == nil ? 1 : 0)
+                .overlay(alignment: .leading) {
+                    if let preview {
+                        TimelineLevel(point: preview, minimum: minimum, isPreview: true)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .foregroundStyle((preview.afterPct ?? 100) < minimum ? Color.red : Color.primary)
+                    }
+                }
+        }
+    }
+}
+
 struct SmartShiftTripCard: View {
     @Environment(\.pinTimelineTrip) private var pinTrip
     let trip: EvTripForecast
@@ -14,6 +195,7 @@ struct SmartShiftTripCard: View {
     let first: Bool
     let last: Bool
     let toggle: () -> Void
+    var incomingLeg: EvRouteLeg?
     @State private var ignoring = false
     @State private var actionsVisible = false
 
@@ -80,18 +262,6 @@ struct SmartShiftTripCard: View {
         editor.toggleCombined(trip)
     }
 
-    private var time: some View {
-        HStack {
-            if !chain.linked { EvCalendarMarker(subscriptionID: trip.subscriptionId) }
-            if let start = EvTimeline.instant(trip.startAt) {
-                Text(start, style: .time).font(.caption).foregroundStyle(.secondary)
-            }
-            if !chain.linked {
-                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
-            }
-        }
-    }
-
     private var tint: Color {
         calendars.first { $0.id == trip.subscriptionId }.map { EvCalendarColor($0).tint } ?? .mint
     }
@@ -104,30 +274,14 @@ struct SmartShiftTripCard: View {
             .accessibilityLabel(chain.position)
     }
 
-    // The original label owns the row height even when a preview adds a low-battery warning.
-    private var battery: some View {
-        TimelineLevel(point: point, minimum: minimum)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(preview == nil ? 1 : 0)
-            .overlay(alignment: .leading) {
-                if let preview {
-                    TimelineLevel(point: preview, minimum: minimum)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle((preview.afterPct ?? 100) < minimum ? Color.red : Color.primary)
-                }
-            }
-    }
-
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
             Button(action: toggle) {
                 HStack(alignment: .top, spacing: 8) {
                     if chain.linked { badge }
-                    VStack(alignment: .leading, spacing: 5) {
-                        time
-                        Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
-                        battery
-                    }
+                    TripEventSummary(trip: trip, point: point, minimum: minimum, preview: preview,
+                                     expanded: chain.linked ? nil : expanded,
+                                     travelTime: incomingLeg.flatMap { editor.routes.travelTimes[$0] })
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
@@ -160,12 +314,17 @@ struct TimelineOutingCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(points, id: \.key) { point in
                 if let trip = editor.trips.first(where: { $0.id == point.tripId }) {
+                    let chain = TimelineTripChain(trip: trip, ordered: editor.trips)
+                    let leg = chain.incomingLeg(in: stops)
                     SmartShiftTripCard(trip: trip, editor: editor, point: point,
                                        minimum: minimum, preview: preview(point),
                                        expanded: selected == point.key,
-                                       chain: TimelineTripChain(trip: trip, ordered: editor.trips),
+                                       chain: chain,
                                        first: point.key == points.first?.key, last: point.key == points.last?.key,
-                                       toggle: { toggle(point.key) })
+                                       toggle: { toggle(point.key) }, incomingLeg: leg)
+                        .task(id: leg) {
+                            if let leg { await editor.routes.load([leg]) }
+                        }
                         .id(point.key)
                 }
             }

@@ -37,7 +37,10 @@ struct EvRouteLeg: Hashable {
 /// Apple Maps routes for the selected day or outing. Requests run serially and results stay in memory only.
 @MainActor @Observable
 final class EvTripRoutes {
-    typealias Fetch = @MainActor (EvRouteLeg) async throws -> MKPolyline?
+    typealias Route = (line: MKPolyline, seconds: TimeInterval)
+    typealias Fetch = @MainActor (EvRouteLeg) async throws -> Route?
+
+    private(set) var travelTimes: [EvRouteLeg: TimeInterval] = [:]
 
     private(set) var lines: [EvRouteLeg: MKPolyline] = [:]
     /// The one request on the wire, whichever pick asked for it.
@@ -62,7 +65,10 @@ final class EvTripRoutes {
             guard !Task.isCancelled else { return }
             guard !isAnswered else { continue }
             let task = Task {
-                if let line = try? await fetch(leg) { lines[leg] = line }
+                if let route = try? await fetch(leg) {
+                    lines[leg] = route.line
+                    travelTimes[leg] = route.seconds
+                }
                 running = nil
             }
             running = (leg, task)
@@ -75,7 +81,7 @@ final class EvTripRoutes {
         legs.compactMap { leg in lines[leg].map { (leg, $0) } }
     }
 
-    private static func drivingRoute(_ leg: EvRouteLeg) async throws -> MKPolyline? {
+    private static func drivingRoute(_ leg: EvRouteLeg) async throws -> Route? {
         func item(_ latitude: Double, _ longitude: Double) -> MKMapItem {
             MKMapItem(placemark: MKPlacemark(coordinate: SmartShiftTripPins.coordinate(latitude, longitude)))
         }
@@ -83,7 +89,8 @@ final class EvTripRoutes {
         request.source = item(leg.fromLatitude, leg.fromLongitude)
         request.destination = item(leg.toLatitude, leg.toLongitude)
         request.transportType = .automobile
-        return try await MKDirections(request: request).calculate().routes.first?.polyline
+        guard let route = try await MKDirections(request: request).calculate().routes.first else { return nil }
+        return (route.polyline, route.expectedTravelTime)
     }
 }
 

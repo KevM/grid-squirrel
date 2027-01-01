@@ -133,13 +133,15 @@ public struct EvTransientMapStop: Codable, Equatable, Identifiable, Sendable {
     public let longitude: Double
     public let applePlaceId: String?
     public let applePlaceName: String?
+    /// Rounded calendar or Census area coordinates. Map coordinates above are never forecast inputs.
+    public let weatherLocation: EvLatLng?
 
     public var id: String { EvTripForecast.stableKey(eventUidHash: eventUidHash, vehicleJobId: vehicleJobId) }
 
     public init(
         eventUidHash: String, vehicleJobId: String, date: String,
         title: String, latitude: Double, longitude: Double, applePlaceId: String? = nil,
-        applePlaceName: String? = nil
+        applePlaceName: String? = nil, weatherLocation: EvLatLng? = nil
     ) {
         self.eventUidHash = eventUidHash
         self.vehicleJobId = vehicleJobId
@@ -149,6 +151,7 @@ public struct EvTransientMapStop: Codable, Equatable, Identifiable, Sendable {
         self.longitude = longitude
         self.applePlaceId = applePlaceId
         self.applePlaceName = applePlaceName
+        self.weatherLocation = weatherLocation
     }
 }
 

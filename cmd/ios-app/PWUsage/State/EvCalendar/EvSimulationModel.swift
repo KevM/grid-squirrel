@@ -30,17 +30,12 @@ final class EvSimulationModel {
         return wire
     }
 
-    private var requiresHomeWindow = false
-
     var moveExplanation: String? {
         if let blocked = options.first(where: { $0.edit.kind == "move" && $0.unavailableReason != nil }) {
             return blocked.unavailableReason
         }
-        if requiresHomeWindow {
-            return "Charging needs time at home with a known rate. Trips and gaps in pricing limit the available times."
-        }
         guard !loading, focus != nil, message == nil, moves.isEmpty else { return nil }
-        return "No other home charging window fits before departure."
+        return "No other home charging time fits before departure."
     }
 
     var moves: [EvChargeOption] {
@@ -107,7 +102,6 @@ final class EvSimulationModel {
         generation += 1
         task?.cancel()
         task = nil
-        requiresHomeWindow = false
         options = []
         candidate = nil
         focus = nil
@@ -168,7 +162,6 @@ final class EvSimulationModel {
                     cancel()
                     return
                 }
-                requiresHomeWindow = response.blockedReason == "home_window_required"
                 options = alternatives(response, key: key, baseline: ready.wire)
             } catch {
                 guard let self, generation == request, !Task.isCancelled, ready.editor.isCurrent() else { return }

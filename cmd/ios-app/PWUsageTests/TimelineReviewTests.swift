@@ -6,6 +6,19 @@
 
     @MainActor
     struct TimelineReviewTests {
+        @Test func chargeSourceOnlyBreaksDownMixedEnergy() {
+            func source(grid: Double) -> String? {
+                EvPlannedChargeSession(
+                    startAt: "", endAt: "", deadlineAt: "", wallKwh: 10,
+                    fromSocPct: 50, toSocPct: 65, periodName: "Daytime", estimatedCost: 1,
+                    baselineCost: 3, estimatedSavings: 2, usesExportCushion: grid < 10,
+                    exportCushionKwh: 10 - grid, gridKwh: grid, coveredThroughDate: "2026-12-17").energySource
+            }
+            #expect(source(grid: 10) == nil)
+            #expect(source(grid: 0) == "Uses your export cushion")
+            #expect(source(grid: 7) == "7 kWh grid · 3 kWh export cushion")
+        }
+
         @Test func immediateChargeMovesOnlyWithTheRequestClock() {
             let now = SmartShiftAnswerTests.now
             func plan(_ seconds: Double, savings: Double = 2) -> EvVehicleChargePlan {

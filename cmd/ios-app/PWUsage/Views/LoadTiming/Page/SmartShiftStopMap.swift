@@ -27,6 +27,16 @@ struct TimelineTripChain {
     var linked: Bool { trips.count > 1 }
     var position: String { "Stop \(index + 1) of \(trips.count)" }
 
+    func incomingLeg(in stops: [EvTransientMapStop]) -> EvRouteLeg? {
+        guard index > 0,
+              let previous = stops.first(where: { $0.id == trips[index - 1].stableKey }),
+              let current = stops.first(where: { $0.id == trips[index].stableKey }) else { return nil }
+        let from = EvLatLng(latitude: previous.latitude, longitude: previous.longitude)
+        let to = EvLatLng(latitude: current.latitude, longitude: current.longitude)
+        guard !SmartShiftTripFraming.sharePlace(from, to) else { return nil }
+        return EvRouteLeg(from: from, to: to)
+    }
+
     func pins(in stops: [EvTransientMapStop]) -> [WeekPin] {
         WeekPin.groups(keys: trips.map(\.stableKey), stops: stops, samePlace: { $0 == $1 })
     }

@@ -12,6 +12,7 @@ struct WeekTripCards: View {
     @Binding var selected: String?
     let size: WeekPanelSize
     let showTrips: () -> Void
+    var projection: EvTimeline?
     @State private var ignoring: EvTripForecast?
 
     var body: some View {
@@ -21,6 +22,9 @@ struct WeekTripCards: View {
             }
             pages
                 .overlay(alignment: .bottom) { TripUndoBanner(model: ready.editor) }
+                .modifier(TimelineWeather(ready: ready, visible: data.trips.filter {
+                    size != .compact && $0.stableKey == selected
+                }, stops: data.stops))
             controls
         }
         .alert("Ignore this place?", isPresented: Binding(
@@ -102,7 +106,7 @@ struct WeekTripCards: View {
         } else if size == .compact {
             Text(day == nil ? "Week overview" : "Day overview").font(.headline)
         } else if day != nil, !itinerary.drives.isEmpty {
-            let points = ready.editor.trips == ready.joined ? ready.wire.points : []
+            let points = ready.editor.trips == ready.joined ? (projection ?? ready.wire).points : []
             WeekDriveList(itinerary: itinerary, points: points, lines: lines,
                           loading: loading) { selected = $0 }
         } else {
@@ -132,37 +136,35 @@ struct WeekTripCards: View {
 
     private func card(_ trip: EvTripForecast, index: Int, data: SmartShiftWeek) -> some View {
         let stop = data.stops.first { $0.id == trip.stableKey }
-        let wire = ready.wire
+        let wire = projection ?? ready.wire
         let current = ready.editor.trips == ready.joined
+        let point = current ? wire.points.first { $0.tripId == trip.id } : nil
+        let chain = TimelineTripChain(trip: trip, ordered: ready.editor.trips)
+        let leg = chain.incomingLeg(in: data.stops)
         let charging = current && wire.needsChargingStop && wire.points.contains {
             $0.tripId == trip.id && $0.startAt == wire.firstShortfallAt
         }
         return ScrollView {
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(alignment: .top) {
                     WeekStopBadge(number: index + 1, trip: trip, selected: selected == trip.stableKey)
-                    Text(time(trip.startAt)).font(.subheadline)
-                    Spacer()
+                    TripEventSummary(trip: trip, point: point, minimum: wire.floorPct,
+                                     travelTime: leg.flatMap { ready.editor.routes.travelTimes[$0] })
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     EvTripActionMenu(
                         trip: trip, previousTripTitle: ready.editor.previousActiveTrip(before: trip)?.displayTitle,
                         onToggleExcluded: { ready.editor.toggleExcluded(trip) },
                         onToggleCombined: { ready.editor.toggleCombined(trip) },
                         onIgnorePlace: { ignoring = trip })
                 }
-                Text(trip.displayTitle).font(.headline)
                 HStack {
-                    if current, let level = wire.points.first(where: { $0.tripId == trip.id })?.afterPct {
-                        Label("\(Int(level.rounded()))%", systemImage: "bolt.fill")
-                    }
-                    if let miles = trip.distanceMiles {
-                        Text("\(miles.formatted(.number.precision(.fractionLength(0 ... 1)))) mi")
-                    }
+                    if let distance = chain.distance(returnsHome: point?.endpoint == .home) { Text(distance) }
                     if let name = stop?.applePlaceName, name != trip.displayTitle {
                         Text(name).foregroundStyle(.secondary)
                     }
                 }.font(.subheadline)
                 if size == .details {
-                    details(trip, point: current ? wire.points.first { $0.tripId == trip.id } : nil)
+                    details(trip, point: point)
                 }
                 if charging {
                     Text("Plan a charging stop before departure.").font(.caption.bold())
@@ -184,19 +186,9 @@ struct WeekTripCards: View {
         let chain = TimelineTripChain(trip: trip, ordered: ready.editor.trips)
         return VStack(alignment: .leading, spacing: 8) {
             Divider()
-            if let point, let departure = EvTimeline.instant(point.startAt),
-               let start = EvTimeline.instant(trip.startAt), departure < start {
-                LabeledContent("Leave by", value: time(point.startAt))
-            }
-            LabeledContent("Event starts", value: time(trip.startAt))
             LabeledContent("Event ends", value: time(trip.endAt))
-            if let point {
-                if let end = point.endAt, point.endpoint == .home {
-                    LabeledContent("Back home", value: time(end))
-                }
-                if let before = point.beforePct, let after = point.afterPct {
-                    LabeledContent("Battery", value: "\(Int(before.rounded()))% → \(Int(after.rounded()))%")
-                }
+            if let end = point?.endAt, point?.endpoint == .home {
+                LabeledContent("Back home", value: time(end))
             }
             let drives = itinerary.drives.filter { drive in chain.trips.contains { $0.stableKey == drive.tripKey } }
             if !drives.isEmpty {
