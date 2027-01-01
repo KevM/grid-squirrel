@@ -6,9 +6,7 @@ import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/for
 import {
     formatBillPlannedEvFunding,
     formatBillPlannedEvHeadline,
-    formatCharge1Summary,
-    needsSeparateStopWarning,
-    formatCharge2Summary,
+    chargeSummaries,
 } from '@/features/ev-calendar/presentation/forecast-presentation';
 
 interface BillPlannedEvCalloutProps {
@@ -26,6 +24,7 @@ export function BillPlannedEvCallout({ siteId, forecast }: BillPlannedEvCalloutP
         return null;
     }
 
+    const summarize = chargeSummaries(forecast);
     return (
         <Card>
             <CardHeader className="pb-2">
@@ -48,30 +47,20 @@ export function BillPlannedEvCallout({ siteId, forecast }: BillPlannedEvCalloutP
                     {formatBillPlannedEvFunding(forecast.billSummary)}
                 </p>
                 <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                    {forecast.vehicles.map(vehicle => (
-                        <li key={vehicle.vehicleJobId}>
-                            {vehicle.charge1 || vehicle.stopCharge ? (
-                                <span>
-                                    {vehicle.vehicleName} · {formatCharge1Summary(
-                                        vehicle.charge1 ?? vehicle.stopCharge!,
-                                        forecast.generatedAt,
-                                        forecast.timeZone,
-                                        forecast.currencyCode,
-                                    )}
-                                </span>
-                            ) : null}
-                            {[vehicle.charge2, ...vehicle.additionalCharges ?? []].map(charge => charge && (
-                                <span key={charge.startAt} className="block text-slate-500 dark:text-slate-400">
-                                    {vehicle.vehicleName} · {formatCharge2Summary(
-                                        charge, forecast.generatedAt, forecast.timeZone,
-                                    )}
-                                </span>
-                            ))}
-                            {needsSeparateStopWarning(vehicle) && (
-                                <span className="block">{vehicle.vehicleName} · Plan a charging stop along the way.</span>
-                            )}
-                        </li>
-                    ))}
+                    {forecast.vehicles.map(vehicle => {
+                        const { first, later, warning } = summarize(vehicle);
+                        return (
+                            <li key={vehicle.vehicleJobId}>
+                                {first && <span>{vehicle.vehicleName} · {first}</span>}
+                                {later.map(charge => (
+                                    <span key={charge.startAt} className="block text-slate-500 dark:text-slate-400">
+                                        {vehicle.vehicleName} · {charge.text}
+                                    </span>
+                                ))}
+                                {warning && <span className="block">{vehicle.vehicleName} · {warning}</span>}
+                            </li>
+                        );
+                    })}
                 </ul>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                     Shown separately from the projected bill above so regular home charging isn’t counted twice.

@@ -1,83 +1,72 @@
 import { formatSmartShiftCurrency } from '@/features/load-planning/presentation/currency';
-import type { PlannedChargeSessionDTO, VehicleChargePlanDTO, EvCalendarBillSummaryDTO, DetectedEvChargePrompt } from '../contracts/forecast';
+import type { EvCalendarForecastDTO, PlannedChargeSessionDTO, VehicleChargePlanDTO, EvCalendarBillSummaryDTO, DetectedEvChargePrompt } from '../contracts/forecast';
 
 // Calm, benefit-first user-facing strings for the calendar EV charging forecast,
 // following docs/voice-and-terms.md (per-charge and per-day totals only).
 
-export function needsSeparateStopWarning(plan: VehicleChargePlanDTO): boolean {
+type Sessions = Pick<VehicleChargePlanDTO, 'charge1' | 'charge2' | 'stopCharge' | 'additionalCharges' | 'needsChargingStop'>;
+type ForecastContext = Pick<EvCalendarForecastDTO, 'generatedAt' | 'timeZone' | 'currencyCode'>;
+
+export function needsSeparateStopWarning(plan: Sessions): boolean {
     return plan.needsChargingStop === true
         && ![plan.charge1, plan.stopCharge, plan.charge2, ...plan.additionalCharges ?? []]
             .some(charge => charge?.needsChargingStop);
 }
 
-function formatWhenInZone(iso: string, nowIso: string, timeZone: string): string {
-    const targetMs = Date.parse(iso);
-    const nowMs = Date.parse(nowIso);
-    if (!Number.isFinite(targetMs)) return '';
-    const dateFmt = new Intl.DateTimeFormat('en-CA', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-    });
-    const targetDay = dateFmt.format(new Date(targetMs));
-    const nowDay = Number.isFinite(nowMs) ? dateFmt.format(new Date(nowMs)) : '';
-    const timeStr = new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        hour: 'numeric',
-        minute: '2-digit',
-    }).format(new Date(targetMs));
+function chargeClock({ generatedAt, timeZone }: ForecastContext) {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
+    const hour = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' });
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' });
+    const calendarDay = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
+    const nowMs = Date.parse(generatedAt);
+    const today = Number.isFinite(nowMs) ? day.format(nowMs) : '';
 
-    if (targetDay === nowDay) {
-        const hour = Number(new Intl.DateTimeFormat('en-US', {
-            timeZone,
-            hour: 'numeric',
-            hour12: false,
-        }).format(new Date(targetMs)));
-        return hour >= 18 ? `tonight at ${timeStr}` : `today at ${timeStr}`;
+    function when(iso: string) {
+        const ms = Date.parse(iso);
+        if (!Number.isFinite(ms)) return '';
+        const label = day.format(ms) === today
+            ? (Number(hour.format(ms)) >= 18 ? 'tonight' : 'today')
+            : weekday.format(ms);
+        return `${label} at ${time.format(ms)}`;
     }
-    const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(targetMs));
-    return `${weekday} at ${timeStr}`;
+
+    function through(ymd: string) {
+        // This is already a site-local date. Do not shift it through the site zone a second time.
+        const [year, month, date] = ymd.split('-').map(Number);
+        if (!year || !month || !date) return ymd;
+        return calendarDay.format(Date.UTC(year, month - 1, date, 12));
+    }
+    return { when, through };
 }
 
-function formatDayShort(ymd: string): string {
-    const [year, month, day] = ymd.split('-').map(Number);
-    if (!year || !month || !day) return ymd;
-    const utcNoon = Date.UTC(year, month - 1, day, 12, 0, 0);
-    return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(new Date(utcNoon));
-}
+/** Share one set of formatters across the forecast, including all vehicles on Estimated Bill. */
+export function chargeSummaries(context: ForecastContext) {
+    let clock: ReturnType<typeof chargeClock> | undefined;
+    function describe(charge: PlannedChargeSessionDTO, first: boolean) {
+        clock ??= chargeClock(context);
+        const when = clock.when(charge.startAt);
+        if (charge.needsChargingStop) {
+            return `Plug in ${when} to charge to ${charge.toSocPct}%. Plan a charging stop along the way.`;
+        }
+        const kwh = Math.round(charge.wallKwh);
+        const through = clock.through(charge.coveredThroughDate);
+        if (!first) return `Next charge planned ${when} (about ${kwh} kWh, ${charge.periodName}) to cover through ${through}`;
+        const base = `Charge about ${kwh} kWh ${when} (${charge.periodName}) to cover through ${through}`;
+        return charge.estimatedSavings >= 0.25
+            ? `${base} · Save about ${formatSmartShiftCurrency(charge.estimatedSavings, context.currencyCode)}`
+            : base;
+    }
 
-export function formatCharge1Summary(
-    charge: PlannedChargeSessionDTO,
-    nowIso: string,
-    timeZone: string,
-    currencyCode: string,
-): string {
-    const kwh = Math.round(charge.wallKwh);
-    const when = formatWhenInZone(charge.startAt, nowIso, timeZone);
-    if (charge.needsChargingStop) {
-        return `Plug in ${when} to charge to ${charge.toSocPct}%. Plan a charging stop along the way.`;
-    }
-    const throughDay = formatDayShort(charge.coveredThroughDate);
-    const base = `Charge about ${kwh} kWh ${when} (${charge.periodName}) to cover through ${throughDay}`;
-    if (charge.estimatedSavings >= 0.25) {
-        return `${base} · Save about ${formatSmartShiftCurrency(charge.estimatedSavings, currencyCode)}`;
-    }
-    return base;
-}
-
-export function formatCharge2Summary(
-    charge: PlannedChargeSessionDTO,
-    nowIso: string,
-    timeZone: string,
-): string {
-    const kwh = Math.round(charge.wallKwh);
-    const when = formatWhenInZone(charge.startAt, nowIso, timeZone);
-    if (charge.needsChargingStop) {
-        return `Plug in ${when} to charge to ${charge.toSocPct}%. Plan a charging stop along the way.`;
-    }
-    const throughDay = formatDayShort(charge.coveredThroughDate);
-    return `Next charge planned ${when} (about ${kwh} kWh, ${charge.periodName}) to cover through ${throughDay}`;
+    return (plan: Sessions) => {
+        const first = plan.charge1 ?? plan.stopCharge;
+        const later = [plan.charge2, ...plan.additionalCharges ?? []];
+        return {
+            first: first ? describe(first, true) : null,
+            later: later.flatMap(charge => charge ? [{ startAt: charge.startAt, text: describe(charge, false) }] : []),
+            warning: needsSeparateStopWarning(plan) ? 'Plan a charging stop along the way.' : null,
+        };
+    };
 }
 
 export function formatEstimatedBatterySummary(
