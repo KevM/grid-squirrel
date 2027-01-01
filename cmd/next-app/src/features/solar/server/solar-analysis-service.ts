@@ -26,7 +26,7 @@ import {
 import type { SolarHealthWeather } from '../contracts/solar-analysis-contract';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import { SolarLayoutRepo } from './solar-layout-repo';
-import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
+import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 const MODEL_VERSION = 2;
 /** 2: keyed by the year's month digests instead of the read days. */

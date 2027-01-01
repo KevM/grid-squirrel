@@ -45,13 +45,13 @@ vi.mock('@/lib/observability', () => ({
   errorFields: () => ({}),
 }));
 
-vi.mock('@/lib/tariff-reattribution', () => ({
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   REATTRIBUTION_AFTER_MAX_TIME_MS: 6000,
   runSiteReattribution: mocks.runSiteReattribution,
 }));
 
-vi.mock('@/lib/tariff-timeline-repo', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/lib/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
   return {
     ...actual,
     TariffTimelineRepo: class {
@@ -64,8 +64,8 @@ vi.mock('@/lib/tariff-timeline-repo', async importOriginal => {
 vi.mock('@/lib/urdb/start-estimates', () => ({ startPendingEstimates: mocks.startPendingEstimates }));
 
 import { GET, PUT } from './route';
-import { TariffNotFoundError } from '@/lib/tariff-timeline-repo';
-import { TariffValidationError } from '@/lib/tariff-timeline';
+import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const context = { params: Promise.resolve({ id: 'site-1' }) };
 
@@ -156,7 +156,7 @@ describe('/api/site/[id]/rate-country', () => {
   });
 
   it('rejects payloads with coordinates and never logs them', async () => {
-    const actualRepo = await vi.importActual<typeof import('@/lib/tariff-timeline-repo')>('@/lib/tariff-timeline-repo');
+    const actualRepo = await vi.importActual<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>('@/features/rate-plans/server/tariff-timeline-repo');
 
     const res = await PUT(
       put({ countryCode: 'US', source: 'solar_location', latitude: 43.07, longitude: -89.4 }),

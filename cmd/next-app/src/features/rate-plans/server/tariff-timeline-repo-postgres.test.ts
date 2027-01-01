@@ -1,8 +1,8 @@
-import { loadHistoryWindowInput } from './urdb/history-window';
+import { loadHistoryWindowInput } from '@/lib/urdb/history-window';
 import { priceBillUsage } from '@/features/billing/domain/bill-pricing';
 import { readMobileBillConfiguration } from '@/features/billing/server/mobile-bill-revision';
-import { SiteRepo } from './site-repo';
-import { effectiveTariffIdSql } from './effective-tariff-sql';
+import { SiteRepo } from '@/lib/site-repo';
+import { effectiveTariffIdSql } from '@/lib/effective-tariff-sql';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
@@ -10,15 +10,15 @@ import { safeActivityTestSocket } from '@/features/battery-saver/server/battery-
 import { createTariffTestDatabase } from './tariff-test-db';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as Pool }));
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args),
     connect: () => local.database.connect(),
   },
 }));
 
-import { buildDefaultTariff, parseTariffContent } from './importer/tariff-parser';
-import { STORED_TARIFF_CANDIDATES_SQL } from './importer/stored-tariff-backfill';
+import { buildDefaultTariff, parseTariffContent } from '@/lib/importer/tariff-parser';
+import { STORED_TARIFF_CANDIDATES_SQL } from '@/lib/importer/stored-tariff-backfill';
 import { TariffRepo } from './tariff-repo';
 import {
   recomputeIsCurrentTariff,
@@ -34,15 +34,15 @@ import {
   previewTariffSelection,
 } from './tariff-selection-service';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import type { ExpandedRevision } from './urdb/history-expand';
-import type { TariffPlanWriteInput } from './tariff-timeline';
+import type { ExpandedRevision } from '@/lib/urdb/history-expand';
+import type { TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { siteLocalDateString, addCalendarDays, TariffValidationError } from './tariff-timeline';
-import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from './urdb/estimate-job';
-import type { UrdbApi } from './urdb/estimate-job';
-import type { UrdbRate } from './urdb/types';
+import { siteLocalDateString, addCalendarDays, TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from '@/lib/urdb/estimate-job';
+import type { UrdbApi } from '@/lib/urdb/estimate-job';
+import type { UrdbRate } from '@/lib/urdb/types';
 
-vi.mock('./energy-repo-factory', () => ({
+vi.mock('@/lib/energy-repo-factory', () => ({
   createEnergyRepo: () => ({ getCycleAggregates: async () => [] }),
 }));
 
@@ -1587,7 +1587,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
           ratesEffectiveOn: async () => [r2025],
           defaultRates: async () => [r2025],
         };
-        const { expandFollowedHistoryPeriod } = await import('./urdb/history-expand');
+        const { expandFollowedHistoryPeriod } = await import('@/lib/urdb/history-expand');
         const revisions = await expandFollowedHistoryPeriod(
           { label: 'fx-2025', from: '2023-06-01' },
           { api, utilityName: UTILITY, timeZone: 'America/Chicago', today: '2026-11-16', convert: { medianMonthlyKwh: null, fallbackSellRate: 0 } }
@@ -1617,7 +1617,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         const actualPlan = { ...flatRate('act-2024', '2024-01-01', 0.2), energyratestructure: [[{ rate: 0.2, sell: 0.05 }]] };
         const fixedPlan = flatRate('fx-2024', '2024-01-01', 0.12);
         const api: UrdbApi = { ...chainApi([actualPlan, fixedPlan]), ratesEffectiveOn: async () => [actualPlan, fixedPlan], defaultRates: async () => [fixedPlan] };
-        const { expandHistoryPeriod, expandFollowedHistoryPeriod, actualSellFallbackAt } = await import('./urdb/history-expand');
+        const { expandHistoryPeriod, expandFollowedHistoryPeriod, actualSellFallbackAt } = await import('@/lib/urdb/history-expand');
         const ctx = { api, utilityName: UTILITY, timeZone: 'America/Chicago', today: '2026-11-16', convert: { medianMonthlyKwh: null, fallbackSellRate: 0 } };
         const actual = await expandHistoryPeriod({ label: 'act-2024', from: '2024-01-01', to: null }, ctx);
         const revisions = await expandFollowedHistoryPeriod({ label: 'fx-2024', from: '2024-01-01' }, { ...ctx, sellRateForDate: actualSellFallbackAt(actual, 0) });

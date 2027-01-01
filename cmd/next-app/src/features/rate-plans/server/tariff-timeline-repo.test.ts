@@ -7,20 +7,20 @@ const mocks = vi.hoisted(() => ({
   logEventMock: vi.fn(),
 }));
 
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     connect: mocks.connectMock,
     query: mocks.queryMock,
   },
 }));
 
-vi.mock('./site-repo', () => ({
+vi.mock('@/lib/site-repo', () => ({
   SiteRepo: class {
     invalidateCache = mocks.invalidateCacheMock;
   },
 }));
 
-vi.mock('./observability', () => ({
+vi.mock('@/lib/observability', () => ({
   accountFingerprint: (id: string) => `fp_${id}`,
   logEvent: mocks.logEventMock,
 }));
@@ -35,7 +35,7 @@ import {
   recomputeIsCurrentTariff,
   TariffTimelineRepo,
 } from './tariff-timeline-repo';
-import { TariffValidationError } from './tariff-timeline';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { buildTariffSelectionPreview } from './tariff-selection';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { PoolClient } from 'pg';

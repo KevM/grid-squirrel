@@ -7,7 +7,7 @@ import { deriveDayAttribution, type TariffSegment } from './energy-history/day-a
 
 import { Schedule } from './schedule';
 import { SiteRepo } from './site-repo';
-import { TariffRepo } from './tariff-repo';
+import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 import {SETTLED_ARCHIVE_DAY_SQL} from './energy-history/compact-history-store';
 import type {Pool} from 'pg';
 

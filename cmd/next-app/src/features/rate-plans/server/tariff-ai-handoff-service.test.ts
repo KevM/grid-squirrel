@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AI_HANDOFF_SCHEMA } from './tariff-ai-handoff';
+import { AI_HANDOFF_SCHEMA } from '@/features/rate-plans/domain/tariff-ai-handoff';
 import {
   buildBatchAiHandoffPreview,
   buildBatchAiHandoffPreviewWithDetails,
-  commitAiRatePlanHandoff,
-  previewAiRatePlanHandoff,
   TariffAiHandoffConflictError,
-} from './tariff-ai-handoff-service';
+} from './tariff-ai-preview';
+import { commitAiRatePlanHandoff, previewAiRatePlanHandoff } from './tariff-ai-handoff-service';
 import type { TariffReviewPlanSnapshot, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import { tariffContentHash } from './importer/tariff-parser';
-import { compileSeasonsToParsedTariff, TariffValidationError } from './tariff-timeline';
+import { tariffContentHash } from '@/lib/importer/tariff-parser';
+import { compileSeasonsToParsedTariff, TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import type { ExistingTimelineSpanInput } from './tariff-selection';
 
 const FLAT_SEASONS: TariffSeasonInput[] = [

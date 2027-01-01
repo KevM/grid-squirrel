@@ -1,22 +1,21 @@
 import type { PoolClient } from 'pg';
-import { pool } from './db';
-import type { SiteTariffReattributionRow, Tariff } from './db-types';
-import { errorFields, flushLogEvents, logEvent } from './observability';
-import { CompactHistoryStore, DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from './energy-history/compact-history-store';
+import { pool } from '@/lib/db';
+import type { SiteTariffReattributionRow, Tariff } from '@/lib/db-types';
+import { errorFields, flushLogEvents, logEvent } from '@/lib/observability';
+import { CompactHistoryStore, DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from '@/lib/energy-history/compact-history-store';
 import {
   deriveDayAttribution,
   isAttributionComplete,
   segmentsEqual,
   type DayAttribution,
-} from './energy-history/day-attribution';
-import { Schedule } from './schedule';
+} from '@/lib/energy-history/day-attribution';
+import { Schedule } from '@/lib/schedule';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
-import { siteLocalDateString } from './tariff-timeline';
+import { REATTRIBUTION_HISTORY_START, siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   enqueueReattributionOnClient,
   formatDateCol,
   logReattributionEnqueued,
-  REATTRIBUTION_HISTORY_START,
   toDTO,
   type EnqueuedReattribution,
   type EnqueueReattributionParams,

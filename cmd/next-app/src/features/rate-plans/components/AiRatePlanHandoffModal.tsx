@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { AI_HANDOFF_FILENAME, buildRatePlanAiHandoffMarkdown } from '@/lib/tariff-ai-handoff';
+import { AI_HANDOFF_FILENAME, buildRatePlanAiHandoffMarkdown } from '@/features/rate-plans/domain/tariff-ai-handoff';
 import type {
   SiteTariffsTimelineResponse,
   TariffAiHandoffCommitResponse,

@@ -1,7 +1,10 @@
-import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from './db-types';
-import type { ParsedSchedule, ParsedSeason, ParsedTariff } from './importer/tariff-parser';
-import { matchesScheduleForDay, sortSchedulesBySpecificity } from './schedule';
+import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
+import type { ParsedSchedule, ParsedSeason, ParsedTariff } from '@/lib/importer/tariff-parser';
+import { matchesScheduleForDay, sortSchedulesBySpecificity } from '@/lib/schedule';
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
+
+/** Start of history for a re-attribution that must reach back before the earliest plan. */
+export const REATTRIBUTION_HISTORY_START = '2015-01-01';
 
 export const MAX_EFFECTIVE_PERIODS_PER_SITE = 50;
 const VALID_TOU_NAMES = new Set<TariffPeriodName>(['ON_PEAK', 'PARTIAL_PEAK', 'OFF_PEAK', 'SUPER_OFF_PEAK']);

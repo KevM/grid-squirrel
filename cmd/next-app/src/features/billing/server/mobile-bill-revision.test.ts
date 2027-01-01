@@ -9,7 +9,7 @@ vi.mock('@/lib/mobile-history-revision', () => ({
   readMobileHistoryRevision: historyRevisionMock,
 }));
 
-vi.mock('@/lib/tariff-reattribution', () => ({
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   getSiteReattributionStatus: reattributionMock,
 }));
 

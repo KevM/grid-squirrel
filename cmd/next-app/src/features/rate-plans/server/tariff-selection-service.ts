@@ -9,7 +9,7 @@ import type {
   TariffSelectionPreviewResponse,
   TariffSelectionScope,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { tariffContentHash } from './importer/tariff-parser';
+import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import {
   buildTariffSelectionPreview,
   type CandidateRevision,
@@ -23,7 +23,7 @@ import {
   TariffValidationError,
   validateEffectiveDates,
   validateTariffPlanInput,
-} from './tariff-timeline';
+} from '@/features/rate-plans/domain/tariff-timeline';
 import {
   type PreparedPublicSelection,
   type ResolvedPublicCandidatePlan,
@@ -32,25 +32,25 @@ import {
   TariffTimelineRepo,
   UtilityChangedError,
 } from './tariff-timeline-repo';
-import * as urdbClient from './urdb/client';
-import { isFixedRate, urdbRateToSeasons } from './urdb/convert';
+import * as urdbClient from '@/lib/urdb/client';
+import { isFixedRate, urdbRateToSeasons } from '@/lib/urdb/convert';
 import {
   followedFixedRevisions,
   monthlyUsage as defaultMonthlyUsage,
   ownerPlanMatchesUtility,
   referenceDesiredSpans,
   type UrdbApi,
-} from './urdb/estimate-job';
-import { memoisedApi } from './urdb/memoised-api';
-import { expandHistoryPeriod, HistoryPeriodError } from './urdb/history-expand';
-import { urdbStartDate } from './urdb/match';
+} from '@/lib/urdb/estimate-job';
+import { memoisedApi } from '@/lib/urdb/memoised-api';
+import { expandHistoryPeriod, HistoryPeriodError } from '@/lib/urdb/history-expand';
+import { urdbStartDate } from '@/lib/urdb/match';
 import {
   assertUsRatePlanEligibility,
   deriveRatePlanEligibility,
   type RatePlanEligibility,
 } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import type { UrdbRate } from './urdb/types';
-import { normalizeUtilityName } from './urdb/utility-lookup';
+import type { UrdbRate } from '@/lib/urdb/types';
+import { normalizeUtilityName } from '@/lib/urdb/utility-lookup';
 
 type UrdbRateWithCurrency = UrdbRate & { currency?: unknown };
 

@@ -4,8 +4,8 @@ import { followedFixedRevisions, referenceDesiredSpans, type UrdbApi } from './e
 import { newerRevision, urdbStartDate, walkSupersedes } from './match';
 import type { UrdbRate } from './types';
 import { normalizeUtilityName } from './utility-lookup';
-import { averageSell } from '../tariff-timeline-repo';
-import { compileSeasonsToParsedTariff } from '../tariff-timeline';
+import { averageSell } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 
 export interface HistoryPeriodInput { label: string; from: string; to: string | null }
 export interface ExpandedRevision { label: string; revisionStart: string; from: string; to: string | null; name: string; seasons: TariffSeasonInput[] }

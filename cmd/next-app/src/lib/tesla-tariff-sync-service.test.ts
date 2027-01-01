@@ -14,7 +14,7 @@ import {
   TeslaSyncUnavailableError,
   type TeslaTariffSyncDeps,
 } from './tesla-tariff-sync-service';
-import type { ActiveActualPlan, SiteUtilityContextResult, TariffTimelineRepo } from './tariff-timeline-repo';
+import type { ActiveActualPlan, SiteUtilityContextResult, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import type { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 
 const BASE = fixtureJson as unknown as TariffV2;

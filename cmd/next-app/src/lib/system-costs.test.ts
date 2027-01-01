@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mapSystemCostRows, parseSystemCostsInput } from './system-costs';
-import { TariffValidationError } from './tariff-timeline';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const solar = { installDate: '2023-11-14', price: 24000, taxCreditPercent: 30, incentives: 1000 };
 const powerwall = { installDate: '2024-03-04', price: 9000, taxCreditPercent: null, incentives: 0 };

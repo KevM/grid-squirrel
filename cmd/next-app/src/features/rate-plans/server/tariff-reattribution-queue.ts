@@ -1,12 +1,9 @@
 import type { PoolClient } from 'pg';
-import type { SiteTariffReattributionRow } from './db-types';
-import { accountFingerprint, logEvent } from './observability';
-import { HAS_SAMPLES_SQL } from './energy-history/compact-history-store';
+import type { SiteTariffReattributionRow } from '@/lib/db-types';
+import { accountFingerprint, logEvent } from '@/lib/observability';
+import { HAS_SAMPLES_SQL } from '@/lib/energy-history/compact-history-store';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays } from './tariff-timeline';
-
-/** Start of history for a re-attribution that must reach back before the earliest plan. */
-export const REATTRIBUTION_HISTORY_START = '2015-01-01';
+import { addCalendarDays, REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
 
 export interface EnqueueReattributionParams {
   siteId: string;

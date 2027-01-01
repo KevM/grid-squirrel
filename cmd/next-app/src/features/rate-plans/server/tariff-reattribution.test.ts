@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
-import type { Tariff } from './db-types';
+import type { Tariff } from '@/lib/db-types';
 
 const mocks = vi.hoisted(() => ({
   connectMock: vi.fn(),
@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   flushLogEventsMock: vi.fn(),
 }));
 
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     connect: mocks.connectMock,
     query: mocks.queryMock,
@@ -24,8 +24,8 @@ vi.mock('./tariff-timeline-repo', () => ({
   },
 }));
 
-vi.mock('./energy-history/compact-history-store', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./energy-history/compact-history-store')>();
+vi.mock('@/lib/energy-history/compact-history-store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/energy-history/compact-history-store')>();
   return {
     ...actual,
     CompactHistoryStore: class extends actual.CompactHistoryStore {
@@ -34,14 +34,14 @@ vi.mock('./energy-history/compact-history-store', async (importOriginal) => {
   };
 });
 
-vi.mock('./observability', () => ({
+vi.mock('@/lib/observability', () => ({
   accountFingerprint: (id: string) => `fp_${id}`,
   errorFields: (err: unknown) => (err instanceof Error ? { errorName: err.name, errorCode: (err as Error & { code?: string }).code } : { errorName: typeof err }),
   logEvent: mocks.logEventMock,
   flushLogEvents: mocks.flushLogEventsMock,
 }));
 
-import { tariffTimelineRevision } from './energy-history/day-attribution';
+import { tariffTimelineRevision } from '@/lib/energy-history/day-attribution';
 import {
   enqueueTariffReattribution,
   REATTRIBUTION_MAX_ATTEMPTS,

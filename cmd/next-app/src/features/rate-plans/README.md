@@ -5,3 +5,10 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 - `contracts/tariff-contract.ts` defines the browser and HTTP types, including sync preview, adjustments, problems and outcomes. Browser code must be able to describe a sync without importing a Tesla client or repository.
 - `domain/rate-plan-editor.ts` owns editing and review decisions. Use `domain/rate-plan-eligibility.ts` to determine available sources.
 - `presentation/rate-plan-presentation.ts` formats plan dates, ranges and sync status.
+
+## History and selection
+
+- `domain/tariff-timeline.ts` owns calendar spans and schedule validation. `domain/tariff-estimates.ts` fits estimates around protected spans.
+- `server/tariff-repo.ts` stores [append-only tariff versions](../../../../../DesignDecisions.md#2-append-only-tariff-versioning). Use `server/tariff-selection-service.ts` for preview and selection. The timeline repository owns the transaction, including the queue entry for any affected history.
+- AI-assisted imports use `server/tariff-ai-handoff-service.ts`. Both initial review and the locked commit use the same preview builder in `server/tariff-ai-preview.ts`. Pass spans into that builder so it never needs to start its own transaction.
+- `server/tariff-reattribution.ts` applies queued changes to history. Run `npm run test:hold:postgres` for the timeline and selection audit database tests.

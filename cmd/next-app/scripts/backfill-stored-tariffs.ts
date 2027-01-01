@@ -16,7 +16,7 @@ import {
   STORED_TARIFF_CANDIDATES_SQL,
   type StoredTariffSite,
 } from '../src/lib/importer/stored-tariff-backfill';
-import { TariffRepo } from '../src/lib/tariff-repo';
+import { TariffRepo } from '../src/features/rate-plans/server/tariff-repo';
 
 const USAGE = 'Usage: npx tsx scripts/backfill-stored-tariffs.ts [--site <id>] [--apply [--allow-prod]]';
 let poolInitialized = false;

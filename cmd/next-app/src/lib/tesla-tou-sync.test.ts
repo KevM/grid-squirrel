@@ -4,7 +4,7 @@ import fixtureJson from './__fixtures__/tesla-tariff-two-season.json';
 import type { TariffV2 } from './tesla-client';
 import type { Tariff } from './db-types';
 import { parseTariffContent } from './importer/tariff-parser';
-import { decompileTariffToSeasons } from './tariff-timeline';
+import { decompileTariffToSeasons } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   applyTeslaAdjustments,
   buildTeslaTariff,

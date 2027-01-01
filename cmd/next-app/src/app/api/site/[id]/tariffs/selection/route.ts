@@ -4,15 +4,15 @@ import { IoDeadlineError, withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, flushLogEvents, observeRoute, setLogContext } from '@/lib/observability';
 import { PublicPlansIneligibleError, publicPlansIneligiblePayload } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { jsonWithETag } from '@/lib/tariff-etag';
-import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/lib/tariff-reattribution';
-import { commitTariffSelection } from '@/lib/tariff-selection-service';
-import { TariffValidationError } from '@/lib/tariff-timeline';
+import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
+import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
+import { commitTariffSelection } from '@/features/rate-plans/server/tariff-selection-service';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   TariffNotFoundError,
   TariffSelectionConflictError,
   UtilityChangedError,
-} from '@/lib/tariff-timeline-repo';
+} from '@/features/rate-plans/server/tariff-timeline-repo';
 import { UrdbUnavailableError } from '@/lib/urdb/client';
 import { startPendingEstimates } from '@/lib/urdb/start-estimates';
 

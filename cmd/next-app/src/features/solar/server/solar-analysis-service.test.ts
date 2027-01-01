@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
     healthYear: vi.fn(), healthFinish: vi.fn(), weather: vi.fn(), recordMonths: vi.fn(), hasMonth: vi.fn(), yearInput: vi.fn(), finishInput: vi.fn(),
 }));
 vi.mock('@/lib/db', () => ({ pool: { query: mocks.query } }));
-vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = mocks.timeline; } }));
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = mocks.timeline; } }));
 vi.mock('./solar-layout-repo', () => ({ SolarLayoutRepo: class { getBySiteId = mocks.layout; } }));
 vi.mock('@/lib/history-day-reads', () => ({ readEnergyHistoryDays: mocks.readDays }));
 vi.mock('@/lib/history-archive/config', () => ({ objectStoreFromEnv: () => null }));
