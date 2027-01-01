@@ -79,6 +79,15 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
+The web build stages a Brotli copy for the routes in
+`scripts/core-wasm-routes.json` and checks their Next.js file traces. It keeps the raw module under `public/wasm` for CDN fallback. Local runs prefer the
+raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
+`source=brotli` and compare `page.completed` with the previous deployment.
+`readMs` includes decompression and digest verification. Do not add
+`decompressMs` again. A `bill-pricing.wasm.bundle-fallback` warning identifies
+the failed stage before a CDN retry. Set `PWUSAGE_WASM_BROTLI=off` and redeploy
+to bypass decompression if cold requests regress.
+
 The change classifier prepares Wasm on the same Linux runner for code changes.
 CI restores the shared Wasm binary before starting Swift.
 The key covers the Swift source tree, bridge, build script, Swift version, and
