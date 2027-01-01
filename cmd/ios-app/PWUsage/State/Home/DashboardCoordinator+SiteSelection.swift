@@ -6,7 +6,6 @@ extension DashboardCoordinator {
         presentedSheet = nil
         selectedSiteID = siteID
         siteGeneration += 1
-        forecastGeneration += 1
         cancelInFlightRequests()
         historySync?.cancel()
         refreshSettled = false
@@ -28,15 +27,8 @@ extension DashboardCoordinator {
         restoreCachedReadings()
         // Checking, not "not connected": the new site's setup is read next, and
         // until then the card waits rather than showing a forecast-free answer.
-        resetForecastEnhancement(state: .basic, connection: .checking)
-        clearSolarLayoutState()
+        solar.reset(scope: solarScope, connection: .checking)
         reapplyLaunchSiteCheckFailure()
-        historyEnabled = true
-        layoutInvalidated = false
-        // The pattern belongs to the old site; connecting or disconnecting
-        // Solcast leaves it in place.
-        householdPattern = nil
-        forecastLoadSettled = false
         savingsModel.reset()
         savings = .notReady(.noTimeline)
         // Last, so the resets above publish the old site's data while the widget still shows it.

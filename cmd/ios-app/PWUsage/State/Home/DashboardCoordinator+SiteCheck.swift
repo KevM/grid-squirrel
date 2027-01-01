@@ -10,9 +10,8 @@ extension DashboardCoordinator {
             batteryHold.suspend()
             stopTimer()
             siteGeneration += 1
-            _ = beginForecastOperation()
+            solar.invalidate()
             cancelInFlightRequests()
-            cancelLayoutRevalidation()
             historySync?.cancel()
         }
         launchSiteCheckHasFailed = true
@@ -20,7 +19,7 @@ extension DashboardCoordinator {
         refreshSettled = true
         // No bill and none coming: the screen says so rather than staying gray.
         if bill.response == nil { bill.isUnavailable = true }
-        if solarForecastConnection == .checking { solarForecastConnection = .notConnected }
+        if solar.connection == .checking { solar.connection = .notConnected }
         evCalendar.forecast.failWaitingPlan()
     }
 
@@ -37,7 +36,7 @@ extension DashboardCoordinator {
         reconcileInterruptedCommand()
         evCalendar.forecast.awaitsSession = false
         if bill.response == nil { bill.isUnavailable = false }
-        if solarForecastConnection == .notConnected { solarForecastConnection = .checking }
+        if solar.connection == .notConnected { solar.connection = .checking }
         Task { await loadTimingDetailAppeared(surface: nil) }
     }
 }

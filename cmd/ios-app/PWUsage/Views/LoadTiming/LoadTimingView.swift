@@ -177,7 +177,7 @@ struct LoadTimingView: View {
             if wasPresented && !isNowPresented { refreshCalendarForecast() }
         }
         .jobsErrorAlert(profileStore, isSuppressed: isPresentingSheet)
-        .onDisappear { coordinator.solarSurfaceDisappeared() }
+        .onDisappear { coordinator.solar.disappeared() }
         .task(id: batteryHoldPollKey) {
             await refreshBatteryHoldWhileVisible()
         }

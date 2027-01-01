@@ -31,7 +31,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.solarForecastState == .basic)
+        #expect(coordinator.solar.state == .basic)
         #expect(api.contextSiteIDs == ["site-a"])
         #expect(api.billSiteIDs == ["site-a"])
         #expect(api.liveSiteIDs.isEmpty)
@@ -67,9 +67,9 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern != nil)
-        #expect(coordinator.householdPattern?.timeZone == "UTC")
-        #expect(coordinator.loadPlanningContext == nil)
+        #expect(coordinator.solar.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern?.timeZone == "UTC")
+        #expect(coordinator.solar.loadPlanningContext == nil)
     }
 
     @Test("Fresh validated context is reused for twenty four hours")
@@ -103,8 +103,8 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.solarForecastState == .basic)
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.state == .basic)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Stale context keeps the basic estimate")
@@ -119,8 +119,8 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.solarForecastState == .basic)
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.state == .basic)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Planning context is validated at receive time and permits an hour of source clock skew")
@@ -137,7 +137,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
     }
 
     @Test("Planning context more than an hour in the future is rejected")
@@ -152,7 +152,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Planning context without five usable day votes and sufficient coverage is rejected")
@@ -169,7 +169,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Simultaneous detail appearances share one planning context request")
@@ -204,12 +204,12 @@ struct SolarForecastCoordinatorTests {
         )
 
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
         api.contextError = nil
         api.now = api.now.addingTimeInterval(6 * 60)
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
         #expect(api.contextSiteIDs == ["site-a", "site-a"])
     }
 

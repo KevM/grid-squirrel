@@ -220,7 +220,7 @@ extension DashboardCoordinator {
 
     /// A forecast is available and measured energy is nearly too old for the comparison.
     func energyDataIsAgingForForecast(at date: Date) -> Bool {
-        guard forecastConnectionForConsumers == .ready,
+        guard solar.consumerConnection == .ready,
               let through = bill.response?.sources.energyDataThrough else { return false }
         return date.timeIntervalSince(through) >= Self.forecastEnergyDataRefreshAge
     }

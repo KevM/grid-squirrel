@@ -43,7 +43,7 @@ struct AppTabView: View {
 
     @ViewBuilder private var tabs: some View {
         // As in Settings: without the beta, the banner would open a screen with nothing to show.
-        let status = coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus
+        let status = coordinator.solar.layoutStatus == .disabled ? nil : model.siteHistoryStatus
         let presentation = SiteHistoryPresentation(status: status, now: .now)
         if #available(iOS 26.1, *) {
             let banner = SolarSystemBannerModel(presentation: presentation, status: status)
@@ -238,15 +238,15 @@ struct AppTabView: View {
                      onChooseSite: model.openSitePicker,
                      onSignOut: { Task { await model.signOut() } },
                      onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,
-                     siteHistory: coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus,
+                     siteHistory: coordinator.solar.layoutStatus == .disabled ? nil : model.siteHistoryStatus,
                      siteHistoryDebug: siteHistoryDebug,
                      onLocationSaved: model.homeLocationSaved,
                      onSaveBillingDay: { try await model.saveBillingDay($0, siteID: site.id) },
                      onRevealSeen: model.solarSystemRevealSeen,
                      onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
-                     fullHistory: coordinator.solarLayoutStatus == .disabled
+                     fullHistory: coordinator.solar.layoutStatus == .disabled
                          ? nil : model.siteHistory?.fullHistory,
-                     solarHealth: coordinator.solarLayoutStatus == .disabled
+                     solarHealth: coordinator.solar.layoutStatus == .disabled
                          ? nil : model.demoSolarHealth,
                      trmnl: TrmnlSettingsAccess(api: model.api),
                      connections: connectionsAccess,

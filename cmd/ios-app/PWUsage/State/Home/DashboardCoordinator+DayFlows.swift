@@ -143,7 +143,7 @@ extension DashboardCoordinator {
     /// The day charts draw the published solar forecast, which otherwise only loads when Bill or
     /// Smart Shift appears. Loads it once when missing; the provider caches keep repeat loads cheap.
     func loadTodayForecastIfMissing() {
-        guard solarForecastPublication == nil, !forecastOperationPending else { return }
+        guard solar.publication == nil, !solar.isPending else { return }
         Task { await loadTimingDetailAppeared(surface: nil) }
     }
 

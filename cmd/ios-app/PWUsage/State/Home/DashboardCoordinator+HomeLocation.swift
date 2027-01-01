@@ -68,14 +68,14 @@ extension DashboardCoordinator {
         guard isCurrentSession(siteID: confirmedSiteID, generation: generation) else {
             if selectedSiteID == confirmedSiteID, canRequestAccountData, retainsLocationAccess(scope) {
                 // The user returned to this home. Refresh for the new session only.
-                invalidateSolarLayout()
+                solar.invalidateLayout()
                 await evCalendar.syncSavedLocation(siteID: confirmedSiteID, generation: siteGeneration)
             } else {
                 await invalidateUnverifiedLocation(scope)
             }
             return .cancelled
         }
-        invalidateSolarLayout()
+        solar.invalidateLayout()
         async let planning: Void = loadSolarPlanningDetail(manual: false)
         await evCalendar.syncSavedLocation(siteID: confirmedSiteID, generation: generation)
         await planning
@@ -105,14 +105,14 @@ extension DashboardCoordinator {
 
     private func invalidateUnverifiedLocation(_ scope: SolarForecastSiteScope) async {
         guard retainsLocationAccess(scope) else { return }
-        if selectedSiteID == scope.siteID { invalidateSolarLayout() }
+        if selectedSiteID == scope.siteID { solar.invalidateLayout() }
         await evCalendar.invalidateUnverifiedLocation(scope)
     }
 
     /// Revalidate setup on entry even if the forecast cannot run for this site.
     func solarSettingsAppeared() async {
         guard canRequestAccountData, !Task.isCancelled else { return }
-        solarSurfaceAppeared(.settings)
+        solar.appeared(.settings)
         guard let scope = solarScope else { return }
         _ = try? await solarSetup?.refresh(scope: scope)
     }

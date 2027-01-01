@@ -62,39 +62,7 @@ final class DashboardCoordinator: ObservableObject {
         siteID: selectedSiteID, accountScopeID: accountScopeID, generation: siteGeneration,
         api: api as? any EvCalendarAPI, now: now, hasAccess: { [weak self] in self?.canRequestAccountData == true })
     @Published var focusedEvVehicleJobID: String?
-    @Published var solarForecastState: SolarForecastEnhancementState = .basic
-    @Published var solarForecastConnection: SolarForecastConnectionState = .checking
-    @Published var solarForecastUnavailableCause: SolarForecastUnavailableCause?
-    /// This device could not write its forecast state. Not a cause: the forecast
-    /// on screen is usable, so it must not claim to be unavailable.
-    ///
-    /// Re-derived on every path that reaches a refresh *result* — both refresh
-    /// paths set it from the result, and set it back to `false` when they fall
-    /// back to basic. The early returns that never reach a refresh (no store, no
-    /// credential, no array selection) deliberately leave it alone, and that is
-    /// inert rather than merely untidy: the overlay reads this only on the
-    /// enhanced-and-ready branch, and every one of those returns sets the state to
-    /// `.basic` or `.awaitingArraySelection`, which cannot reach it.
-    @Published var solarForecastSaveFailure = false
-    @Published var solarForecastUnavailableReason: SolarForecastUnavailableReason?
-    @Published var loadPlanningContext: LoadTimingForecastEstimator.PlanningContext?
-    /// The household pattern with grid history, published whether or not Solcast
-    /// is connected, so Smart Shift can project banks from history alone.
-    @Published var householdPattern: LoadTimingForecastEstimator.PlanningContext?
-    /// Which provider's forecast is published, if any. Solcast connection state stays in
-    /// `solarForecastConnection`; an automatic forecast never claims Solcast is ready.
-    @Published var solarForecastSource: SolarForecastProviderID?
-    /// The selected site's beta layout status, for settings and the forecast choice.
-    @Published var solarLayoutStatus: MobileSolarLayoutResponse?
-    /// The automatic provider's published forecast, already corrected.
-    @Published var solarForecastPublication: SolarForecastPublication? {
-        didSet {
-            if solarForecastPublication != oldValue {
-                siteStore?.storeSolarForecast(solarForecastPublication?.intervals ?? [], for: selectedSiteID)
-            }
-        }
-    }
-    @Published var solarForecastAttempt: SolarForecastPublicationAttempt?
+    let solar: SolarForecastModel
     @Published var solarAnalysis: SolarAnalysisState = .pending
     var solarAnalysisStore = SolarAnalysisStore.shared
     var solarAnalysisTask: Task<Void, Never>?
@@ -120,7 +88,6 @@ final class DashboardCoordinator: ObservableObject {
     let api: any MobileDashboardDataAPI
     let planningAPI: (any MobileLoadPlanningDataAPI)?
     let accountScopeID: String?
-    let forecastService: (any SolarForecastServing)?
     let history: SolarHistoryStore
     let records: any SolarLayoutRecordSource
     /// Where the solar setup is written. Nil in previews that only read.
@@ -130,15 +97,6 @@ final class DashboardCoordinator: ObservableObject {
     /// Brings recent solar history to the phone. Nil where the forecast is off (previews).
     let historySync: SolarHistorySync?
     var billingDay: Int = 1
-    var historyEnabled = true
-    var layoutInvalidated = false
-    var activeSolarLayoutLookups = 0
-    var isPerformingSolarLayoutLookup: Bool { activeSolarLayoutLookups > 0 }
-    var visibleSolarSurfaces: Set<SolarForecastSurface> = []
-    var solarSurfaceVisible: Bool { !visibleSolarSurfaces.isEmpty }
-    @Published var forecastOperationPending = false
-    /// Whether a forecast load has finished for the selected site, whatever its outcome.
-    @Published var forecastLoadSettled = false
     var siteStore: SiteStore?
     var sessionVerified = true
     var canRequestAccountData: Bool { sessionVerified && !requiresSignIn }
@@ -176,7 +134,6 @@ final class DashboardCoordinator: ObservableObject {
             }
         }
     }
-    var forecastGeneration = 0
     var billSuccessGeneration = 0
     /// Counts bill launches so a refresh can tell whether another caller attempted the bill while it waited on live.
     var billAttempts = 0
@@ -230,13 +187,20 @@ final class DashboardCoordinator: ObservableObject {
         self.cadenceNow = cadenceNow
         self.timerInterval = timerInterval
         self.siteStore = siteStore
-        self.forecastService = forecastService
+        solar = SolarForecastModel(
+            scope: accountScopeID.map { SolarForecastSiteScope(accountScopeID: $0, siteID: siteID) },
+            service: forecastService, history: history, historySync: historySync,
+            records: records, solarSetup: solarSetup, now: now)
         self.history = history
         self.records = records
         self.solarSetup = solarSetup
         self.ratePlanTimelines = ratePlanTimelines
         self.savingsModel = SavingsModel(store: history)
         self.historySync = historySync
+        solar.onPublication = { [weak self] intervals in
+            guard let self else { return }
+            self.siteStore?.storeSolarForecast(intervals, for: selectedSiteID)
+        }
         configureHistorySync()
         if sessionVerified { siteStore?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
@@ -279,7 +243,6 @@ final class DashboardCoordinator: ObservableObject {
             isForeground = false
             batteryHold.leave()
             stopTimer()
-            cancelLayoutRevalidation()
             if let currentPower = power.response {
                 siteStore?.storePower(currentPower, at: power.lastSuccess ?? now())
             }
@@ -315,7 +278,6 @@ final class DashboardCoordinator: ObservableObject {
         presentedSheet = nil
         siteStore?.selectWidgetSite(nil)
         sessionVerified = false
-        forecastGeneration += 1
         siteGeneration += 1
         cancelInFlightRequests()
         refreshSettled = false
@@ -332,12 +294,7 @@ final class DashboardCoordinator: ObservableObject {
         tariffs.response = nil
         tariffs.isRestored = false
         requiresSignIn = true
-        resetForecastEnhancement(state: .basic, connection: .notConnected)
-        householdPattern = nil
-        forecastLoadSettled = false
-        clearSolarLayoutState()
-        historyEnabled = true
-        layoutInvalidated = false
+        solar.reset(scope: nil, connection: .notConnected)
         historySync?.cancel()
         savingsModel.reset()
         solarAnalysis = .pending
