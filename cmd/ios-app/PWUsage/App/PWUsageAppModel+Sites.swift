@@ -94,6 +94,7 @@ extension PWUsageAppModel {
     }
 
     private func publishSites(_ availableSites: [MobileSite], accountScopeID: String) {
+        jobsStores.retainSites(Set(availableSites.map(\.id)))
         siteStore?.storeSites(availableSites)
         sessionVerified = true
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
