@@ -1,3 +1,4 @@
+import { affectedHistory, writeUtilityChange } from './utility-transaction';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -65,6 +66,25 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [{ timezone: 'UTC' }] };
     };
     await expect(commitSelection('s1', 'u1', 'mixed', async () => { throw error; })).rejects.toBe(error);
+    expect(fakeClient.release).toHaveBeenCalledExactlyOnceWith(true);
+    expect(mocks.invalidateCacheMock).not.toHaveBeenCalled();
+  });
+
+  it('combines unordered changes without closing an open-ended range', () => {
+    expect(affectedHistory([])).toBeNull();
+    expect(affectedHistory([
+      { from: '2026-05-01', to: null },
+      { from: '2026-01-01', to: '2026-03-01' },
+    ])).toEqual({ fromDate: '2026-01-01', toDate: null });
+  });
+
+  it('preserves a utility write failure if rollback fails', async () => {
+    const error = new Error('utility changed');
+    clientQueryHandler = async sql => {
+      if (sql === 'ROLLBACK') throw new Error('rollback failed');
+      return { rows: [] };
+    };
+    await expect(writeUtilityChange('s1', 'u1', 'estimate', async () => { throw error; })).rejects.toBe(error);
     expect(fakeClient.release).toHaveBeenCalledExactlyOnceWith(true);
     expect(mocks.invalidateCacheMock).not.toHaveBeenCalled();
   });
