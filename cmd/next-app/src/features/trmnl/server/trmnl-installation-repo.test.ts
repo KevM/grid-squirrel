@@ -88,7 +88,7 @@ describe('TrmnlInstallationRepo', () => {
         expect(id).toBe(10);
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('INSERT INTO "TrmnlInstallation"'),
-            ['site-1', 'uuid-1', 456, { name: 'test' }, expect.stringMatching(/^enc:v1:test:/), null, expect.stringMatching(/^[a-f0-9]{64}$/)]
+            ['site-1', 'uuid-1', 456, { name: 'test' }, expect.stringMatching(/^enc:v1:test:/), null, expect.stringMatching(/^[a-f0-9]{64}$/), null]
         );
     });
 
@@ -167,8 +167,8 @@ describe('TrmnlInstallationRepo', () => {
         });
         expect(id).toBeNull();
         expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('WHERE "TrmnlInstallation".site_id = ANY($7::text[])'),
-            ['site-a', 'uuid-b', 10, {}, expect.stringMatching(/^enc:v1:test:/), 'user-a', ['site-a'], expect.stringMatching(/^[a-f0-9]{64}$/)]
+            expect.stringContaining('"TrmnlInstallation".site_id = ANY($8::text[])'),
+            ['site-a', 'uuid-b', 10, {}, expect.stringMatching(/^enc:v1:test:/), 'user-a', expect.stringMatching(/^[a-f0-9]{64}$/), ['site-a']]
         );
     });
 

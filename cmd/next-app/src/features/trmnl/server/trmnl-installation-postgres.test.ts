@@ -65,6 +65,19 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
     const verified = (home = 'home', installer = 'installer', token = 'shared') =>
         repo.create(home, null, 42, {}, token, installer, { pluginSettingIdVerified: true });
 
+    it('distinguishes empty and omitted site permissions while always enforcing installer identity', async () => {
+        const link = (home: string, installer: string, allowedExistingSiteIds?: string[]) =>
+            repo.create(home, 'display', null, {}, 'token', installer, { allowedExistingSiteIds });
+        const id = await link('home', 'installer', []);
+        expect(id).toBeTypeOf('number');
+        expect(await link('other', 'installer', [])).toBeNull();
+        expect(await link('other', 'installer', ['other'])).toBeNull();
+        expect(await link('other', 'stranger')).toBeNull();
+        expect((await repo.findByUuid('display'))?.site_id).toBe('home');
+        expect(await link('other', 'installer', ['home'])).toBe(id);
+        expect(await link('home', 'installer')).toBe(id);
+    });
+
     it('distinguishes a reserved plugin from a rejected ownership check', async () => {
         const link = (installer: string, pluginId: number) =>
             repo.create('home', 'display', pluginId, {}, 'token', installer, { allowedExistingSiteIds: ['home'] });
