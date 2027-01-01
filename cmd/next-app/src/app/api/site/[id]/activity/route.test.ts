@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 
 const mocks = vi.hoisted(() => ({
   verifySiteAccess: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock('@/lib/observability', () => ({
   setLogContext: vi.fn(),
 }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.getSite; } }));
-vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: mocks.touchSiteActivity }));
+vi.mock('@/features/full-history/server/site-activity', () => ({ touchSiteActivity: mocks.touchSiteActivity }));
 
 import { POST } from './route';
 

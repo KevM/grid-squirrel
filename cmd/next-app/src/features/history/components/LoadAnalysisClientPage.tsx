@@ -12,7 +12,7 @@ import { DateField } from '@/components/ui/DateField';
 import { useHistoryChart } from '../use-history-chart';
 import { historyPickerMinDate } from '../domain/history-days-urls';
 import type { DayRecordJson } from '@/lib/day-records';
-import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
 
 interface LoadAnalysisClientPageProps {

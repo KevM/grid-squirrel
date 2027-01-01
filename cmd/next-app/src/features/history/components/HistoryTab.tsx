@@ -1,7 +1,7 @@
 'use client';
 
 import LoadAnalysisClientPage from '@/features/history/components/LoadAnalysisClientPage';
-import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 
 export interface HistoryTabProps {
     siteId: string;

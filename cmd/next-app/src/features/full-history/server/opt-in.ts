@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
-import { logEvent } from '../observability';
+import { logEvent } from '@/lib/observability';
 import { readHistoryAccess } from './history-access';
-import type { HistoryAccess } from './history-access-contract';
+import type { HistoryAccess } from '../contracts/history-access-contract';
 import { historyWalkOptedInSql } from './walk-sql';
 
 /**

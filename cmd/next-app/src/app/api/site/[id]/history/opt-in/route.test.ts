@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 
 const mocks = vi.hoisted(() => ({
   verifySiteAccess: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('@/lib/observability', () => ({
 }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.getSite; } }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
-vi.mock('@/lib/full-history/opt-in', () => ({ optInFullHistory: mocks.optInFullHistory }));
+vi.mock('@/features/full-history/server/opt-in', () => ({ optInFullHistory: mocks.optInFullHistory }));
 
 import { POST } from './route';
 

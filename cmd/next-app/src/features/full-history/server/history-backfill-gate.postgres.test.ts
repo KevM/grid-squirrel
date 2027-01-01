@@ -2,10 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { createBackfillStore, type BackfillStore } from '../history-archive/backfill-history';
+import { createBackfillStore, type BackfillStore } from '@/lib/history-archive/backfill-history';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
-const migrationDir = new URL('../../../db-migrations/', import.meta.url);
+const migrationDir = new URL('../../../../db-migrations/', import.meta.url);
 
 /**
  * public.history_backfill_due() (the *_full_history_opt_in.sql migration) is the pg_cron gate for

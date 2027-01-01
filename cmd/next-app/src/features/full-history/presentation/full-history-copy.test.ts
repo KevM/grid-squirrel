@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HistoryAccess } from './history-access-contract';
+import type { HistoryAccess } from '../contracts/history-access-contract';
 import { fullHistoryCopy, fullHistoryDoneText } from './full-history-copy';
 
 const INSTALLED = '2023-03-14';

@@ -13,7 +13,7 @@ import { runSyncStep, type DataSyncDeps, type SyncStepResult } from './day-fill-
 import { planSyncSlices, freePartOf, type DaySlice } from './domain/day-ranges';
 import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import type { TodayRefreshOutcome } from '@/features/site-state/today-refresh-client';
-import { FULL_HISTORY_FREE_FILL_DAYS } from '@/lib/full-history/history-access-contract';
+import { FULL_HISTORY_FREE_FILL_DAYS } from '@/features/full-history/contracts/history-access-contract';
 
 /** Retry limits shared by chunks: 92 days / 3 windows per fill = 31 requests, plus retry headroom. */
 export const MAX_SYNC_ATTEMPTS = 40;

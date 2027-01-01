@@ -79,7 +79,7 @@ vi.mock('@/lib/observability', async importOriginal => ({
     ...(await importOriginal<typeof import('@/lib/observability')>()),
     logEvent: logEventMock,
 }));
-vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
+vi.mock('@/features/full-history/server/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
 vi.mock('@/features/billing/server/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
 vi.mock('@/features/ev-calendar/server/ev-calendar-forecast-service', () => ({
     getEvCalendarForecastForSite: getEvForecastMock,

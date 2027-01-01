@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { H2 } from '@/components/ui/Typography';
 import { DEFAULT_RENDERER_ID } from '@/lib/sankey/renderers/registry';
 import { TESLA_SETTINGS_PATH, SITE_SETTINGS_SECTIONS, siteSettingsHref, type SiteSettingsSection } from '@/lib/site-settings';
-import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 import { FullHistoryNote } from './full-history/FullHistoryNote';
 import type { TrmnlDevice } from '@/features/trmnl/contracts/devices';
 import type { SiteWithTariffs } from '@/lib/db';
