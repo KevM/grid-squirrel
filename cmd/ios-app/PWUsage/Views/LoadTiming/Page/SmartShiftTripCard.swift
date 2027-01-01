@@ -169,7 +169,7 @@ struct SmartShiftTripCard: View {
             .opacity(preview == nil ? 1 : 0)
             .overlay(alignment: .leading) {
                 if let preview {
-                    TimelineLevel(point: preview, minimum: minimum)
+                    TimelineLevel(point: preview, minimum: minimum, isPreview: true)
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle((preview.afterPct ?? 100) < minimum ? Color.red : Color.primary)
                 }

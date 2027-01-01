@@ -75,10 +75,17 @@ struct TimelineChargeCard<Controls: View>: View {
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                     }
                     Text(charge.interval(zone: zone)).font(.subheadline)
-                    HStack {
-                        level
-                        Spacer()
-                        Text(charge.estimatedCost, format: .currency(code: currency)).font(.caption)
+                    let cost = Text(charge.estimatedCost, format: .currency(code: currency)).font(.caption)
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            level
+                            Spacer()
+                            cost
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            level
+                            cost
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

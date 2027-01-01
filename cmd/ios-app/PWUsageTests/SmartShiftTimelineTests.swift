@@ -17,6 +17,18 @@ struct SmartShiftTimelineTests {
         #expect(state.selected == nil)
     }
 
+    @Test func batteryChanges() {
+        let drive = TimelineLevel.Change(before: 68, after: 62)
+        #expect(drive.symbol == "arrow.down")
+        #expect(drive.spoken == "Down 6 percent")
+        let charge = TimelineLevel.Change(before: 62, after: 63.1)
+        #expect(charge.symbol == "arrow.up")
+        #expect(charge.spoken == "Up 1 percent")
+        let steady = TimelineLevel.Change(before: 50, after: 49.9)
+        #expect(steady.symbol == "equal")
+        #expect(steady.spoken == "No change")
+    }
+
     @Test func gauge() {
         #expect(SmartShiftGauge.tone(19, floor: 20) == .low)
         #expect(SmartShiftGauge.tone(20, floor: 20) == .near)
