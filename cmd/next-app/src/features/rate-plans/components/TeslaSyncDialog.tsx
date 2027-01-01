@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TeslaSyncPreview, TeslaSyncResult } from '@/features/rate-plans/contracts/tariff-contract';
 import type { RatePlanClient } from './rate-plan-client';
-import { PERIOD_LABELS } from '@/features/rate-plans/domain/rate-plan-editor';
+import { TOU_PERIOD_LABELS } from '@/lib/format-utils';
 import {
   TESLA_SYNC_CONFLICT,
   TESLA_SYNC_EFFECT,
@@ -63,7 +63,7 @@ function PlanRows({ title, name, detail, seasons, currency }: { title: string; n
                 <ul className="tabular-nums text-gray-900 dark:text-gray-100">
                   {windows.map((w, i) => (
                     <li key={i}>
-                      {PERIOD_LABELS[w.touName]} {timeLabel(w)} · Buy {formatRate(w.buyRate, currency)} · Sell {formatRate(w.sellRate, currency)}
+                      {TOU_PERIOD_LABELS[w.touName]} {timeLabel(w)} · Buy {formatRate(w.buyRate, currency)} · Sell {formatRate(w.sellRate, currency)}
                     </li>
                   ))}
                 </ul>

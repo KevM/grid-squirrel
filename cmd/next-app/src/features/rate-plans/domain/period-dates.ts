@@ -1,3 +1,9 @@
+import { addCalendarDays } from '@/lib/calendar-day';
+
+export function effectiveDateBounds(today: string) {
+  return { min: '2015-01-01', today, maxStart: addCalendarDays(today, 365) };
+}
+
 /** Site-local dates are inclusive. A null end sorts after every finite date. */
 export function cmpEnd(a: string | null, b: string | null): number {
   if (a === b) return 0;

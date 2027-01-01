@@ -1,82 +1,12 @@
 import { embeddedRules } from '@/lib/embedded-rules';
 import artifact from '@/lib/rate-schedule-rules.generated.json';
-import { isCalendarDate } from '@/lib/calendar-date';
 import type {
-  TariffPeriodDTO,
   TariffPeriodName,
   TariffSeasonInput,
-  TariffSelectionPreviewResponse,
-  TariffSelectionRequest,
   TimePeriodWindowInput,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import { TOU_PERIOD_LABELS } from '@/lib/format-utils';
-
-/**
- * State for the web rate plan editor. Dates have no default; every draft change discards the
- * review. The server validates the full plan, splits dates, compares and saves. Mirrors the iOS
- * RatePlanChangeModel and RatePlanReviewModel.
- */
-
-// The earliest start the server accepts (validateEffectiveDates); the latest is a year from today.
-const MIN_START = '2015-01-01';
-
-export interface DateBounds {
-  min: string;
-  /** Today on the site's calendar. */
-  today: string;
-  maxStart: string;
-}
-
-export function dateBounds(timeZone: string, now: Date = new Date()): DateBounds {
-  const today = siteLocalDateString(now, timeZone);
-  return { min: MIN_START, today, maxStart: addCalendarDays(today, 365) };
-}
-
-export type EndChoice = 'unset' | 'ongoing' | 'date';
-
-/** The owner's date choices as typed: empty strings until chosen. */
-export interface DateDraft {
-  start: string;
-  endChoice: EndChoice;
-  endDate: string;
-}
-
-export const EMPTY_DATES: DateDraft = { start: '', endChoice: 'unset', endDate: '' };
-
-export function formatCalendarDate(ymd: string): string {
-  const [y, m, d] = ymd.split('-').map(Number);
-  if (!y || !m || !d) return ymd;
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-}
-
-/** Why the dates can't be reviewed yet, or null when they can. */
-export function datesProblem(draft: DateDraft, bounds: DateBounds): string | null {
-  if (!isCalendarDate(draft.start)) return 'Choose a start date.';
-  if (draft.start < bounds.min || draft.start > bounds.maxStart) {
-    return `Choose a start date from ${formatCalendarDate(bounds.min)} to ${formatCalendarDate(bounds.maxStart)}.`;
-  }
-  if (draft.endChoice === 'unset') return 'Choose an end date, or choose Ongoing.';
-  if (draft.endChoice === 'date') {
-    if (!isCalendarDate(draft.endDate)) return 'Choose an end date, or choose Ongoing.';
-    if (draft.endDate < draft.start) return 'The end date must be on or after the start date.';
-  }
-  return null;
-}
-
-/** Site-calendar dates once both are chosen and valid. `to: null` is an explicit ongoing range. */
-export function draftDates(draft: DateDraft, bounds: DateBounds): { from: string; to: string | null } | null {
-  if (datesProblem(draft, bounds) !== null) return null;
-  return { from: draft.start, to: draft.endChoice === 'ongoing' ? null : draft.endDate };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Manual rates
+import { MONTH_MAX_DAYS } from './season-calendar';
 
 /** One stretch of a day's schedule: which rate period runs when. Prices live on the season. */
 export interface ScheduleSlotDraft {
@@ -111,8 +41,6 @@ export interface ManualPlanDraft {
   name: string;
   seasons: SeasonDraft[];
 }
-
-export const PERIOD_LABELS: Record<TariffPeriodName, string> = TOU_PERIOD_LABELS;
 
 /** Display order for a season's price list, most expensive first as utilities list them. */
 const PERIOD_ORDER: TariffPeriodName[] = ['ON_PEAK', 'PARTIAL_PEAK', 'OFF_PEAK', 'SUPER_OFF_PEAK'];
@@ -240,7 +168,7 @@ export function manualDraftFromSeasons(name: string, seasons: TariffSeasonInput[
         fromMonth: season.fromMonth,
         fromDay: season.fromDay !== undefined && season.fromDay !== 1 ? String(season.fromDay) : '',
         toMonth: season.toMonth,
-        toDay: season.toDay !== undefined && season.toDay !== MONTH_DAYS[season.toMonth - 1] ? String(season.toDay) : '',
+        toDay: season.toDay !== undefined && season.toDay !== MONTH_MAX_DAYS[season.toMonth - 1] ? String(season.toDay) : '',
         weekday,
         weekend: same ? weekday.map(slot => ({ ...slot })) : weekend,
         weekendSameAsWeekday: same,
@@ -250,14 +178,11 @@ export function manualDraftFromSeasons(name: string, seasons: TariffSeasonInput[
   };
 }
 
-/** Days in each month, with February's 29 as the server's 366-day season calendar allows. */
-export const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
 function parseDay(raw: string, month: number): number | null | 'invalid' {
   const trimmed = raw.trim();
   if (trimmed === '') return null;
   const day = Number(trimmed);
-  return Number.isInteger(day) && day >= 1 && day <= MONTH_DAYS[month - 1] ? day : 'invalid';
+  return Number.isInteger(day) && day >= 1 && day <= MONTH_MAX_DAYS[month - 1] ? day : 'invalid';
 }
 
 export type ParsedPlan = { ok: true; name: string; seasons: TariffSeasonInput[] } | { ok: false; problem: string };
@@ -279,7 +204,7 @@ function parseSlots(
   for (const slot of slots) {
     const start = boundary(slot.from);
     const end = boundary(slot.to);
-    if (start === null || end === null) return `Choose start and end times for ${where}, ${PERIOD_LABELS[slot.touName]}.`;
+    if (start === null || end === null) return `Choose start and end times for ${where}, ${TOU_PERIOD_LABELS[slot.touName]}.`;
     coverage = schedule.adding(start, end, coverage);
     const from = schedule.requestMinute(start, false);
     const to = schedule.requestMinute(end, true);
@@ -307,15 +232,15 @@ export function parseManualDraft(draft: ManualPlanDraft): ParsedPlan {
     if (!seasonName) return { ok: false, problem: 'Enter a name for each season.' };
     const fromDay = parseDay(season.fromDay, season.fromMonth);
     if (fromDay === 'invalid') {
-      return { ok: false, problem: `Choose a start day from 1 to ${MONTH_DAYS[season.fromMonth - 1]} for ${seasonName}.` };
+      return { ok: false, problem: `Choose a start day from 1 to ${MONTH_MAX_DAYS[season.fromMonth - 1]} for ${seasonName}.` };
     }
     const toDay = parseDay(season.toDay, season.toMonth);
     if (toDay === 'invalid') {
-      return { ok: false, problem: `Choose an end day from 1 to ${MONTH_DAYS[season.toMonth - 1]} for ${seasonName}.` };
+      return { ok: false, problem: `Choose an end day from 1 to ${MONTH_MAX_DAYS[season.toMonth - 1]} for ${seasonName}.` };
     }
     const prices = new Map<TariffPeriodName, { buyRate: number; sellRate: number }>();
     for (const period of seasonPeriods(season)) {
-      const label = `${seasonName}, ${PERIOD_LABELS[period]}`;
+      const label = `${seasonName}, ${TOU_PERIOD_LABELS[period]}`;
       const rate = season.rates[period] ?? { buy: '', sell: '' };
       if (rate.buy.trim() === '') return { ok: false, problem: `Enter the buy price for ${label}.` };
       const buyRate = parseRate(rate.buy);
@@ -374,143 +299,5 @@ export function parseFixedComparisonDraft(draft: FixedComparisonDraft): ParsedPl
     ok: true,
     name: draft.name.trim() || FIXED_COMPARISON_DEFAULT_NAME,
     seasons: fixedComparisonSeasons(buyRate, sellRate),
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Timeline gaps
-
-export interface TimelineGap {
-  /** Null when the timeline has no plans at all. */
-  from: string | null;
-  /** Null when nothing covers the dates from `from` on. */
-  to: string | null;
-  /** The plan the gap sits below in a newest-first list; null for the gap above the newest plan. */
-  afterPeriodId: number | null;
-}
-
-/** Dates with no plan of their own: between plans, and after the newest plan if it ended before today. */
-export function timelineGaps(periods: TariffPeriodDTO[], today: string): TimelineGap[] {
-  if (periods.length === 0) return [{ from: null, to: null, afterPeriodId: null }];
-  const newestFirst = [...periods].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
-  const gaps: TimelineGap[] = [];
-  const newest = newestFirst[0];
-  if (newest.effectiveTo !== null && newest.effectiveTo < today) {
-    gaps.push({ from: addCalendarDays(newest.effectiveTo, 1), to: null, afterPeriodId: null });
-  }
-  for (let i = 0; i + 1 < newestFirst.length; i++) {
-    const newer = newestFirst[i];
-    const older = newestFirst[i + 1];
-    if (older.effectiveTo === null) continue;
-    const from = addCalendarDays(older.effectiveTo, 1);
-    const to = addCalendarDays(newer.effectiveFrom, -1);
-    if (from <= to) gaps.push({ from, to, afterPeriodId: newer.periodId });
-  }
-  return gaps;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Review
-
-export type ReviewState =
-  | { phase: 'idle' }
-  | { phase: 'loading'; request: TariffSelectionRequest }
-  | { phase: 'failed'; request: TariffSelectionRequest; message: string }
-  | {
-      phase: 'reviewing' | 'applying';
-      request: TariffSelectionRequest;
-      preview: TariffSelectionPreviewResponse;
-      /** "I reviewed these changes": required to apply. */
-      acknowledged: boolean;
-      /** "I checked these details against my utility bill": optional and separate. */
-      verified: boolean;
-      /** The timeline changed under the review the owner saw, so this is a fresh one. */
-      refreshed: boolean;
-      applyError: string | null;
-    };
-
-export type ReviewAction =
-  | { type: 'reset' }
-  | { type: 'previewStarted'; request: TariffSelectionRequest }
-  | { type: 'previewLoaded'; request: TariffSelectionRequest; preview: TariffSelectionPreviewResponse }
-  | { type: 'previewFailed'; request: TariffSelectionRequest; message: string }
-  | { type: 'setAcknowledged'; value: boolean }
-  | { type: 'setVerified'; value: boolean }
-  | { type: 'applyStarted' }
-  | { type: 'applyStale'; preview: TariffSelectionPreviewResponse }
-  | { type: 'applyFailed'; message: string };
-
-export function sameRequest(a: TariffSelectionRequest, b: TariffSelectionRequest): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-function pendingRequest(state: ReviewState): TariffSelectionRequest | null {
-  return state.phase === 'idle' ? null : state.request;
-}
-
-export function reviewReducer(state: ReviewState, action: ReviewAction): ReviewState {
-  switch (action.type) {
-    case 'reset':
-      return { phase: 'idle' };
-    case 'previewStarted':
-      return { phase: 'loading', request: action.request };
-    case 'previewLoaded':
-    case 'previewFailed': {
-      // A late answer for a request the owner has since changed is dropped.
-      const current = pendingRequest(state);
-      if (state.phase !== 'loading' || !current || !sameRequest(current, action.request)) return state;
-      if (action.type === 'previewFailed') return { phase: 'failed', request: current, message: action.message };
-      return {
-        phase: 'reviewing',
-        request: current,
-        preview: action.preview,
-        acknowledged: false,
-        verified: false,
-        refreshed: false,
-        applyError: null,
-      };
-    }
-    case 'setAcknowledged':
-      return state.phase === 'reviewing' ? { ...state, acknowledged: action.value } : state;
-    case 'setVerified':
-      return state.phase === 'reviewing' ? { ...state, verified: action.value } : state;
-    case 'applyStarted':
-      return state.phase === 'reviewing' ? { ...state, phase: 'applying', applyError: null } : state;
-    case 'applyStale':
-      // Both choices were made against the old comparison, so they are asked for again.
-      return state.phase === 'applying'
-        ? { ...state, phase: 'reviewing', preview: action.preview, acknowledged: false, verified: false, refreshed: true }
-        : state;
-    case 'applyFailed':
-      return state.phase === 'applying' ? { ...state, phase: 'reviewing', applyError: action.message } : state;
-  }
-}
-
-/** A followed public fixed comparison plan changes with the utility, so it can't be checked against one bill. */
-export function canVerifyAgainstBill(request: TariffSelectionRequest): boolean {
-  return !(request.scope === 'reference' && request.effectiveTo === null && request.candidate.kind === 'public');
-}
-
-export function canApplyReview(state: ReviewState, request: TariffSelectionRequest): boolean {
-  if (state.phase !== 'reviewing' || !state.acknowledged || !sameRequest(state.request, request)) return false;
-  return request.candidate.kind !== 'restore_tesla' || state.preview.restoration.canApplyRestoration;
-}
-
-/**
- * Lets only the newest of several overlapping requests update the screen. `begin` returns a
- * guard for one request; its callback runs only if no later request began and none was cancelled.
- */
-export function latestOnly() {
-  let current = 0;
-  return {
-    begin(): (apply: () => void) => void {
-      const mine = ++current;
-      return apply => {
-        if (mine === current) apply();
-      };
-    },
-    cancel(): void {
-      current++;
-    },
   };
 }

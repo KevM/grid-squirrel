@@ -3,8 +3,6 @@
 import type { TariffPeriodName } from '@/features/rate-plans/contracts/tariff-contract';
 import {
   FIXED_COMPARISON_DEFAULT_NAME,
-  MONTH_DAYS,
-  PERIOD_LABELS,
   addScheduleSlot,
   emptySeason,
   seasonPeriods,
@@ -14,11 +12,13 @@ import {
   type ScheduleSlotDraft,
   type SeasonDraft,
 } from '@/features/rate-plans/domain/rate-plan-editor';
+import { MONTH_MAX_DAYS } from '@/features/rate-plans/domain/season-calendar';
+import { TOU_PERIOD_LABELS } from '@/lib/format-utils';
 import { monthAbbreviation } from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Label, Select } from '@/components/ui/Form';
 
-const PERIOD_NAMES = Object.keys(PERIOD_LABELS) as TariffPeriodName[];
+const PERIOD_NAMES = Object.keys(TOU_PERIOD_LABELS) as TariffPeriodName[];
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 function ScheduleRows({
@@ -51,7 +51,7 @@ function ScheduleRows({
               <Label htmlFor={`${id}-period`} className="text-xs">Rate period</Label>
               <Select id={`${id}-period`} value={slot.touName} onChange={e => update(index, { touName: e.target.value as TariffPeriodName })}>
                 {PERIOD_NAMES.map(name => (
-                  <option key={name} value={name}>{PERIOD_LABELS[name]}</option>
+                  <option key={name} value={name}>{TOU_PERIOD_LABELS[name]}</option>
                 ))}
               </Select>
             </div>
@@ -109,8 +109,8 @@ function PriceRows({
         const id = `${idPrefix}-${period}`;
         const rate = season.rates[period] ?? { buy: '', sell: '' };
         return (
-          <div key={period} role="group" aria-label={`${PERIOD_LABELS[period]} prices`} className="grid grid-cols-[1fr_1fr] gap-2 sm:grid-cols-[1.4fr_1fr_1fr] sm:items-end">
-            <p className="col-span-2 text-sm font-medium text-gray-900 sm:col-span-1 sm:pb-2.5 dark:text-white">{PERIOD_LABELS[period]}</p>
+          <div key={period} role="group" aria-label={`${TOU_PERIOD_LABELS[period]} prices`} className="grid grid-cols-[1fr_1fr] gap-2 sm:grid-cols-[1.4fr_1fr_1fr] sm:items-end">
+            <p className="col-span-2 text-sm font-medium text-gray-900 sm:col-span-1 sm:pb-2.5 dark:text-white">{TOU_PERIOD_LABELS[period]}</p>
             <div className="space-y-1">
               <Label htmlFor={`${id}-buy`} className="text-xs">Buy</Label>
               <Input id={`${id}-buy`} inputMode="decimal" placeholder="0.25" value={rate.buy} onChange={e => update(period, { buy: e.target.value })} />
@@ -171,7 +171,7 @@ function SeasonFields({
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${id}-to-day`} className="text-xs">Through day</Label>
-            <Input id={`${id}-to-day`} inputMode="numeric" placeholder={String(MONTH_DAYS[season.toMonth - 1])} value={season.toDay} onChange={e => onChange({ ...season, toDay: e.target.value })} />
+            <Input id={`${id}-to-day`} inputMode="numeric" placeholder={String(MONTH_MAX_DAYS[season.toMonth - 1])} value={season.toDay} onChange={e => onChange({ ...season, toDay: e.target.value })} />
           </div>
           <Button size="sm" variant="outline" className="col-span-2 sm:col-span-1" disabled={!canRemove} onClick={onRemove} aria-label={`Remove season ${season.name || index + 1}`}>
             Remove Season

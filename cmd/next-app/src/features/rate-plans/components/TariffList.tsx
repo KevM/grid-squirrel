@@ -9,7 +9,8 @@ import type {
   TimePeriodWindowInput,
 } from '@/features/rate-plans/contracts/tariff-contract';
 import { createRatePlanClient, type RatePlanClient } from './rate-plan-client';
-import { PERIOD_LABELS, dateBounds, formatCalendarDate, timelineGaps, type TimelineGap } from '@/features/rate-plans/domain/rate-plan-editor';
+import { TOU_PERIOD_LABELS } from '@/lib/format-utils';
+import { dateBounds, formatCalendarDate, timelineGaps, type TimelineGap } from '@/features/rate-plans/domain/rate-plan-dates';
 import {
   FIXED_COMPARISON_FOOTER,
   RESTORE_ACTION_TITLE,
@@ -118,7 +119,7 @@ function SeasonTable({ season, currency }: { season: TariffPeriodDTO['seasons'][
         <TableBody className="divide-y divide-gray-100 dark:divide-slate-800">
           {rows.map(({ key, days, window }) => (
             <TableRow key={key}>
-              <TableHead scope="row" className="pl-4">{PERIOD_LABELS[window.touName] ?? window.touName}</TableHead>
+              <TableHead scope="row" className="pl-4">{TOU_PERIOD_LABELS[window.touName] ?? window.touName}</TableHead>
               <TableCell className="text-gray-700 dark:text-gray-300">{timeLabel(window)}</TableCell>
               <TableCell className="text-gray-700 dark:text-gray-300">{days}</TableCell>
               <TableCell className="text-red-700 dark:text-red-400">{formatRate(window.buyRate, currency)}</TableCell>
@@ -241,8 +242,8 @@ export function TariffList({
   const reattribution = timeline?.reattribution ?? null;
   const differsFromManual = timeline?.teslaSync.differsFromActiveManual ?? false;
   const today = timeline ? dateBounds(timeline.timezone, now).today : '';
-  const gaps = timeline ? timelineGaps(periods, today) : [];
-  const referenceGaps = timeline ? timelineGaps(referencePeriods, today) : [];
+  const gaps = timeline ? timelineGaps(periods, today) : undefined;
+  const referenceGaps = timeline ? timelineGaps(referencePeriods, today) : undefined;
   const updateTimeline = (next: SiteTariffsTimelineResponse) => onTimelineUpdated?.(next);
 
   // A send Tesla hadn't confirmed: check Tesla once, quietly, so the answer shows without a manual check.
@@ -378,10 +379,9 @@ export function TariffList({
     </div>
   );
 
-  const topGap = gaps.find(g => g.afterPeriodId === null);
-  const gapBelow = (periodId: number) => gaps.find(g => g.afterPeriodId === periodId) ?? null;
-  const referenceTopGap = referenceGaps.find(g => g.afterPeriodId === null);
-  const referenceGapBelow = (periodId: number) => referenceGaps.find(g => g.afterPeriodId === periodId) ?? null;
+  const topGap = gaps?.get(null);
+  const referenceTopGap = referenceGaps?.get(null);
+
 
   return (
     <>
@@ -412,7 +412,7 @@ export function TariffList({
                   <GapRow gap={topGap} text="No plan of its own · Uses nearest prior plan" onFill={() => openEditor({ kind: 'fill_gap', scope: 'actual', gap: topGap })} />
                 )}
                 {periods.map(period => {
-                  const gap = gapBelow(period.periodId);
+                  const gap = gaps?.get(period.periodId);
                   return (
                     <Fragment key={period.periodId}>
                       <PlanCard
@@ -446,7 +446,7 @@ export function TariffList({
               </div>
               <p className="text-xs text-gray-700 dark:text-gray-300">{FIXED_COMPARISON_FOOTER}</p>
               {referencePeriods.length === 0 ? (
-                <GapRow gap={{ from: null, to: null, afterPeriodId: null }} text="No fixed comparison yet" onFill={() => openEditor({ kind: 'fill_gap', scope: 'reference', gap: { from: null, to: null, afterPeriodId: null } })} />
+                <GapRow gap={{ from: null, to: null }} text="No fixed comparison yet" onFill={() => openEditor({ kind: 'fill_gap', scope: 'reference', gap: { from: null, to: null } })} />
               ) : (
                 <ul className="space-y-3">
                   {referenceTopGap && referenceTopGap.from && (
@@ -455,7 +455,7 @@ export function TariffList({
                     </li>
                   )}
                   {referencePeriods.map(period => {
-                    const gap = referenceGapBelow(period.periodId);
+                    const gap = referenceGaps?.get(period.periodId);
                     return (
                       <Fragment key={period.periodId}>
                         <ReferenceRow period={period} currency={currency} />

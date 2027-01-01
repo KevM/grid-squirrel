@@ -12,21 +12,22 @@ import type {
 import type { RatePlanClient } from './rate-plan-client';
 import {
   EMPTY_DATES,
-  allDayManualDraft,
-  canVerifyAgainstBill,
   dateBounds,
   datesProblem,
   draftDates,
+  type DateDraft,
+  type TimelineGap,
+} from '@/features/rate-plans/domain/rate-plan-dates';
+import {
+  allDayManualDraft,
   hasMinuteBoundaries,
   manualDraftFromSeasons,
   parseFixedComparisonDraft,
   parseManualDraft,
-  reviewReducer,
-  type DateDraft,
   type FixedComparisonDraft,
   type ManualPlanDraft,
-  type TimelineGap,
 } from '@/features/rate-plans/domain/rate-plan-editor';
+import { canVerifyAgainstBill, reviewReducer } from '@/features/rate-plans/domain/rate-plan-review';
 import { publicPlanAvailability, rangeLabel } from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
