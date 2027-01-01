@@ -24,6 +24,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](ev-calendar/README.md) |
 | TRMNL screens, charts and preview markup | [TRMNL](trmnl/README.md) |
 | History chart and past-day fills | [History](history/README.md) |
+| Site import, missing-day planning and Tesla history reads | [Importer](../lib/importer/README.md) |
 | Day records, sample encoding and tariff attribution | [Energy history](../lib/energy-history/README.md) |
 | History access, opt-in and activity | [Full history](full-history/README.md) |
 | Publishing, news metadata and Discord notifications | [Announcements](announcements/README.md) |

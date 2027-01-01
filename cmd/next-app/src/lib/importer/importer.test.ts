@@ -1,14 +1,14 @@
-import { historyContext, transformEnergyPoints } from './importer/energy-transformer';
+import { historyContext, transformEnergyPoints } from './energy-transformer';
 // Coverage reads go through the factory; each test installs its repo here.
 const coverage = vi.hoisted(() => ({ repo: undefined as unknown }));
-vi.mock('./energy-repo-factory',()=>({createEnergyRepo:()=>coverage.repo}));
+vi.mock('../energy-repo-factory',()=>({createEnergyRepo:()=>coverage.repo}));
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { Importer } from './importer';
-import { EnergyHistoryEntry, TeslaClient } from './tesla-client';
-import { EnergyRepo } from './energy-repo';
-import type { DailyCoverageStat } from './energy-repo';
-import type { ImportLockOptions, ImportLockResult } from './import-lock';
+import { Importer } from './index';
+import { EnergyHistoryEntry, TeslaClient } from '../tesla-client';
+import { EnergyRepo } from '../energy-repo';
+import type { DailyCoverageStat } from '../energy-repo';
+import type { ImportLockOptions, ImportLockResult } from '../import-lock';
 
 interface ImportLockTestRepo {
     acquireImportLock(params: {
@@ -56,11 +56,11 @@ const importLockMock = vi.hoisted(() => ({
 }));
 
 // Mock dependencies
-vi.mock('./db');
+vi.mock('../db');
 // `getSiteMidnight` is stubbed to floor UTC hours, so day windows in these tests
 // are UTC days. `formatSiteDate` must agree with it, otherwise the coverage keys
 // the planner looks up would never match the mocked coverage rows.
-vi.mock('./date-utils', () => ({
+vi.mock('../date-utils', () => ({
     getSiteMidnight: vi.fn((d: Date) => {
         const date = new Date(d);
         date.setUTCHours(0, 0, 0, 0);
@@ -68,7 +68,7 @@ vi.mock('./date-utils', () => ({
     }),
     formatSiteDate: vi.fn((d: Date) => new Date(d).toISOString().slice(0, 10)),
 }));
-vi.mock('./energy-repo', () => {
+vi.mock('../energy-repo', () => {
     class EnergyRepo {
         getRawEnergyData = vi.fn();
         getLatestEnergyData = vi.fn();
@@ -82,7 +82,7 @@ vi.mock('./energy-repo', () => {
     }
     return { EnergyRepo };
 });
-vi.mock('./site-repo', () => {
+vi.mock('../site-repo', () => {
     class SiteRepo {
         getSite = vi.fn();
         invalidateCache = vi.fn();
@@ -92,15 +92,15 @@ vi.mock('./site-repo', () => {
     }
     return { SiteRepo };
 });
-vi.mock('./user-repo', () => {
+vi.mock('../user-repo', () => {
     class UserRepo {
         updateLastChecked = vi.fn();
         updateUserStatus = vi.fn();
     }
     return { UserRepo };
 });
-vi.mock('./tesla-client');
-vi.mock('./import-lock', () => ({
+vi.mock('../tesla-client');
+vi.mock('../import-lock', () => ({
     withImportLock: importLockMock.withImportLock,
 }));
 
