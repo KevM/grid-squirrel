@@ -1,0 +1,14 @@
+[
+  "/site/[id]/page",
+  "/site/[id]/live/page",
+  "/api/site/[id]/smart-shift/route",
+  "/api/site/[id]/jobs/route",
+  "/api/site/[id]/jobs/[jobId]/route",
+  "/api/site/[id]/ev-calendar/forecast/route",
+  "/api/site/[id]/ev-calendar/soc/route",
+  "/api/site/[id]/onboarding/step/route",
+  "/api/cron/onboard-history/route",
+  "/api/cron/solar-analysis/route",
+  "/api/cron/solar-forecasts/route",
+  "/api/trmnl/markup/route"
+]

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import coreRoutes from "./scripts/core-wasm-routes.json";
 import type { NextConfig } from "next";
 import { TRMNL_ADD_PLUGIN_URL } from "./src/lib/trmnl-plugin-url";
 
@@ -17,8 +18,12 @@ const nextConfig: NextConfig = {
   output: "standalone",
   ...(wasmSha256 ? { env: { PWUSAGE_CORE_WASM_SHA256: wasmSha256 } } : {}),
   outputFileTracingExcludes: {
-    '*': ['wasm/**', 'public/wasm/**'],
+    '*': ['wasm/*.wasm', 'public/wasm/**'],
   },
+  // Turbopack matches substrings, so keep the /page and /route suffixes.
+  outputFileTracingIncludes: Object.fromEntries(coreRoutes.map(route => [
+    route.replace(/\[\w+\]/g, '*'), ['wasm/pwusage-core.wasm.br'],
+  ])),
   allowedDevOrigins: devPublicOrigin ? [new URL(devPublicOrigin).hostname] : [],
 
   experimental: {

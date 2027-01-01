@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { brotliDecompress } from 'node:zlib';
 import { WASI } from 'node:wasi';
 import { logEvent } from './observability';
 
@@ -99,6 +101,15 @@ function buildWasmFetchUrls(): string[] {
     return urls;
 }
 
+const decompress = promisify(brotliDecompress);
+
+function verifyDigest(bytes: Uint8Array): void {
+    const expected = process.env.PWUSAGE_CORE_WASM_SHA256?.trim().toLowerCase();
+    if (expected && createHash('sha256').update(bytes).digest('hex') !== expected) {
+        throw new Error('Wasm SHA-256 mismatch');
+    }
+}
+
 async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     const urls = buildWasmFetchUrls();
     if (urls.length === 0) {
@@ -106,8 +117,6 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     }
     const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
     const errors: string[] = [];
-
-    const expectedSha256 = process.env.PWUSAGE_CORE_WASM_SHA256?.trim().toLowerCase();
 
     for (const url of urls) {
         try {
@@ -124,13 +133,7 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
                     errors.push(`${url} -> invalid Wasm header`);
                     continue;
                 }
-                if (expectedSha256) {
-                    const actualSha256 = createHash('sha256').update(bytes).digest('hex');
-                    if (actualSha256 !== expectedSha256) {
-                        errors.push(`${url} -> Wasm SHA-256 mismatch`);
-                        continue;
-                    }
-                }
+                verifyDigest(bytes);
                 return bytes;
             }
             errors.push(`${url} -> HTTP ${response.status}`);
@@ -142,23 +145,43 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     throw new Error(`Failed to fetch pwusage-core.wasm: ${errors.join('; ')}`);
 }
 
-async function loadWasmBytes(): Promise<{ bytes: Uint8Array<ArrayBuffer>; source: 'disk' | 'fetch' }> {
-    const file = join(process.cwd(), 'wasm/pwusage-core.wasm');
+interface WasmLoad {
+    bytes: Uint8Array<ArrayBuffer>;
+    source: 'disk' | 'brotli' | 'fetch';
+    compressedBytes?: number;
+    decompressMs?: number;
+}
+
+async function loadWasmBytes(): Promise<WasmLoad> {
+    // Prefer freshly compiled Swift output in development and integration tests.
     try {
-        const bytes = await readFile(file);
-        return { bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), source: 'disk' };
+        const bytes = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm'));
+        return { bytes, source: 'disk' };
     } catch (error: unknown) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw error;
-        }
-        // Excluded from Vercel serverless function bundles via outputFileTracingExcludes; fetch from CDN.
-        return { bytes: await fetchWasmBytes(), source: 'fetch' };
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
+
+    if (process.env.PWUSAGE_WASM_BROTLI !== 'off') {
+        let stage = 'read';
+        try {
+            const compressed = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm.br'));
+            stage = 'decompress';
+            const start = performance.now();
+            const bytes = await decompress(compressed, { chunkSize: 1024 * 1024 });
+            const decompressMs = performance.now() - start;
+            stage = 'verify';
+            verifyDigest(bytes);
+            return { bytes, source: 'brotli', compressedBytes: compressed.length, decompressMs };
+        } catch {
+            logEvent('warn', 'bill-pricing.wasm.bundle-fallback', { stage });
+        }
+    }
+    return { bytes: await fetchWasmBytes(), source: 'fetch' };
 }
 
 async function initializeCore(): Promise<PWUsageCoreExports> {
     const start = performance.now();
-    const { bytes, source } = await loadWasmBytes();
+    const { bytes, ...load } = await loadWasmBytes();
     const readMs = performance.now() - start;
     const compiled = await WebAssembly.compile(bytes);
     const compileMs = performance.now() - start - readMs;
@@ -167,7 +190,7 @@ async function initializeCore(): Promise<PWUsageCoreExports> {
     wasi.initialize(instance);
     logEvent('info', 'bill-pricing.wasm.initialized', {
         bytes: bytes.length,
-        source,
+        ...load,
         readMs,
         compileMs,
         instantiateMs: performance.now() - start - readMs - compileMs,
