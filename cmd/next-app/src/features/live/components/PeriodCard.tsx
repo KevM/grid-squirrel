@@ -1,6 +1,6 @@
 import { formatTouName } from '@/lib/format-utils';
 import type { MarginalCostBasis } from '@/lib/marginal-cost';
-import { getPeriodCardDisplay } from '@/lib/period-card-display';
+import { getPeriodCardDisplay } from '@/features/live/presentation/period-card-display';
 
 export interface PeriodCardProps {
     name: string;

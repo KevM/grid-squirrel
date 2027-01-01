@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { DayRecordJson } from '../day-records';
-import type { Tariff } from '../db-types';
-import type { MobileBillSummary, MobileLivePowerContract } from '../mobile-dashboard-contract';
-import { STORED_LIVE_MAX_AGE_MS } from '../live-page-data';
+import type { DayRecordJson } from '@/lib/day-records';
+import type { Tariff } from '@/lib/db-types';
+import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
+import { STORED_LIVE_MAX_AGE_MS } from '@/lib/live-page-data';
 import { deriveLiveDetailView, seedFromInitial, type LiveDetailSeed } from './live-detail-view';
-import type { SiteStoreInitialData, SiteStoreState } from './site-store';
+import type { SiteStoreInitialData, SiteStoreState } from '@/lib/site-store/site-store';
 
 const SLOTS = 288;
 

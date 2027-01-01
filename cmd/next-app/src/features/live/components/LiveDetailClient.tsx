@@ -7,7 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { formatSiteDate } from '@/lib/date-utils';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { isValidSiteId } from '@/lib/site-live-data-client';
-import { deriveLiveDetailView, type LatestStoredReadingSeed, type LiveDetailSeed } from '@/lib/site-store/live-detail-view';
+import { deriveLiveDetailView, type LatestStoredReadingSeed, type LiveDetailSeed } from '@/features/live/presentation/live-detail-view';
 import { getSiteStore, type SiteStoreInitialData } from '@/lib/site-store/site-store';
 import { useSiteStoreState } from '@/lib/site-store/use-site-store';
 import { useVisiblePolling } from '@/lib/use-visible-polling';

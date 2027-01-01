@@ -1,5 +1,5 @@
-import type { MarginalCostBasis } from './marginal-cost';
-import { formatCentsPerKwh } from './format-utils';
+import type { MarginalCostBasis } from '@/lib/marginal-cost';
+import { formatCentsPerKwh } from '@/lib/format-utils';
 
 export interface PeriodCardDisplayInput {
     cycleNetExportKwh: number;

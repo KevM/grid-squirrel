@@ -36,7 +36,7 @@ import { SiteSetup } from './SiteSetup';
 import { TimezoneDisplayForm } from './TimezoneDisplayForm';
 import { ConfirmHoldModal } from '@/features/battery-saver/components/ConfirmHoldModal';
 import { RunLoadNowWidget } from '@/features/load-planning/components/RunLoadNowWidget';
-import { SankeyCard } from './site/live/SankeyCard';
+import { SankeyCard } from '@/features/live/components/SankeyCard';
 import { ScreenCard } from '@/features/trmnl/components/ScreenCard';
 import { TrmnlLivePreview } from '@/features/trmnl/components/TrmnlLivePreview';
 import { Alert } from './ui/Alert';
