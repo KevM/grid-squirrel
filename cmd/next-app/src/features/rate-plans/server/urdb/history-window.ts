@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
-import type { TariffStartSource } from '../db-types';
+import type { TariffStartSource } from '@/lib/db-types';
 import { addCalendarDays } from '@/lib/calendar-day';
-import { buildDefaultTariff, tariffContentHash } from '../importer/tariff-parser';
+import { buildDefaultTariff, tariffContentHash } from '@/lib/importer/tariff-parser';
 
 export const HISTORY_GUIDE_MIN_DAYS = 365;
 export const HISTORY_GUIDE_MIN_UNCONFIRMED = 30;

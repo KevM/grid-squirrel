@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildRatePlanHistory, historyPlans, mapWithConcurrency } from './history-candidates';
-import { urdbRateToSeasons } from './convert';
+import { urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
-import type { Tariff } from '../db-types';
-import type { UrdbRate } from './types';
+import type { Tariff } from '@/lib/db-types';
+import type { UrdbRate } from '@/lib/urdb/types';
 import type { UrdbApi } from './estimate-job';
 import type { HistoryWindow } from './history-window';
-import y2023 from './__fixtures__/we-energies-effective-2023-11-14.json';
-import y2024 from './__fixtures__/we-energies-effective-2024-07-01.json';
-import y2025 from './__fixtures__/we-energies-effective-2025-07-01.json';
-import y2026 from './__fixtures__/we-energies-effective-2026-11-16.json';
-import weDefaults from './__fixtures__/we-energies-defaults.json';
+import y2023 from '@/lib/urdb/__fixtures__/we-energies-effective-2023-11-14.json';
+import y2024 from '@/lib/urdb/__fixtures__/we-energies-effective-2024-07-01.json';
+import y2025 from '@/lib/urdb/__fixtures__/we-energies-effective-2025-07-01.json';
+import y2026 from '@/lib/urdb/__fixtures__/we-energies-effective-2026-11-16.json';
+import weDefaults from '@/lib/urdb/__fixtures__/we-energies-defaults.json';
 
 const OPTION_B = '685a177d100bd6b82a005dc0';
 const rates = (list: unknown) => list as UrdbRate[];

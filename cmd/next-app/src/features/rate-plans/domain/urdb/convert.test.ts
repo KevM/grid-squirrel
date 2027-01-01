@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { blendedTierRate, isFixedRate, urdbRateToSeasons } from './convert';
-import type { UrdbRate } from './types';
+import type { UrdbRate } from '@/lib/urdb/types';
 import { validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
-import weEnergiesEffective from './__fixtures__/we-energies-effective-2026-04-28.json';
-import pgeDefaults from './__fixtures__/pge-defaults.json';
-import weEnergiesDefaults from './__fixtures__/we-energies-defaults.json';
+import weEnergiesEffective from '@/lib/urdb/__fixtures__/we-energies-effective-2026-04-28.json';
+import pgeDefaults from '@/lib/urdb/__fixtures__/pge-defaults.json';
+import weEnergiesDefaults from '@/lib/urdb/__fixtures__/we-energies-defaults.json';
 const all = (period: number) => Array.from({ length: 12 }, () => Array(24).fill(period) as number[]);
 const fixed: UrdbRate = { label: 'fixed', name: 'Fixed', utility: 'Utility', energyweekdayschedule: all(0), energyweekendschedule: all(0), energyratestructure: [[{ rate: 0.2 }]], dgrules: 'Net Metering' };
 const optionA = weEnergiesEffective.find(rate => rate.name.includes('Option A') && rate.name.includes('Single-Phase')) as UrdbRate;

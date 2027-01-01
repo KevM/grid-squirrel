@@ -668,7 +668,7 @@ describe('GET /api/site/[id]/bill-summary', () => {
 });
 
 it('returns missing pricing without a numeric bill or load timing when attribution is incomplete', async () => {
-    const { IncompleteTariffAttributionError } = await import('@/features/billing/server/billing-availability');
+    const { IncompleteTariffAttributionError } = await import('@/lib/energy-history/incomplete-tariff-attribution');
     verifyAccessMock.mockResolvedValue(true);
     siteMock.mockResolvedValue({ id: 'site-a', name: 'Home', timezone: 'UTC', billing_start_day: 1, tariffs: [] });
     currencyMock.mockResolvedValue('USD');

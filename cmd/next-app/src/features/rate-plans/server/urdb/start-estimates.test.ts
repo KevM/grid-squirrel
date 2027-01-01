@@ -11,7 +11,7 @@ vi.mock('next/server', () => ({
   after: (callback: () => Promise<unknown>) => { mocks.afterCallbacks.push(callback); },
 }));
 vi.mock('./estimate-job', () => ({ runUrdbEstimatesForSite: mocks.runUrdbEstimatesForSite }));
-vi.mock('../observability', () => ({
+vi.mock('@/lib/observability', () => ({
   logEvent: mocks.logEvent,
   flushLogEvents: mocks.flushLogEvents,
   errorFields: (error: unknown) => ({ message: String(error) }),

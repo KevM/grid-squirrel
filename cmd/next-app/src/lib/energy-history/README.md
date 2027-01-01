@@ -10,3 +10,5 @@ This is the production day-record store. A day is keyed by site and site-local m
 [History archive](../history-archive/README.md) owns object storage and backfill. [Full history](../full-history/README.md) owns access and opt-in. See the [day-record design](../../../../../DesignDecisions.md#day-rows-shared-timelines-no-projection-once-archived) before changing persistence.
 
 Run `npm run test:compact -- src/lib/energy-history` from the web app for the module tests with isolated PostgreSQL.
+
+The reader throws [IncompleteTariffAttributionError](incomplete-tariff-attribution.ts) when pricing would omit history. Billing decides which totals remain available. Rate estimates handle this condition independently.

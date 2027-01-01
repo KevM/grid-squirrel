@@ -1,9 +1,9 @@
-import type { Tariff, TariffStartSource } from '../db-types';
-import { Schedule } from '../schedule';
+import type { Tariff, TariffStartSource } from '@/lib/db-types';
+import { Schedule } from '@/lib/schedule';
 import { addCalendarDays } from '@/lib/calendar-day';
 import { isFixedRate, urdbBuyRateAt } from './convert';
 import type { RatePlanKind } from '@/features/rate-plans/contracts/tariff-contract';
-import type { UrdbRate } from './types';
+import type { UrdbRate } from '@/lib/urdb/types';
 export interface RevisionSpan { rate: UrdbRate; effectiveFrom: string; effectiveTo: string | null }
 // URDB start dates are calendar days, but records store them anywhere from an hour before
 // UTC midnight (23:00Z) to a US local midnight (up to 08:00Z). Shift 3 hours, then take the UTC day.

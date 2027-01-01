@@ -1,9 +1,9 @@
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import { isFixedRate, urdbRateToSeasons, type ConvertContext } from './convert';
+import { isFixedRate, urdbRateToSeasons, type ConvertContext } from '@/features/rate-plans/domain/urdb/convert';
 import { followedFixedRevisions, referenceDesiredSpans, type UrdbApi } from './estimate-job';
-import { newerRevision, urdbStartDate, walkSupersedes } from './match';
-import type { UrdbRate } from './types';
-import { normalizeUtilityName } from './utility-lookup';
+import { newerRevision, urdbStartDate, walkSupersedes } from '@/features/rate-plans/domain/urdb/match';
+import type { UrdbRate } from '@/lib/urdb/types';
+import { normalizeUtilityName } from '@/lib/urdb/utility-lookup';
 import { averageSell } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 

@@ -1,4 +1,4 @@
-import * as urdb from './client';
+import * as urdb from '@/lib/urdb/client';
 import type { UrdbApi } from './estimate-job';
 
 // Memoised per request: each date and label is fetched at most once.

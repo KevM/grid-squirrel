@@ -6,28 +6,28 @@ const dbMocks = vi.hoisted(() => ({
   invalidateCacheMock: vi.fn(),
 }));
 
-vi.mock('../db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     query: dbMocks.queryMock,
     connect: dbMocks.connectMock,
   },
 }));
 
-vi.mock('../site-repo', () => ({
+vi.mock('@/lib/site-repo', () => ({
   SiteRepo: class {
     invalidateCache = dbMocks.invalidateCacheMock;
   },
 }));
 
-vi.mock('../energy-repo-factory', () => ({
+vi.mock('@/lib/energy-repo-factory', () => ({
   createEnergyRepo: () => ({ getCycleAggregates: async () => [] }),
 }));
 
 import { ownerPlanMatchesUtility, previewUrdbEstimatesForSite, referenceDesiredSpans, runUrdbEstimatesCron, runUrdbEstimatesForSite, type UrdbApi } from './estimate-job';
-import type { RevisionSpan } from './match';
-import type { UrdbRate } from './types';
-import effective from './__fixtures__/we-energies-effective-2026-04-28.json';
-import chain from './__fixtures__/we-energies-option-a-chain.json';
+import type { RevisionSpan } from '@/features/rate-plans/domain/urdb/match';
+import type { UrdbRate } from '@/lib/urdb/types';
+import effective from '@/lib/urdb/__fixtures__/we-energies-effective-2026-04-28.json';
+import chain from '@/lib/urdb/__fixtures__/we-energies-option-a-chain.json';
 
 describe('estimate-job', () => {
   beforeEach(() => {

@@ -4,7 +4,7 @@ import {
   buildBatchAiHandoffPreviewWithDetails,
   TariffAiHandoffConflictError,
 } from './tariff-ai-preview';
-import { estimateFreshness } from '@/lib/urdb/match';
+import { estimateFreshness } from '@/features/rate-plans/domain/urdb/match';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import type {
@@ -28,9 +28,9 @@ import { accountFingerprint, logEvent } from '@/lib/observability';
 import { observedHolidayDates } from '@/lib/holidays';
 import { mapSystemCostRows, SYSTEM_COST_COMPONENTS, type SystemCostRow, type SystemCostsInput } from '@/lib/system-costs';
 import { SiteRepo } from '@/lib/site-repo';
-import { fillWindowBounds, loadHistoryWindow, loadHistoryWindowInput, uncoveredPieces, type HistoryWindow } from '@/lib/urdb/history-window';
-import type { ExpandedRevision } from '@/lib/urdb/history-expand';
-import { isFixedRate } from '@/lib/urdb/convert';
+import { fillWindowBounds, loadHistoryWindow, loadHistoryWindowInput, uncoveredPieces, type HistoryWindow } from '@/features/rate-plans/server/urdb/history-window';
+import type { ExpandedRevision } from '@/features/rate-plans/server/urdb/history-expand';
+import { isFixedRate } from '@/features/rate-plans/domain/urdb/convert';
 import { enqueueReattributionOnClient, logReattributionEnqueued, type EnqueuedReattribution, type EnqueueReattributionParams } from './tariff-reattribution-queue';
 import {
   buildTariffSelectionPreview,

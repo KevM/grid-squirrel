@@ -1,11 +1,11 @@
-import type { Tariff } from '../db-types';
+import type { Tariff } from '@/lib/db-types';
 import type { RatePlanHistoryPlan, RatePlanHistoryResponse, RatePlanKind, RatePlanPeakWindow, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import { urdbRateToSeasons } from './convert';
+import { urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
 import type { UrdbApi } from './estimate-job';
 import type { HistoryWindow } from './history-window';
 import { askDate } from './history-window';
-import { buyRateDistance, planKind, teslaShape, urdbStartDate } from './match';
-import type { UrdbRate } from './types';
+import { buyRateDistance, planKind, teslaShape, urdbStartDate } from '@/features/rate-plans/domain/urdb/match';
+import type { UrdbRate } from '@/lib/urdb/types';
 
 const MAX_CONCURRENT_URDB_CALLS = 4;
 /** URDB is queried with sector=Residential already; this only drops the few non-home services filed there. */

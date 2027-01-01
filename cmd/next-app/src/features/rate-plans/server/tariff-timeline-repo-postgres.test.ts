@@ -1,4 +1,4 @@
-import { loadHistoryWindowInput } from '@/lib/urdb/history-window';
+import { loadHistoryWindowInput } from '@/features/rate-plans/server/urdb/history-window';
 import { priceBillUsage } from '@/features/billing/domain/bill-pricing';
 import { readMobileBillConfiguration } from '@/features/billing/server/mobile-bill-revision';
 import { SiteRepo } from '@/lib/site-repo';
@@ -34,13 +34,13 @@ import {
   previewTariffSelection,
 } from './tariff-selection-service';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import type { ExpandedRevision } from '@/lib/urdb/history-expand';
+import type { ExpandedRevision } from '@/features/rate-plans/server/urdb/history-expand';
 import type { TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString, addCalendarDays } from '@/lib/calendar-day';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from '@/lib/urdb/estimate-job';
-import type { UrdbApi } from '@/lib/urdb/estimate-job';
+import { runUrdbEstimatesCron, runUrdbEstimatesForSite } from '@/features/rate-plans/server/urdb/estimate-job';
+import type { UrdbApi } from '@/features/rate-plans/server/urdb/estimate-job';
 import type { UrdbRate } from '@/lib/urdb/types';
 
 vi.mock('@/lib/energy-repo-factory', () => ({
@@ -1588,7 +1588,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
           ratesEffectiveOn: async () => [r2025],
           defaultRates: async () => [r2025],
         };
-        const { expandFollowedHistoryPeriod } = await import('@/lib/urdb/history-expand');
+        const { expandFollowedHistoryPeriod } = await import('@/features/rate-plans/server/urdb/history-expand');
         const revisions = await expandFollowedHistoryPeriod(
           { label: 'fx-2025', from: '2023-06-01' },
           { api, utilityName: UTILITY, timeZone: 'America/Chicago', today: '2026-11-16', convert: { medianMonthlyKwh: null, fallbackSellRate: 0 } }
@@ -1618,7 +1618,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         const actualPlan = { ...flatRate('act-2024', '2024-01-01', 0.2), energyratestructure: [[{ rate: 0.2, sell: 0.05 }]] };
         const fixedPlan = flatRate('fx-2024', '2024-01-01', 0.12);
         const api: UrdbApi = { ...chainApi([actualPlan, fixedPlan]), ratesEffectiveOn: async () => [actualPlan, fixedPlan], defaultRates: async () => [fixedPlan] };
-        const { expandHistoryPeriod, expandFollowedHistoryPeriod, actualSellFallbackAt } = await import('@/lib/urdb/history-expand');
+        const { expandHistoryPeriod, expandFollowedHistoryPeriod, actualSellFallbackAt } = await import('@/features/rate-plans/server/urdb/history-expand');
         const ctx = { api, utilityName: UTILITY, timeZone: 'America/Chicago', today: '2026-11-16', convert: { medianMonthlyKwh: null, fallbackSellRate: 0 } };
         const actual = await expandHistoryPeriod({ label: 'act-2024', from: '2024-01-01', to: null }, ctx);
         const revisions = await expandFollowedHistoryPeriod({ label: 'fx-2024', from: '2024-01-01' }, { ...ctx, sellRateForDate: actualSellFallbackAt(actual, 0) });

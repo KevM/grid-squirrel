@@ -1,6 +1,5 @@
-export class IncompleteTariffAttributionError extends Error {
-    constructor() {super('Incomplete tariff attribution');this.name='IncompleteTariffAttributionError';}
-}
+import { IncompleteTariffAttributionError } from '@/lib/energy-history/incomplete-tariff-attribution';
+
 export async function readBillingAvailability<T>(read:()=>Promise<T>,unavailable:T):Promise<{status:'complete'|'incomplete-attribution';value:T}> {
     try {return {status:'complete',value:await read()};}
     catch(error) {

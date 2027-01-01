@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest';
-import {IncompleteTariffAttributionError,readBillingAvailability} from './billing-availability';
+import { IncompleteTariffAttributionError } from '@/lib/energy-history/incomplete-tariff-attribution';
+import {readBillingAvailability} from './billing-availability';
 it('returns an explicit missing-pricing state without a partial bill',async()=>{
     const result=await readBillingAvailability(async()=>{throw new IncompleteTariffAttributionError();},[]);
     expect(result).toEqual({status:'incomplete-attribution',value:[]});

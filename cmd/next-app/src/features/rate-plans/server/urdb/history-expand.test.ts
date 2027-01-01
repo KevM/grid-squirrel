@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { expandFollowedHistoryPeriod, expandHistoryPeriod, HistoryPeriodError } from './history-expand';
 import { memoisedApi } from './memoised-api';
-import type { UrdbRate } from './types';
+import type { UrdbRate } from '@/lib/urdb/types';
 import type { UrdbApi } from './estimate-job';
-import chain from './__fixtures__/we-energies-option-b-chain.json';
-import y2025 from './__fixtures__/we-energies-effective-2025-07-01.json';
-import y2024 from './__fixtures__/we-energies-effective-2024-07-01.json';
+import chain from '@/lib/urdb/__fixtures__/we-energies-option-b-chain.json';
+import y2025 from '@/lib/urdb/__fixtures__/we-energies-effective-2025-07-01.json';
+import y2024 from '@/lib/urdb/__fixtures__/we-energies-effective-2024-07-01.json';
 
 const OPTION_B = '685a177d100bd6b82a005dc0';
 const UTILITY = 'Wisconsin Electric Power Co';

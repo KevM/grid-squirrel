@@ -20,3 +20,7 @@ Use `server/tesla-tariff-sync-service.ts` for preview and commit. The repository
 `domain/tesla-plan.ts` validates, adjusts and compares rates and builds the outbound payload. `server/tesla-tou-sync.ts` parses the stored tariff once, retaining the weekday-specific flag alongside the projected seasons. A weekday/weekend summary alone cannot establish a match.
 
 Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site-local labels shared with history sync. Keep tariff-specific validity rules in the timeline.
+
+## Utility estimates
+
+[Conversion and matching](domain/urdb) translate utility rates into tariff seasons and compare revisions. [Estimate jobs](server/urdb/estimate-job.ts) coordinate history reads and writes. [History candidates](server/urdb/history-candidates.ts) and [expansion](server/urdb/history-expand.ts) serve selection previews. The [URDB client](../../lib/urdb/client.ts), provider types, utility aliases and recorded fixtures stay shared.

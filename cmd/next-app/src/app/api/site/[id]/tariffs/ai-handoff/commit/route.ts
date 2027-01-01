@@ -11,7 +11,7 @@ import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
-import { startPendingEstimates } from '@/lib/urdb/start-estimates';
+import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
