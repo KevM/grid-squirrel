@@ -602,7 +602,7 @@ Tesla token refresh behavior:
   messages are never diagnostic fields. Start/outcome/login checkpoints use the
   existing bounded Axiom delivery; runtime logs remain the delivery fallback.
 
-Account verification (`UserRepo.verifyUserStatus`):
+Account verification (`UserVerification.verifyUserStatus`):
 - Captures PostgreSQL `xmin` before checking Fleet, then fences health writes
   with that version and current site ownership. Inactive/unresolved accounts
   do not dispatch a probe. A healthy probe cannot clear refresh uncertainty.

@@ -4,14 +4,12 @@ import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { memberLabel, type MemberIdentity } from './member-identity';
 import { ActiveBatterySaverError, lockBatterySaverSites } from '@/features/battery-saver/server/battery-saver-guard';
 import type { TeslaAppId } from './tesla-apps';
-import { type TeslaConnectionState, isRefreshLeaseActive, requiresTeslaReconnect, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
+import { type TeslaConnectionState } from './tesla-refresh-outcome';
 
-const DEAD_LEASE = `tesla_refresh_state = 'in_flight' AND refresh_lock_expires <= $6`;
 import { cache } from 'react';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { flushLogEvents, logEvent } from './observability';
 import { pool, User, Site } from './db';
-import { TeslaClient, isTeslaAuthError } from './tesla-client';
 import { latestStoredSampleSql } from './latest-stored-sample-sql';
 import { normalizeFleetBaseUrl } from './tesla-region';
 import { decryptToken, encryptToken, tokenFingerprint } from './token-crypto';
@@ -88,12 +86,6 @@ export interface UserAuthState {
  */
 export function isNeverTeslaAccount(user: Pick<UserWithSites, 'sites' | 'tesla_subject' | 'tesla_email'> & { has_refresh_token?: boolean }): boolean {
     return !user.has_refresh_token && !user.tesla_subject && !user.tesla_email && (user.sites ?? []).length === 0;
-}
-
-interface VerificationState extends TeslaConnectionState {
-    auth_version: string;
-    auth_status: string | null;
-    is_active: boolean | null;
 }
 
 type SiteGrant = TeslaConnectionState & {
@@ -581,224 +573,6 @@ export class UserRepo {
             'UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4, token_expires_at = NULL WHERE id = $3',
             [encryptToken(accessToken, 'access_token', userId), encryptToken(refreshToken, 'refresh_token', userId), userId, tokenFingerprint(refreshToken)]
         );
-    }
-
-    async verifyUserStatus(
-        user: Pick<User, 'id' | 'auth_status' | 'is_active' | 'last_checked_at'> & { sites?: Pick<Site, 'id'>[] },
-        deps?: { createClient?: (siteId: string) => Promise<Pick<TeslaClient, 'getLiveStatus'> | null> }
-    ): Promise<{ status: string; error?: string }> {
-        const started = Date.now();
-        const verificationId = randomUUID();
-        let siteId: string | undefined;
-        let phase: 'auth-snapshot' | 'site-lookup' | 'client-construction' | 'live-status' | 'status-write' = 'auth-snapshot';
-        // These are the batch-selection snapshot, not a fresh read of auth state.
-        const snapshot = {
-            accountId: createHash('sha256').update(user.id).digest('hex').slice(0, 16),
-            siteIds: user.sites?.map(site => site.id),
-            selectedAuthStatus: user.auth_status ?? null,
-            selectedIsActive: user.is_active ?? null,
-            selectedLastCheckedAt: user.last_checked_at
-                ? new Date(user.last_checked_at).toISOString() : null,
-        };
-        logEvent('info', 'tesla.user-verification.started', { verificationId, ...snapshot });
-        const finish = (outcome: string, reason: string, error?: unknown, errorMessage?: string) => {
-            logEvent(outcome === 'revoked' || outcome === 'error' ? 'warn' : 'info',
-                'tesla.user-verification.completed', {
-                    verificationId, siteId, ...snapshot, outcome, reason,
-                    durationMs: Date.now() - started, ...(error ? { error } : {}),
-                });
-            flushLogEvents();
-            return { status: outcome, ...(errorMessage ? { error: errorMessage } : {}) };
-        };
-        try {
-            // xmin identifies this row version, not just its current status.
-            // A login, refresh, revocation, or session-version bump during the
-            // network check must supersede every eventual verification write.
-            // No transaction/row lock is held across a Tesla request.
-            const membershipAccess = siteMembershipEnabled();
-            const legacyOwner = `FROM "Site" s JOIN "SiteMember" m ON m.site_id = s.id
-                AND m.user_id = s.user_id AND m.access_suspended_at IS NULL`;
-            const siteAccess = membershipAccess
-                ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE site_id = $5 AND user_id = $3 AND access_suspended_at IS NULL)'
-                : `EXISTS (SELECT 1 ${legacyOwner} WHERE s.id = $5 AND s.user_id = $3)`;
-            const anySite = membershipAccess
-                ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE user_id = $3 AND access_suspended_at IS NULL)'
-                : `EXISTS (SELECT 1 ${legacyOwner} WHERE s.user_id = $3)`;
-            const initial = await pool.query<VerificationState>(
-                'SELECT xmin::text AS auth_version, auth_status, is_active, tesla_refresh_state, refresh_lock_expires FROM "User" WHERE id = $1', [user.id],
-            );
-            const authVersion = initial.rows[0]?.auth_version;
-            if (!initial.rows.length) return finish('missing', 'account-missing');
-            if (!authVersion) throw new Error('Account verification snapshot did not include a row version');
-
-            if (initial.rows[0].is_active === false) return finish('inactive', 'account-ineligible');
-            if (requiresTeslaReconnect(initial.rows[0]) || isRefreshLeaseActive(initial.rows[0])) {
-                return finish('reconnect_required', 'exchange-state-blocked');
-            }
-
-            const commitStatus = async (outcome: string, reason: string, error?: unknown, errorMessage?: string) => {
-                phase = 'status-write';
-                const updated = await pool.query(`
-                    UPDATE "User" SET auth_status = $1, is_active = $2, last_checked_at = NOW(),
-                        -- A dead refresh worker's lease is released here too, as
-                        -- the refresh waiter would (floor counted from expiry):
-                        -- a still-valid access token never reaches that waiter.
-                        is_refreshing = CASE WHEN ${DEAD_LEASE} THEN 0 ELSE is_refreshing END,
-                        tesla_refresh_retry_after = CASE WHEN ${DEAD_LEASE} THEN refresh_lock_expires + $7 ELSE tesla_refresh_retry_after END,
-                        refresh_lock_expires = CASE WHEN ${DEAD_LEASE} THEN 0 ELSE refresh_lock_expires END,
-                        tesla_refresh_state = CASE WHEN ${DEAD_LEASE} THEN 'ready' ELSE tesla_refresh_state END
-                    WHERE id = $3 AND xmin::text = $4
-                      AND ($5::text IS NULL OR ${siteAccess})
-                      AND ($1 <> 'no_sites' OR NOT ${anySite})
-                `, [outcome, initial.rows[0].is_active, user.id, authVersion, siteId ?? null, Date.now(), TRANSIENT_BACKOFF_MS]);
-                if (updated.rowCount) return finish(outcome, reason, error, errorMessage);
-
-                const current = await pool.query<Pick<VerificationState, 'auth_status' | 'is_active'>>(
-                    'SELECT auth_status, is_active FROM "User" WHERE id = $1', [user.id],
-                );
-                const latest = current.rows[0];
-                logEvent('info', 'tesla.user-verification.superseded', {
-                    verificationId, siteId, accountId: snapshot.accountId, attemptedOutcome: outcome,
-                    currentAuthStatus: latest?.auth_status ?? null,
-                    currentIsActive: latest?.is_active ?? null,
-                });
-                // Report the retained state, without returning an obsolete
-                // error alongside a successful newer login. The skipped write
-                // deliberately leaves last_checked_at unchanged for a retry.
-                const retainedStatus = !latest ? 'missing'
-                    : latest.auth_status === 'active' && latest.is_active !== true ? 'inactive'
-                    : latest.auth_status ?? (latest.is_active === true ? 'active' : 'inactive');
-                return finish(retainedStatus, 'auth-state-changed');
-            };
-
-            // Get user's sites to test with
-            phase = 'site-lookup';
-            const sitesRes = await pool.query(membershipAccess
-                ? 'SELECT site_id AS id FROM "SiteMember" WHERE user_id = $1 AND access_suspended_at IS NULL ORDER BY site_id LIMIT 1'
-                : `SELECT id ${legacyOwner} WHERE s.user_id = $1 ORDER BY s.id LIMIT 1`, [user.id]);
-            if (sitesRes.rows.length === 0) {
-                // No sites - can't verify credentials
-                return await commitStatus('no_sites', 'no-linked-site');
-            }
-            siteId = sitesRes.rows[0].id as string;
-            logEvent('info', 'tesla.user-verification.checking', { verificationId, siteId, ...snapshot });
-            flushLogEvents();
-
-            // Build the client through the site factory: it re-reads tokens fresh
-            // from the DB at call time and wires the cross-instance locked refresh
-            // handler. Verifying with tokens bulk-read minutes earlier and a raw
-            // unlocked refresh can burn a rotated refresh token (invalid_grant)
-            // and falsely revoke a healthy user.
-            let createClient = deps?.createClient;
-            if (!createClient) {
-                const { createTeslaClientForSiteMember } = await import('./tesla-client-factory');
-                // In rollback the connection may still point at a different member.
-                createClient = id => createTeslaClientForSiteMember(id, user.id);
-            }
-            phase = 'client-construction';
-            const client = await createClient(siteId);
-            if (!client) {
-                return await commitStatus('no_token', 'no-credentials');
-            }
-
-            try {
-                phase = 'live-status';
-                await client.getLiveStatus(siteId);
-            } catch (err: unknown) {
-                console.error(`[UserRepo] Error checking user ${user.id}:`, err);
-                const errorMsg = err instanceof Error ? err.message : String(err);
-
-                if (isTeslaAuthError(err)) {
-                    return await commitStatus('error', 'fleet-access-rejected', err, errorMsg);
-                }
-
-                // Transient failure (Tesla 5xx, network, exhausted 429 retries):
-                // record it but do NOT deactivate — is_active=false blocks every
-                // authenticated route and JWT refresh, locking the user out over
-                // a blip. auth_status='error' keeps the user in the cron's
-                // "troubled" bucket so it re-verifies next run.
-                return await commitStatus('error', 'transient-failure', err, errorMsg);
-            }
-            return await commitStatus('active', 'live-status-succeeded');
-        } catch (error) {
-            // Includes site lookup, client construction, and failed status writes.
-            // A start without a completion also exposes platform termination.
-            logEvent('error', 'tesla.user-verification.failed', {
-                verificationId, siteId, ...snapshot, phase, reason: 'verification-interrupted',
-                durationMs: Date.now() - started, error,
-            });
-            flushLogEvents();
-            throw error;
-        }
-    }
-
-    async verifyAllUserStatuses(deadlineMs = Infinity) {
-        const users = await this.getAllUsers();
-        logEvent('info', 'tesla.user-verification.batch-started', { userCount: users.length });
-        let activeCount = 0;
-        let inactiveCount = 0;
-        let errorCount = 0;
-        let skipCount = 0;
-        let awaitingReconnect = 0;
-
-        const staleThreshold = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-        for (const user of users) {
-            if (Date.now() >= deadlineMs - 5_000) break;
-            // An email-only account never signed in to Tesla: nothing to verify, and it must not
-            // be marked no_sites. Token-cleared Tesla accounts keep the handling below.
-            if (isNeverTeslaAccount(user)) {
-                skipCount++;
-                continue;
-            }
-            // Only a new Tesla login changes these accounts, and verifyUserStatus would return
-            // without a Tesla call or a write. Checking them anyway cost two events, an Axiom flush
-            // and the pause below each: 71 such accounts made most of the run's time and events.
-            if (user.is_active === false || requiresTeslaReconnect(user)) {
-                if (user.is_active !== false) awaitingReconnect++;
-                inactiveCount++;
-                continue;
-            }
-            // Optimization: Skip if checked recently AND active
-            const lastChecked = user.last_checked_at ? new Date(user.last_checked_at) : null;
-            const isStale = !lastChecked || lastChecked < staleThreshold;
-            const isTroubled = user.auth_status !== 'active' || !user.is_active;
-
-            if (!isStale && !isTroubled) {
-                skipCount++;
-                logEvent('info', 'tesla.user-verification.skipped', {
-                    siteIds: user.sites.map(site => site.id),
-                    reason: 'recently-checked-active', selectedAuthStatus: user.auth_status,
-                    selectedIsActive: user.is_active, selectedLastCheckedAt: lastChecked?.toISOString(),
-                });
-                activeCount++; // Still considered active
-                continue;
-            }
-
-            const result = await this.verifyUserStatus(user);
-            if (result.status === 'active') {
-                activeCount++;
-            } else if (result.status === 'error') {
-                // Transient failure: user stays active; re-verified next run.
-                errorCount++;
-            } else {
-                inactiveCount++;
-            }
-            // Brief pause to be nice to API
-            await new Promise(r => setTimeout(r, 200));
-        }
-
-        console.log(`[UserRepo] verifyAllUserStatuses: total=${users.length}, skipped=${skipCount}, active=${activeCount}, inactive=${inactiveCount}, awaitingReconnect=${awaitingReconnect}, errors=${errorCount}`);
-
-        return {
-            total: users.length,
-            skipped: skipCount,
-            active: activeCount,
-            /** Includes `awaitingReconnect` and inactive accounts, which are not checked. */
-            inactive: inactiveCount,
-            errors: errorCount,
-            awaitingReconnect,
-        };
     }
 }
 
