@@ -15,14 +15,6 @@ final class TrmnlScreensEditorModel {
         case failed
     }
 
-    enum Save: Equatable {
-        /// Nothing to report: untouched, or edited and waiting for the quiet moment.
-        case idle
-        case saving
-        case saved
-        case failed
-    }
-
     /// Waits out a quiet period. Injected so tests control when a wait ends instead of racing a clock.
     typealias Sleep = @MainActor @Sendable (Duration) async throws -> Void
     static let realSleep: Sleep = { try await Task.sleep(for: $0) }
@@ -30,24 +22,23 @@ final class TrmnlScreensEditorModel {
     let device: TrmnlDevice
 
     private(set) var loadState = Load.loading
-    private(set) var saveState = Save.idle
-    private(set) var screens: [TrmnlManagedScreen] = []
-    private(set) var selectedIndex = 0
+    private var rotation: TrmnlScreenRotation?
+    private let saves: TrmnlScreenSaves
+    private var loadRevision = 0
 
-    private var saved: [TrmnlManagedScreen] = []
+    var saveState: TrmnlScreenSaves.Status { saves.status }
+    var screens: [TrmnlManagedScreen] { rotation?.screens ?? [] }
+    var selectedIndex: Int { rotation?.selectedIndex ?? 0 }
+    var needsRetention: Bool { saves.needsRetention }
+
     private var documents: [TrmnlComponentConfig: String] = [:]
     private var failed: Set<TrmnlComponentConfig> = []
     /// The last document each screen showed, kept while an edit's preview is on its way.
     private var shown: [String: String] = [:]
     private var pendingPreview: Task<Void, Never>?
-    private var pendingSave: Task<Void, Never>?
-    /// The saves in flight; edits made meanwhile are picked up by the same run.
-    private var saveRun: Task<Bool, Never>?
-
     private let siteID: String
     private let api: any MobileTrmnlAPI
     private let previewDelay: Duration
-    private let saveDelay: Duration
     private let makeScreenID: () -> String
     private let sleep: Sleep
 
@@ -61,20 +52,19 @@ final class TrmnlScreensEditorModel {
         self.siteID = siteID
         self.api = api
         self.previewDelay = previewDelay
-        self.saveDelay = saveDelay
+        saves = TrmnlScreenSaves(delay: saveDelay, sleep: sleep, write: { screens in
+            try await api.saveTrmnlScreens(screens, for: device, siteID: siteID)
+        })
         self.makeScreenID = makeScreenID
         self.sleep = sleep
     }
 
-    var hasUnsavedChanges: Bool {
-        screens.map { [$0.id: $0.componentConfig] } != saved.map { [$0.id: $0.componentConfig] }
-    }
-
-    var canAddScreen: Bool { screens.count < TrmnlManagedScreen.maxScreens }
-    var canDeleteScreen: Bool { screens.count > 1 }
+    var hasUnsavedChanges: Bool { saves.hasChanges }
+    var canAddScreen: Bool { rotation?.canAdd == true }
+    var canDeleteScreen: Bool { rotation?.canDelete == true }
 
     func canMoveSelectedScreen(by offset: Int) -> Bool {
-        screens.indices.contains(selectedIndex + offset)
+        rotation?.canMove(by: offset) == true
     }
 
     /// The preview for the screen at `index`, as its settings are now. The last one it showed stays up
@@ -91,116 +81,63 @@ final class TrmnlScreensEditorModel {
 
     /// Opens on the screen the device is showing now.
     func load() async {
+        guard !needsRetention else { return }
+        loadRevision += 1
+        let revision = loadRevision
         do {
             let loaded = try await api.fetchTrmnlScreens(uuid: device.uuid)
-            screens = Self.numbered(loaded)
-            saved = screens
-            selectedIndex = min(device.screen.index, screens.count - 1)
+            guard !Task.isCancelled, revision == loadRevision else { return }
+            guard let initial = TrmnlScreenRotation(loaded, current: device.screen.index) else {
+                loadState = .failed
+                return
+            }
+            rotation = initial
+            saves.loaded(initial.screens)
             loadState = .ready
             previewSelectedScreen()
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, revision == loadRevision else { return }
             loadState = .failed
         }
     }
 
-    // MARK: Editing
-
     func select(_ index: Int) {
-        guard screens.indices.contains(index) else { return }
-        selectedIndex = index
+        guard rotation?.select(index) == true else { return }
         previewSelectedScreen()
     }
 
-    /// Changes the selected screen's settings.
     func update(_ change: (inout TrmnlComponentConfig) -> Void) {
-        guard screens.indices.contains(selectedIndex) else { return }
-        change(&screens[selectedIndex].componentConfig)
-        saveState = .idle
+        guard rotation != nil else { return }
+        rotation?.update(change)
+        stage(immediately: false)
         schedulePreview()
-        scheduleSave()
     }
 
     func addScreen() {
-        guard canAddScreen else { return }
-        screens.append(TrmnlManagedScreen(id: makeScreenID(), name: "", componentConfig: .newScreen))
-        screens = Self.numbered(screens)
-        selectedIndex = screens.count - 1
-        saveState = .idle
+        guard canAddScreen, rotation?.add(id: makeScreenID()) == true else { return }
+        stage(immediately: true)
         previewSelectedScreen()
-        saveNow()
     }
 
     func deleteSelectedScreen() {
-        guard canDeleteScreen else { return }
-        screens.remove(at: selectedIndex)
-        screens = Self.numbered(screens)
-        selectedIndex = min(selectedIndex, screens.count - 1)
-        saveState = .idle
+        guard rotation?.deleteSelected() == true else { return }
+        stage(immediately: true)
         previewSelectedScreen()
-        saveNow()
     }
 
-    /// Moves the selected screen earlier (-1) or later (+1) in the rotation.
     func moveSelectedScreen(by offset: Int) {
-        guard canMoveSelectedScreen(by: offset) else { return }
-        screens.swapAt(selectedIndex, selectedIndex + offset)
-        screens = Self.numbered(screens)
-        selectedIndex += offset
-        saveState = .idle
-        saveNow()
+        guard rotation?.moveSelected(by: offset) == true else { return }
+        stage(immediately: true)
     }
 
-    // MARK: Saving
-
-    /// Saves what is waiting, without the quiet moment: on leaving, or to retry after a failure. Returns
-    /// true when the server has everything, or when there was nothing to save.
-    func flush() async -> Bool {
-        pendingSave?.cancel()
-        return await save()
+    private func stage(immediately: Bool) {
+        // A refresh launched before this edit no longer owns the draft.
+        loadRevision += 1
+        saves.stage(screens, immediately: immediately)
     }
 
-    /// Saves the draft, or joins the save already under way. Returns true when the server has it all.
-    func save() async -> Bool {
-        if let saveRun { return await saveRun.value }
-        guard hasUnsavedChanges else { return true }
-        let run = Task { await runSaves() }
-        saveRun = run
-        return await run.value
-    }
-
-    private func scheduleSave() {
-        pendingSave?.cancel()
-        pendingSave = Task { [saveDelay, sleep] in
-            try? await sleep(saveDelay)
-            guard !Task.isCancelled else { return }
-            _ = await save()
-        }
-    }
-
-    private func saveNow() {
-        pendingSave?.cancel()
-        pendingSave = Task { _ = await save() }
-    }
-
-    /// Sends the draft, again if it changed while that was on its way, until the server has all of it.
-    private func runSaves() async -> Bool {
-        while hasUnsavedChanges {
-            let sending = screens
-            saveState = .saving
-            do {
-                try await api.saveTrmnlScreens(sending, for: device, siteID: siteID)
-                saved = sending
-            } catch {
-                saveState = .failed
-                saveRun = nil
-                return false
-            }
-        }
-        saveState = .saved
-        saveRun = nil
-        return true
-    }
+    func flush() async -> Bool { await saves.flush() }
+    func save() async -> Bool { await saves.save() }
 
     // MARK: Previews
 
@@ -231,14 +168,6 @@ final class TrmnlScreensEditorModel {
         } catch {
             guard !Task.isCancelled else { return }
             failed.insert(config)
-        }
-    }
-
-    private static func numbered(_ screens: [TrmnlManagedScreen]) -> [TrmnlManagedScreen] {
-        screens.enumerated().map { index, screen in
-            var named = screen
-            named.name = "Screen \(index + 1)"
-            return named
         }
     }
 }

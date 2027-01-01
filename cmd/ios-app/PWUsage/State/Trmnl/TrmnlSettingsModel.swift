@@ -60,7 +60,7 @@ final class TrmnlSettingsModel {
     /// The editor for `device`. One with edits the server does not have yet is kept and handed back, so leaving the
     /// screen while offline does not lose them; otherwise a fresh one loads what the server has now.
     func editor(for device: TrmnlDevice) -> TrmnlScreensEditorModel {
-        if let kept = editors[device.id], kept.hasUnsavedChanges { return kept }
+        if let kept = editors[device.id], kept.needsRetention { return kept }
         let fresh = TrmnlScreensEditorModel(device: device, siteID: siteID, api: api)
         editors[device.id] = fresh
         return fresh
