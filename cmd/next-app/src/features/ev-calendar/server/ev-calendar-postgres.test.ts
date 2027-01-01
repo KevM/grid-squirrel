@@ -773,6 +773,35 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(stored?.get(id)?.length).toBe(1);
     });
 
+    it('uses one read when idle but still applies baseline drift and clears legacy trip IDs', async () => {
+        await repo.createSubscription('s1', {
+            url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1',
+        });
+        const start = new Date('2026-12-07T08:00:00Z');
+        await soc.record('s1', 'ioniq', { socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: start });
+        const cars = [{
+            jobId: 'ioniq', capacityKwh: 60, initialStateOfCharge: 90,
+            driving: { efficiencyMiPerKwh: 4, chargingEfficiency: 0.9, calendarTags: [],
+                isDefaultCalendarCar: true, comfortFloorPct: 20, dailyBaselineMiles: 24 },
+        }];
+        const acquired = vi.fn();
+        pool.on('acquire', acquired);
+        try {
+            expect(await repo.pruneFinishedTrips('s1', new Date(+start + 60000), cars, 'forecast')).toBe(0);
+            expect(acquired).toHaveBeenCalledTimes(1);
+        } finally {
+            pool.off('acquire', acquired);
+        }
+        expect((await soc.latest('s1', 'ioniq'))?.recordedAt).toBe(start.toISOString());
+        const tomorrow = new Date(+start + 86400000);
+        expect(await repo.pruneFinishedTrips('s1', tomorrow, cars, 'forecast')).toBe(0);
+        expect((await soc.latest('s1', 'ioniq'))?.socPct).toBe(70);
+        await pool.query(`INSERT INTO "SiteProcessedCalendarTrip" (site_id,event_uid_hash,vehicle_job_id)
+            VALUES ('s1','legacy','ioniq')`);
+        await repo.pruneFinishedTrips('s1', tomorrow, cars, 'forecast');
+        expect((await pool.query('SELECT * FROM "SiteProcessedCalendarTrip"')).rows).toEqual([]);
+    });
+
     it('folds finished trips into VehicleSocSnapshot and prunes them in one transaction', async () => {
         const sub = await repo.createSubscription('s1', {
             url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1',
@@ -861,7 +890,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
 
         // When time advances past future-1 and a 304 Not Modified prune runs, it folds & deletes future-1 too.
         const later = new Date('2026-12-07T22:00:00Z');
-        const prunedCount = await repo.pruneFinishedTrips('s1', later, pruneCars);
+        const prunedCount = await repo.pruneFinishedTrips('s1', later, pruneCars, 'forecast');
         expect(prunedCount).toBe(1);
         expect(await repo.listTripForecasts('s1')).toEqual([]);
         const afterSecond = await soc.latest('s1', 'ioniq');

@@ -1,5 +1,7 @@
 # Calendar-driven EV trips (`src/features/ev-calendar`)
 
+Cached forecasts check for finished rows (including suspended feeds), legacy identifiers and baseline battery drift in one read. Idle reads skip calendar locks. If work is due, pruning rechecks under lock. Scheduled retention always locks before resolving cars.
+
 For slow forecasts on the site page, inspect [EV stage timings](../../../../../docs/operations/observability.md#ev-forecast-timings).
 
 Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, rolling charge planner, MapKit JS presentation helpers, and API routes). Design:

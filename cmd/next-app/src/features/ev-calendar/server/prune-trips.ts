@@ -1,12 +1,36 @@
 import { activeFeeds, withLockedCalendars } from './calendar-transaction';
 import type { TripSkipReason } from '../contracts/calendar';
 import {
-    computeFinishedDriveDeductions, mergeFinishedTripsForDeduction,
+    baselineDriftDue, computeFinishedDriveDeductions, mergeFinishedTripsForDeduction,
     type FinishedTripForDeduction, type VehiclePruneCar,
 } from '../domain/finished-drives';
 import type { Pool, PoolClient } from 'pg';
 import { insertVehicleSocSnapshot, readVehicleSnapshots } from './vehicle-soc-repo';
 import { numberOrNull, storedTripEnergy } from './forecast-trips';
+
+// One statement gives the idle decision a consistent snapshot. Never use these
+// rows to write deductions. Re-read under calendar locks whenever work is due.
+export async function needsPruning(db: Pool, siteId: string, now: Date, cars: readonly VehiclePruneCar[]) {
+    const baselineCars = cars.filter(car => car.driving.dailyBaselineMiles > 0);
+    const { rows } = await db.query<{
+        pending: boolean;
+        earliest: Date | null;
+        job_id: string | null;
+        recorded_at: Date | null;
+    }>(`SELECT EXISTS (SELECT 1 FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND end_at <= $2)
+            OR EXISTS (SELECT 1 FROM "SiteProcessedCalendarTrip" WHERE site_id = $1) AS pending,
+            feeds.earliest, car.job_id, latest.recorded_at
+        FROM (SELECT min(created_at) AS earliest FROM "SiteCalendarSubscription" WHERE site_id = $1) feeds
+        LEFT JOIN unnest($3::text[]) AS car(job_id) ON true
+        LEFT JOIN LATERAL (
+            SELECT recorded_at FROM "VehicleSocSnapshot"
+            WHERE site_id = $1 AND vehicle_job_id = car.job_id
+            ORDER BY recorded_at DESC, id DESC LIMIT 1
+        ) latest ON true`, [siteId, now, baselineCars.map(car => car.jobId)]);
+    if (rows[0].pending) return true;
+    const latest = new Map(rows.map(row => [row.job_id, row.recorded_at]));
+    return baselineCars.some(car => baselineDriftDue(car, latest.get(car.jobId) ?? null, rows[0].earliest, now));
+}
 
 /**
  * Folds any finished trips (`end_at <= now`) and prorated daily baseline drift into

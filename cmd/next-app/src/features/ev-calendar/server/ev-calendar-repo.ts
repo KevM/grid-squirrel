@@ -13,7 +13,7 @@ import type { LatLng } from '../contracts/map';
 import { drivingWallKwh, resolveCarDrivingSettings } from '@/features/load-planning/domain/jobs';
 import { type SiteForecastBasis, readCalendarRevision, readForecastBasis } from './forecast-basis';
 import { type RawTripRow, TRIP_COLUMNS, mapTrip } from './forecast-trips';
-import { pruneFinishedTrips, pruneAndDeductInTx } from './prune-trips';
+import { needsPruning, pruneFinishedTrips, pruneAndDeductInTx } from './prune-trips';
 import { type CalendarFetchRecord, writeFetchRecord, type SubscriptionForecast, replaceSiteTripForecasts } from './replace-forecasts';
 
 export type { SiteForecastBasis } from './forecast-basis';
@@ -335,7 +335,10 @@ export class EvCalendarRepo {
         siteId: string,
         now: Date,
         cars: readonly VehiclePruneCar[] | ((client: PoolClient) => Promise<readonly VehiclePruneCar[]>),
+        mode: 'forecast' | 'locked' = 'locked',
     ): Promise<number> {
+        // Mutations and retention must always serialize with calendar replacement.
+        if (mode === 'forecast' && typeof cars !== 'function' && !await needsPruning(this.db, siteId, now, cars)) return 0;
         return pruneFinishedTrips(this.db, siteId, now, cars);
     }
 

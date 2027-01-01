@@ -189,7 +189,7 @@ export async function getEvCalendarForecastForSite(
             // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
             // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
             const pruneCars = calendarCars(carJobs, 'subscription');
-            await timeEvStage('pruneMs', () => calendarRepo.pruneFinishedTrips!(siteId, now, pruneCars));
+            await timeEvStage('pruneMs', () => calendarRepo.pruneFinishedTrips!(siteId, now, pruneCars, 'forecast'));
         }
     }
 

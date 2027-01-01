@@ -46,6 +46,25 @@ export function mergeFinishedTripsForDeduction(
     return cached.map(trip => updates.get(tripKey(trip)) ?? trip);
 }
 
+const MIN_DRIFT_PCT = 0.5;
+
+function driftAnchor(car: VehiclePruneCar, latestMs: number | undefined, earliest: Date | null, nowMs: number) {
+    if (latestMs !== undefined) return latestMs;
+    const subscriptionMs = earliest?.getTime() ?? nowMs;
+    const createdMs = car.createdAt ? Date.parse(car.createdAt) : Number.NaN;
+    return Number.isFinite(createdMs) ? Math.max(subscriptionMs, createdMs) : subscriptionMs;
+}
+
+function batteryPercent(car: VehiclePruneCar, kwh: number) {
+    return car.capacityKwh > 0 ? (kwh / car.capacityKwh) * 100 : 0;
+}
+
+/** With no finished trips, only a material baseline deduction can produce a snapshot. */
+export function baselineDriftDue(car: VehiclePruneCar, latest: Date | null, earliest: Date | null, now: Date) {
+    const anchor = driftAnchor(car, latest?.getTime(), earliest, now.getTime());
+    return batteryPercent(car, baselineBatteryKwh(car.driving, anchor, now.getTime())) >= MIN_DRIFT_PCT;
+}
+
 /**
  * Pure helper computing SoC deductions for finished trips and prorated `dailyBaselineMiles`
  * since each car's latest snapshot (or earliest calendar subscription if no snapshot exists yet).
@@ -71,14 +90,8 @@ export function computeFinishedDriveDeductions(params: {
 
     for (const car of params.cars) {
         const latest = params.latestSnapshots.get(car.jobId) ?? null;
-        const subCreatedMs = params.earliestSubscriptionCreatedAt?.getTime() ?? nowMs;
-        const carCreatedMs = car.createdAt ? Date.parse(car.createdAt) : Number.NaN;
-        const fallbackAnchorMs = Number.isFinite(carCreatedMs)
-            ? Math.max(subCreatedMs, carCreatedMs)
-            : subCreatedMs;
-        const anchorMs = latest
-            ? Date.parse(latest.recordedAt)
-            : fallbackAnchorMs;
+        const anchorMs = driftAnchor(car, latest ? Date.parse(latest.recordedAt) : undefined,
+            params.earliestSubscriptionCreatedAt, nowMs);
         if (!Number.isFinite(anchorMs)) continue;
 
         const baseSoc = latest ? (latest.unclampedSocPct ?? latest.socPct) : car.initialStateOfCharge;
@@ -124,8 +137,8 @@ export function computeFinishedDriveDeductions(params: {
         }
 
         const totalBatteryKwh = tripBatteryKwh + baselineBatteryKwh(car.driving, anchorMs, nowMs);
-        const dropPct = car.capacityKwh > 0 ? (totalBatteryKwh / car.capacityKwh) * 100 : 0;
-        if (countedTrips === 0 && !hadExcludedFinishedTrip && dropPct < 0.5) continue;
+        const dropPct = batteryPercent(car, totalBatteryKwh);
+        if (countedTrips === 0 && !hadExcludedFinishedTrip && dropPct < MIN_DRIFT_PCT) continue;
 
         const rawSocPct = roundTwo(baseSoc - dropPct);
         deductions.push({
