@@ -71,8 +71,8 @@ extension PWUsageAPITests {
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true)
         )
         let shared = SharedWebSession.makeSession()
-        defer { defaultAPI.session.invalidateAndCancel(); shared.invalidateAndCancel() }
-        for configuration in [defaultAPI.session.configuration, shared.configuration] {
+        defer { defaultAPI.transport.session.invalidateAndCancel(); shared.invalidateAndCancel() }
+        for configuration in [defaultAPI.transport.session.configuration, shared.configuration] {
             #expect(configuration.timeoutIntervalForRequest == 20)
             #expect(configuration.timeoutIntervalForResource == 25)
             #expect(configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)

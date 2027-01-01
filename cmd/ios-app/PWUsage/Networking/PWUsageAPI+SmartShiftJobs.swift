@@ -3,7 +3,7 @@ import PWUsageCore
 
 extension PWUsageAPI {
     func fetchJobs(siteID: String) async throws -> [SiteJob] {
-        let data = try await request(url: makeSiteURL(siteID: siteID, suffix: "jobs"))
+        let data = try await transport.get(makeSiteURL(siteID: siteID, suffix: "jobs"))
         do {
             return try JSONDecoder().decode(SiteJobsResult.self, from: data).jobs
         } catch { throw PWUsageAPIError.invalidResponse }
@@ -16,7 +16,7 @@ extension PWUsageAPI {
             urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
             urlRequest.httpBody = body
         }
-        let data = try await perform(urlRequest)
+        let data = try await transport.perform(urlRequest)
         do {
             return try JSONDecoder().decode(SiteJobsResult.self, from: data)
         } catch { throw PWUsageAPIError.invalidResponse }

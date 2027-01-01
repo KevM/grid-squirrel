@@ -42,9 +42,9 @@ extension PWUsageAPI: SolarSetupAPI {
         }
         var request = URLRequest(url: url)
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, http) = try await send(request)
+        let (data, http) = try await transport.send(request)
         if http.statusCode == 304, etag != nil { return .notModified }
-        return try systemBody(http, data: try check(http, data: data))
+        return try systemBody(http, data: try transport.check(http, data: data))
     }
 
     func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch {
@@ -65,14 +65,14 @@ extension PWUsageAPI: SolarSetupAPI {
 
     func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge {
         let request = try solarSetupRequest("POST", "onboarding/step", siteID: siteID)
-        let (data, http) = try await send(request)
+        let (data, http) = try await transport.send(request)
         if http.statusCode == 529 {
             let wait = http.value(forHTTPHeaderField: "Retry-After").flatMap {
                 UInt($0.trimmingCharacters(in: .whitespaces)).map { TimeInterval($0) }
             }
             return .rateLimited(retryAfter: wait ?? Self.nudgeFallbackWait)
         }
-        _ = try check(http, data: data)
+        _ = try transport.check(http, data: data)
         return .accepted
     }
 
@@ -84,8 +84,8 @@ extension PWUsageAPI: SolarSetupAPI {
         _ method: String, _ suffix: String, siteID: String, body: (any Encodable)? = nil
     ) async throws -> SolarSystemFetch {
         let request = try solarSetupRequest(method, suffix, siteID: siteID, body: body)
-        let (data, http) = try await send(request)
-        return try systemBody(http, data: try check(http, data: data))
+        let (data, http) = try await transport.send(request)
+        return try systemBody(http, data: try transport.check(http, data: data))
     }
 
     private func solarSetupRequest(

@@ -15,7 +15,7 @@ extension PWUsageAPI: SiteDayYearFilesAPI {
     }
 
     func fetchDayYearFiles(siteID: String) async throws -> SiteDayYearFilesManifest {
-        let data = try await request(url: makeSiteURL(siteID: siteID, suffix: "days/years"))
+        let data = try await transport.get(makeSiteURL(siteID: siteID, suffix: "days/years"))
         do { return try MobileContractDecoder.make().decode(SiteDayYearFilesManifest.self, from: data) } catch {
             throw PWUsageAPIError.invalidResponse
         }

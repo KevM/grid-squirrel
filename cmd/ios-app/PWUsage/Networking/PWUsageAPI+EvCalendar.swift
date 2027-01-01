@@ -162,7 +162,7 @@ extension PWUsageAPI {
     }
 
     private func decodeJSON<Response: Decodable>(_ req: URLRequest) async throws -> Response {
-        let data = try await perform(req)
+        let data = try await transport.perform(req)
         do {
             return try JSONDecoder().decode(Response.self, from: data)
         } catch {

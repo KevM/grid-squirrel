@@ -12,7 +12,7 @@ extension ISO8601DateFormatter {
 
 extension PWUsageAPI: AccountsAPI {
     func authStatus() async throws -> AuthStatus? {
-        let (data, http) = try await send(URLRequest(url: makeURL(path: "/api/auth/status")))
+        let (data, http) = try await transport.send(URLRequest(url: makeURL(path: "/api/auth/status")))
         let header = http.value(forHTTPHeaderField: "X-Accounts-Sign-In")
         return AuthStatus.from(statusCode: http.statusCode, body: data, accountsHeader: header)
     }
@@ -79,7 +79,7 @@ extension PWUsageAPI: AccountsAPI {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body ?? Data("{}".utf8)
-        let (data, http) = try await send(request)
+        let (data, http) = try await transport.send(request)
         guard (200 ..< 300).contains(http.statusCode) else { throw Self.accountsError(http.statusCode, data: data) }
         return data
     }
