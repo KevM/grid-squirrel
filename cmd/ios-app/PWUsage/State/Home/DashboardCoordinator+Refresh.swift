@@ -208,50 +208,6 @@ extension DashboardCoordinator {
         return age >= 0 && age < Self.billMinimumInterval
     }
 
-    func refreshPower(force: Bool) async {
-        guard canRequestAccountData else { return }
-        if scheduler[.power] != nil {
-            _ = await scheduler.wait(for: .power)
-            return
-        }
-        let due = power.cadence.isDue(at: cadenceNow(), interval: .seconds(Self.livePowerInterval))
-        guard force || ((due || powerAwaitsFetch) && livePowerIsVisible) else { return }
-        let generation = siteGeneration
-        let siteID = selectedSiteID
-        scheduler.start(.power) { [self] in
-            do {
-                let response = try await api.fetchLivePower(siteID: siteID).validating(siteID: siteID)
-                guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
-                let successTime = now()
-                power.response = response
-                power.lastSuccess = successTime
-                power.isRestored = false
-                recordAttempt(.power)
-                power.isUnavailable = false
-                power.freshReadingWait = nil
-                let persistPower = siteStore?.power(siteID: siteID) == nil || !isForeground
-                siteStore?.storePower(response, at: successTime, persistToDisk: persistPower)
-                livePowerNeedsConnection = false
-                teslaConnectionRestored()
-            } catch {
-                guard !isAbandonedRequest() else { return }
-                guard generation == siteGeneration, canRequestAccountData else { return }
-                recordAttempt(.power)
-                handle(error, generation: generation, endpoint: .power)
-            }
-        }
-        _ = await scheduler.wait(for: .power)
-    }
-
-    /// Live power polls only while a selected screen shows it. Returning to one
-    /// fetches a reading that fell due in the meantime, without waiting for the timer.
-    func livePowerVisibilityChanged(_ isVisible: Bool) {
-        guard isVisible != livePowerIsVisible else { return }
-        livePowerIsVisible = isVisible
-        guard isVisible, isForeground else { return }
-        Task { await refreshPower(force: false) }
-    }
-
     typealias Endpoint = DashboardRefreshScheduler.Endpoint
 
     func handle(_ error: Error, generation: Int, endpoint: Endpoint) {
