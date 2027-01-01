@@ -2,7 +2,11 @@ import CryptoKit
 import Foundation
 import PWUsageCore
 
-extension BatteryHoldActivityCoordinator {
+/// Only digests, expiry and time zone survive sign-out. Never persist the APNs token or site name.
+@MainActor
+struct BatteryHoldReturnStore {
+    let defaults: UserDefaults
+
     private struct ReturnMarker: Codable {
         let hold: String
         let expires: Date
@@ -15,14 +19,14 @@ extension BatteryHoldActivityCoordinator {
 
     private var pendingReturns: [String: ReturnMarker] {
         get {
-            guard let data = store.defaults.data(forKey: Self.returnKey) else { return [:] }
+            guard let data = defaults.data(forKey: Self.returnKey) else { return [:] }
             return (try? JSONDecoder().decode([String: ReturnMarker].self, from: data)) ?? [:]
         }
-        set {
+        nonmutating set {
             if newValue.isEmpty {
-                store.defaults.removeObject(forKey: Self.returnKey)
+                defaults.removeObject(forKey: Self.returnKey)
             } else {
-                store.defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.returnKey)
+                defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.returnKey)
             }
         }
     }
@@ -31,8 +35,8 @@ extension BatteryHoldActivityCoordinator {
         Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
     }
 
-    private func siteKey(_ siteID: String) -> String? {
-        api.activityAccount.map { siteKey(siteID, account: digest($0)) }
+    private func siteKey(_ siteID: String, member: String?) -> String? {
+        member.map { siteKey(siteID, account: digest($0)) }
     }
 
     private func siteKey(_ siteID: String, account: String) -> String {
@@ -40,22 +44,22 @@ extension BatteryHoldActivityCoordinator {
     }
 
     /// Kept while signed in, because an expired session's cookie can be gone before its activities are cleared.
-    func rememberAccount() {
-        store.defaults.set(api.activityAccount.map(digest), forKey: Self.accountKey)
+    func rememberAccount(_ member: String?) {
+        defaults.set(member.map(digest), forKey: Self.accountKey)
     }
 
     // Only remember activities that signing out or losing the session is about to
     // remove. No token, home name, raw identifier or reserve reading survives in the marker.
-    func rememberShownActivities() {
-        guard let account = store.defaults.string(forKey: Self.accountKey) else { return }
+    func remember(_ handles: [any BatteryHoldActivityHandle], authorized: Set<String>, now: Date) {
+        guard let account = defaults.string(forKey: Self.accountKey) else { return }
         var markers: [String: ReturnMarker] = [:]
-        for handle in host.activities() where handle.lifecycle == .active || handle.lifecycle == .stale {
+        for handle in handles where handle.lifecycle == .active || handle.lifecycle == .stale {
             let attributes = handle.attributes
             let limit = attributes.activityStartedAt.addingTimeInterval(BatteryHoldActivityAttributes.displayLimit)
             let expires = min(handle.state.safetyExpiresAt, limit)
             // No homes are known yet when a relaunch finds the session expired. Returning checks the home again.
-            guard expires > now(), handle.state.status == .active,
-                  siteNames.isEmpty || siteNames[attributes.siteID] != nil else { continue }
+            guard expires > now, handle.state.status == .active,
+                  authorized.isEmpty || authorized.contains(attributes.siteID) else { continue }
             let key = siteKey(attributes.siteID, account: account)
             markers[key] = ReturnMarker(
                 hold: digest("\(key):\(attributes.holdID)"), expires: expires,
@@ -66,13 +70,14 @@ extension BatteryHoldActivityCoordinator {
         if !markers.isEmpty { pendingReturns = markers }
     }
 
-    func sitesToResume() -> Set<String> {
+    func sitesToResume(authorized: Set<String>, member: String?, now: Date) -> Set<String> {
         let markers = pendingReturns
         guard !markers.isEmpty else { return [] }
         var eligible: [String: ReturnMarker] = [:]
         var sites = Set<String>()
-        for siteID in siteNames.keys {
-            guard let key = siteKey(siteID), let marker = markers[key], marker.expires > now() else { continue }
+        for siteID in authorized {
+            guard let key = siteKey(siteID, member: member),
+                  let marker = markers[key], marker.expires > now else { continue }
             eligible[key] = marker
             sites.insert(siteID)
         }
@@ -80,19 +85,20 @@ extension BatteryHoldActivityCoordinator {
         return sites
     }
 
-    func forgetResume(_ siteID: String) {
-        guard !pendingReturns.isEmpty, let key = siteKey(siteID) else { return }
+    func forget(_ siteID: String, member: String?) {
+        guard !pendingReturns.isEmpty, let key = siteKey(siteID, member: member) else { return }
         pendingReturns[key] = nil
     }
 
-    func resumeIfNeeded(_ response: BatteryHoldResponse, siteID: String) {
-        let markers = pendingReturns
-        guard !markers.isEmpty, sessionActive, siteNames[siteID] != nil,
-              let key = siteKey(siteID), let marker = markers[key] else { return }
-        pendingReturns[key] = nil
-        guard marker.expires > now(), let hold = response.hold, hold.siteID == siteID,
-              hold.status == .active, hold.safetyExpiresAt > now(),
-              digest("\(key):\(hold.id)") == marker.hold else { return }
-        start(hold, siteID: siteID, timeZone: marker.timeZone)
+    /// Consume even a mismatch so a replaced hold cannot reappear from a later stale read.
+    func consume(_ response: BatteryHoldResponse, siteID: String, member: String?, now: Date) -> String? {
+        var markers = pendingReturns
+        guard !markers.isEmpty, let key = siteKey(siteID, member: member),
+              let marker = markers.removeValue(forKey: key) else { return nil }
+        pendingReturns = markers
+        guard marker.expires > now, let hold = response.hold, hold.siteID == siteID,
+              hold.status == .active, hold.safetyExpiresAt > now,
+              digest("\(key):\(hold.id)") == marker.hold else { return nil }
+        return marker.timeZone
     }
 }
