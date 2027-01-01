@@ -9,7 +9,16 @@ export const powerSeries = [
     { series: 'grid', label: 'Grid', name: 'Grid (kW)', dataKey: 'gridWatts' },
 ] as const;
 
-// Helper to safely parse dates
+export type SeriesKey = typeof powerSeries[number]['series'];
+export const allSeries: ReadonlySet<SeriesKey> = new Set(powerSeries.map(item => item.series));
+
+export function toggleSeries(visible: ReadonlySet<SeriesKey>, key: SeriesKey): ReadonlySet<SeriesKey> {
+    if (visible.size === 1 && visible.has(key)) return visible;
+    const next = new Set(visible);
+    if (!next.delete(key)) next.add(key);
+    return next;
+}
+
 const parseDate = (val: string | Date | number) => {
     if (typeof val === 'number') return new Date(val);
     if (val instanceof Date) return val;
@@ -30,6 +39,10 @@ export function chartClock(timeZone?: string) {
         hour: 'numeric', minute: 'numeric', hour12: false, timeZone,
     });
     const label = new Intl.DateTimeFormat([], { hour: 'numeric', timeZone });
+    const tooltipTime = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', timeZone });
+    const tooltipDate = new Intl.DateTimeFormat([], {
+        weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone,
+    });
     function tick(time: number) {
         const parts = formatter.formatToParts(time);
         const minute = Number(parts.find(p => p.type === 'minute')?.value);
@@ -38,14 +51,17 @@ export function chartClock(timeZone?: string) {
     }
     return {
         tick,
+        tooltip(time: number) {
+            return { timeStr: tooltipTime.format(time), dateStr: tooltipDate.format(time) };
+        },
         label: (time: number) => label.format(time).toLowerCase().replace(' ', ''),
     };
 }
 
-type Clock = ReturnType<typeof chartClock>;
-type Rows = ReturnType<typeof chartRows>;
+export type ChartClock = ReturnType<typeof chartClock>;
+export type ChartRows = ReturnType<typeof chartRows>;
 
-export function hourTicks(rows: Rows, clock: Clock) {
+export function hourTicks(rows: ChartRows, clock: ChartClock) {
     if (!rows.length) return [];
     const start = rows[0].time;
     const end = rows[rows.length - 1].time;
@@ -55,7 +71,7 @@ export function hourTicks(rows: Rows, clock: Clock) {
     return ticks;
 }
 
-export function batteryCheckpoints(rows: Rows, clock: Clock) {
+export function batteryCheckpoints(rows: ChartRows, clock: ChartClock) {
     const samples = [];
     const anchorTimestamps: number[] = [];
     for (const { time, batterySocInterpolated } of rows) {
@@ -69,9 +85,5 @@ export function batteryCheckpoints(rows: Rows, clock: Clock) {
         startTime: samples[0].timestamp,
         endTime: samples[samples.length - 1].timestamp,
         anchorTimestamps,
-        baseAnchorMs: 4 * 60 * 60 * 1000,
-        rapidAnchorMs: 2 * 60 * 60 * 1000,
-        deltaThreshold: 20,
-        rapidSegmentDeltaThreshold: 20,
     });
 }

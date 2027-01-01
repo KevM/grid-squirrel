@@ -1,5 +1,5 @@
 import type { HistoryPowerPoint } from '../domain/history-chart';
-import { powerSeries, type chartClock } from '../domain/power-chart';
+import { powerSeries, type ChartClock } from '../domain/power-chart';
 
 interface CustomTickProps {
     x?: number;
@@ -51,24 +51,10 @@ export const TooltipContent = ({
     label,
     isDarkMode = true,
     themeColors,
-    timeZone,
-}: TooltipProps & { timeZone?: string }) => {
+    clock,
+}: TooltipProps & { clock: ChartClock }) => {
     if (active && payload && payload.length) {
-        const time = Number(label);
-        const options: Intl.DateTimeFormatOptions = {
-            hour: '2-digit',
-            minute: '2-digit',
-            timeZone,
-        };
-        const dateOptions: Intl.DateTimeFormatOptions = {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            timeZone,
-        };
-        const timeStr = new Intl.DateTimeFormat([], options).format(time);
-        const dateStr = new Intl.DateTimeFormat([], dateOptions).format(time);
+        const { timeStr, dateStr } = clock.tooltip(Number(label));
 
         const colors = {
             bg: isDarkMode ? 'rgba(17, 24, 39, 1)' : 'rgba(255, 255, 255, 1)',
@@ -124,7 +110,7 @@ export const CustomTick = ({
     payload,
     themeColors,
     clock,
-}: CustomTickProps & { clock: ReturnType<typeof chartClock> }) => {
+}: CustomTickProps & { clock: ChartClock }) => {
     if (!payload || x === undefined || y === undefined) return null;
     const time = payload.value;
     const { minute, isMajor } = clock.tick(time);
