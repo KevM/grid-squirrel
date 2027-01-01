@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The rate plans and the instant a Savings evaluation prices against.
 public struct SavingsRates: Sendable {
@@ -27,7 +31,7 @@ public struct SavingsBattery: Sendable {
 /// Pricing a history a run of billing cycles at a time, so priced cycles can be cached and reused.
 extension SavingsCalculator {
     /// Every billing cycle from the one containing the first stored day through the one containing `now`.
-    public static func cycles(billingDay: Int, firstDayStart: Date?, now: Date, timeZone: TimeZone) -> [SavingsCycle] {
+    public static func cycles(billingDay: Int, firstDayStart: Date?, now: Date, timeZone: SiteZone) -> [SavingsCycle] {
         let currentCycle = BillingCycle.current(billingDay: billingDay, now: now, timeZone: timeZone)
         return BillingCycle.cycles(
             billingDay: billingDay,

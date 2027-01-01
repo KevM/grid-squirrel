@@ -36,7 +36,7 @@ extension LoadTimingView {
             balanceSourceTime: pass.balanceSourceTime, billingCycleEnd: pass.billingCycleEnd,
             currencyCode: currencyCode, timeZone: timeZone, timing: pass.timing, evaluation: evaluation,
             intervals: pass.intervals, context: pass.context,
-            forecastFetchedAt: coordinator.publishedForecastFetchedAt)
+            forecastFetchedAt: coordinator.solar.fetchedAt)
         return SmartShiftDetailsSnapshot(
             jobID: pass.job.id,
             content: content,
@@ -47,7 +47,7 @@ extension LoadTimingView {
     }
 
     private func planContent(_ plan: EvVehicleChargePlan) -> SmartShiftDetailsSnapshot.Content {
-        let forecast = coordinator.evCalendarForecast
+        let forecast = evCalendar.displayedForecast
         return .plan(EvPlanDetails(
             plan: plan, timeZoneID: forecast?.timeZone ?? timeZone,
             currencyCode: forecast?.currencyCode ?? currencyCode))
@@ -72,8 +72,8 @@ extension LoadTimingView {
             rows: SmartShiftPresentation.periodRows(timing: pass.timing, currencyCode: currencyCode),
             breakdowns: SmartShiftPresentation.breakdowns(breakdowns, leading: picked ?? .recommended),
             ruledOutNote: ruledOutNote,
-            forecastFetchedAt: usedForecast ? coordinator.publishedForecastFetchedAt : nil,
-            contextAsOf: usedForecast ? coordinator.loadPlanningContext?.asOf : nil))
+            forecastFetchedAt: usedForecast ? coordinator.solar.fetchedAt : nil,
+            contextAsOf: usedForecast ? coordinator.solar.loadPlanningContext?.asOf : nil))
     }
 
     /// Where the sheet's numbers come from: the bill's dates and freshness, the last calendar sync, the
@@ -81,9 +81,9 @@ extension LoadTimingView {
     func detailsFooter(forecastNotes: [SmartShiftVerdict.Note], usesSolar: Bool) -> SmartShiftDetailsFooter {
         var footer = SmartShiftDetailsFooter(
             lastCalendarSync: SmartShiftDetailsFooter.calendarSyncLine(
-                coordinator.evCalendarForecast?.lastSyncedAt, timeZoneID: timeZone),
+                evCalendar.displayedForecast?.lastSyncedAt, timeZoneID: timeZone),
             forecastNotes: forecastNotes,
-            attribution: coordinator.attributionDescriptor(usesSolar: usesSolar).map {
+            attribution: coordinator.solar.attributionDescriptor(usesSolar: usesSolar).map {
                 .init(text: $0.attribution, url: $0.attributionURL)
             })
         if let response {

@@ -54,7 +54,6 @@ public enum ActiveLoadTimingProjection {
         }
     }
 
-    private static let neutralBalanceKwh = 0.1
     private static let slotSeconds = EnergyFlowDay.slotSeconds
 
     /// Formats the active season and tariff name (`"<Season> - <Tariff>"`) at `now`,
@@ -339,24 +338,18 @@ public enum ActiveLoadTimingProjection {
         }
 
         let normalized = outcome.balanceKwh == 0 ? 0 : outcome.balanceKwh
-        let basis: String
-        let marginalCost: Double
-        if abs(normalized) < neutralBalanceKwh {
-            basis = "neutral"
-            marginalCost = outcome.buyRate
-        } else if normalized > 0 {
-            basis = "sell"
-            marginalCost = outcome.sellRate
-        } else {
-            basis = "buy"
-            marginalCost = outcome.buyRate
+        let pricing = MarginalPricing.basis(normalized)
+        let basis = switch pricing {
+        case .neutral: "neutral"
+        case .buy: "buy"
+        case .sell: "sell"
         }
 
         return ActiveLoadTiming(
             periodName: outcome.periodName,
             buyRate: outcome.buyRate,
             sellRate: outcome.sellRate,
-            marginalCost: marginalCost,
+            marginalCost: pricing.rate(buy: outcome.buyRate, sell: outcome.sellRate),
             basis: basis,
             balanceKwh: normalized,
             energyDataThrough: outcome.energyDataThrough

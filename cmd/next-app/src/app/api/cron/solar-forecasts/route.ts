@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCron } from '@/lib/cron-auth';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, flushLogEvents, logEvent, observeRoute, setLogContext } from '@/lib/observability';
-import { refreshDueSolarForecasts } from '@/lib/solar-forecast-service';
+import { refreshDueSolarForecasts } from '@/features/solar/server/solar-forecast-service';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';

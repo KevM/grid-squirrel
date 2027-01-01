@@ -7,18 +7,18 @@ import {
     updateBillingStartDay,
     updateSankeyRenderer,
     updateTimezoneDisplayMode,
-} from '@/app/site/[id]/settings/actions';
-import { BillingStartDayForm } from './BillingStartDayForm';
-import { SankeyRendererForm } from './SankeyRendererForm';
+} from '@/features/settings/actions/site-preferences';
+import { BillingStartDayForm } from '@/features/settings/components/BillingStartDayForm';
+import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';
 import { SiteSetup } from './SiteSetup';
-import { TimezoneDisplayForm } from './TimezoneDisplayForm';
+import { TimezoneDisplayForm } from '@/features/settings/components/TimezoneDisplayForm';
 
 vi.mock('@/lib/auth-required-client', () => ({
     checkAuthAfterFailure: vi.fn(async () => {}),
     isAuthRequiredForCurrentPath: vi.fn(() => false),
 }));
 
-vi.mock('@/app/site/[id]/settings/actions', () => ({
+vi.mock('@/features/settings/actions/site-preferences', () => ({
     updateBillingStartDay: vi.fn(),
     updateSankeyRenderer: vi.fn(),
     updateTimezoneDisplayMode: vi.fn(),
@@ -28,7 +28,7 @@ vi.mock('next/navigation', () => ({
     useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
 
-vi.mock('@/components/site/solar/HomeLocationPicker', () => ({
+vi.mock('@/features/solar/components/HomeLocationPicker', () => ({
     HomeLocationPicker: () => null,
 }));
 

@@ -759,6 +759,7 @@ func smartShiftCarEstimate(
 
 private struct SavingsEvaluateRequest: Decodable {
     let days: [EnergyFlowDay]
+    let siteTimeZone: SiteTimeZonePayload
     let timeline: SiteTariffsTimelineResponse
     let billingDay: Int
     let now: Date
@@ -776,11 +777,16 @@ private struct SavingsEvaluateResponse: Encodable {
     let payback: PaybackResult?
 }
 
-private func savingsResolvers(_ timeline: SiteTariffsTimelineResponse) throws -> (RatePeriodResolver, RatePeriodResolver) {
-    guard !timeline.periods.isEmpty, let actual = RatePeriodResolver(timeline: timeline) else {
+private func savingsResolvers(_ timeline: SiteTariffsTimelineResponse, zone: SiteTimeZone) throws -> (RatePeriodResolver, RatePeriodResolver) {
+    guard zone.identifier == timeline.timezone, !timeline.periods.isEmpty,
+          let actual = RatePeriodResolver(periods: timeline.periods, timeZone: zone, holidayDates: timeline.holidayDates)
+    else {
         throw BridgeError(code: "no_rate_plan", message: "Savings requires a site rate plan")
     }
-    guard let reference = RatePeriodResolver(referenceOf: timeline) else {
+    guard !timeline.referencePeriods.isEmpty,
+          let reference = RatePeriodResolver(
+              periods: timeline.referencePeriods, timeZone: zone, holidayDates: timeline.holidayDates)
+    else {
         throw BridgeError(code: "no_fixed_comparison_plan", message: "Savings requires a fixed comparison plan")
     }
     return (actual, reference)
@@ -829,7 +835,7 @@ func savingsEvaluate(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsEvaluateRequest) in
-        let resolvers = try savingsResolvers(req.timeline)
+        let resolvers = try savingsResolvers(req.timeline, zone: req.siteTimeZone.siteTimeZone)
         guard !req.days.isEmpty else {
             throw BridgeError(code: "no_history", message: "Savings requires energy flow history")
         }
@@ -862,6 +868,7 @@ func savingsEvaluate(
 }
 
 private struct SavingsCyclesRequest: Decodable {
+    let siteTimeZone: SiteTimeZonePayload
     let timeline: SiteTariffsTimelineResponse
     let billingDay: Int
     let now: Date
@@ -881,7 +888,7 @@ func savingsCycles(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsCyclesRequest) in
-        let resolvers = try savingsResolvers(req.timeline)
+        let resolvers = try savingsResolvers(req.timeline, zone: req.siteTimeZone.siteTimeZone)
         return SavingsCyclesResponse(cycles: SavingsCalculator.cycles(
             billingDay: req.billingDay, firstDayStart: req.firstDayStart, now: req.now,
             timeZone: resolvers.0.siteTimeZone
@@ -893,6 +900,7 @@ private struct SavingsPriceRunRequest: Decodable {
     let days: [EnergyFlowDay]
     let cycles: [SavingsCycle]
     let carry: SavingsBatteryCarry
+    let siteTimeZone: SiteTimeZonePayload
     let timeline: SiteTariffsTimelineResponse
     let now: Date
 }
@@ -910,7 +918,7 @@ func savingsPriceRun(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsPriceRunRequest) in
-        let resolvers = try savingsResolvers(req.timeline)
+        let resolvers = try savingsResolvers(req.timeline, zone: req.siteTimeZone.siteTimeZone)
         return SavingsPriceRunResponse(cycles: SavingsCalculator.priceRun(
             days: req.days, cycles: req.cycles, carry: req.carry,
             battery: SavingsBattery(
@@ -925,6 +933,7 @@ private struct SavingsFinishRequest: Decodable {
     let cycles: [SavingsCycleResult]
     let firstStoredDay: Date
     let batteryStartDay: String?
+    let siteTimeZone: SiteTimeZonePayload
     let timeline: SiteTariffsTimelineResponse
     let billingDay: Int
     let now: Date
@@ -940,7 +949,7 @@ func savingsFinish(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsFinishRequest) in
-        let resolvers = try savingsResolvers(req.timeline)
+        let resolvers = try savingsResolvers(req.timeline, zone: req.siteTimeZone.siteTimeZone)
         return savingsResponse(
             cycleResults: req.cycles, firstStoredDay: req.firstStoredDay, batteryStartDay: req.batteryStartDay,
             timeline: req.timeline, resolvers: resolvers, billingDay: req.billingDay, now: req.now,
@@ -956,7 +965,7 @@ private struct SolarHealthEvaluateRequest: Decodable {
     let solarWh: [Double]
     let latitude: Double
     let longitude: Double
-    let timeZone: String
+    let siteTimeZone: SiteTimeZonePayload
     let manual: ManualSolarLayout?
     let detected: DetectedSolarLayout?
     let weather: SolarHealthWeather?
@@ -1015,14 +1024,13 @@ func solarHealthEvaluate(
         guard !samples.isEmpty else {
             throw BridgeError(code: "no_history", message: "Solar Health requires solar history")
         }
-        guard let timeZone = TimeZone(identifier: req.timeZone),
-              let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
+        guard let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
             throw BridgeError(code: "no_solar_reference", message: "Solar Health requires site time zone and solar layout")
         }
         let weather = req.weather ?? SolarHealthWeather()
         let result = try SolarHealthPass.compute(
             samples: samples,
-            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: timeZone),
+            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: req.siteTimeZone.siteTimeZone),
             context: .init(now: req.now, snowDays: weather.snowDays),
             checkCancellation: {}
         )
@@ -1039,7 +1047,7 @@ private struct SolarHealthEvaluateYearRequest: Decodable {
     let solarWh: [Double]
     let latitude: Double
     let longitude: Double
-    let timeZone: String
+    let siteTimeZone: SiteTimeZonePayload
     let manual: ManualSolarLayout?
     let detected: DetectedSolarLayout?
     let weather: SolarHealthWeather?
@@ -1059,15 +1067,14 @@ func solarHealthEvaluateYear(
         guard !samples.isEmpty else {
             throw BridgeError(code: "no_history", message: "Solar Health requires solar history")
         }
-        guard let timeZone = TimeZone(identifier: req.timeZone),
-              let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
+        guard let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
             throw BridgeError(code: "no_solar_reference", message: "Solar Health requires site time zone and solar layout")
         }
         let weather = req.weather ?? SolarHealthWeather()
         return try SolarHealthPass.computeYear(
             year: req.year,
             samples: samples,
-            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: timeZone),
+            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: req.siteTimeZone.siteTimeZone),
             snowDays: Set(weather.snowDays),
             checkCancellation: {}
         )
@@ -1078,7 +1085,7 @@ private struct SolarHealthFinishRequest: Decodable {
     let years: [SolarHealthPass.YearOutput]
     let latitude: Double
     let longitude: Double
-    let timeZone: String
+    let siteTimeZone: SiteTimeZonePayload
     let manual: ManualSolarLayout?
     let detected: DetectedSolarLayout?
     let weather: SolarHealthWeather?
@@ -1096,14 +1103,13 @@ func solarHealthFinish(
         guard !req.years.isEmpty else {
             throw BridgeError(code: "no_history", message: "Solar Health requires solar history")
         }
-        guard let timeZone = TimeZone(identifier: req.timeZone),
-              let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
+        guard let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
             throw BridgeError(code: "no_solar_reference", message: "Solar Health requires site time zone and solar layout")
         }
         let weather = req.weather ?? SolarHealthWeather()
         let result = try SolarHealthPass.finishYears(
             req.years,
-            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: timeZone),
+            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: req.siteTimeZone.siteTimeZone),
             checkCancellation: {}
         )
         let health = SolarHealthClassifier.classify(result, manual: req.manual, now: req.now, rainDays: weather.rainDays)

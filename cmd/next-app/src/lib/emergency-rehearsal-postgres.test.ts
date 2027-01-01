@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activityTestSocket, ensureRoles, safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { activityTestSocket, ensureRoles, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { controls, type Control } from './emergency-control-types';
 import { changeControl, isPaused, readControls } from './emergency-controls';
-import { BatteryHoldRepo } from './battery-hold-repo';
-import { parkBattery, restoreBattery, type ParkDeps } from './battery-hold-service';
-import { verifyBatteryReserves } from './battery-reserve-verification';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import { parkBattery, restoreBattery, type ParkDeps } from '@/features/battery-saver/server/battery-hold-service';
+import { verifyBatteryReserves } from '@/features/battery-saver/server/battery-reserve-verification';
 import { TeslaAuthError } from './tesla-client';
 import { GET } from '../app/api/health/route';
 
@@ -19,7 +19,7 @@ vi.mock('./observability', () => ({
   logEvent: local.event, observeRoute: (_path: string, handler: unknown) => handler,
 }));
 vi.mock('./auth-checks', () => ({ isUserAdmin: async () => false }));
-vi.mock('./battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
+vi.mock('@/features/battery-saver/server/battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => false }));
 vi.mock('./tesla-client-factory', () => ({ createTeslaClientForSite: local.client }));
 vi.mock('./tesla-client', () => {

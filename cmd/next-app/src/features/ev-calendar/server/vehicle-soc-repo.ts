@@ -1,0 +1,286 @@
+import {
+    VEHICLE_SOC_CONFIDENCES, VEHICLE_SOC_SOURCES, type VehicleSocSource, type VehicleSocConfidence,
+    type VehicleCurrentSoc, type VehicleSocSnapshot,
+} from '../contracts/vehicle';
+import { resolveVehicleCurrentSoc } from '../domain/vehicle-soc';
+import type { Pool, PoolClient } from 'pg';
+import { pool as defaultPool } from '@/lib/db';
+import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
+
+// State-of-charge snapshots per EV job. v1 writes manual and estimated anchors; v2 telemetry
+// (WiCAN Pro, Home Assistant, Shortcuts, Tesla vehicle API) writes measured ones through the same
+// table, so the planner reads one interface whatever the source.
+
+export interface RecordVehicleSocInput {
+    socPct: number;
+    unclampedSocPct?: number | null;
+    source: VehicleSocSource;
+    confidence: VehicleSocConfidence;
+    recordedAt: Date;
+}
+
+export class VehicleSocValidationError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'VehicleSocValidationError';
+    }
+}
+
+interface RawSnapshotRow {
+    id: string | number;
+    vehicle_job_id: string;
+    soc_pct: number | string;
+    unclamped_soc_pct?: number | string | null;
+    source: VehicleSocSource;
+    confidence: VehicleSocConfidence;
+    recorded_at: Date;
+}
+
+const mapRow = (row: RawSnapshotRow): VehicleSocSnapshot => ({
+    id: Number(row.id),
+    vehicleJobId: row.vehicle_job_id,
+    socPct: Number(row.soc_pct),
+    unclampedSocPct: row.unclamped_soc_pct === null || row.unclamped_soc_pct === undefined
+        ? null
+        : Number(row.unclamped_soc_pct),
+    source: row.source,
+    confidence: row.confidence,
+    recordedAt: row.recorded_at.toISOString(),
+});
+
+type Queryable = Pick<Pool, 'query'> | PoolClient;
+
+export async function insertVehicleSocSnapshot(
+    db: Queryable,
+    siteId: string,
+    vehicleJobId: string,
+    input: RecordVehicleSocInput,
+): Promise<VehicleSocSnapshot | null> {
+    if (!Number.isFinite(input.socPct) || input.socPct < 0 || input.socPct > 100) {
+        throw new VehicleSocValidationError('Charge must be between 0% and 100%.');
+    }
+    if (!VEHICLE_SOC_SOURCES.includes(input.source)) throw new VehicleSocValidationError('Unknown charge source.');
+    if (!VEHICLE_SOC_CONFIDENCES.includes(input.confidence)) throw new VehicleSocValidationError('Unknown charge confidence.');
+    if (!Number.isFinite(input.recordedAt.getTime())) throw new VehicleSocValidationError('Invalid time.');
+    const unclamped = input.unclampedSocPct !== undefined && input.unclampedSocPct !== null && Number.isFinite(input.unclampedSocPct)
+        ? input.unclampedSocPct
+        : null;
+    const res = await db.query<RawSnapshotRow>(
+        `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at)
+         SELECT $1, $2, $3, $4, $5, $6, $7
+         WHERE EXISTS (SELECT 1 FROM "SiteLoadProfile" WHERE site_id = $1 AND id = $2 AND kind = 'car')
+         RETURNING id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at`,
+        [siteId, vehicleJobId, input.socPct, unclamped, input.source, input.confidence, input.recordedAt],
+    );
+    return res.rows[0] ? mapRow(res.rows[0]) : null;
+}
+
+// A detected charge can prevent a repeat detection, but it cannot tell us
+// whether a driver already used the outbound leg of an unfinished trip.
+const snapshotFilters = {
+    latest: '',
+    confirmed: "AND source <> 'estimated_drift'",
+    direct: "AND source NOT IN ('estimated_drift', 'detected_charge')",
+} as const;
+
+export async function readVehicleSnapshots(
+    db: Queryable,
+    siteId: string,
+    selection: keyof typeof snapshotFilters,
+): Promise<Map<string, VehicleSocSnapshot>> {
+    const res = await db.query<RawSnapshotRow>(
+        `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
+         FROM "VehicleSocSnapshot"
+         WHERE site_id = $1 ${snapshotFilters[selection]}
+         ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
+        [siteId],
+    );
+    return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
+}
+
+export class VehicleSocRepo {
+    constructor(private readonly db: Pool = defaultPool) {}
+
+    /** Records a snapshot for a car job on the site; null when the job is not a car on this site. */
+    async record(siteId: string, vehicleJobId: string, input: RecordVehicleSocInput): Promise<VehicleSocSnapshot | null> {
+        return insertVehicleSocSnapshot(this.db, siteId, vehicleJobId, input);
+    }
+
+    /** The most recent snapshot by recorded time, or null. */
+    async latest(siteId: string, vehicleJobId: string): Promise<VehicleSocSnapshot | null> {
+        const res = await this.db.query<RawSnapshotRow>(
+            `SELECT id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
+             FROM "VehicleSocSnapshot"
+             WHERE site_id = $1 AND vehicle_job_id = $2
+             ORDER BY recorded_at DESC, id DESC
+             LIMIT 1`,
+            [siteId, vehicleJobId],
+        );
+        return res.rows[0] ? mapRow(res.rows[0]) : null;
+    }
+
+    /** Latest snapshot per car job on the site in one query. */
+    latestBySite(siteId: string) {
+        return readVehicleSnapshots(this.db, siteId, 'latest');
+    }
+
+    /** Detected charges suppress duplicate detection, but drift does not. */
+    latestConfirmedAnchorsBySite(siteId: string) {
+        return readVehicleSnapshots(this.db, siteId, 'confirmed');
+    }
+
+    /** Unified current-SoC getter used by planner and UI (v1 estimated + v2 measured seam). */
+    async getVehicleCurrentSoc(
+        siteId: string,
+        job: Pick<SiteLoadProfile, 'id' | 'carSettings' | 'updatedAt' | 'createdAt'>,
+        now: Date = new Date(),
+    ): Promise<VehicleCurrentSoc> {
+        const latestSnapshot = await this.latest(siteId, job.id);
+        return resolveVehicleCurrentSoc(job, latestSnapshot, now);
+    }
+
+    async getDismissedChargeEndedAt(siteId: string): Promise<Date | null> {
+        const res = await this.db.query<{ charge_ended_at: Date }>(
+            'SELECT charge_ended_at FROM "SiteDetectedChargeDismissal" WHERE site_id = $1',
+            [siteId],
+        );
+        return res.rows[0]?.charge_ended_at ?? null;
+    }
+
+    async dismissDetectedCharge(siteId: string, chargeEndedAt: Date): Promise<void> {
+        if (!Number.isFinite(chargeEndedAt.getTime())) {
+            throw new VehicleSocValidationError('Invalid charge timestamp.');
+        }
+        const client = await this.db.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`SELECT pg_advisory_xact_lock(hashtext('ev_detected_charge:' || $1))`, [siteId]);
+            await client.query(
+                `INSERT INTO "SiteDetectedChargeDismissal" (site_id, charge_ended_at, dismissed_at)
+                 VALUES ($1, $2, now())
+                 ON CONFLICT (site_id) DO UPDATE
+                 SET charge_ended_at = GREATEST("SiteDetectedChargeDismissal".charge_ended_at, EXCLUDED.charge_ended_at),
+                     dismissed_at = now()`,
+                [siteId, chargeEndedAt],
+            );
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * Serializes detected-charge confirmation per site via a PostgreSQL transaction advisory lock
+     * and atomically validates, consumes the run, inserts the `detected_charge` snapshot, and
+     * supersedes uncorrected drift snapshots so two concurrent clients can never credit the same
+     * charging session to two different vehicles.
+     */
+    async confirmDetectedChargeAtomically(
+        siteId: string,
+        vehicleJobId: string,
+        input: {
+            requestedChargeEndedAt: Date | null;
+            recordedAt: Date;
+            resolveProposal: () => Promise<{ socPct: number; unclampedSocPct?: number | null; chargeEndedAt: Date } | null>;
+        },
+    ): Promise<{ claimed: boolean; snapshot: VehicleSocSnapshot | null; socPct: number | null; notFound?: boolean }> {
+        if (!Number.isFinite(input.recordedAt.getTime())) {
+            throw new VehicleSocValidationError('Invalid time.');
+        }
+        if (input.requestedChargeEndedAt && !Number.isFinite(input.requestedChargeEndedAt.getTime())) {
+            throw new VehicleSocValidationError('Invalid charge timestamp.');
+        }
+        const client = await this.db.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`SELECT pg_advisory_xact_lock(hashtext('ev_detected_charge:' || $1))`, [siteId]);
+
+            const dismissalRes = await client.query<{ charge_ended_at: Date }>(
+                'SELECT charge_ended_at FROM "SiteDetectedChargeDismissal" WHERE site_id = $1',
+                [siteId],
+            );
+            const dismissedThrough = dismissalRes.rows[0]?.charge_ended_at ?? null;
+            if (
+                dismissedThrough
+                && input.requestedChargeEndedAt
+                && dismissedThrough.getTime() >= input.requestedChargeEndedAt.getTime()
+            ) {
+                await client.query('COMMIT');
+                return { claimed: false, snapshot: null, socPct: null };
+            }
+
+            const proposal = await input.resolveProposal();
+            if (!proposal) {
+                await client.query('COMMIT');
+                return { claimed: false, snapshot: null, socPct: null };
+            }
+            if (dismissedThrough && dismissedThrough.getTime() >= proposal.chargeEndedAt.getTime()) {
+                await client.query('COMMIT');
+                return { claimed: false, snapshot: null, socPct: null };
+            }
+
+            const snapshot = await insertVehicleSocSnapshot(client, siteId, vehicleJobId, {
+                socPct: proposal.socPct,
+                unclampedSocPct: proposal.unclampedSocPct ?? null,
+                source: 'detected_charge',
+                confidence: 'anchored',
+                recordedAt: input.recordedAt,
+            });
+            if (!snapshot) {
+                await client.query('ROLLBACK');
+                return { claimed: false, snapshot: null, socPct: null, notFound: true };
+            }
+
+            await client.query(
+                `DELETE FROM "VehicleSocSnapshot"
+                 WHERE site_id = $1 AND vehicle_job_id = $2
+                   AND source = 'estimated_drift' AND recorded_at >= $3`,
+                [siteId, vehicleJobId, proposal.chargeEndedAt],
+            );
+            await client.query(
+                `INSERT INTO "SiteDetectedChargeDismissal" (site_id, charge_ended_at, dismissed_at)
+                 VALUES ($1, $2, now())
+                 ON CONFLICT (site_id) DO UPDATE
+                 SET charge_ended_at = GREATEST("SiteDetectedChargeDismissal".charge_ended_at, EXCLUDED.charge_ended_at),
+                     dismissed_at = now()`,
+                [siteId, proposal.chargeEndedAt],
+            );
+
+            await client.query('COMMIT');
+            return { claimed: true, snapshot, socPct: proposal.socPct };
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /** Removes uncorrected `estimated_drift` snapshots at/after a confirmed anchor so the anchor wins. */
+    async supersedeDriftSnapshotsAfter(siteId: string, vehicleJobId: string, atOrAfter: Date): Promise<number> {
+        const res = await this.db.query(
+            `DELETE FROM "VehicleSocSnapshot"
+             WHERE site_id = $1 AND vehicle_job_id = $2
+               AND source = 'estimated_drift' AND recorded_at >= $3`,
+            [siteId, vehicleJobId, atOrAfter],
+        );
+        return res.rowCount ?? 0;
+    }
+
+    /** Deletes snapshots recorded before `before`, keeping each car's latest; returns the count removed. */
+    async prune(siteId: string, before: Date): Promise<number> {
+        const res = await this.db.query(
+            `DELETE FROM "VehicleSocSnapshot" s
+             WHERE s.site_id = $1 AND s.recorded_at < $2
+               AND s.id <> (
+                 SELECT latest.id FROM "VehicleSocSnapshot" latest
+                 WHERE latest.site_id = s.site_id AND latest.vehicle_job_id = s.vehicle_job_id
+                 ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)`,
+            [siteId, before],
+        );
+        return res.rowCount ?? 0;
+    }
+}

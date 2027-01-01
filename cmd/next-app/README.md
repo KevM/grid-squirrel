@@ -1,5 +1,7 @@
 # Grid Squirrel web app
 
+See [web feature ownership](src/features/README.md) for dependency rules and the Smart Shift example.
+
 The support page lists the support email address and what to include when reporting a problem.
 
 Grid Squirrel helps Powerwall owners track energy use and solar production, estimate bills and plan around time-of-use rates.
@@ -52,8 +54,8 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `HISTORY_BACKFILL_SITE_IDS`: optional comma-separated site ids to restrict the backfill to (default: all sites).
 - `HISTORY_BACKFILL_MAX_DB_MB`: the backfill pauses while the database is larger than this (default: `220`).
 - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`: Apple Push Notification service token-auth key (10-character Key ID, Team ID, and the full `.p8` PEM; `\n` escapes accepted) for battery hold Live Activity updates. `APNS_BUNDLE_ID` is optional (default `fm.rodeo.pwusage`). Set the base ID only. Sandbox pushes append `.debug` to match the development app. Without them the delivery cron does nothing. Production APNs is used only when `VERCEL_ENV=production`; Preview deployments send sandbox pushes only. Setup steps: [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
-- `EV_TIMELINE_ENABLED=1` enables the internal [Smart Shift timeline baseline](src/lib/ev-calendar/README.md#timeline-baseline). It defaults to off and leaves the existing forecast available.
-- `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY`: Apple Maps Server API key (10-character Team ID and Key ID, and the full `.p8` PEM; `\n` escapes accepted) for calendar trip geocoding and driving distances. Without them calendar sync records `maps_unavailable` and makes no Maps calls. See [`src/lib/ev-calendar/README.md`](src/lib/ev-calendar/README.md).
+- `EV_TIMELINE_ENABLED=1` enables the internal [Smart Shift timeline baseline](src/features/ev-calendar/README.md#timeline-baseline). It defaults to off and leaves the existing forecast available.
+- `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY`: Apple Maps Server API key (10-character Team ID and Key ID, and the full `.p8` PEM; `\n` escapes accepted) for calendar trip geocoding and driving distances. Without them calendar sync records `maps_unavailable` and makes no Maps calls. See [`src/features/ev-calendar/README.md`](src/features/ev-calendar/README.md).
 
 ### Deployment & CI (GitHub Actions Secrets)
 These variables are set as Secrets in your GitHub repository for automated deployments, backups, and migrations:
@@ -78,6 +80,22 @@ instantiation time, and `bill-pricing.preview` for the selected engine, first us
 in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
+
+The web build stages a Brotli copy for the routes in
+`scripts/core-wasm-routes.json` and checks their Next.js file traces. It keeps the raw module under `public/wasm` for CDN fallback. Local runs prefer the
+raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
+`source=brotli` and compare `page.completed` with the previous deployment.
+`readMs` includes decompression and digest verification. Do not add
+`decompressMs` again. A `bill-pricing.wasm.bundle-fallback` warning identifies
+the failed stage before a CDN retry. Set `PWUSAGE_WASM_BROTLI=off` and redeploy
+to bypass decompression if cold requests regress.
+
+The server passes IANA transitions to Core for Savings and Solar Health, including
+the 30-year Payback projection. Keep the Wasm target on FoundationEssentials.
+Importing full Foundation can pull in the entire ICU data archive. CI checks
+the optimized module against 12 MB raw and 3.5 MB Brotli limits during the
+web build. Run `CI=true node scripts/stage-core-wasm.mjs` after building with
+Binaryen to check both limits locally.
 
 The change classifier prepares Wasm on the same Linux runner for code changes.
 CI restores the shared Wasm binary before starting Swift.
@@ -687,7 +705,7 @@ percent done (`progress`), and once the walk finishes shows a one-time notice (`
 `POST /api/site/[id]/history/opt-in` opts an `available` site
 into its full history (sets `history_opted_in_at` once, logs `site.history.opted-in`) and returns the
 new state; any other state, or a retry, changes nothing. See
-[`src/lib/full-history/README.md`](src/lib/full-history/README.md) and the
+[`src/features/full-history/README.md`](src/features/full-history/README.md) and the
 [design](../../docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md).
 
 The site dashboard shows a full-history card below the solar setup banner: the offer when `available`
@@ -695,8 +713,8 @@ The site dashboard shows a full-history card below the solar setup banner: the o
 `loading`, and nothing when `locked` or `covered`. Where the stored history runs out, one quiet line says
 what is missing or becomes the Load action: the History day picker at the oldest stored day, the Savings
 and Payback panels when coverage starts after the install date, and the Full History site settings entry
-(which also gives the reason). The words live in `src/lib/full-history/full-history-copy.ts`; the components
-are in `src/components/site/full-history/`.
+(which also gives the reason). The words live in `src/features/full-history/presentation/full-history-copy.ts`; the components
+are in `src/features/full-history/components/`.
 
 ## Integration Tokens
 
@@ -734,7 +752,7 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 
 ## Preview and local database maintenance
 
-Run `npm run db:dev -- preview` or `npm run db:dev -- local` to inspect pending migrations.
+The labelled Preview workflow applies migrations from `main` before deployment. Run `npm run db:dev -- preview` or `npm run db:dev -- local` to inspect pending migrations.
 See [target setup, apply and optional reset](../../docs/dev-database-copy.md#update-preview-or-local-dev)
 before writing. Run `npm run test:dev-maintenance` to rehearse against disposable PostgreSQL.
 
@@ -776,7 +794,7 @@ that sort before the new tip, and run fresh checks against the new merge commit.
 
 Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.
 
-- **Calendar retention** (`/api/cron/calendar-retention`): every minute when trips have ended, return times have expired or legacy processed hashes remain. See [calendar retention](src/lib/ev-calendar/README.md#retention).
+- **Calendar retention** (`/api/cron/calendar-retention`): every minute when trips have ended, return times have expired or legacy processed hashes remain. See [calendar retention](src/features/ev-calendar/README.md#retention).
 - **User Status Check** (`/api/cron/check-users`): daily at 08:21 UTC, every run. Verifies Tesla Fleet API credentials for all users to ensure tokens are valid and active. Updates `last_checked_at` and `auth_status`. Accounts that are inactive or must reconnect Tesla are counted (`inactive`, `awaitingReconnect`) but not checked, since only a new login changes them. On a Dev-marked database only Preview with `SITE_MEMBERSHIP_ENABLED=true` checks connected accounts for Tesla membership changes. It skips status sweeps and dead-member and orphan cleanup. Beta uses a Dev-only schedule override on `check-users-trigger` (`21 */2 * * *` UTC). Each connected account with any shared home is checked every two hours, others once per UTC day. Tesla, email and passkey sign-ins check immediately regardless of schedule. Preview email and passkey sign-ins give Tesla lookups three seconds total and skip rate-limit retries. A failed product lookup leaves existing memberships in place for the next check. Recheck that override after cron reprovisioning.
 - Energy history is compact day records written straight from Tesla (`CompactHistoryStore.writeDay`); there is no raw table or retention cron.
 - **Battery Saver** (`/api/cron/restore-reserve`): every 5 minutes, called when a hold is active, a Live Activity needs work or a [reserve verification](../../docs/battery-hold-monitor-operations.md#verify-the-reported-reserve) is due. Checks each hold, then sends Live Activity updates (a no-op until the `APNS_*` variables are set). See [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
@@ -914,7 +932,7 @@ the initial Dev comparison.
 ## Live header and the web SiteStore
 
 Every `/site/[id]` view shares one client `SiteStore` per home
-(`src/lib/site-store/`). The `/site/[id]` layout reads the home's settings and
+(`src/features/site-state/`). The `/site/[id]` layout reads the home's settings and
 current tariffs (Vercel Data Cache), yesterday's and today's day records, today's
 refresh etag, the completed-days cycle balances and the stored live reading, after
 `verifySiteAccess`, without calling Tesla. That read streams in behind the page and
@@ -958,7 +976,7 @@ Fills reach at most `FULL_HISTORY_FREE_FILL_DAYS` (365) days back for every memb
 A fill whose Tesla import would start earlier than that answers `403 FULL_HISTORY_NOT_ENABLED` until
 the site opts in (`isFullHistoryEnabled`: `Site.history_opted_in_at` set, or a `SiteHistoryBackfill`
 row exists). The refusal is checked before any Tesla client or import lock. The web sync
-(`data-sync-client.ts`) treats it as a quiet skip: no error status and no retry. The refused slice's
+([history sync](src/features/history/data-sync-client.ts)) treats it as a quiet skip: no error status and no retry. The refused slice's
 days inside the free year are sent on their own, the run goes on to its other slices, and once the gate
 is known it no longer sends slices wholly before the free year. Slices wholly before the history start never reach Tesla and are never refused.
 

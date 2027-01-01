@@ -8,49 +8,49 @@ vi.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock('@/app/site/[id]/settings/actions', () => ({
+vi.mock('@/features/settings/actions/site-preferences', () => ({
     updateBillingStartDay: vi.fn(),
     updateSankeyRenderer: vi.fn(),
     updateTimezoneDisplayMode: vi.fn(),
 }));
 
-import { BillDateNav } from './BillDateNav';
-import { BillingStartDayForm } from './BillingStartDayForm';
-import { AccountDeleteForm } from './account/AccountDeleteForm';
+import { BillDateNav } from '@/features/billing/components/BillDateNav';
+import { BillingStartDayForm } from '@/features/settings/components/BillingStartDayForm';
+import { AccountDeleteForm } from '@/features/account-deletion/components/AccountDeleteForm';
 import { Footer } from './Footer';
 import { CodeField } from './auth/CodeField';
 import { EmailLinkConfirm } from './auth/EmailLinkConfirm';
 import { EmailSignInForm } from './auth/EmailSignInForm';
 import { PasskeyList } from './auth/PasskeyList';
 import { PasskeyOffer } from './auth/PasskeyOffer';
-import { Connections } from './site/Connections';
+import { Connections } from '@/features/connections/components/Connections';
 import { Checkbox } from './ui/Form';
 import { Markdown } from './ui/Markdown';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalHeader } from './GlobalHeader';
 import { LiveStatsShell } from './HeaderLiveStats';
 import { LoginAnnouncement } from './LoginAnnouncement';
-import NILMChart from './NILMChart';
-import { SankeyRendererForm } from './SankeyRendererForm';
+import NILMChart from '@/features/history/components/NILMChart';
+import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';
 import { SiteSetup } from './SiteSetup';
-import { TimezoneDisplayForm } from './TimezoneDisplayForm';
-import { ConfirmHoldModal } from './site/live/ConfirmHoldModal';
-import { RunLoadNowWidget } from './site/live/RunLoadNowWidget';
-import { SankeyCard } from './site/live/SankeyCard';
-import { ScreenCard } from './trmnl/ScreenCard';
-import { TrmnlLivePreview } from './trmnl/TrmnlLivePreview';
+import { TimezoneDisplayForm } from '@/features/settings/components/TimezoneDisplayForm';
+import { ConfirmHoldModal } from '@/features/battery-saver/components/ConfirmHoldModal';
+import { RunLoadNowWidget } from '@/features/load-planning/components/RunLoadNowWidget';
+import { SankeyCard } from '@/features/live/components/SankeyCard';
+import { ScreenCard } from '@/features/trmnl/components/ScreenCard';
+import { TrmnlLivePreview } from '@/features/trmnl/components/TrmnlLivePreview';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { DateNavigatorButton, DateNavigatorLabel } from './ui/DateNavigator';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from './ui/Table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/Tabs';
-import { RatePlanChangeDialog } from './site/RatePlanChangeDialog';
-import { RatePlanReviewPanel } from './site/RatePlanReviewPanel';
-import { TariffList } from './site/TariffList';
-import { TeslaSyncDialog } from './site/TeslaSyncDialog';
-import { backfill, syncPreview, timeline as rateTimeline } from './site/rate-plan-test-fixtures';
-import { createRatePlanClient } from '@/lib/rate-plan-client';
-import { planReserve } from '@/lib/battery-hold-rules';
+import { RatePlanChangeDialog } from '@/features/rate-plans/components/RatePlanChangeDialog';
+import { RatePlanReviewPanel } from '@/features/rate-plans/components/RatePlanReviewPanel';
+import { TariffList } from '@/features/rate-plans/components/TariffList';
+import { TeslaSyncDialog } from '@/features/rate-plans/components/TeslaSyncDialog';
+import { backfill, syncPreview, timeline as rateTimeline } from '@/features/rate-plans/components/rate-plan-test-fixtures';
+import { createRatePlanClient } from '@/features/rate-plans/components/rate-plan-client';
+import { planReserve } from '@/features/battery-saver/domain/battery-hold-rules';
 
 const noop = () => {};
 const html = renderToStaticMarkup;

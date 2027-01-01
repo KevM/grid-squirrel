@@ -1,11 +1,11 @@
 import { DeletionDataNotice } from './deletion-data-notice';
 import type { Metadata } from 'next';
-import { AccountDeleteForm } from '@/components/account/AccountDeleteForm';
+import { AccountDeleteForm } from '@/features/account-deletion/components/AccountDeleteForm';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { getAccountDeletionSites } from '@/lib/account-deletion-service';
+import { getAccountDeletionSites } from '@/features/account-deletion/server/account-deletion-service';
 import { getCurrentUser } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { SignInRequired } from '@/components/auth/SignInRequired';

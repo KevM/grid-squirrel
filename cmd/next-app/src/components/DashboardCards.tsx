@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { formatTouName } from '../lib/format-utils';
 import type { Tariff } from '@/lib/db-types';
-import { fetchSitePower } from '@/lib/site-live-data-client';
+import { fetchSitePower } from '@/features/site-state/site-live-data-client';
 import { pollProductCards } from '@/lib/product-card-polling';
-import { deriveActiveTariffLabel } from '@/lib/site-store/derive';
+import { deriveActiveTariffLabel } from '@/features/site-state/domain/derive';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -37,7 +37,7 @@ interface VehicleMeta {
 
 function VehicleIcon() {
     return (
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-6 w-6 text-blue-600 dark:text-blue-400" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-6 w-6 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5h16.5m-14.25 0-.75 3h3l.75-3m9.75 0 .75 3h-3l-.75-3M5.25 13.5l1.08-4.318A2.25 2.25 0 0 1 8.514 7.5h6.972a2.25 2.25 0 0 1 2.184 1.682l1.08 4.318M6.75 18.75h10.5" />
         </svg>
     );
@@ -45,7 +45,7 @@ function VehicleIcon() {
 
 function EnergySiteIcon() {
     return (
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-6 w-6 text-green-600 dark:text-green-400" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-6 w-6 shrink-0 text-green-600 dark:text-green-400" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" />
         </svg>
     );
@@ -159,7 +159,7 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
                                         <p className="text-blue-700 dark:text-blue-300">Home: {(product.liveLoadPower / 1000).toFixed(1)} kW</p>
                                     </div>
                                 </div>
-                                <p className="text-sm text-gray-500 dark:text-gray-400">Rate period: {formatTouName(product.currentTariff)}</p>
+                                <p className="wrap-anywhere text-sm text-gray-500 dark:text-gray-400">Rate period: {formatTouName(product.currentTariff)}</p>
                             </SectionCard>
                         </Link>
                     );

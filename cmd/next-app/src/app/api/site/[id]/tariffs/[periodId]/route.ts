@@ -6,11 +6,11 @@ import { isCrossOriginRequest } from '@/lib/request-security';
 import {
   REATTRIBUTION_AFTER_MAX_TIME_MS,
   runSiteReattribution,
-} from '@/lib/tariff-reattribution';
-import { jsonWithETag } from '@/lib/tariff-etag';
-import { TariffValidationError } from '@/lib/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
-import { startPendingEstimates } from '@/lib/urdb/start-estimates';
+} from '@/features/rate-plans/server/tariff-reattribution';
+import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';
 // The background estimate can run for up to 40 seconds after the response.

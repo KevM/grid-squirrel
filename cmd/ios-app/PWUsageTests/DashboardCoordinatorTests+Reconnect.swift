@@ -113,7 +113,7 @@ extension DashboardCoordinatorTests {
         // The confirmation parks on power while another refresh's Today request lands first.
         let confirm = Task { await coordinator.refreshAll(trigger: .automaticRecovery) }
         try await eventually { api.pendingPower != nil }
-        await coordinator.performToday(siteID: "site-1", generation: coordinator.siteGeneration, mode: .automatic)
+        await coordinator.requestToday(mode: .automatic).value
         #expect(api.summary.todaySiteIDs.count == todayRequests + 1)
         api.resumePower()
         await confirm.value
@@ -126,7 +126,9 @@ extension DashboardCoordinatorTests {
     func commandPermissionRequiresReconnect() async {
         let api = DashboardAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        coordinator.handleBatteryHoldError(PWUsageAPIError.requestRejected(statusCode: 409, message: "needs_reauth"))
+        coordinator.batteryHoldModel.handleError(
+            PWUsageAPIError.requestRejected(statusCode: 409, message: "needs_reauth")
+        )
         await coordinator.refreshAll(trigger: .userGesture)
         #expect(coordinator.requiresTeslaReconnect)
         #expect(!coordinator.livePowerNeedsConnection)
@@ -135,7 +137,9 @@ extension DashboardCoordinatorTests {
     func siteVerificationPreservesCommandReauthorization() async {
         let api = DashboardAPISpy()
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        coordinator.handleBatteryHoldError(PWUsageAPIError.requestRejected(statusCode: 409, message: "needs_reauth"))
+        coordinator.batteryHoldModel.handleError(
+            PWUsageAPIError.requestRejected(statusCode: 409, message: "needs_reauth")
+        )
         coordinator.authenticationRestored()
         await coordinator.refreshAll(trigger: .userGesture)
         #expect(coordinator.requiresTeslaReconnect)

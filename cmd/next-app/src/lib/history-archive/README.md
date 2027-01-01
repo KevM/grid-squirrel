@@ -115,7 +115,7 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   (`/api/cron/backfill-history`, every 10 minutes). The walk runs only for sites a member opted into
   (`Site.history_opted_in_at`) or whose walk already started (a `SiteHistoryBackfill` row); the pg_cron gate
   `public.history_backfill_due()` (`20261212235001_full_history_opt_in.sql`) makes the same selection, and
-  `src/lib/full-history/walk-sql.ts` holds the shared clauses. Gates first: a dev-marked database (`isDevDatabase` from
+  `src/features/full-history/server/walk-sql.ts` holds the shared clauses. Gates first: a dev-marked database (`isDevDatabase` from
   `bucket-guard.ts`), `pg_database_size` over `HISTORY_BACKFILL_MAX_DB_MB`, or more than `BACKLOG_MAX_DAYS`
   settled days still inline stop the run before any Tesla call. Then up to 6 due sites, least recently run
   first: each moves its `SiteHistoryBackfill.checked_from` cursor (site-local date, starting 14 days back)
@@ -150,7 +150,7 @@ Outside this folder:
   serves a year in one GET); days come back oldest first and an archived-day read failure fails the whole
   read. Pass a `HistoryReadStats` (`src/lib/history-read-stats.ts`) to log Postgres, R2 (time, days, GETs,
   bytes) and decode time. Why there is no cache: `DesignDecisions.md`, "Day-record archive in R2".
-- `src/lib/solar-analysis-history.ts` — the solar-analysis refresh's reads: `readMonthDigests` (its cache
+- `src/features/solar/server/solar-analysis-history.ts` — the solar-analysis refresh's reads: `readMonthDigests` (its cache
   keys, row metadata only) and `AnalysisYearLoader`, which reads a site-local year from its year day file
   when `readCurrentYearFiles` lists it (sha-256 checked; any failure falls back) and otherwise through
   `readEnergyHistoryDays`. Design: `docs/superpowers/specs/2026-12-01-solar-analysis-checkpoints-design.md`.

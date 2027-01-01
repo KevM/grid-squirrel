@@ -9,7 +9,7 @@ so a slow or failing Apple endpoint can never delay a restore, and each check's
 update goes out in the same run. If the check used up the budget, delivery is
 skipped (`cron.activity-delivery.skipped`) and the next run sends it.
 
-Code: `cmd/next-app/src/lib/battery-hold-apns.ts` (APNs client and payload),
+Code: `cmd/next-app/src/features/battery-saver/server/battery-hold-apns.ts` (APNs client and payload),
 `battery-hold-activity-delivery-service.ts` (one delivery pass), and the
 claim/acknowledge methods in `battery-hold-activity-repo.ts`.
 
@@ -181,10 +181,10 @@ for pg_cron, Vault and pg_net to prove when it calls the route.
 
 ## Tests
 
-- `npx vitest --run src/lib/battery-hold-apns.test.ts`: JWT (ES256, kid/iss/iat,
+- `npx vitest --run src/features/battery-saver/server/battery-hold-apns.test.ts`: JWT (ES256, kid/iss/iat,
   30-minute reuse), payload compatibility, headers, endpoints, response
   classification, deadlines and reconnects, against a local HTTP/2 mock.
-- `src/lib/battery-hold-activity-delivery-service.test.ts`, `battery-hold-cron-service.test.ts`
+- `src/features/battery-saver/server/battery-hold-activity-delivery-service.test.ts`, `battery-hold-cron-service.test.ts`
   and the `restore-reserve` route test:
   no-op paths, backoff, credential surfacing, bounded parallelism and budget,
   and no tokens or keys in logs.

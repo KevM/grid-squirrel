@@ -1,5 +1,5 @@
 import { SUPPORT_EMAIL } from '@/lib/brand';
-import { escapeHtml } from '../email/escape-html';
+import { escapeHtml } from '../escape-html';
 import type { ChallengePurpose } from './email-challenge-repo';
 
 export interface ChallengeEmail {

@@ -35,11 +35,11 @@ vi.mock('@/lib/site-service', () => ({
     }
 }));
 
-vi.mock('@/lib/trmnl-auth', () => ({
+vi.mock('@/features/trmnl/server/trmnl-auth', () => ({
     verifyTrmnlToken: mocks.verifyTrmnlToken
 }));
 
-vi.mock('@/lib/trmnl-service', () => ({
+vi.mock('@/features/trmnl/server/trmnl-service', () => ({
     TrmnlService: class {
         getInstallationByUuid = mocks.getInstallationByUuid;
     }

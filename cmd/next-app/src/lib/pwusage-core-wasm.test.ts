@@ -2,31 +2,19 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
-import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from './open-meteo-client';
+import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from '@/features/solar/server/open-meteo-client';
 import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
-import {
-    estimateCarChargeWasm,
-    evaluateSmartShiftWasm,
-    type SmartShiftLoadProfileDTO,
-    type SmartShiftLoadTimingDTO,
-    type SmartShiftPlanningSlotDTO,
-} from './smart-shift-wasm';
-import {
-    computeOpenMeteoForecastWasm,
-    correctSolarForecastWasm,
-    type OpenMeteoWeatherDTO,
-    type SolarActualsHourDTO,
-    type SolarForecastHourEnergy,
-} from './solar-forecast-wasm';
-import {
-    classifySolarDaysWasm,
-    decodeDayLedger,
-    detectSolarLayoutWasm,
-    encodeDayLedger,
-    evaluateHistoryCheckpointWasm,
-    type SolarLayoutDTO,
-    type SolarLayoutSample,
-} from './solar-layout-wasm';
+import { estimateCarChargeWasm, evaluateSmartShiftWasm } from '@/features/load-planning/server/wasm';
+import type {
+    SmartShiftLoadProfileDTO,
+    SmartShiftLoadTimingDTO,
+    SmartShiftPlanningSlotDTO,
+} from '@/features/load-planning/contracts';
+import { computeOpenMeteoForecastWasm, correctSolarForecastWasm } from '@/features/solar/server/solar-forecast-wasm';
+import type { OpenMeteoWeatherDTO, SolarActualsHourDTO, SolarForecastHourEnergy } from '@/features/solar/contracts/forecast';
+import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
+import { decodeDayLedger, encodeDayLedger } from '@/features/solar/domain/day-ledger';
+import type { SolarLayoutDTO, SolarLayoutSample } from '@/features/solar/contracts/layout';
 
 const shouldTestWasm = Boolean(process.env.CI) || existsSync('wasm/pwusage-core.wasm');
 
@@ -90,6 +78,13 @@ describe('buildSiteTimeZone', () => {
             atEpochSeconds: Date.parse('2026-11-01T09:00:00Z') / 1000,
             offsetSeconds: -8 * 3600,
         });
+    });
+
+    it('keeps the projected summer and winter offsets through the Payback horizon', () => {
+        const year = 2056;
+        const zone = buildSiteTimeZone('America/Denver', Date.UTC(2026, 0) / 1000, Date.UTC(year, 11) / 1000);
+        const offsets = zone.transitions.filter(t => new Date(t.atEpochSeconds * 1000).getUTCFullYear() === year);
+        expect(offsets.map(t => t.offsetSeconds)).toEqual([-6 * 3600, -7 * 3600]);
     });
 
     it('handles Southern Hemisphere half-hour DST zones and UTC', () => {

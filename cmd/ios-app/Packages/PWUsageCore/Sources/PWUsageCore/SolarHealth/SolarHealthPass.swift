@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The health pass: for each calendar year of a site's whole stored history, capacity against the
 /// reference, shade per season and daily ratios. Pure computation on the phone; results are cached
@@ -36,8 +40,7 @@ public enum SolarHealthPass {
         samples: [(timestamp: Date, solarWh: Double)], place: SolarHealthYearFit.Place,
         context: Context, checkCancellation: () throws -> Void
     ) throws -> SolarHealthResult {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = place.timeZone
+        let calendar = SiteCalendar(siteZone: place.timeZone)
         let currentYear = calendar.component(.year, from: context.now)
         var years: [SolarHealthYear] = []
         var recomputed: [Int] = []
@@ -94,8 +97,7 @@ public enum SolarHealthPass {
         snowDays: Set<String> = [],
         checkCancellation: () throws -> Void = {}
     ) throws -> YearOutput {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = place.timeZone
+        let calendar = SiteCalendar(siteZone: place.timeZone)
         let filtered = excludingSnow(from: samples, days: snowDays, year: year, calendar: calendar)
         let yearFit = try SolarHealthYearFit(
             samples: filtered, place: place, checkCancellation: checkCancellation)
@@ -174,14 +176,16 @@ public enum SolarHealthPass {
     }
 
     private static func excludingSnow(
-        from samples: [(timestamp: Date, solarWh: Double)], days: Set<String>, year: Int, calendar: Calendar
+        from samples: [(timestamp: Date, solarWh: Double)], days: Set<String>, year: Int, calendar: SiteCalendar
     ) -> [(timestamp: Date, solarWh: Double)] {
         let snowStarts = Set(days.compactMap { day -> Date? in
             guard day.hasPrefix("\(year)-") else { return nil }
             let parts = day.split(separator: "-")
             guard parts.count == 3, let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
             let noon = DateComponents(year: year, month: month, day: day, hour: 12)
-            guard noon.isValidDate(in: calendar), let date = calendar.date(from: noon) else { return nil }
+            guard let date = calendar.date(from: noon),
+                  calendar.component(.month, from: date) == month,
+                  calendar.component(.day, from: date) == day else { return nil }
             return calendar.startOfDay(for: date)
         })
         guard !snowStarts.isEmpty else { return samples }
@@ -197,7 +201,7 @@ public enum SolarHealthPass {
 
     /// The samples of each site-local calendar year, in order.
     private static func yearSlices(
-        _ samples: [(timestamp: Date, solarWh: Double)], calendar: Calendar
+        _ samples: [(timestamp: Date, solarWh: Double)], calendar: SiteCalendar
     ) -> [(year: Int, samples: [(timestamp: Date, solarWh: Double)])] {
         guard !samples.isEmpty else { return [] }
         let ordered = isSorted(samples) ? samples : samples.sorted { $0.timestamp < $1.timestamp }

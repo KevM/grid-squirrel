@@ -1,6 +1,6 @@
 import { marked, type Token, type Tokens } from 'marked';
 import { BRAND_NAME } from '../../brand';
-import { escapeHtml } from '../escape-html';
+import { escapeHtml } from '../../escape-html';
 import { buttonHtml, httpsUrl, paragraphHtml, RESEND_UNSUBSCRIBE_URL, renderEmail } from './email-layout';
 
 const banners = new Map([

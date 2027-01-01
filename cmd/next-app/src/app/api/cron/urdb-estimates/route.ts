@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCron } from '@/lib/cron-auth';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, flushLogEvents, logEvent, observeRoute, setLogContext } from '@/lib/observability';
-import { runUrdbEstimatesCron } from '@/lib/urdb/estimate-job';
+import { runUrdbEstimatesCron } from '@/features/rate-plans/server/urdb/estimate-job';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';

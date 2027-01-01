@@ -24,17 +24,22 @@ public struct DayEnergyTotals: Codable, Equatable, Sendable {
     /// the positive and negative grid slots, charge and discharge the positive and negative battery
     /// slots. Each total is rounded to 0.1 Wh.
     public static func sum(_ day: EnergyFlowDay) -> DayEnergyTotals {
-        func total(_ slots: [Float?], _ part: (Double) -> Double) -> Double {
-            let sum = slots.reduce(0.0) { $0 + part(Double($1 ?? 0)) }
-            return (sum * 10).rounded() / 10
+        func reading(_ series: [Float?], _ index: Int) -> Double {
+            index < series.count ? Double(series[index] ?? 0) : 0
+        }
+        func rounded(_ value: Double) -> Double { (value * 10).rounded() / 10 }
+        var sums = DayEnergyAccumulator()
+        let count = max(day.solarWh.count, day.loadWh.count, day.gridWh.count, day.batteryWh.count)
+        for index in 0 ..< count {
+            sums.add(
+                solar: reading(day.solarWh, index), load: reading(day.loadWh, index),
+                grid: reading(day.gridWh, index), battery: reading(day.batteryWh, index)
+            )
         }
         return DayEnergyTotals(
-            solarWh: total(day.solarWh) { $0 },
-            loadWh: total(day.loadWh) { $0 },
-            importWh: total(day.gridWh) { max($0, 0) },
-            exportWh: total(day.gridWh) { max(-$0, 0) },
-            chargeWh: total(day.batteryWh) { max($0, 0) },
-            dischargeWh: total(day.batteryWh) { max(-$0, 0) }
+            solarWh: rounded(sums.solar), loadWh: rounded(sums.load),
+            importWh: rounded(sums.imported), exportWh: rounded(sums.exported),
+            chargeWh: rounded(sums.charge), dischargeWh: rounded(sums.discharge)
         )
     }
 }

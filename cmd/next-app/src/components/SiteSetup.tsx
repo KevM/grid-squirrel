@@ -3,8 +3,8 @@
 import { returningSetupExplanation } from './site/ReturningSetupNotice';
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { updateBillingStartDay } from '@/app/site/[id]/settings/actions';
-import { HomeLocationPicker, type SelectedLocationValue } from '@/components/site/solar/HomeLocationPicker';
+import { updateBillingStartDay } from '@/features/settings/actions/site-preferences';
+import { HomeLocationPicker, type SelectedLocationValue } from '@/features/solar/components/HomeLocationPicker';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { checkAuthAfterFailure } from '@/lib/auth-required-client';

@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
   deadline: vi.fn((_ms: number, action: () => Promise<unknown>) => action()),
 }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: mocks.isCrossOriginRequest }));
-vi.mock('@/lib/urdb/estimate-job', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/urdb/estimate-job')>(),
+vi.mock('@/features/rate-plans/server/urdb/estimate-job', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/urdb/estimate-job')>(),
   monthlyUsage: async () => null,
 }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser, verifySiteAccess: mocks.verifySiteAccess }));
@@ -29,8 +29,8 @@ vi.mock('@/lib/urdb/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/urdb/client')>(),
   ratesEffectiveOn: mocks.ratesEffectiveOn, defaultRates: mocks.defaultRates, rateByLabel: mocks.rateByLabel,
 }));
-vi.mock('@/lib/tariff-timeline-repo', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/tariff-timeline-repo')>(),
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>(),
   TariffTimelineRepo: class {
     getSiteUtilityContext = mocks.getSiteUtilityContext;
     getRatePlanHistoryInputs = mocks.getRatePlanHistoryInputs;
@@ -172,7 +172,7 @@ describe('PUT /api/site/[id]/utility/history', () => {
     expect(await response.json()).toEqual({ error: 'That rate plan isn’t listed for your utility.' });
   });
   it('utilityChangedIsAConflict', async () => {
-    const { UtilityChangedError } = await import('@/lib/tariff-timeline-repo');
+    const { UtilityChangedError } = await import('@/features/rate-plans/server/tariff-timeline-repo');
     mocks.saveRatePlanHistory.mockRejectedValueOnce(new UtilityChangedError('x'));
     const response = await PUT(put({ periods: [{ label: OPTION_B, from: '2025-06-01', to: '2026-04-27' }] }), context);
     expect(response.status).toBe(409);

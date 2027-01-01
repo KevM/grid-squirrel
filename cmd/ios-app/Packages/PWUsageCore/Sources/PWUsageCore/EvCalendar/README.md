@@ -6,7 +6,7 @@ Pure-Foundation domain for the calendar-driven EV charging forecast:
 - `EvTransientMapStop.weatherLocation` carries a separate rounded calendar or Census area point for the app’s `DestinationWeather` service. Never substitute map or home coordinates.
 - `EvTimeline` decodes the transient member-scoped v1 projection. `EvTimelineDays` checks trip and plan agreement and groups events by three home dates. For display it matches each stop by calendar, event and car across syncs. This keeps cards visible when a trip edit replaces the database IDs before the next projection arrives. `EvTimelineDemo` builds sample projections for the demo and previews, including anonymous demand, skipped sessions with stable keys and charging stops. The Debug alternatives in `EvChargePreview` exercise the simulation without calling the server. The optional temperatureAdjusted flag explains increases based on home weather. Battery percentages already include this adjustment. Point and day percentages can be unknown. Keep it separate from saved forecasts. The web and Swift tests share `Tests/PWUsageCoreTests/Fixtures/ev-timeline.json` in this package.
 - `EvChargeSimulation` keeps a separate history of move and skip constraints for each logical session. Only the latest constraints go to the read-only preview endpoint. The next charge option ranks complete later home windows by price and then time. `EvSavedChargePlan` records chosen starts or skips by departure deadline and the resulting charging sessions for local reminders. A changed availability revision suspends saved reminders until the timeline checks those times again. On refresh the app resolves those choices against fresh alternatives. It never persists preview credentials, option keys, or trip details in these choices.
-- `CarDrivingUnits`: conversions and presets between canonical `mi/kWh` and `Wh/mi`, `km/kWh`, `kWh/100km`, plus `#tag` normalization.
+- `CarDrivingUnits`: conversions and presets between canonical `mi/kWh` and `Wh/mi`, `km/kWh`, `kWh/100km`, plus `#tag` normalization. The editor and Web share character and length limits through `JobRules`.
 - `EvChargeConfirmation`: the updated jobs and forecast returned together after a detected charge is confirmed.
 - `EvChargeNotificationPlanner`: pure local-notification scheduling rules (48-hour `D1` window, quiet hours, once-per-charge-cycle dedupe, per-charge/day totals only, Smart Shift deep link).
 - `EvPlanSnapshot` / `EvSavedTrip`: the last forecast and a trimmed trip list, saved so the page opens without a wait. Saved without `detectedCharge`; trips hold no distance, kWh or coordinates. `isUsable(for:now:)` says whether a car's saved plan can still be shown.
@@ -14,15 +14,18 @@ Pure-Foundation domain for the calendar-driven EV charging forecast:
 - `EvTripSummary`: the next three planned trips and the planned / location-not-found counts, plus one calendar’s planned count.
 - `EvMapFit`: the map region that holds home and the trips' stops (35% around them, at least 0.02 degrees, the short way across the 180 degree meridian). Pure; points are never stored.
 - `EvTripForecast.stableKey`: the one trip-identity rule, shared by saved trips and the app's rows.
-- `CalendarLinkRules`: the phone's check of a pasted calendar link, mirroring the server's `normalizeCalendarUrl` (webcal → https, no username or password, not a provider's web page), and `isCalendar` for the start of a feed. The fetch (`CalendarLinkChecker`) and the problem lines (`CalendarLinkRules+Messages.swift`) stay in `PWUsage/State/EvCalendar/`.
+- `CalendarLinkRules`: the phone's check of a pasted calendar link, mirroring the server's `normalizeCalendarUrl` (webcal → https, no username or password, not a provider's web page), and `isCalendar` for the start of a feed. The fetch (`CalendarLinkChecker`) and the problem lines (`CalendarLinkRules+Messages.swift`) stay in `PWUsage/Features/EvCalendar/Settings/`.
 
 **App side**
 
 - `PWUsage/Networking/PWUsageAPI+EvCalendar.swift`: HTTP client over `EvCalendarAPI`.
-- `PWUsage/State/EvCalendar/EvChargeNotificationScheduler.swift` & `DashboardCoordinator+EvCalendar.swift`: `UNUserNotificationCenter` bridge and coordinator state (`evForecastState`, `evTrips`, `refreshEvTripsIfNeeded`). Notifications and the detected-charge prompt read only a loaded forecast, never a saved one.
-- `PWUsage/State/EvCalendar/EvMapStops.swift` & `DashboardCoordinator+EvMapStops.swift`: trip stops and home, in memory only (Apple Maps terms: not `Codable`, never saved or logged), dropped at sign-out and home switch. `refreshEvMapStopsIfNeeded(force:)` runs one request at a time, owned by the coordinator (a caller going away never cancels it, and a caller that finds one running waits for its answer; only sign-out, a home switch or losing the calendars cancel it), reuses an answer for 30 minutes, and fetches early only when a planned trip was not among the fetched ones or on `force` (a trip leaving the plan needs no fetch), and waits 5 minutes after a failure. `refreshEvTripsIfNeeded(force:)` owns its request the same way.
-- `PWUsage/State/EvCalendar/EvPlanStore.swift`: the `EvPlanSnapshot` on disk (`EvPlans/`, protected and excluded from backups). An empty marker per account and home hides a pre-move plan across restarts until a validated replacement is saved. Removed at sign-out by `SolarSessionCleanup`.
-- `PWUsage/Views/LoadTiming/`, `PWUsage/Views/Bill/BillPlannedEvCard.swift`, `PWUsage/Views/Settings/EvCalendarSettingsView.swift`: Smart Shift car timeline with inline stop maps, the full-screen week map and All Trips, Bill Outlook callout, and calendar settings.
+- [EV Calendar](../../../../../PWUsage/Features/EvCalendar/README.md) owns the app models, settings,
+  trip editor, location validation, in-memory map stops and notification scheduling.
+  `Forecast/EvPlanStore.swift` stores protected snapshots excluded from backup. The per-home marker
+  hides an old plan after a move until a validated replacement is saved. `SolarSessionCleanup`
+  removes the saved plans at sign-out.
+- `PWUsage/Views/LoadTiming/` and `PWUsage/Views/Bill/BillPlannedEvCard.swift` present the Smart Shift
+  car timeline, week map and Bill Outlook callout.
 - `PWUsage/Demo/DemoCalendar.swift`, `DemoCalendar+Plan.swift` and `DemoAPI+EvCalendar.swift`: the demo's trips and its small stand-in for the server's planner, in memory.
 
 **Tests:** `Tests/PWUsageCoreTests/EvCalendar/`.

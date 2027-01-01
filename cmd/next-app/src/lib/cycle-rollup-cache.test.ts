@@ -43,7 +43,7 @@ import {
     getCachedCycleRollup,
     invalidateCycleRollupCache,
 } from './cycle-rollup-cache';
-import { invalidateClosedDayDerivedCaches } from './history-day-reads';
+import { invalidateClosedDayDerivedCaches } from './energy-history/closed-day-cache';
 import type { UsageData } from './energy-repo';
 
 const CYCLE_START = new Date('2026-08-16T07:00:00Z');

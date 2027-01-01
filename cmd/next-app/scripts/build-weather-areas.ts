@@ -30,7 +30,7 @@ async function build() {
     await addAreas('place', '49644173a453469d9bd77fb7a493b027f87567e209edaf2078aac7543ac2ee29');
     await addAreas('zcta', '51516a4283bab5cd2376eec75609ddc4b363a18297e8adeeaac7b03cf7c84dbe');
     const data = JSON.stringify(Object.fromEntries(areas));
-    writeFileSync('src/lib/ev-calendar/weather-areas.json.br', brotliCompressSync(data));
+    writeFileSync('src/features/ev-calendar/server/weather-areas.json.br', brotliCompressSync(data));
 }
 
 void build();

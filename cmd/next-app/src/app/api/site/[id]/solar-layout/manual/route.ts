@@ -3,12 +3,9 @@ import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
-import {
-  SolarLayoutRepo,
-  SolarLayoutValidationError,
-  validateManualSolarLayout,
-} from '@/lib/solar-layout-repo';
-import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/lib/solar-system-body';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import { SolarLayoutValidationError, validateManualSolarLayout } from '@/features/solar/domain/layout-validation';
+import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/features/solar/server/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 

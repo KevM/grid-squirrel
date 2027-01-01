@@ -23,19 +23,19 @@ vi.mock('@/lib/site-repo', () => ({
         getSite = m.getSite;
     },
 }));
-vi.mock('@/lib/battery-hold-repo', () => ({
+vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
     BatteryHoldRepo: class {
         getActiveHold = m.getActiveHold;
         getLatestCancelledUnacked = m.getLatestCancelledUnacked;
     },
 }));
-vi.mock('@/lib/site-store/load-site-store-initial', () => ({
+vi.mock('@/features/site-state/server/load-site-store-initial', () => ({
     loadAuthorizedSiteStoreData: m.loadAuthorizedStore,
 }));
-vi.mock('@/lib/current-billing-service', () => ({
+vi.mock('@/features/billing/server/current-billing-service', () => ({
     readCurrentBilling: m.readCurrentBilling,
 }));
-vi.mock('@/lib/solar-forecast-service', () => ({
+vi.mock('@/features/solar/server/solar-forecast-service', () => ({
     getSolarForecastForSite: m.getSolarForecast,
 }));
 vi.mock('@/lib/energy-repo-factory', () => ({
@@ -47,7 +47,7 @@ vi.mock('@/lib/energy-repo-factory', () => ({
     }),
 }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: m.teslaLive, refreshLiveStatus: m.teslaLive }));
-vi.mock('@/components/site/live/LiveDetailClient', () => ({
+vi.mock('@/features/live/components/LiveDetailClient', () => ({
     LiveDetailClient: function LiveDetailClient() { return null; },
 }));
 vi.mock('@/components/PageBreadcrumbs', () => ({ PageBreadcrumbs: () => null }));

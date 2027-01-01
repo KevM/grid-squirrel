@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { isObservedHoliday, observedHolidayDates, US_TOU_HOLIDAYS } from './holidays';
 
-describe('isObservedHoliday', () => {
+describe('utility holiday calendar', () => {
     it('marks fixed holidays on their actual date', () => {
         expect(isObservedHoliday(2026, 1, 1)).toBe(true);   // New Year's Day (Thu)
         expect(isObservedHoliday(2026, 7, 4)).toBe(true);   // Independence Day (Sat)
@@ -80,4 +80,16 @@ describe('observedHolidayDates', () => {
         expect(dates).not.toContain('2026-11-25');
         expect(dates.every(d => d.startsWith('2026-'))).toBe(true);
     });
+});
+
+it('deduplicates overlapping rules, skips missing leap days and observes a Sunday December 31', () => {
+    const rules: typeof US_TOU_HOLIDAYS = [
+        { kind: 'fixed', month: 12, day: 31, shiftWeekendObservance: true },
+        { kind: 'fixed', month: 2, day: 29, shiftWeekendObservance: false },
+        { kind: 'nth-weekday', month: 1, weekday: 1, nth: 1 },
+    ];
+    expect(observedHolidayDates(2024, rules)).toEqual(['2024-01-01', '2024-02-29', '2024-12-31']);
+    expect(observedHolidayDates(2024, rules.slice(0, 1))).toContain('2024-01-01');
+    expect(observedHolidayDates(2025, rules)).toEqual(['2025-01-06', '2025-12-31']);
+    expect(observedHolidayDates(2024, [])).toEqual([]);
 });

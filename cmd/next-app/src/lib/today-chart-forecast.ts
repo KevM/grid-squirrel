@@ -1,4 +1,4 @@
-import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 
 export interface TodayForecastPoint {
     /** Epoch ms (interval midpoint). */

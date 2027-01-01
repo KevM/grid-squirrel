@@ -1,0 +1,28 @@
+import Foundation
+import PWUsageCore
+
+/// The trip stops and home for the map. Apple Maps terms: kept in memory for the session only, so this is
+/// deliberately not `Codable`, is never written to disk and is never logged.
+struct EvMapStops: Equatable {
+    let home: EvLatLng?
+    let stops: [EvTransientMapStop]
+    let fetchedAt: Date
+    /// The planned trips these were fetched for, so a plan that gains a trip is noticed.
+    let plannedKeys: Set<String>
+
+    /// How long an answer is reused. The server downloads the calendar and geocodes when its own cache is cold.
+    static let reuseInterval: TimeInterval = 30 * 60
+    /// How long after a failed request an unforced call waits before asking again.
+    static let retryInterval: TimeInterval = 5 * 60
+
+    /// The trips the map may show: those the plan counts, on any car.
+    static func plannedKeys(of trips: [EvSavedTrip]) -> Set<String> {
+        Set(trips.filter { !$0.excluded && $0.skipReason == nil }.map(\.stableKey))
+    }
+
+    /// Whether these stops serve a plan of `keys`: every planned trip was fetched for. A trip taken out of the plan
+    /// needs no new fetch (which could make the server geocode again), only one added does.
+    func isCurrent(for keys: Set<String>, now: Date) -> Bool {
+        keys.isSubset(of: plannedKeys) && now.timeIntervalSince(fetchedAt) < Self.reuseInterval
+    }
+}

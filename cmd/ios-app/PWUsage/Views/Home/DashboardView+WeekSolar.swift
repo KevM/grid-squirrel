@@ -8,7 +8,7 @@ extension DashboardView {
     /// `tick` is the minute clock: body passes it so the week re-anchors to the new tomorrow after local
     /// midnight, and the card and its grid row come and go together.
     func weekSolarOutlook(tick _: Date) -> WeekSolar? {
-        guard let publication = coordinator.solarForecastPublication,
+        guard let publication = coordinator.solar.publication,
               let timeZone = coordinator.knownSiteTimeZone,
               let outlook = WeekSolarOutlook(
                   intervals: publication.intervals, usualDailyUseKwh: coordinator.usualDailyUseKwh,

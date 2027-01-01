@@ -33,7 +33,7 @@ extension DashboardCoordinatorTests {
         let poll = Task { await coordinator.refreshDue() }
         await api.waitUntilTodayRequestStarts()
         let pull = Task { await coordinator.refreshAll(trigger: .userGesture) }
-        try await eventually { coordinator.manualRefreshCount == 1 }
+        try await eventually { coordinator.scheduler.manualRefreshCount == 1 }
         #expect(api.todayRequests.map(\.mode) == [.automatic], "The pull waits for the running request first.")
 
         api.resumeRequests()
@@ -54,7 +54,7 @@ extension DashboardCoordinatorTests {
         let second = Task { await coordinator.refreshAll(trigger: .userGesture) }
         // refreshAll does not suspend between counting this pull and waiting on the
         // running request, so the test can only observe the count once it has joined.
-        try await eventually { coordinator.manualRefreshCount == 2 }
+        try await eventually { coordinator.scheduler.manualRefreshCount == 2 }
         api.resumeRequests()
         await first.value
         await second.value
@@ -73,7 +73,7 @@ extension DashboardCoordinatorTests {
         let first = Task { await coordinator.refreshAll(trigger: .userGesture) }
         let second = Task { await coordinator.refreshAll(trigger: .userGesture) }
         try await eventually {
-            coordinator.manualRefreshCount == 2 && api.todayRequests.map(\.mode) == [.automatic]
+            coordinator.scheduler.manualRefreshCount == 2 && api.todayRequests.map(\.mode) == [.automatic]
         }
 
         // Only the poll is released. The forced request stays held because each pull
@@ -185,12 +185,12 @@ extension DashboardCoordinatorTests {
             }
         }
         let secondRefresh = try #require(second)
-        try await eventually { api.powerSiteIDs.count == 2 && coordinator.powerTask == nil }
+        try await eventually { api.powerSiteIDs.count == 2 && coordinator.scheduler[.power] == nil }
         #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.isEmpty)
-        // `powerTask` clears just before the second refresh resumes from it. Let that resumption
+        // `scheduler[.power]` clears just before the second refresh resumes from it. Let that resumption
         // reach the held today request first: releasing it earlier lets the first refresh finish
-        // and clear `todayTask`, so the second legitimately starts a fresh request.
+        // and clear `scheduler[.today]`, so the second legitimately starts a fresh request.
         for _ in 0 ..< 20 { await Task.yield() }
         api.resumeRequests()
         await first.value

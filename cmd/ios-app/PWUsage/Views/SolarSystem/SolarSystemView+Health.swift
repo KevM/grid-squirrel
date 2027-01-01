@@ -12,7 +12,7 @@ extension SolarSystemView {
                 fullHistory: fullHistory,
                 healthResult: healthInspection,
                 snapshot: analysisSnapshot)
-        } else if coordinator.usesServerSolarAnalysis {
+        } else if coordinator.solarAnalysis.usesServer {
             Section("Panel Health") {
                 Text(panelHealthStatus).foregroundStyle(.secondary)
                 if let snapshot = analysisSnapshot, snapshot.solarHealthUnavailable != nil {
@@ -36,7 +36,8 @@ extension SolarSystemView {
         case .noLocation: "Add your home location to see panel health."
         case .noHistory: "Panel Health will appear once solar history is available."
         case nil:
-            coordinator.solarAnalysis == .failed ? "Panel Health is temporarily unavailable." : "Checking panel health…"
+            coordinator.solarAnalysis.state == .failed
+                ? "Panel Health is temporarily unavailable." : "Checking panel health…"
         }
     }
 }

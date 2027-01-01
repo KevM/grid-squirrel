@@ -1,13 +1,7 @@
-import { revalidateTag } from 'next/cache';
-import { invalidateCycleRollupCache } from './cycle-rollup-cache';
 import { parseSiteLocalDateToMidnight } from './date-utils';
 import { pool } from './db';
-import { clearHouseholdPatternCacheForSite } from './household-pattern-cache';
-import { isNextCacheUnavailableError } from './next-cache-utils';
-import { CompactHistoryStore, type EnergyHistoryDay, type SolarHistoryDay } from './prototypes/compact-history-store';
+import { CompactHistoryStore, type EnergyHistoryDay, type SolarHistoryDay } from './energy-history/compact-history-store';
 import type { HistoryReadStats } from './history-read-stats';
-
-export { isNextCacheUnavailableError };
 
 /*
  * Multi-month day-record reads. Nothing is cached: a read is one Postgres query for rows and pointers
@@ -17,26 +11,6 @@ export { isNextCacheUnavailableError };
 
 /** A site-local day is at least 23 hours, so this many slots cover every day starting in `[from, end)`. */
 const MIN_DAY_MS = 23 * 3_600_000;
-
-export function solarActualsClosedTag(siteId: string): string {
-  return `solar-actuals-closed:${siteId}`;
-}
-
-export function householdPatternTag(siteId: string): string {
-  return `household-pattern:${siteId}`;
-}
-
-export function invalidateClosedDayDerivedCaches(siteId: string): void {
-  // The in-memory household pattern and cycle rollup sit in front of the tagged caches, so both must go too.
-  clearHouseholdPatternCacheForSite(siteId);
-  invalidateCycleRollupCache(siteId);
-  try {
-    revalidateTag(solarActualsClosedTag(siteId), { expire: 0 });
-    revalidateTag(householdPatternTag(siteId), { expire: 0 });
-  } catch {
-    // No-op outside Next.js request/cache context (e.g. Vitest or CLI scripts).
-  }
-}
 
 /**
  * Reads every solar day in `[fromDay, endDay)` (site-local `YYYY-MM-DD` strings), oldest first, in one

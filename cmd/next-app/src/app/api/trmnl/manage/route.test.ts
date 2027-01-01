@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadManageInitialData } from '@/lib/trmnl-manage-client';
+import { loadManageInitialData } from '@/features/trmnl/components/trmnl-manage-client';
 import { GET, POST } from './route';
 
 const state = vi.hoisted(() => ({
@@ -8,13 +8,13 @@ const state = vi.hoisted(() => ({
     save: vi.fn(async (): Promise<number | null> => 1),
     installed: true,
 }));
-vi.mock('@/lib/trmnl-auth', () => ({ verifyTrmnlToken: async () => ({ sub: 'device' }) }));
+vi.mock('@/features/trmnl/server/trmnl-auth', () => ({ verifyTrmnlToken: async () => ({ sub: 'device' }) }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: async () => false }));
 vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: async () => state.viewer ? { id: state.viewer } : null,
     getAuthorizedSiteIds: async () => state.homes,
 }));
-vi.mock('@/lib/trmnl-installation-repo', () => ({
+vi.mock('@/features/trmnl/server/trmnl-installation-repo', () => ({
     TrmnlInstallationRepo: class {
         upsertSettings = state.save;
         async findSettingsByUuid() {

@@ -5,11 +5,11 @@ import {
   runOnboardingStepForSite,
   type OnboardingServiceDeps,
 } from './history-onboarding-service';
-import type { SiteSolarLayoutRow } from './solar-layout-repo';
+import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import type { SiteWithTariffs } from './db';
 import { TeslaRateLimitError } from './tesla-client';
 import { TeslaRefreshBackoffError } from './tesla-refresh-outcome';
-import { evaluateHistoryCheckpointWasm } from './solar-layout-wasm';
+import { evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
 
 function makeSite(overrides: Partial<SiteWithTariffs> = {}): SiteWithTariffs {
   return {

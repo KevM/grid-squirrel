@@ -61,7 +61,7 @@ vi.mock('@/lib/tesla-client-factory', () => ({
         }),
     }),
 }));
-vi.mock('@/lib/prototypes/compact-day-fetch', () => ({
+vi.mock('@/lib/energy-history/compact-day-fetch', () => ({
     fetchDayForWrite: async (_importer: unknown, site: { id: string }, start: Date) => {
         traceMocks.fixtureRequests += 1;
         if (traceMocks.fixtureFailure) throw new Error('synthetic upstream failure');
@@ -219,7 +219,7 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
 
             await run(localSocket ? 'power' : 'power (refresh service stubbed)', () => powerGet(request('power'), siteContext()));
             if (localSocket) {
-                const { CompactHistoryStore } = await import('../src/lib/prototypes/compact-history-store');
+                const { CompactHistoryStore } = await import('../src/lib/energy-history/compact-history-store');
                 const store = new CompactHistoryStore(pool);
                 for (let day = 1; day <= 23; day += 1) {
                     const start = new Date(Date.UTC(2026, 0, day));

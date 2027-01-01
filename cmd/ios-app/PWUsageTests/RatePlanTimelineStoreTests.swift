@@ -91,6 +91,96 @@ struct RatePlanTimelineStoreTests {
         #expect(afterCreate.timeline == edited)
     }
 
+    @Test("A delayed timeline read cannot replace a newer editor response")
+    func editWinsOverPendingRead() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RatePlanTimelineStore(directory: folder)
+        let previous = try decodeFixture(siteID: "a")
+        let edited = try decodeFixture(siteID: "a", currency: "CAD")
+        let api = RevalidatingTariffTestAPI(nextFetch: .changed(previous, etag: "old"), mutationResponse: edited)
+        let coordinator = DashboardCoordinator(
+            siteID: "a", api: api, accountScopeID: "account-1", timerInterval: nil, ratePlanTimelines: store
+        )
+        api.holdFetch = true
+        let reading = Task { try await coordinator.revalidateTariffTimeline() }
+        try await eventually { api.pending != nil }
+        _ = try await coordinator.createTariffPeriod(sampleWriteRequest())
+        api.pending?.resume()
+        let result = try await reading.value
+        #expect(result?.currency == "CAD")
+        #expect(coordinator.tariffs.response?.currency == "CAD")
+        #expect(coordinator.savingsTimeline?.currency == "CAD")
+        let saved = try #require(await store.saved(scope: scopeA))
+        #expect(saved.timeline.currency == "CAD")
+        #expect(saved.etag == nil)
+    }
+
+    @Test("A delayed 304 cannot roll back a newer timeline")
+    func delayedNotModified() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RatePlanTimelineStore(directory: folder)
+        try await store.save(try decodeFixture(siteID: "a"), etag: "old", scope: scopeA)
+        let api = RevalidatingTariffTestAPI(nextFetch: .unchanged)
+        let coordinator = DashboardCoordinator(
+            siteID: "a", api: api, accountScopeID: "account-1", timerInterval: nil, ratePlanTimelines: store
+        )
+        api.holdFetch = true
+        let earlier = Task { try await coordinator.revalidateTariffTimeline() }
+        try await eventually { api.pending != nil }
+        api.holdFetch = false
+        let newer = try decodeFixture(siteID: "a", currency: "CAD")
+        api.nextFetch = .changed(newer, etag: "new")
+        _ = try await coordinator.fetchTariffTimeline()
+        api.pending?.resume()
+        let result = try await earlier.value
+        #expect(result == newer)
+        #expect(coordinator.tariffs.response == newer)
+        #expect(try await store.saved(scope: scopeA)?.etag == "new")
+    }
+
+    @Test("Revalidation never borrows a widget ETag for a saved edit without one")
+    func validatorBelongsToItsTimeline() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RatePlanTimelineStore(directory: folder)
+        let edited = try decodeFixture(siteID: "a", currency: "CAD")
+        try await store.save(edited, etag: nil, scope: scopeA)
+        let sites = SiteStore(fileURL: folder.appendingPathComponent("sites.json"))
+        sites.storeSites([MobileSite(id: "a", name: "Home", utility: "Utility")])
+        sites.storeTariffs(try decodeFixture(siteID: "a"), etag: "old", for: "a", at: .now)
+        let api = RevalidatingTariffTestAPI(nextFetch: .changed(edited, etag: "new"))
+        let coordinator = DashboardCoordinator(
+            siteID: "a", api: api, accountScopeID: "account-1", timerInterval: nil,
+            siteStore: sites, ratePlanTimelines: store
+        )
+        _ = try await coordinator.revalidateTariffTimeline()
+        #expect(api.lastKnownETag == nil)
+        #expect(sites.tariffs(siteID: "a")?.etag == "new")
+        #expect(sites.tariffs(siteID: "a")?.timeline.currency == "CAD")
+    }
+
+    @Test("A conditional request for one home cannot publish after switching away and back")
+    func staleSession() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RatePlanTimelineStore(directory: folder)
+        let api = RevalidatingTariffTestAPI(nextFetch: .changed(try decodeFixture(siteID: "a"), etag: "old"))
+        let coordinator = DashboardCoordinator(
+            siteID: "a", api: api, accountScopeID: "account-1", timerInterval: nil, ratePlanTimelines: store
+        )
+        api.holdFetch = true
+        let reading = Task { try await coordinator.revalidateTariffTimeline() }
+        try await eventually { api.pending != nil }
+        coordinator.selectSite("b")
+        coordinator.selectSite("a")
+        api.pending?.resume()
+        await #expect(throws: CancellationError.self) { try await reading.value }
+        #expect(coordinator.tariffs.response == nil)
+        #expect(try await store.saved(scope: scopeA) == nil)
+    }
+
     @Test("Sign-out removes saved rate plan timelines")
     func signOutRemovesSavedTimelines() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -152,6 +242,8 @@ struct RatePlanTimelineStoreTests {
 private final class RevalidatingTariffTestAPI: MobileDashboardDataAPI, MobileTariffDataAPI {
     var nextFetch: TimelineFetch
     var mutationResponse: SiteTariffsTimelineResponse?
+    var holdFetch = false
+    var pending: CheckedContinuation<Void, Never>?
     var lastKnownETag: String?
     private(set) var billFetchCount = 0
 
@@ -171,7 +263,9 @@ private final class RevalidatingTariffTestAPI: MobileDashboardDataAPI, MobileTar
 
     func fetchTariffTimeline(siteID: String, knownETag: String?) async throws -> TimelineFetch {
         lastKnownETag = knownETag
-        return nextFetch
+        let result = nextFetch
+        if holdFetch { await withCheckedContinuation { pending = $0 } }
+        return result
     }
 
     func refreshTariffsFromTesla(siteID: String) async throws -> SiteTariffsTimelineResponse {

@@ -11,7 +11,7 @@ import { Select, Label } from '@/components/ui/Form';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { TRMNL_ADD_PLUGIN_URL } from '@/lib/trmnl-plugin-url';
+import { TRMNL_ADD_PLUGIN_URL } from '@/features/trmnl/domain/trmnl-plugin-url';
 
 function trustedCallback(value: string): boolean {
     // Require an absolute HTTPS URL. A browser can resolve "https:host" relative to this page.

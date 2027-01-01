@@ -7,7 +7,7 @@ import Page from './page';
 vi.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams({ uuid: 'display' }),
 }));
-vi.mock('@/components/trmnl/TrmnlLivePreview', () => ({ TrmnlLivePreview: () => null }));
+vi.mock('@/features/trmnl/components/TrmnlLivePreview', () => ({ TrmnlLivePreview: () => null }));
 
 afterEach(() => {
     cleanup();

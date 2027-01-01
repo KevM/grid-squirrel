@@ -47,9 +47,9 @@ extension LoadTimingView {
             || pass.map(waitingForTimelineForecast) == true
         let scope = TimelineScope(job: pass?.job.id, site: coordinator.selectedSiteID,
                                   account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
-                                  location: coordinator.evLocationRevision)
+                                  location: evCalendar.locationRevision)
         let refreshing = waiting || content == .loading || profileStore.loadState == .loading
-        let canRetain = coordinator.canRequestAccountData && isSelected && !coordinator.awaitingLocationForecast
+        let canRetain = coordinator.canRequestAccountData && isSelected && !evCalendar.awaitingLocationForecast
             && (ready == nil || refreshing)
         let retained = canRetain ? batteryEdit ?? previousTimeline : nil
         let snapshot = retained?.snapshot(scope: scope, now: now, pending: refreshing)
@@ -178,19 +178,19 @@ extension LoadTimingView {
             hasTariff: false, hasCycleData: false, activeIsCheapest: false, periods: [], pricingPeriods: [],
             tariffTimeline: [], nextCheaper: nil, nextCheaperPhrase: nil, nextStartPhraseByKey: [:])
         let availability = LoadTimingForecastPresentation.forecastAvailability(
-            .init(state: coordinator.solarForecastState,
-                  connection: coordinator.forecastConnectionForConsumers,
-                  cause: coordinator.solarForecastUnavailableCause,
-                  reason: coordinator.solarForecastUnavailableReason,
-                  forecastFetchedAt: coordinator.publishedForecastFetchedAt,
+            .init(state: coordinator.solar.state,
+                  connection: coordinator.solar.consumerConnection,
+                  cause: coordinator.solar.unavailableCause,
+                  reason: coordinator.solar.unavailableReason,
+                  forecastFetchedAt: coordinator.solar.fetchedAt,
                   now: now),
-            usesAutomaticForecast: coordinator.usesAutomaticSolarForecast,
-            automaticStatus: coordinator.solarLayoutStatus
+            usesAutomaticForecast: coordinator.solar.usesAutomaticForecast,
+            automaticStatus: coordinator.solar.layoutStatus
         )
         // One evaluator per pass, so every Job shares the projection's plan.
-        let intervals = coordinator.publishedForecastIntervals
+        let intervals = coordinator.solar.intervals
         // Without a usable forecast, the household pattern's grid history still projects the banks.
-        let context = coordinator.loadPlanningContext ?? coordinator.householdPattern
+        let context = coordinator.solar.loadPlanningContext ?? coordinator.solar.householdPattern
         let evaluate = SmartShiftPresentation.evaluator(.init(
             now: now, timing: timing, forecast: availability, intervals: intervals, context: context,
             balanceSourceTime: response.sources.energyDataThrough, billingCycleEnd: response.currentBill.cycleEnd,
@@ -201,8 +201,8 @@ extension LoadTimingView {
             currencyCode: currencyCode, timeZone: timeZone)
         let pricing = SmartShiftJobPricing(
             evaluate: evaluate, screen: screenInputs, refreshUnavailable: coordinator.bill.isUnavailable,
-            forecastState: coordinator.evForecastState, now: now, evTrips: coordinator.evTrips,
-            tripsAreKnown: coordinator.evTripsAreKnown, refreshFailed: coordinator.evForecastRefreshFailed)
+            forecastState: evCalendar.forecast.state, now: now, evTrips: evCalendar.trips,
+            tripsAreKnown: evCalendar.tripsAreKnown, refreshFailed: evCalendar.forecast.refreshFailed)
         let priced = pricing.priceAll(profileStore.profiles)
         guard let selected = priced[job.id] else { return nil }
         let refreshUnavailable = coordinator.bill.isUnavailable

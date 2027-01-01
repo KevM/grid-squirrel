@@ -32,3 +32,9 @@ Wire contracts and value types more than one domain or target uses:
 - `Shared/`: `SiteStore` and the widget's snapshot store (app group, file protection), layout and presentation.
 
 **Tests:** `Tests/PWUsageCoreTests/SharedModels/`.
+
+`SiteCalendar` keeps Gregorian billing and Solar Health calculations in the site's local time.
+Apple builds use Foundation's calendar and time zone. Wasm uses the host's `SiteTimeZone`
+transitions and does civil-date arithmetic in GMT with FoundationEssentials.
+
+`DayEnergyAccumulator` sums raw Wh for native slots and Web archive samples. Each caller rounds once after accumulation.

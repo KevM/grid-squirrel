@@ -1,12 +1,15 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension SolarHealthYearFit {
     /// The reference model for every row: kW per direction, with the planes of the system set in
     /// force on each row's day. Rows before the first system have no reference.
     static func referenceModels(rows: LayoutFit.Rows, place: Place) -> (models: [[Double]], covered: [Bool]) {
         let reference = place.reference
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = place.timeZone
+        let calendar = SiteCalendar(siteZone: place.timeZone)
         let stepOfDay = rows.days.map { day -> Int? in
             let parts = day.split(separator: "-").compactMap { Int($0) }
             guard parts.count == 3,

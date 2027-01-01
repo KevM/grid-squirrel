@@ -33,68 +33,51 @@ export const US_TOU_HOLIDAYS: HolidayRule[] = [
     { kind: 'fixed', month: 12, day: 25, shiftWeekendObservance: true },  // Christmas
 ];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// The calendar weekday of a calendar date is timezone-independent; UTC
-// arithmetic makes month/year wrap (Dec 31 <-> Jan 1) fall out for free.
-function utcMs(year: number, month: number, day: number): number {
-    return Date.UTC(year, month - 1, day);
+function holidayDate(year: number, rule: HolidayRule): Date | null {
+    const month = rule.month - 1;
+    if (rule.kind === 'fixed') {
+        const date = new Date(Date.UTC(year, month, rule.day));
+        // February 29 is absent in ordinary years.
+        return date.getUTCMonth() === month ? date : null;
+    }
+    const last = rule.nth === -1;
+    const date = new Date(Date.UTC(year, last ? month + 1 : month, last ? 0 : 1));
+    const weekday = date.getUTCDay();
+    const offset = last
+        ? -((weekday - rule.weekday + 7) % 7)
+        : (rule.weekday - weekday + 7) % 7 + 7 * (rule.nth - 1);
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.getUTCMonth() === month ? date : null;
 }
 
-function matchesFixedDate(ms: number, rule: { month: number; day: number }): boolean {
-    const d = new Date(ms);
-    return d.getUTCMonth() + 1 === rule.month && d.getUTCDate() === rule.day;
-}
-
-/**
- * True when the site-local calendar date (year, month, day) should be billed
- * as a holiday: either an actual holiday, or the observed weekday for a fixed
- * holiday that falls on the adjacent weekend day.
- */
-export function isObservedHoliday(
-    year: number,
-    month: number,
-    day: number,
-    rules: HolidayRule[] = US_TOU_HOLIDAYS
-): boolean {
-    const ms = utcMs(year, month, day);
-    const weekday = new Date(ms).getUTCDay();
-
+/** Sorted, distinct local calendar dates, including both actual and observed holidays. */
+export function observedHolidayDates(year: number, rules: readonly HolidayRule[] = US_TOU_HOLIDAYS): string[] {
+    const dates = new Set<string>();
+    function add(date: Date) {
+        if (date.getUTCFullYear() === year) dates.add(date.toISOString().slice(0, 10));
+    }
     for (const rule of rules) {
-        if (rule.kind === 'fixed') {
-            if (matchesFixedDate(ms, rule)) return true;
-            if (rule.shiftWeekendObservance) {
-                // Friday observing a Saturday holiday (incl. Dec 31 for a Sat Jan 1).
-                if (weekday === 5 && matchesFixedDate(ms + DAY_MS, rule)
-                    && new Date(ms + DAY_MS).getUTCDay() === 6) return true;
-                // Monday observing a Sunday holiday.
-                if (weekday === 1 && matchesFixedDate(ms - DAY_MS, rule)
-                    && new Date(ms - DAY_MS).getUTCDay() === 0) return true;
-            }
-        } else {
-            if (month !== rule.month || weekday !== rule.weekday) continue;
-            if (rule.nth === -1) {
-                // Last occurrence: no same-weekday date remains in the month.
-                const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-                if (day + 7 > daysInMonth) return true;
-            } else if (Math.ceil(day / 7) === rule.nth) {
-                return true;
-            }
+        // Only a weekend at a year boundary can contribute from an adjacent year.
+        const years = rule.kind === 'fixed' && rule.shiftWeekendObservance
+            ? [year - 1, year, year + 1] : [year];
+        for (const sourceYear of years) {
+            const date = holidayDate(sourceYear, rule);
+            if (!date) continue;
+            add(date);
+            if (rule.kind !== 'fixed' || !rule.shiftWeekendObservance) continue;
+            const weekday = date.getUTCDay();
+            if (weekday !== 0 && weekday !== 6) continue;
+            date.setUTCDate(date.getUTCDate() + (weekday === 6 ? -1 : 1));
+            add(date);
         }
     }
-    return false;
+    return [...dates].sort();
 }
 
-/** Every observed holiday date (YYYY-MM-DD) in `year`, for clients that choose a day's schedule. */
-export function observedHolidayDates(year: number, rules: HolidayRule[] = US_TOU_HOLIDAYS): string[] {
-    const dates: string[] = [];
-    for (let month = 1; month <= 12; month++) {
-        const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-        for (let day = 1; day <= daysInMonth; day++) {
-            if (isObservedHoliday(year, month, day, rules)) {
-                dates.push(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
-            }
-        }
-    }
-    return dates;
+/** For one-off checks. Schedule reuses a set of these dates throughout a year. */
+export function isObservedHoliday(
+    year: number, month: number, day: number, rules: readonly HolidayRule[] = US_TOU_HOLIDAYS
+): boolean {
+    const key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return observedHolidayDates(year, rules).includes(key);
 }

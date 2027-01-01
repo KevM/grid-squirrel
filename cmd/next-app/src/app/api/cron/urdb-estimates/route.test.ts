@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const { runCron, withDeadline } = vi.hoisted(() => ({ runCron: vi.fn(), withDeadline: vi.fn() }));
-vi.mock('@/lib/urdb/estimate-job', () => ({ runUrdbEstimatesCron: runCron }));
+vi.mock('@/features/rate-plans/server/urdb/estimate-job', () => ({ runUrdbEstimatesCron: runCron }));
 vi.mock('@/lib/io-deadline', () => ({ withIoDeadline: withDeadline }));
 vi.mock('@/lib/observability', () => ({
   observeRoute: (_name: string, handler: (request: NextRequest) => Promise<Response>) => handler,

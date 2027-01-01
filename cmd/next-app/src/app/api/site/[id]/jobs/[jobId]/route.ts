@@ -8,11 +8,11 @@ import {
     SmartShiftJobsNotFoundError,
     SmartShiftJobsRepo,
     SmartShiftJobsValidationError,
-} from '@/lib/smart-shift-jobs-repo';
-import type { UpdateJobInput } from '@/lib/smart-shift-jobs';
+} from '@/features/load-planning/server/jobs-repo';
+import type { UpdateJobInput } from '@/features/load-planning/domain/jobs';
 import { refreshCalendar } from '../refresh-calendar';
-import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
-import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
+import { buildSmartShiftPresentation } from '@/features/smart-shift/presentation/build-presentation';
+import { evaluateSmartShiftForSite } from '@/features/smart-shift/server/evaluate';
 
 const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });

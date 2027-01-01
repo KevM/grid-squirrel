@@ -12,19 +12,12 @@ import { Importer, planMissingWindows } from './importer';
 import { logEvent } from './observability';
 import { readSolarHistoryDays } from './history-day-reads';
 import { SiteRepo } from './site-repo';
-import {
-  SolarLayoutRepo,
-  type SiteSolarLayoutRow,
-} from './solar-layout-repo';
-import {
-  classifySolarDaysWasm,
-  detectSolarLayoutWasm,
-  encodeDayLedger,
-  evaluateHistoryCheckpointWasm,
-  type SiteHistoryFinishReason,
-  type SolarLayoutSample,
-} from './solar-layout-wasm';
-import { isUsableDetectedResult } from './solar-system-presentation';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
+import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
+import { encodeDayLedger } from '@/features/solar/domain/day-ledger';
+import type { SiteHistoryFinishReason, SolarLayoutSample } from '@/features/solar/contracts/layout';
+import { isUsableDetectedResult } from '@/features/solar/domain/effective-layout';
 import { isTeslaAuthError, TeslaRateLimitError } from './tesla-client';
 import { createTeslaClientForSite } from './tesla-client-factory';
 import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from './tesla-refresh-outcome';

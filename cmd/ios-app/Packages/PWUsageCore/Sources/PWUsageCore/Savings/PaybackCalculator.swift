@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public enum SystemComponent: String, Codable, Sendable {
     case solar
@@ -89,7 +93,7 @@ public struct PaybackResult: Codable, Equatable, Sendable {
 struct PaybackContext {
     let report: SavingsReport
     let assumptions: PaybackAssumptions
-    let calendar: Calendar
+    let calendar: SiteCalendar
 }
 
 public enum PaybackCalculator {
@@ -131,7 +135,7 @@ public enum PaybackCalculator {
         report: SavingsReport,
         costs: SystemCostsDTO,
         measuredAgingPercentPerYear: Double?,
-        timeZone: TimeZone,
+        timeZone: SiteZone,
         now: Date
     ) -> PaybackResult? {
         let calendar = calendar(in: timeZone)
@@ -163,7 +167,7 @@ public enum PaybackCalculator {
     }
 
     private static func unrecordedStart(
-        streams: [PaybackStream], firstStoredDay: Date?, calendar: Calendar
+        streams: [PaybackStream], firstStoredDay: Date?, calendar: SiteCalendar
     ) -> String? {
         guard let firstStoredDay,
               let earliest = streams.min(by: { $0.start < $1.start }),
@@ -173,16 +177,14 @@ public enum PaybackCalculator {
         return RatePlanCalendarDays.formatYMD(firstStoredDay, in: calendar.timeZone)
     }
 
-    static func calendar(in timeZone: TimeZone) -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar
+    static func calendar(in timeZone: SiteZone) -> SiteCalendar {
+        SiteCalendar(siteZone: timeZone)
     }
 
     // MARK: Streams
 
     private static func streams(
-        report: SavingsReport, costs: SystemCostsDTO, calendar: Calendar, now: Date
+        report: SavingsReport, costs: SystemCostsDTO, calendar: SiteCalendar, now: Date
     ) -> [PaybackStream] {
         var streams: [PaybackStream] = []
         if let cost = costs.solar,
@@ -199,7 +201,7 @@ public enum PaybackCalculator {
     }
 
     private static func makeStream(
-        _ component: SystemComponent, cost: SystemCostDTO, since: String, calendar: Calendar, now: Date
+        _ component: SystemComponent, cost: SystemCostDTO, since: String, calendar: SiteCalendar, now: Date
     ) -> PaybackStream? {
         guard let noon = RatePlanCalendarDays.parseYMD(since, in: calendar.timeZone) else { return nil }
         let start = calendar.startOfDay(for: noon)

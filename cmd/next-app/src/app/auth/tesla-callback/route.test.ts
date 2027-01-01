@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ContinuePage from '@/app/continue/page';
-import { continueUrl } from '@/app/continue/continue-logic';
+import { continueUrl } from '@/lib/continue-logic';
 import { GET as login } from '@/app/login/route';
 import { NextRequest } from 'next/server';
 

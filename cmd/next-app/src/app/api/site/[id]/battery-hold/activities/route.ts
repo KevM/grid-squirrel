@@ -9,7 +9,7 @@ import {
   activityErrorTag,
   allowedApnsEnvironments,
   type ApnsEnvironment,
-} from '@/lib/battery-hold-activity-repo';
+} from '@/features/battery-saver/server/battery-hold-activity-repo';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // ActivityKit push tokens are hex-encoded.

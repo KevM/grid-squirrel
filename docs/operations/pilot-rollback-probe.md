@@ -13,7 +13,7 @@ revisions also predate that change. Do not promote an old artifact.
 For a defect in **new Battery Saver starts only**, pause starts first. If the
 start gate itself is suspect, the tested containment patch on that exact base
 replaces only the declaration in
-[`battery-hold-repo.ts`](../../cmd/next-app/src/lib/battery-hold-repo.ts)
+[`battery-hold-repo.ts`](../../cmd/next-app/src/features/battery-saver/server/battery-hold-repo.ts)
 with `const startsAllowedSql = 'FALSE';`. The original Git blob is
 `2bc3cfd572d3ed129b8de8914572708d5326051d` and the replacement is
 `9b1fb86015d37314a07bff3ad09c585aec919ab9`. This pins a source variant,

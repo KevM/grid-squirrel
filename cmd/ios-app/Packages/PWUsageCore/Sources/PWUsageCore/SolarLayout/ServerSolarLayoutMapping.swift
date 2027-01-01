@@ -59,13 +59,13 @@ extension ManualSolarLayout {
     }
 
     /// Whether another system fits the server's limit.
-    public var canAddSystem: Bool { systems.count < ServerManualLimits.maxSystems }
+    public var canAddSystem: Bool { systems.count < ManualSolarLimits.maxSystems }
 
     /// Nil when the layout fits the server's limits; otherwise a short reason to show the owner.
     public var serverLimitIssue: String? {
         if systems.isEmpty { return "Add at least one system." }
-        if systems.count > ServerManualLimits.maxSystems {
-            return "Add at most \(ServerManualLimits.maxSystems) systems."
+        if systems.count > ManualSolarLimits.maxSystems {
+            return "Add at most \(ManualSolarLimits.maxSystems) systems."
         }
         return systems.lazy.compactMap(\.serverLimitIssue).first
     }
@@ -73,20 +73,20 @@ extension ManualSolarLayout {
 
 extension ManualSolarSystem {
     /// Whether another roof face fits the server's limit.
-    public var canAddFace: Bool { faces.count < ServerManualLimits.maxFaces }
+    public var canAddFace: Bool { faces.count < ManualSolarLimits.maxFaces }
 
     var serverLimitIssue: String? {
-        if let issue = ServerManualLimits.labelIssue(label) { return issue }
+        if let issue = ManualSolarLimits.labelIssue(label) { return issue }
         if let date = installDate {
             let year = Calendar.current.component(.year, from: date)
-            if !ServerManualLimits.years.contains(year) { return "Use an install year from 1990 to 2100." }
+            if !ManualSolarLimits.year(Double(year)) { return "Use an install year from 1990 to 2100." }
         }
-        if let inverter = inverterAcKw, !(inverter > 0 && inverter <= ServerManualLimits.maxInverterKw) {
+        if let inverter = inverterAcKw, !ManualSolarLimits.inverter(inverter) {
             return "Use an inverter size above 0 and up to 500 kW."
         }
         if faces.isEmpty { return "Add at least one roof face to each system." }
-        if faces.count > ServerManualLimits.maxFaces {
-            return "Add at most \(ServerManualLimits.maxFaces) roof faces to a system."
+        if faces.count > ManualSolarLimits.maxFaces {
+            return "Add at most \(ManualSolarLimits.maxFaces) roof faces to a system."
         }
         return faces.lazy.compactMap(\.serverLimitIssue).first
     }
@@ -94,17 +94,17 @@ extension ManualSolarSystem {
 
 extension ManualSolarFace {
     var serverLimitIssue: String? {
-        if let issue = ServerManualLimits.labelIssue(label) { return issue }
-        if !(1 ... ServerManualLimits.maxPanels).contains(panelCount) {
+        if let issue = ManualSolarLimits.labelIssue(label) { return issue }
+        if !ManualSolarLimits.panels(Double(panelCount)) {
             return "Use 1 to 10,000 panels on a face."
         }
-        if !(panelWatts > 0 && panelWatts <= ServerManualLimits.maxPanelWatts) {
+        if !ManualSolarLimits.watts(panelWatts) {
             return "Use panel watts above 0 and up to 5,000."
         }
-        if let azimuthDegrees, !(0 ... 360).contains(azimuthDegrees) {
+        if let azimuthDegrees, !ManualSolarLimits.azimuth(azimuthDegrees) {
             return "Use an azimuth from 0 to 360 degrees."
         }
-        if let tiltDegrees, !(0 ... 90).contains(tiltDegrees) {
+        if let tiltDegrees, !ManualSolarLimits.tilt(tiltDegrees) {
             return "Use a tilt from 0 to 90 degrees."
         }
         return nil
@@ -137,20 +137,11 @@ extension ServerManualLayout {
     }
 }
 
-/// The server's manual-layout bounds (`validateManualSolarLayout` in `solar-layout-repo.ts`).
-private enum ServerManualLimits {
-    static let maxSystems = 10
-    static let maxFaces = 20
-    static let maxLabelLength = 80
-    static let years = 1990 ... 2100
-    static let maxInverterKw = 500.0
-    static let maxPanels = 10_000
-    static let maxPanelWatts = 5_000.0
-
+extension ManualSolarLimits {
     static func labelIssue(_ label: String?) -> String? {
         // The server counts UTF-16 units after trimming.
         let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.utf16.count > maxLabelLength ? "Keep labels to 80 characters or fewer." : nil
+        return !labelLength(Double(trimmed.utf16.count)) ? "Keep labels to 80 characters or fewer." : nil
     }
 }
 

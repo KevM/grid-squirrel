@@ -34,7 +34,7 @@ struct SolarSystemView: View {
     @State private var savingsSheet: SolarSavingsSheet?
 
     private var stored: (location: SolarHomeLocation?, layout: SolarLayout?)? {
-        guard case .enabled(let location, let layout, _)? = coordinator.solarLayoutStatus else { return nil }
+        guard case .enabled(let location, let layout, _)? = coordinator.solar.layoutStatus else { return nil }
         return (location, layout)
     }
 
@@ -58,7 +58,7 @@ struct SolarSystemView: View {
                 guard await coordinator.saveManualLayout(layout) else { return false }
                 record = await coordinator.manualLayoutRecord()
                 solarHealth?.reload()
-                await coordinator.refreshSolarAnalysis()
+                await coordinator.solarAnalysis.refresh()
                 return true
             }
         }
@@ -71,16 +71,16 @@ struct SolarSystemView: View {
         }
         .onAppear {
             solarHealth?.markFindingsSeen()
-            coordinator.markSolarAnalysisFindingsSeen()
+            coordinator.solarAnalysis.markFindingsSeen()
             if launch?.takeLocation() == true { isConfirmingLocation = true }
         }
         .task { await solarHealth?.reloadIfNeeded() }
         .task(id: "\(site.id)-\(scenePhase)") {
-            if scenePhase == .active { await coordinator.keepSolarAnalysisCurrent() }
+            if scenePhase == .active { await coordinator.solarAnalysis.keepCurrent() }
         }
-        .onChange(of: healthReport) { coordinator.markSolarAnalysisFindingsSeen() }
+        .onChange(of: healthReport) { coordinator.solarAnalysis.markFindingsSeen() }
         .onChange(of: solarHealth?.hasUnreadFinding) { solarHealth?.markFindingsSeen() }
-        .onDisappear { coordinator.solarSurfaceDisappeared(.settings) }
+        .onDisappear { coordinator.solar.disappeared(.settings) }
         .task(id: site.id) {
             record = await coordinator.manualLayoutRecord()
             await coordinator.solarSettingsAppeared()
@@ -127,7 +127,7 @@ struct SolarSystemView: View {
 
     /// The Powerwall's first day of battery flow, from the savings report.
     private var batteryStartDay: String? {
-        if coordinator.usesServerSolarAnalysis { return analysisSnapshot?.savings?.batteryStartDay }
+        if coordinator.solarAnalysis.usesServer { return analysisSnapshot?.savings?.batteryStartDay }
         guard case .ready(let report) = coordinator.savings else { return nil }
         return report.batteryStartDay
     }
@@ -185,7 +185,7 @@ struct SolarSystemView: View {
                 } header: {
                     systemHeader(hasLayout: layout != nil)
                 }
-            } else if coordinator.solarLayoutStatus == nil {
+            } else if coordinator.solar.layoutStatus == nil {
                 Section { Text("Checking solar forecast availability…") }
             } else if stored == nil {
                 Section { Text("Solar forecasting isn’t available for this site yet.") }

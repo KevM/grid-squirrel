@@ -4,9 +4,9 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
-import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
-import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
-import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
+import { buildSmartShiftPresentation } from '@/features/smart-shift/presentation/build-presentation';
+import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
+import { evaluateSmartShiftForSite } from '@/features/smart-shift/server/evaluate';
 
 const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });

@@ -29,7 +29,7 @@ extension DashboardView {
     @ViewBuilder func homeChart(expanded: Bool) -> some View {
         if let day = coordinator.todayFlowDay, let timeZone = TimeZone(identifier: siteTimeZone) {
             let model = DayChartModel(
-                day: day, forecast: coordinator.solarForecastPublication?.intervals ?? [],
+                day: day, forecast: coordinator.solar.publication?.intervals ?? [],
                 now: coordinator.now(), timeZone: timeZone
             )
             if model.hasReadings {

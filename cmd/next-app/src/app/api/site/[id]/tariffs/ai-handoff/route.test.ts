@@ -14,8 +14,8 @@ vi.mock('@/lib/auth-checks', () => ({
   verifySiteAccess: mocks.verifySiteAccess,
 }));
 
-vi.mock('@/lib/tariff-timeline-repo', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/lib/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
   return {
     ...actual,
     TariffTimelineRepo: class {
@@ -24,8 +24,8 @@ vi.mock('@/lib/tariff-timeline-repo', async importOriginal => {
   };
 });
 
-vi.mock('@/lib/tariff-ai-handoff-service', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/lib/tariff-ai-handoff-service')>();
+vi.mock('@/features/rate-plans/server/tariff-ai-handoff-service', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-ai-handoff-service')>();
   return {
     ...actual,
     previewAiRatePlanHandoff: mocks.previewAiRatePlanHandoff,
@@ -33,14 +33,14 @@ vi.mock('@/lib/tariff-ai-handoff-service', async importOriginal => {
   };
 });
 
-vi.mock('@/lib/urdb/start-estimates', () => ({
+vi.mock('@/features/rate-plans/server/urdb/start-estimates', () => ({
   startPendingEstimates: vi.fn(),
 }));
 
 import { GET } from './route';
 import { POST as PREVIEW_POST } from './preview/route';
 import { POST as COMMIT_POST } from './commit/route';
-import { TariffAiHandoffConflictError } from '@/lib/tariff-ai-handoff-service';
+import { TariffAiHandoffConflictError } from '@/features/rate-plans/server/tariff-ai-handoff-service';
 
 describe('/api/site/[id]/tariffs/ai-handoff routes', () => {
   beforeEach(() => {

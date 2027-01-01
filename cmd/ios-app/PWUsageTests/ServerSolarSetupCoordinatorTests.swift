@@ -42,15 +42,15 @@ struct ServerSolarSetupCoordinatorTests {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         await harness.setupAPI.setNext(try fetch())
         let coordinator = harness.coordinator
-        _ = await coordinator.solarLayoutLookup(siteID: "site-a", operation: coordinator.forecastGeneration)
+        _ = await coordinator.solar.lookupLayout(siteID: "site-a", operation: coordinator.solar.generation)
         let first = await harness.setupAPI.calls.filter { $0 == "fetch" }.count
         #expect(first == 1)
 
-        _ = await coordinator.solarLayoutLookup(siteID: "site-a", operation: coordinator.forecastGeneration)
+        _ = await coordinator.solar.lookupLayout(siteID: "site-a", operation: coordinator.solar.generation)
         #expect(await harness.setupAPI.calls.filter { $0 == "fetch" }.count == 1)
 
-        coordinator.invalidateSolarLayout()
-        _ = await coordinator.solarLayoutLookup(siteID: "site-a", operation: coordinator.forecastGeneration)
+        coordinator.solar.invalidateLayout()
+        _ = await coordinator.solar.lookupLayout(siteID: "site-a", operation: coordinator.solar.generation)
         #expect(await harness.setupAPI.calls.filter { $0 == "fetch" }.count == 2)
     }
 
@@ -77,17 +77,17 @@ struct ServerSolarSetupCoordinatorTests {
     func serverBodyAloneYieldsDetectedLayout() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         await harness.coordinator.loadTimingDetailAppeared()
-        #expect(harness.coordinator.solarForecastSource == nil)
+        #expect(harness.coordinator.solar.source == nil)
         try await harness.serveSetup()
-        harness.coordinator.invalidateSolarLayout()
+        harness.coordinator.solar.invalidateLayout()
         await harness.coordinator.loadTimingDetailAppeared()
 
-        guard case .enabled(_, let layout?, _) = harness.coordinator.solarLayoutStatus else {
+        guard case .enabled(_, let layout?, _) = harness.coordinator.solar.layoutStatus else {
             Issue.record("Expected a layout from the server body")
             return
         }
         #expect(!layout.planes.isEmpty)
-        #expect(harness.coordinator.solarForecastSource == .openMeteo)
+        #expect(harness.coordinator.solar.source == .openMeteo)
     }
 
     @Test("The demo reads its bundled fixture and saves edits in memory, with no network")

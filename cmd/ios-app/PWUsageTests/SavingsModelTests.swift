@@ -46,6 +46,35 @@ struct SavingsModelTests {
         }
     }
 
+    @Test("A site time zone correction invalidates savings even on the same local date")
+    func changesZone() async throws {
+        let (store, folder) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await seedDay(store, day: "2026-06-01")
+        let counter = ComputeRecorder()
+        let model = SavingsModel(store: store, computeReport: counter.recording(SavingsCalculator.compute))
+        let now = makeUTCDate(year: 2026, month: 6, day: 10)
+        for zone in ["UTC", "America/Chicago", "America/Chicago"] {
+            let timeline = makeTimeline(referenceBuyRate: 0.14, zone: zone)
+            await model.refresh(scope: scope, timeline: timeline, billingDay: 1, now: now)
+        }
+        #expect(counter.count == 2)
+    }
+
+    @Test("Moving identical samples to a different instant changes savings cache identity")
+    func shiftedSamples() {
+        let timeline = makeTimeline(referenceBuyRate: 0.14)
+        let now = makeUTCDate(year: 2026, month: 6, day: 10)
+        func key(offset: TimeInterval) -> SavingsCacheKey {
+            let day = EnergyFlowDay(
+                day: "2026-06-10", dayStart: now.addingTimeInterval(offset),
+                solarWh: [1], loadWh: [2], gridWh: [1], batteryWh: [0], batterySoc: [nil]
+            )
+            return SavingsCacheKey(scope: scope, timeline: timeline, days: [day], billingDay: 1, now: now)
+        }
+        #expect(key(offset: 0) != key(offset: 3600))
+    }
+
     @Test("Recomputes when reference plan changes")
     func recomputesWhenReferencePlanChanges() async throws {
         let (store, folder) = makeTempStore()
@@ -262,7 +291,7 @@ struct SavingsModelTests {
         return cal.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? .now
     }
 
-    private func makeTimeline(referenceBuyRate: Double?) -> SiteTariffsTimelineResponse {
+    private func makeTimeline(referenceBuyRate: Double?, zone: String = "UTC") -> SiteTariffsTimelineResponse {
         let actual = makeFlatPeriod(id: 1, name: "Actual", buyRate: 0.30, sellRate: 0.05)
         let ref: [TariffPeriodDTO] = referenceBuyRate.map {
             [makeFlatPeriod(id: 2, name: "Fixed", buyRate: $0, sellRate: 0.04)]
@@ -270,7 +299,7 @@ struct SavingsModelTests {
         return SiteTariffsTimelineResponse(
             version: 2,
             siteId: "site-1",
-            timezone: "UTC",
+            timezone: zone,
             currency: "USD",
             periods: [actual],
             referencePeriods: ref,

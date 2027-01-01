@@ -47,7 +47,7 @@ struct SolarLocationInvitationCard: View {
 
     private var kind: SolarLocationInvitation.Kind? {
         SolarLocationInvitation.kind(
-            status: coordinator.solarLayoutStatus
+            status: coordinator.solar.layoutStatus
         )
     }
 

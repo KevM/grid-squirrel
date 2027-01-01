@@ -31,8 +31,8 @@ vi.mock('@/lib/site-repo', () => ({
     getSite = mocks.getSite;
   },
 }));
-vi.mock('@/lib/solar-layout-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/solar-layout-repo')>();
+vi.mock('@/features/solar/server/solar-layout-repo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/solar/server/solar-layout-repo')>();
   return {
     ...actual,
     SolarLayoutRepo: class {
@@ -49,7 +49,7 @@ vi.mock('@/lib/history-onboarding-repo', () => ({
     getStoredHistorySummary = mocks.getStoredHistorySummary;
   },
 }));
-vi.mock('@/lib/tariff-timeline-repo', () => ({
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({
   TariffTimelineRepo: class {
     setSiteRateCountry = mocks.setSiteRateCountry;
   },
