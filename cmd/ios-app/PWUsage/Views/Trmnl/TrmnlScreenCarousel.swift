@@ -11,26 +11,21 @@ struct TrmnlScreenCarousel: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            TabView(selection: Binding(get: { editor.selectedIndex }, set: { editor.select($0) })) {
-                ForEach(Array(editor.screens.enumerated()), id: \.element.id) { index, _ in
-                    TrmnlPreviewContent(state: editor.preview(forScreenAt: index)).tag(index)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .aspectRatio(TrmnlPreview.aspectRatio, contentMode: .fit)
-            .overlay(alignment: .topTrailing) {
-                if let onFullScreen {
-                    Button(action: onFullScreen) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.footnote.weight(.semibold))
-                            .padding(8)
-                            .background(.ultraThinMaterial, in: Circle())
+            TrmnlPreviewPages(editor: editor)
+                .aspectRatio(TrmnlPreview.aspectRatio, contentMode: .fit)
+                .overlay(alignment: .topTrailing) {
+                    if let onFullScreen {
+                        Button(action: onFullScreen) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.footnote.weight(.semibold))
+                                .padding(8)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                        .padding(8)
+                        .accessibilityLabel("Full screen")
+                        .accessibilityIdentifier("trmnl.fullscreen")
                     }
-                    .padding(8)
-                    .accessibilityLabel("Full screen")
-                    .accessibilityIdentifier("trmnl.fullscreen")
                 }
-            }
             if showsPosition { TrmnlScreenPosition(editor: editor) }
         }
     }

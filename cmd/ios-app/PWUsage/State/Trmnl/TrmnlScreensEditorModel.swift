@@ -31,16 +31,9 @@ final class TrmnlScreensEditorModel {
     var selectedIndex: Int { rotation?.selectedIndex ?? 0 }
     var needsRetention: Bool { saves.needsRetention }
 
-    private var documents: [TrmnlComponentConfig: String] = [:]
-    private var failed: Set<TrmnlComponentConfig> = []
-    /// The last document each screen showed, kept while an edit's preview is on its way.
-    private var shown: [String: String] = [:]
-    private var pendingPreview: Task<Void, Never>?
-    private let siteID: String
+    private let previews: TrmnlScreenPreviews
     private let api: any MobileTrmnlAPI
-    private let previewDelay: Duration
     private let makeScreenID: () -> String
-    private let sleep: Sleep
 
     init(
         device: TrmnlDevice, siteID: String, api: any MobileTrmnlAPI,
@@ -49,14 +42,14 @@ final class TrmnlScreensEditorModel {
         sleep: @escaping Sleep = TrmnlScreensEditorModel.realSleep
     ) {
         self.device = device
-        self.siteID = siteID
         self.api = api
-        self.previewDelay = previewDelay
+        previews = TrmnlScreenPreviews(delay: previewDelay, sleep: sleep, render: { config in
+            try await api.fetchTrmnlPreview(siteID: siteID, screen: config)
+        })
         saves = TrmnlScreenSaves(delay: saveDelay, sleep: sleep, write: { screens in
             try await api.saveTrmnlScreens(screens, for: device, siteID: siteID)
         })
         self.makeScreenID = makeScreenID
-        self.sleep = sleep
     }
 
     var hasUnsavedChanges: Bool { saves.hasChanges }
@@ -67,14 +60,20 @@ final class TrmnlScreensEditorModel {
         rotation?.canMove(by: offset) == true
     }
 
-    /// The preview for the screen at `index`, as its settings are now. The last one it showed stays up
-    /// while a newer one is on its way.
+    var selectedScreenID: String? { rotation?.selected.id }
+
+    func selectScreen(id: String?) {
+        guard let id, id != selectedScreenID, let index = screens.firstIndex(where: { $0.id == id }) else { return }
+        select(index)
+    }
+
     func preview(forScreenAt index: Int) -> TrmnlPreviewState {
         guard screens.indices.contains(index) else { return .loading }
-        let screen = screens[index]
-        if let document = documents[screen.componentConfig] { return .ready(document: document) }
-        if failed.contains(screen.componentConfig) { return .unavailable }
-        return shown[screen.id].map { .ready(document: $0) } ?? .loading
+        return preview(for: screens[index])
+    }
+
+    func preview(for screen: TrmnlManagedScreen) -> TrmnlPreviewState {
+        previews.state(for: screen)
     }
 
     // MARK: Loading
@@ -91,6 +90,7 @@ final class TrmnlScreensEditorModel {
                 loadState = .failed
                 return
             }
+            previews.reset()
             rotation = initial
             saves.loaded(initial.screens)
             loadState = .ready
@@ -110,7 +110,7 @@ final class TrmnlScreensEditorModel {
         guard rotation != nil else { return }
         rotation?.update(change)
         stage(immediately: false)
-        schedulePreview()
+        previewSelectedScreen(afterEdit: true)
     }
 
     func addScreen() {
@@ -120,7 +120,8 @@ final class TrmnlScreensEditorModel {
     }
 
     func deleteSelectedScreen() {
-        guard rotation?.deleteSelected() == true else { return }
+        guard let id = selectedScreenID, rotation?.deleteSelected() == true else { return }
+        previews.forget(id)
         stage(immediately: true)
         previewSelectedScreen()
     }
@@ -139,35 +140,12 @@ final class TrmnlScreensEditorModel {
     func flush() async -> Bool { await saves.flush() }
     func save() async -> Bool { await saves.save() }
 
-    // MARK: Previews
-
-    private func schedulePreview() {
-        pendingPreview?.cancel()
-        pendingPreview = Task { [previewDelay, sleep] in
-            try? await sleep(previewDelay)
-            guard !Task.isCancelled else { return }
-            await loadSelectedPreview()
-        }
+    func previewSelectedScreen(afterEdit: Bool = false) {
+        guard let screen = rotation?.selected else { return }
+        previews.show(screen, afterEdit: afterEdit)
     }
 
-    private func previewSelectedScreen() {
-        pendingPreview?.cancel()
-        pendingPreview = Task { await loadSelectedPreview() }
-    }
-
-    private func loadSelectedPreview() async {
-        guard screens.indices.contains(selectedIndex) else { return }
-        let screen = screens[selectedIndex]
-        let config = screen.componentConfig
-        guard documents[config] == nil else { return }
-        failed.remove(config)
-        do {
-            let document = try await api.fetchTrmnlPreview(siteID: siteID, screen: config)
-            documents[config] = document
-            shown[screen.id] = document
-        } catch {
-            guard !Task.isCancelled else { return }
-            failed.insert(config)
-        }
+    func cancelPreview() {
+        previews.cancel()
     }
 }

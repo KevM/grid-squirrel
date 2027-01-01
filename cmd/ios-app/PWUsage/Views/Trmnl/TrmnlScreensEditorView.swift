@@ -4,15 +4,6 @@ import SwiftUI
 /// Edits the screens of one device: a carousel previewing each, and the controls for the selected one.
 /// Wide viewports (landscape, iPad, Mac) put the preview beside the controls; narrow ones stack them.
 struct TrmnlScreensEditorView: View {
-    /// The width from which the preview and the controls sit side by side.
-    static let wideBreakpoint: CGFloat = 700
-    /// The controls column takes about a third of a wide viewport, within these bounds; the preview gets the rest.
-    static let controlsWidthRange: ClosedRange<CGFloat> = 300 ... 420
-    /// The space kept around the preview beside the controls.
-    static let previewMargin: CGFloat = 12
-    /// A pinned preview keeps to this width so it leaves room for the controls beneath it.
-    static let pinnedPreviewMaxWidth: CGFloat = 340
-
     @Bindable var editor: TrmnlScreensEditorModel
     let devices: [TrmnlDevice]
     let onSelectDevice: (Int) -> Void
@@ -21,7 +12,8 @@ struct TrmnlScreensEditorView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            if proxy.size.width >= Self.wideBreakpoint { wide } else { compact }
+            let layout = TrmnlEditorLayout(size: proxy.size)
+            if layout.usesColumns { wide(layout) } else { compact }
         }
         .fullScreenCover(isPresented: $isFullScreen) {
             TrmnlFullScreenPreview(editor: editor) { isFullScreen = false }
@@ -42,7 +34,7 @@ struct TrmnlScreensEditorView: View {
     private var compact: some View {
         VStack(spacing: 0) {
             TrmnlScreenCarousel(editor: editor, onFullScreen: { isFullScreen = true })
-                .frame(maxWidth: Self.pinnedPreviewMaxWidth)
+                .frame(maxWidth: TrmnlEditorLayout.pinnedPreviewMaxWidth)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
@@ -57,27 +49,18 @@ struct TrmnlScreensEditorView: View {
 
     /// The preview takes the largest 5 by 3 frame the space beside the controls allows, so it fills the
     /// height; where it sits in the rotation is shown above the controls instead of under it.
-    private var wide: some View {
-        GeometryReader { proxy in
-            let controlsWidth = min(max(proxy.size.width * 0.36, Self.controlsWidthRange.lowerBound),
-                                    Self.controlsWidthRange.upperBound)
-            HStack(alignment: .top, spacing: 0) {
-                GeometryReader { column in
-                    let room = CGSize(
-                        width: column.size.width - 2 * Self.previewMargin,
-                        height: column.size.height - 2 * Self.previewMargin)
-                    TrmnlScreenCarousel(editor: editor, showsPosition: false, onFullScreen: { isFullScreen = true })
-                        .frame(maxWidth: max(0, min(room.width, room.height * TrmnlPreview.aspectRatio)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                List {
-                    Section { TrmnlScreenPosition(editor: editor) }
-                    deviceSection
-                    controlSections
-                    linksSection
-                }
-                .frame(width: controlsWidth)
+    private func wide(_ layout: TrmnlEditorLayout) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            TrmnlScreenCarousel(editor: editor, showsPosition: false, onFullScreen: { isFullScreen = true })
+                .frame(maxWidth: layout.previewWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            List {
+                Section { TrmnlScreenPosition(editor: editor) }
+                deviceSection
+                controlSections
+                linksSection
             }
+            .frame(width: layout.controlsWidth)
         }
     }
 

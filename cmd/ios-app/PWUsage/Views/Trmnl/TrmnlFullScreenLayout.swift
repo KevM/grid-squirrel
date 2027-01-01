@@ -59,9 +59,10 @@ struct TrmnlFullScreenLayout: Equatable {
 
     var nextButton: CGRect {
         if isLandscape {
-            let bar = preview.maxX ... (container.width - safe.trailing)
+            // A transient rotation can report a smaller window than its previous safe insets.
+            let right = container.width - safe.trailing
             return CGRect(
-                x: bar.lowerBound + (bar.upperBound - bar.lowerBound - button) / 2,
+                x: preview.maxX + (right - preview.maxX - button) / 2,
                 y: preview.midY - button / 2, width: button, height: button)
         }
         return CGRect(
