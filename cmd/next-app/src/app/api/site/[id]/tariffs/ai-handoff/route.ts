@@ -6,8 +6,8 @@ import {
   AI_HANDOFF_FILENAME,
   AI_HANDOFF_SCHEMA,
   LEGACY_AI_HANDOFF_SCHEMA,
-  buildRatePlanAiHandoffMarkdown,
-} from '@/features/rate-plans/domain/tariff-ai-handoff';
+} from '@/features/rate-plans/contracts/ai-handoff';
+import { buildRatePlanAiHandoffMarkdown } from '@/features/rate-plans/presentation/ai-handoff-markdown';
 import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AI_HANDOFF_SCHEMA } from '@/features/rate-plans/domain/tariff-ai-handoff';
+import { AI_HANDOFF_SCHEMA } from '../contracts/ai-handoff';
 import {
   buildBatchAiHandoffPreview,
   buildBatchAiHandoffPreviewWithDetails,

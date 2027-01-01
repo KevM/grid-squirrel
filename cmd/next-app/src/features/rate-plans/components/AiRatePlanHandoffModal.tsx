@@ -1,13 +1,15 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { AI_HANDOFF_FILENAME, buildRatePlanAiHandoffMarkdown } from '@/features/rate-plans/domain/tariff-ai-handoff';
+import { AI_HANDOFF_FILENAME } from '../contracts/ai-handoff';
+import { buildRatePlanAiHandoffMarkdown } from '../presentation/ai-handoff-markdown';
+import { clockLabel } from '../presentation/rate-plan-presentation';
+import { TOU_PERIOD_LABELS as PERIOD_LABELS } from '@/lib/format-utils';
 import type {
   SiteTariffsTimelineResponse,
   TariffAiHandoffCommitResponse,
   TariffAiHandoffPreviewResponse,
   TariffAlignedTimeRow,
-  TariffPeriodName,
   TariffSelectionPreviewResponse,
 } from '@/features/rate-plans/contracts/tariff-contract';
 import { Button } from '@/components/ui/Button';
@@ -20,20 +22,6 @@ interface AiRatePlanHandoffModalProps {
   onApplied: (nextTimeline: SiteTariffsTimelineResponse) => void;
 }
 
-const PERIOD_LABELS: Record<TariffPeriodName, string> = {
-  ON_PEAK: 'Peak',
-  PARTIAL_PEAK: 'Mid-Peak',
-  OFF_PEAK: 'Off-Peak',
-  SUPER_OFF_PEAK: 'Super Off-Peak',
-};
-
-function formatClock(hour: number, minute: number): string {
-  const normalizedHour = hour === 24 ? 0 : hour;
-  const suffix = normalizedHour >= 12 ? 'PM' : 'AM';
-  const displayHour = normalizedHour % 12 === 0 ? 12 : normalizedHour % 12;
-  return `${displayHour}:${String(minute).padStart(2, '0')} ${suffix}`;
-}
-
 function renderAlignedRows(
   rows: TariffAlignedTimeRow[],
   dayLabel: string,
@@ -43,7 +31,7 @@ function renderAlignedRows(
   return rows.map((row, rIdx) => (
     <div key={`${keyPrefix}-${rIdx}`} className="flex flex-wrap justify-between gap-2 text-gray-600 dark:text-gray-300">
       <span>
-        {dayLabel} · {formatClock(row.fromHour, row.fromMinute)} – {formatClock(row.toHour, row.toMinute)}
+        {dayLabel} · {clockLabel(row.fromHour, row.fromMinute)} – {clockLabel(row.toHour, row.toMinute)}
       </span>
       <span>
         {row.before

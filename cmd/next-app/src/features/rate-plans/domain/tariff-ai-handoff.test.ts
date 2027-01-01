@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SiteTariffsTimelineResponse, TariffPeriodDTO, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import {
-  AI_HANDOFF_SCHEMA,
-  buildRatePlanAiHandoffMarkdown,
-  isTimeOfUsePeriod,
-  parseRatePlanAiHandoffInput,
-  sourcesCiteUtilityBill,
-} from './tariff-ai-handoff';
+import { AI_HANDOFF_SCHEMA, LEGACY_AI_HANDOFF_SCHEMA, MAX_PERIODS_PER_SCOPE } from '../contracts/ai-handoff';
+import { buildRatePlanAiHandoffMarkdown } from '../presentation/ai-handoff-markdown';
+import { isTimeOfUsePeriod, prepareRatePlanHandoff } from './tariff-ai-handoff';
+import { parseRatePlanAiHandoffInput, sourcesCiteUtilityBill } from '../server/parse-ai-handoff';
 import { TariffValidationError } from './tariff-timeline';
 
 const SUMMER_TOU_SEASONS: TariffSeasonInput[] = [
@@ -138,6 +135,38 @@ function sampleTimeline(): SiteTariffsTimelineResponse {
 }
 
 describe('tariff-ai-handoff', () => {
+  it('keeps legacy exports readable and strips nested metadata on both day types', () => {
+    const timeline = sampleTimeline();
+    const season = timeline.periods[0].seasons[0];
+    const withMetadata = (window: typeof season.weekdayPeriods[number]) => ({ ...window, internalId: 'private' });
+    timeline.periods[0] = {
+      ...timeline.periods[0],
+      seasons: [{ ...season, weekdayPeriods: season.weekdayPeriods.map(withMetadata),
+        weekendPeriods: season.weekendPeriods.map(withMetadata) }, ...timeline.periods[0].seasons.slice(1)],
+    };
+    const markdown = buildRatePlanAiHandoffMarkdown(timeline, '2026-11-18', LEGACY_AI_HANDOFF_SCHEMA);
+    expect(markdown).not.toContain('internalId');
+    expect(markdown).toContain(LEGACY_AI_HANDOFF_SCHEMA);
+    expect(parseRatePlanAiHandoffInput(markdown, '2026-11-18').schema).toBe(AI_HANDOFF_SCHEMA);
+  });
+
+  it('accepts the documented period limit independently for each scope', () => {
+    const timeline = sampleTimeline();
+    const day = '2026-11-18';
+    const { payload } = prepareRatePlanHandoff(timeline, day);
+    const periods = Array.from({ length: MAX_PERIODS_PER_SCOPE }, (_, index) => ({
+      ...payload.referencePeriods[0],
+      effectiveFrom: `2026-01-${String(index + 1).padStart(2, '0')}`,
+      effectiveTo: `2026-01-${String(index + 1).padStart(2, '0')}`,
+    }));
+    const input = { ...payload, actualPeriods: periods, referencePeriods: periods };
+    expect(parseRatePlanAiHandoffInput(JSON.stringify(input), day).actualPeriods).toHaveLength(MAX_PERIODS_PER_SCOPE);
+    expect(() => parseRatePlanAiHandoffInput(JSON.stringify({
+      ...input, referencePeriods: [...periods, periods[0]],
+    }), day)).toThrow(/at most/);
+    expect(buildRatePlanAiHandoffMarkdown(timeline, day)).toContain(`up to ${MAX_PERIODS_PER_SCOPE} periods each`);
+  });
+
   it('detects Time of Use vs fixed periods', () => {
     expect(isTimeOfUsePeriod({ seasons: SUMMER_TOU_SEASONS })).toBe(true);
     expect(isTimeOfUsePeriod({ seasons: FLAT_SEASONS })).toBe(false);

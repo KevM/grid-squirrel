@@ -39,3 +39,11 @@ Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site
 any provider requests. The [history service](server/urdb/history-service.ts) loads the same eligible
 utility and site-local history window for previews and saves. Expand actual rates before comparison
 rates under one deadline. The timeline repository still owns the locked, append-only write.
+
+## AI handoff files
+
+The [handoff contract](contracts/ai-handoff.ts) defines the accepted schemas and limits.
+[Export preparation](domain/tariff-ai-handoff.ts) copies editable fields into JSON. The browser,
+download route and export script share the [Markdown renderer](presentation/ai-handoff-markdown.ts).
+Keep pasted input and byte limits in the [server parser](server/parse-ai-handoff.ts). Both
+the preview and locked commit use that parser through the same batch preview builder.

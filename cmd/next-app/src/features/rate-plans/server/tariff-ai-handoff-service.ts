@@ -1,3 +1,4 @@
+import { requireHandoffInput } from './parse-ai-handoff';
 import { deriveRatePlanEligibility } from '../domain/rate-plan-eligibility';
 import type { TariffAiHandoffCommitResponse, TariffAiHandoffPreviewResponse } from '../contracts/tariff-contract';
 import { siteLocalDateString } from '@/lib/calendar-day';
@@ -6,10 +7,6 @@ import { TariffNotFoundError, TariffTimelineRepo } from './tariff-timeline-repo'
 import { buildBatchAiHandoffPreview } from './tariff-ai-preview';
 
 export { TariffAiHandoffConflictError } from './tariff-ai-preview';
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export interface TariffAiHandoffServiceDeps {
   now?: () => Date;
@@ -25,9 +22,7 @@ export async function previewAiRatePlanHandoff(
   rawBody: unknown,
   deps?: TariffAiHandoffServiceDeps
 ): Promise<TariffAiHandoffPreviewResponse> {
-  if (!isPlainObject(rawBody) || typeof rawBody.rawInput !== 'string') {
-    throw new TariffValidationError('rawInput is required.');
-  }
+  requireHandoffInput(rawBody);
   const repo = deps?.repo ?? new TariffTimelineRepo();
   const now = (deps?.now ?? (() => new Date()))();
   const site = await repo.getSiteUtilityContext(siteId);
@@ -58,9 +53,7 @@ export async function commitAiRatePlanHandoff(
   rawBody: unknown,
   deps?: TariffAiHandoffServiceDeps
 ): Promise<TariffAiHandoffCommitResponse> {
-  if (!isPlainObject(rawBody) || typeof rawBody.rawInput !== 'string') {
-    throw new TariffValidationError('rawInput is required.');
-  }
+  requireHandoffInput(rawBody);
   if (typeof rawBody.expectedReviewHash !== 'string' || rawBody.expectedReviewHash.trim().length === 0) {
     throw new TariffValidationError('expectedReviewHash is required.');
   }
