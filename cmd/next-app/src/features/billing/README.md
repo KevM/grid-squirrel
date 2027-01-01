@@ -31,7 +31,7 @@ Run `npm test -- --run src/features/billing src/features/estimated-bill 'src/app
 
 [Site billing](server/load-site-billing.ts) resolves the selected cycle after site authorization and recovery. All tabs use its date window. Only Estimated Bill reads the revision, usage and active tariff. Keep the revision before usage so an intervening write still triggers a refresh.
 
-After the site page checks the history revision, [EnergyRepo](../../lib/energy-repo.ts) reads history alongside historical tariff names and schedules. Pricing waits for both.
+After the site page checks the history revision, [usage history](server/usage-history.ts) reads history alongside historical tariff names and schedules. It splits stored days from current samples at site midnight and prices each window independently. The [outlook builder](domain/build-bill-outlook.ts) converts coverage and usage into daily points for production and pricing fixtures.
 
 Smart Shift shares [current billing](server/current-billing-service.ts) with the EV forecast. Planning reads cycle usage alongside the forward rate schedule. Conditional mobile reads still validate revisions first. Both usage and outlook load historical tariff names alongside their history reads.
 

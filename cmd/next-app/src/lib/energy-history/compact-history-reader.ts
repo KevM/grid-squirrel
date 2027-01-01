@@ -1,8 +1,9 @@
+import type { CycleAggregateRow } from '@/features/billing/domain/usage-types';
 import {IncompleteTariffAttributionError} from '@/lib/energy-history/incomplete-tariff-attribution';
 /** Reads measurements and billing projections from versioned energy day records. */
 import type { EnergyData } from '../db-types';
 import { energyMeasurements } from '../energy-buckets';
-import type { LatestEnergySnapshot,CycleAggregateRow, CycleAggregatesAndCoverage, CurrentBillingDay, DailyCoverageStat, EnergyHistoryReader } from '../energy-repo';
+import type { LatestEnergySnapshot, CycleAggregatesAndCoverage, CurrentBillingDay, DailyCoverageStat, EnergyHistoryReader } from './history-reader';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from '../date-utils';
 import { verifyDayMetadata,type SummarizedHistoryDay } from './compact-day-metadata';
 import { decodeDaySamples, rollupDay, type DayArchive, type DayRollup } from './compact-energy';
