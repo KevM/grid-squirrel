@@ -11,7 +11,7 @@ import {
     JOB_SIZE_PRESETS,
     JOB_TEMPLATES,
     MAXIMUM_CAR_CAPACITY_KWH,
-    normalizeCalendarTag,
+    parseCalendarTags,
     resolveCarDrivingSettings,
     type CarChargingLevel,
     type CreateJobInput,
@@ -179,16 +179,11 @@ export function ManageJobsDialog({
                     setSaving(false);
                     return;
                 }
-                const parsedTags: string[] = [];
-                for (const raw of calendarTagsInput.split(/[\s,]+/)) {
-                    if (!raw.trim()) continue;
-                    const tag = normalizeCalendarTag(raw);
-                    if (!tag) {
-                        setError('Calendar tags may use only letters, numbers, - and _.');
-                        setSaving(false);
-                        return;
-                    }
-                    if (!parsedTags.includes(tag)) parsedTags.push(tag);
+                const parsed = parseCalendarTags(calendarTagsInput.split(/[\s,]+/).filter(Boolean));
+                if ('error' in parsed) {
+                    setError(parsed.error);
+                    setSaving(false);
+                    return;
                 }
                 const carSettings = {
                     capacityKwh: Number(capacityKwh),
@@ -197,7 +192,7 @@ export function ManageJobsDialog({
                     chargingLevel,
                     efficiencyMiPerKwh: canonicalEfficiency,
                     chargingEfficiency: Number(chargingEfficiencyPct) / 100,
-                    calendarTags: parsedTags,
+                    calendarTags: parsed.tags,
                     isDefaultCalendarCar,
                     comfortFloorPct: Number(comfortFloorPct),
                     dailyBaselineMiles: Number(dailyBaselineMiles),

@@ -14,3 +14,9 @@ it.each([jobs, charging, rates])('matches $source (regenerate with bash scripts/
 it.runIf(Boolean(process.env.CI) || existsSync('wasm/pwusage-core.wasm'))('matches the Core job catalog', async () => {
     expect(await callPWUsageCoreJson('smart_shift_job_metadata', {})).toEqual(metadata);
 });
+
+it('keeps the browser job rules self-contained and under 1 KiB', () => {
+    const bytes = Buffer.from(jobs.wasm, 'base64');
+    expect(bytes.length).toBeLessThan(1024);
+    expect(WebAssembly.Module.imports(new WebAssembly.Module(bytes))).toEqual([]);
+});
