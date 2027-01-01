@@ -15,157 +15,76 @@ struct RatePlanHistoryStepView: View {
 
     @ViewBuilder private var content: some View {
         switch flow.step {
-        case .currentKind, .kind:
-            RatePlanKindStep(flow: flow, model: model)
-        case .currentPlan, .plan:
-            RatePlanPlanStep(flow: flow, model: model)
-        case .peakHours:
-            RatePlanHoursStep(flow: flow, model: model)
+        case .currentKind, .kind, .currentPlan, .plan, .peakHours:
+            if let question = RatePlanHistoryQuestion(flow: flow) {
+                RatePlanChoiceStep(question: question, flow: flow, model: model)
+            }
         case .sinceStart:
             RatePlanSinceStartStep(flow: flow, model: model)
         case .switchMonth:
             RatePlanSwitchMonthStep(flow: flow, model: model)
         case .review:
             RatePlanHistoryReviewView(
-                flow: flow,
+                review: RatePlanHistoryReview(flow: flow, teslaPlanName: teslaPlanName),
                 model: model,
-                currency: currency,
-                teslaRow: RatePlanHistoryPresentation.teslaRow(history: flow.history, teslaPlanName: teslaPlanName)
+                currency: currency
             )
         }
     }
 }
 
-// MARK: - Kind
-
-private struct RatePlanKindStep: View {
+private struct RatePlanChoiceStep: View {
+    let question: RatePlanHistoryQuestion
     let flow: RatePlanHistoryFlow
     let model: RatePlanHistoryModel
-    @State private var selection: RatePlanKind?
+    @State private var selection: RatePlanHistoryQuestion.Answer?
     @State private var showsHelp = false
 
-    init(flow: RatePlanHistoryFlow, model: RatePlanHistoryModel) {
+    init(question: RatePlanHistoryQuestion, flow: RatePlanHistoryFlow, model: RatePlanHistoryModel) {
+        self.question = question
         self.flow = flow
         self.model = model
-        let kinds = RatePlanHistoryPresentation.kinds(in: flow.plans(for: flow.step))
-        let tesla = flow.preselectedKind.flatMap { kinds.contains($0) ? $0 : nil }
-        _selection = State(initialValue: tesla ?? (kinds.count == 1 ? kinds.first : nil))
-    }
-
-    private var plans: [RatePlanHistoryPlanDTO] {
-        flow.plans(for: flow.step)
+        _selection = State(initialValue: question.preferred)
     }
 
     var body: some View {
-        HistoryStepFrame(title: RatePlanHistoryPresentation.question(flow)) {
+        HistoryStepFrame(title: question.title) {
             HistoryChoiceCard {
-                ForEach(RatePlanHistoryPresentation.kinds(in: plans), id: \.self) { kind in
+                ForEach(question.rows) { row in
+                    if question.helpPlans == nil, row.id != question.rows.first?.id {
+                        Divider().padding(.leading, 42)
+                    }
                     HistoryChoiceRow(
-                        title: RatePlanHistoryPresentation.kindTitle(kind),
-                        detail: RatePlanHistoryPresentation.kindDetail(kind, in: plans),
-                        pill: kind == flow.preselectedKind ? RatePlanHistoryPresentation.kindMatchesTeslaPill : nil,
-                        isSelected: selection == kind
-                    ) { selection = kind }
+                        title: row.title, detail: row.detail, pill: row.pill, isSelected: selection == row.id
+                    ) { selection = row.id }
                 }
             }
-            HistoryNotSureButton { showsHelp = true }
+            if let caption = question.caption {
+                Text(caption)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+            HistoryNotSureButton {
+                if question.helpPlans != nil {
+                    showsHelp = true
+                } else {
+                    model.update { $0.stillNotSure() }
+                }
+            }
         } footer: {
             HistoryContinueButton(isEnabled: selection != nil) {
                 guard let selection else { return }
-                model.update { $0.chooseKind(selection) }
+                model.update { question.apply(selection, to: &$0) }
             }
         }
         .sheet(isPresented: $showsHelp) {
-            RatePlanKindHelpSheet(
-                utilityName: flow.history.utilityName,
-                plans: plans,
-                hasTeslaPlan: flow.hasTeslaPlan
-            ) { model.update { $0.stillNotSure() } }
-        }
-    }
-}
-
-// MARK: - Plan
-
-private struct RatePlanPlanStep: View {
-    let flow: RatePlanHistoryFlow
-    let model: RatePlanHistoryModel
-    @State private var selection: String?
-
-    init(flow: RatePlanHistoryFlow, model: RatePlanHistoryModel) {
-        self.flow = flow
-        self.model = model
-        let plans = flow.plans(for: flow.step)
-        let preferred = plans.first(where: \.closest) ?? plans.first(where: \.isDefault) ?? plans.first
-        _selection = State(initialValue: preferred?.id)
-    }
-
-    private var plans: [RatePlanHistoryPlanDTO] {
-        flow.plans(for: flow.step)
-    }
-
-    var body: some View {
-        HistoryStepFrame(title: RatePlanHistoryPresentation.question(flow)) {
-            HistoryChoiceCard {
-                ForEach(Array(plans.enumerated()), id: \.element.id) { index, plan in
-                    if index > 0 { Divider().padding(.leading, 42) }
-                    HistoryChoiceRow(
-                        title: RatePlanHistoryPresentation.planRowTitle(plan, among: plans),
-                        detail: RatePlanHistoryPresentation.priceRow(plan),
-                        pill: RatePlanHistoryPresentation.planPill(plan),
-                        isSelected: selection == plan.id
-                    ) { selection = plan.id }
-                }
-            }
-            HistoryNotSureButton { model.update { $0.stillNotSure() } }
-        } footer: {
-            HistoryContinueButton(isEnabled: selection != nil) {
-                guard let plan = plans.first(where: { $0.id == selection }) else { return }
-                model.update { $0.choosePlan(plan) }
-            }
-        }
-    }
-}
-
-// MARK: - Peak hours
-
-private struct RatePlanHoursStep: View {
-    let flow: RatePlanHistoryFlow
-    let model: RatePlanHistoryModel
-    @State private var selection: String?
-
-    init(flow: RatePlanHistoryFlow, model: RatePlanHistoryModel) {
-        self.flow = flow
-        self.model = model
-        _selection = State(initialValue: flow.preselectedWindowLabel ?? flow.pickedPlan?.peakWindows.first?.label)
-    }
-
-    private var windows: [RatePlanPeakWindowDTO] {
-        flow.pickedPlan?.peakWindows ?? []
-    }
-
-    var body: some View {
-        HistoryStepFrame(title: RatePlanHistoryPresentation.question(flow)) {
-            HistoryChoiceCard {
-                ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
-                    if index > 0 { Divider().padding(.leading, 42) }
-                    HistoryChoiceRow(
-                        title: RatePlanHistoryPresentation.windowRow(window),
-                        pill: window.label == flow.pickedPlan?.closestWindow
-                            ? RatePlanHistoryPresentation.hoursMatchTeslaPill : nil,
-                        isSelected: selection == window.label
-                    ) { selection = window.label }
-                }
-            }
-            Text(RatePlanHistoryPresentation.hoursCaption)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-            HistoryNotSureButton { model.update { $0.stillNotSure() } }
-        } footer: {
-            HistoryContinueButton(isEnabled: selection != nil) {
-                guard let window = windows.first(where: { $0.label == selection }) else { return }
-                model.update { $0.choosePeakWindow(window) }
+            if let plans = question.helpPlans {
+                RatePlanKindHelpSheet(
+                    utilityName: flow.history.utilityName,
+                    plans: plans,
+                    hasTeslaPlan: flow.hasTeslaPlan
+                ) { model.update { $0.stillNotSure() } }
             }
         }
     }
