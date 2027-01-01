@@ -182,10 +182,26 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect((await repo.listTripForecasts('s1', undefined, now)).length).toBe(1);
     });
 
+    it('edits both fields together and distinguishes automatic chaining from an omitted override', async () => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const [trip] = await replace('s1', id, [planned('solo', { returnWallKwh: 1 })]);
+        const read = async () => (await repo.listTripForecasts('s1'))[0];
+        expect(await repo.updateTrip('s1', trip.id, { excluded: true, chainOverride: true })).toBe(true);
+        expect(await read()).toMatchObject({ excluded: true, chainOverride: true, chainedFromPrevious: true });
+        await repo.updateTrip('s1', trip.id, { chainOverride: false });
+        expect(await read()).toMatchObject({ excluded: true, chainOverride: false, chainedFromPrevious: false });
+        await repo.updateTrip('s1', trip.id, { excluded: false, chainOverride: null });
+        const row = await pool.query(`SELECT excluded, chain_override, distance_miles, estimated_wall_kwh, return_wall_kwh
+            FROM "SiteCalendarTripForecast" WHERE id = $1`, [trip.id]);
+        expect(row.rows[0]).toEqual({
+            excluded: false, chain_override: null, distance_miles: null, estimated_wall_kwh: null, return_wall_kwh: null,
+        });
+    });
+
     it('keeps excluded trips restorable without reusing estimates after another member edits the car', async () => {
         const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
         const [trip] = await replace('s1', sub.id, [planned('solo', { returnWallKwh: 1, chainOverride: false })]);
-        expect(await repo.setTripExcluded('s1', trip.id, true)).toBe(true);
+        expect(await repo.updateTrip('s1', trip.id, { excluded: true })).toBe(true);
         const other = new EvCalendarRepo(pool, undefined, 'u2');
         await other.invalidateCarForecasts('s1', new Date('2026-12-07T00:00:00Z'));
         const [excluded] = await repo.listTripForecasts('s1');
@@ -194,7 +210,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(excluded.distanceMiles).toBeNull();
         expect(excluded.estimatedWallKwh).toBeNull();
         expect(excluded.returnWallKwh).toBeNull();
-        expect(await repo.setTripExcluded('s1', trip.id, false)).toBe(true);
+        expect(await repo.updateTrip('s1', trip.id, { excluded: false })).toBe(true);
         expect((await repo.listTripForecasts('s1')).length).toBe(0);
     });
 
@@ -250,7 +266,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude) VALUES ('s1', 43, -88)`);
         const trips = await replace('s1', id, [planned('one'), planned('two')]);
         await pool.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()');
-        await repo.setTripExcluded('s1', trips[0].id, true);
+        await repo.updateTrip('s1', trips[0].id, { excluded: true });
         expect((await repo.listSubscriptions('s1'))[0].lastParsedAt).toBeNull();
         await pool.query(`UPDATE "SiteSolarLayout" SET latitude = 43 WHERE site_id = 's1'`);
         const read = () => repo.listTripForecasts('s1');
@@ -502,8 +518,8 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
 
         const before = await repo.forecastBasis('s1');
         const e1 = first.find(t => t.eventUidHash === 'e1')!;
-        expect(await repo.setTripExcluded('s1', e1.id, true)).toBe(true);
-        expect(await repo.setTripExcluded('s2', e1.id, true)).toBe(false);
+        expect(await repo.updateTrip('s1', e1.id, { excluded: true })).toBe(true);
+        expect(await repo.updateTrip('s2', e1.id, { excluded: true })).toBe(false);
         expect((await repo.forecastBasis('s1')).excludedKeys).toEqual(new Set(['e1:ioniq']));
 
         // A plan made before the exclusion is refused, and nothing changes.
@@ -554,7 +570,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
 
         await syncBoth();
         const [a1] = await repo.listTripForecasts('s1');
-        await repo.setTripExcluded('s1', a1.id, true);
+        await repo.updateTrip('s1', a1.id, { excluded: true });
         expect(await parsed()).toEqual([['A', null], ['B', null]]);
 
         await syncBoth();
@@ -584,7 +600,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             await sync.query('BEGIN');
             await sync.query('SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 FOR UPDATE', ['s1']);
             let done = false;
-            const exclusion = repo.setTripExcluded('s1', trip.id, true).then(result => { done = true; return result; });
+            const exclusion = repo.updateTrip('s1', trip.id, { excluded: true }).then(result => { done = true; return result; });
             await new Promise(resolve => setTimeout(resolve, 150));
             expect(done).toBe(false);
             await sync.query('COMMIT');

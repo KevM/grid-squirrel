@@ -26,35 +26,25 @@ export function PATCH(
             excluded?: unknown;
             chainOverride?: unknown;
         } | null;
-        const hasExcluded = body !== null && typeof body === 'object' && body.excluded !== undefined;
-        const hasChainOverride = body !== null && typeof body === 'object' && body.chainOverride !== undefined;
-        if (!hasExcluded && !hasChainOverride) {
+        if (!body || (body.excluded === undefined && body.chainOverride === undefined)) {
             return json({ error: 'Provide excluded or chainOverride.' }, 400);
         }
-        if (hasExcluded && typeof body.excluded !== 'boolean') {
+        const { excluded, chainOverride } = body;
+        if (excluded !== undefined && typeof excluded !== 'boolean') {
             return json({ error: 'excluded must be true or false.' }, 400);
         }
-        if (hasChainOverride && body.chainOverride !== null && typeof body.chainOverride !== 'boolean') {
+        if (chainOverride !== undefined && chainOverride !== null && typeof chainOverride !== 'boolean') {
             return json({ error: 'chainOverride must be true, false, or null.' }, 400);
         }
 
         const repo = new EvCalendarRepo(undefined, undefined, memberId);
-        const beforeTrips = typeof repo.listTripForecasts === 'function'
-            ? await repo.listTripForecasts(siteId)
-            : [];
-        const targetTrip = beforeTrips.find(t => t.id === tripId) ?? null;
-
-        let updated = true;
-        if (hasExcluded) {
-            updated = await repo.setTripExcluded(siteId, tripId, body.excluded as boolean);
-        }
-        if (updated && hasChainOverride) {
-            updated = await repo.setTripChainOverride(siteId, tripId, body.chainOverride as boolean | null);
-        }
+        // Only a standalone exclusion can skip routing. Restores and chain edits always replan.
+        const beforeTrips = excluded && chainOverride === undefined ? await repo.listTripForecasts(siteId) : [];
+        const targetTrip = beforeTrips.find(t => t.id === tripId);
+        const updated = await repo.updateTrip(siteId, tripId, { excluded, chainOverride });
         if (!updated) return json({ error: 'Trip not found.' }, 404);
 
-        // A restored trip always needs a fresh route, even if an older client retained estimates.
-        const needsFullResync = hasChainOverride || body.excluded === false || !targetTrip
+        const needsFullResync = !targetTrip
             || targetTrip.chainedFromPrevious || beforeTrips.some(t =>
                 t.id !== targetTrip.id && t.vehicleJobId === targetTrip.vehicleJobId
                 && t.date === targetTrip.date && !t.excluded && t.skipReason === null && t.chainedFromPrevious);

@@ -787,35 +787,13 @@ export class EvCalendarRepo {
         return res.rows.map(mapTrip);
     }
 
-    /**
-     * Excludes or restores a trip. Applied by (event, car), so it still lands when a sync replaced the
-     * row (and its id) after the caller read it; returns false when the trip is gone.
-     */
-    async setTripExcluded(siteId: string, tripId: number, excluded: boolean): Promise<boolean> {
-        const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
-            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3 AND subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)',
-            [siteId, tripId, this.clock(), this.memberId],
-        );
-        const key = trip.rows[0];
-        if (!key) return false;
-        return this.withSiteEditLock(siteId, async client => {
-            const res = await client.query(
-                `UPDATE "SiteCalendarTripForecast" SET excluded = $5, updated_at = now(),
-                    distance_miles = CASE WHEN excluded AND NOT $5 THEN NULL ELSE distance_miles END,
-                    estimated_wall_kwh = CASE WHEN excluded AND NOT $5 THEN NULL ELSE estimated_wall_kwh END,
-                    return_wall_kwh = CASE WHEN excluded AND NOT $5 THEN NULL ELSE return_wall_kwh END
-                 WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
-                [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, excluded],
-            );
-            return (res.rowCount ?? 0) > 0;
-        });
-    }
-
-    /**
-     * Forces a trip to chain from the previous same-day stop (`true`), separate (`false`),
-     * or return to automatic chaining (`null`). Applied by (event, car) so it survives re-syncs.
-     */
-    async setTripChainOverride(siteId: string, tripId: number, chainOverride: boolean | null): Promise<boolean> {
+    // Resolve the owned row before waiting for a sync. The stable key survives row replacement.
+    async updateTrip(
+        siteId: string,
+        tripId: number,
+        patch: { excluded?: boolean; chainOverride?: boolean | null },
+    ): Promise<boolean> {
+        if (patch.excluded === undefined && patch.chainOverride === undefined) return false;
         const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
             'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3 AND subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)',
             [siteId, tripId, this.clock(), this.memberId],
@@ -825,11 +803,16 @@ export class EvCalendarRepo {
         return this.withSiteEditLock(siteId, async client => {
             const res = await client.query(
                 `UPDATE "SiteCalendarTripForecast"
-                 SET chain_override = $5,
-                     chained_from_previous = COALESCE($5, chained_from_previous),
+                 SET excluded = COALESCE($5::boolean, excluded),
+                     distance_miles = CASE WHEN excluded AND $5 IS FALSE THEN NULL ELSE distance_miles END,
+                     estimated_wall_kwh = CASE WHEN excluded AND $5 IS FALSE THEN NULL ELSE estimated_wall_kwh END,
+                     return_wall_kwh = CASE WHEN excluded AND $5 IS FALSE THEN NULL ELSE return_wall_kwh END,
+                     chain_override = CASE WHEN $6::boolean THEN $7::boolean ELSE chain_override END,
+                     chained_from_previous = COALESCE($7, chained_from_previous),
                      updated_at = now()
                  WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
-                [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, chainOverride],
+                [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id,
+                    patch.excluded ?? null, patch.chainOverride !== undefined, patch.chainOverride ?? null],
             );
             return (res.rowCount ?? 0) > 0;
         });
