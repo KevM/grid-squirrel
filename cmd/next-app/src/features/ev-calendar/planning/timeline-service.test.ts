@@ -207,8 +207,16 @@ it('replays a constrained household without mutating the recommendation', async 
     const active = preview({ ...household, inputs: [immediate] }, 'home', 'me',
         { ...request, revision: current.revision }, +immediate.now + 500);
     expect(active.options[0].timeline?.sessions).toHaveLength(0);
+    const planner = await import('./charge-planner');
+    const plans = vi.spyOn(planner, 'planVehicleCharges');
     const replay = preview(household, 'home', 'me', { ...request, edits: [move.edit] }, +input.now);
+    const passes = plans.mock.calls.length;
+    plans.mockRestore();
     expect(replay.timeline).toEqual(move.timeline);
+    expect(passes).toBe(1 + replay.options.length); // baseline plus each distinct option
+    expect(replay.options.find(option => option.edit.kind === 'move' && move.edit.kind === 'move'
+        && option.edit.gapKey === move.edit.gapKey)?.timeline).toBe(replay.timeline);
+    expect(replay.options.every(option => !option.timeline || option.timeline.revision === baseline.revision)).toBe(true);
     expect(project(input)).toEqual(baseline);
     expect(() => preview(household, 'home', 'me', { ...request, revision: 'wrong' }, +input.now)).toThrow();
     input.adjustments = drivingAdjustments(input.trips, { [start]: 5 });

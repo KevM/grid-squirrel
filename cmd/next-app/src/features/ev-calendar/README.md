@@ -259,7 +259,7 @@ Preview can report `home_window_required` without disclosing any private absence
   usual driving once. Shared driving contributes anonymous demand. Only the
   viewer’s trips carry trip IDs. Unknown levels after depletion or a required
   charging stop are null.
-- `timeline-service.ts` returns v1 points, keyed sessions, local day totals and
+- `timeline-service.ts` computes the revision and tariff expiry once per request. Each option retains its own event expiry. It returns v1 points, keyed sessions, local day totals and
   stop warnings. `anchorAt` identifies the battery reading. `reasonTripId` is
   present only when a visible charge window has a single later trip at its
   deadline beyond the three displayed dates. `coverageEnd` is the last local date in the response. Check
