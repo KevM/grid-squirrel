@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TariffSeasonInput, TimePeriodWindowInput } from './tariff-contract';
+import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import fixtureJson from './__fixtures__/tesla-tariff-two-season.json';
 import type { TariffV2 } from './tesla-client';
 import type { Tariff } from './db-types';

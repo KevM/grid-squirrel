@@ -4,7 +4,7 @@ import type {
   TariffReviewPlanSnapshot,
   TariffSeasonInput,
   TariffSelectionRequest,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import {
   buildTariffSelectionPreview,
   compareTariffSeasons,

@@ -58,7 +58,7 @@ import type {
   TariffSelectionRequest,
   TariffVerificationSummary,
   TeslaSyncUnavailableDbReason,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import type { TeslaSyncAttempt } from './tesla-tariff-sync-repo';
 import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 import {
@@ -68,7 +68,7 @@ import {
   shouldApplyRateCountryWrite,
   UtilityChangedError,
   validateSiteRateCountryInput,
-} from './rate-plan-eligibility';
+} from '@/features/rate-plans/domain/rate-plan-eligibility';
 import {
   addCalendarDays,
   compileSeasonsToParsedTariff,
@@ -3562,7 +3562,7 @@ export class TariffTimelineRepo {
       });
       if (eligibility === 'us') {
         timeline.estimates = {
-          status: skipped ? 'skipped' : utility.status === 'running' ? 'pending' : utility.status as Exclude<import('./tariff-contract').EstimatesStatusDTO['status'], 'skipped'>,
+          status: skipped ? 'skipped' : utility.status === 'running' ? 'pending' : utility.status as Exclude<import('@/features/rate-plans/contracts/tariff-contract').EstimatesStatusDTO['status'], 'skipped'>,
           utilityName: utility.urdb_utility,
           teslaPlanOutOfDate: !skipped && utility.newer_urdb_name !== null,
           newerPlanName: skipped ? null : utility.newer_urdb_name,
@@ -4753,7 +4753,7 @@ export class TariffTimelineRepo {
       verifiedAgainstBill: boolean;
       now?: Date;
     }
-  ): Promise<import('./tariff-contract').TariffAiHandoffCommitResponse> {
+  ): Promise<import('@/features/rate-plans/contracts/tariff-contract').TariffAiHandoffCommitResponse> {
     const { userId, rawInput, expectedReviewHash, verifiedAgainstBill } = input;
     const now = input.now ?? new Date();
     const client = await pool.connect();

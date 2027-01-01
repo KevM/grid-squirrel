@@ -2,7 +2,7 @@ import { isPaused } from './emergency-controls';
 import { describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
 import fixtureJson from './__fixtures__/tesla-tariff-two-season.json';
-import type { SiteTariffsTimelineResponse, TariffSeasonInput, TimePeriodWindowInput } from './tariff-contract';
+import type { SiteTariffsTimelineResponse, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { EnergySiteInfo, TariffV2, TeslaClient } from './tesla-client';
 import { TeslaAuthError } from './tesla-client';
 import { TeslaConnectionRequiredError } from './tesla-refresh-outcome';

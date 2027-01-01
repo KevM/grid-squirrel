@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { tariffContentHash } from './importer/tariff-parser';
-import { deriveRatePlanEligibility, type RatePlanEligibility } from './rate-plan-eligibility';
+import { deriveRatePlanEligibility, type RatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { parseRatePlanAiHandoffInput, sourcesCiteUtilityBill } from './tariff-ai-handoff';
 import type {
   TariffAiHandoffCommitResponse,
@@ -8,7 +8,7 @@ import type {
   TariffReviewPlanSnapshot,
   TariffSelectionPreviewResponse,
   TariffSelectionScope,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import {
   buildTariffSelectionPreview,
   type ExistingTimelineSpanInput,

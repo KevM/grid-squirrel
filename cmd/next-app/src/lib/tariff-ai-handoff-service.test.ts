@@ -7,7 +7,7 @@ import {
   previewAiRatePlanHandoff,
   TariffAiHandoffConflictError,
 } from './tariff-ai-handoff-service';
-import type { TariffReviewPlanSnapshot, TariffSeasonInput } from './tariff-contract';
+import type { TariffReviewPlanSnapshot, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { tariffContentHash } from './importer/tariff-parser';
 import { compileSeasonsToParsedTariff, TariffValidationError } from './tariff-timeline';
 import type { ExistingTimelineSpanInput } from './tariff-selection';

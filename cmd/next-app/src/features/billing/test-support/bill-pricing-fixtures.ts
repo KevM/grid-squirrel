@@ -6,7 +6,7 @@ import { buildMobileLoadTiming, summarizeBillUsage, type MobileLoadTimingWithTim
 import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 import { priceBillUsage } from '../domain/bill-pricing';
 import { Schedule } from '@/lib/schedule';
-import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { compileSeasonsToParsedTariff, siteLocalDateString } from '@/lib/tariff-timeline';
 import {
     buildSiteTariffsTimelineResponse,

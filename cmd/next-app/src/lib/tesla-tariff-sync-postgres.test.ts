@@ -14,7 +14,7 @@ vi.mock('./energy-repo-factory', () => ({
   createEnergyRepo: () => ({ getCycleAggregates: async () => [] }),
 }));
 
-import type { TariffSeasonInput, TimePeriodWindowInput } from './tariff-contract';
+import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { TariffRepo } from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { compileSeasonsToParsedTariff } from './tariff-timeline';

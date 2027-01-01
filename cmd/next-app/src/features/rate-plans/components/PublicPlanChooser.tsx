@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { PublicUtilityPlanDTO, PublicUtilityPlansResponse, SiteTariffsTimelineResponse, TariffSelectionScope } from '@/lib/tariff-contract';
-import type { RatePlanClient } from '@/lib/rate-plan-client';
-import { ISO_3166_1_ALPHA_2_CODES } from '@/lib/rate-plan-eligibility';
-import { formatCalendarDate, latestOnly } from '@/lib/rate-plan-editor';
+import type { PublicUtilityPlanDTO, PublicUtilityPlansResponse, SiteTariffsTimelineResponse, TariffSelectionScope } from '@/features/rate-plans/contracts/tariff-contract';
+import type { RatePlanClient } from './rate-plan-client';
+import { ISO_3166_1_ALPHA_2_CODES } from '@/features/rate-plans/domain/rate-plan-eligibility';
+import { formatCalendarDate, latestOnly } from '@/features/rate-plans/domain/rate-plan-editor';
 import {
   PUBLIC_PLANS_US_ONLY,
   PUBLIC_SOURCE_FOOTER,
@@ -12,7 +12,7 @@ import {
   formatRate,
   publicPlanAvailability,
   revisionLabel,
-} from '@/lib/rate-plan-presentation';
+} from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
 import { Input, Label, Radio, Select } from '@/components/ui/Form';
 

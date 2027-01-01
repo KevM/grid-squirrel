@@ -2,7 +2,7 @@ import type { BillOutlookHistory } from '@/features/billing/domain/bill-outlook-
 import type { LoadTimingTimelineSegment } from '@/features/load-planning/domain/load-timing-timeline';
 import type { EnergySiteLiveStatus } from './tesla-client';
 import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
-import type { ReattributionStatusDTO } from './tariff-contract';
+import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
 
 export const MOBILE_DASHBOARD_CONTRACT_VERSION = 1;
 export const MOBILE_SOC_MAX_AGE_MS = 2 * 60 * 60 * 1000;

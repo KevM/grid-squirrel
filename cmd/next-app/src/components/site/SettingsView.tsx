@@ -8,7 +8,7 @@ import { TESLA_SETTINGS_PATH, SITE_SETTINGS_SECTIONS, siteSettingsHref, type Sit
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 import { FullHistoryNote } from './full-history/FullHistoryNote';
 import type { SiteWithTariffs, TrmnlInstallation } from '@/lib/db';
-import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
+import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import { BatterySaverQuickLink } from '@/features/battery-saver/components/BatterySaverQuickLink';
 import { BillingSettings } from './BillingSettings';
 import { Connections } from './Connections';

@@ -1,17 +1,9 @@
-import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from './tariff-contract';
+import type { TeslaRateAdjustment, TeslaSyncProblem } from '@/features/rate-plans/contracts/tariff-contract';
+import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { Tariff } from './db-types';
 import { parseTariffContent } from './importer/tariff-parser';
 import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from './tesla-client';
 import { compileSeasonsToParsedTariff, decompileTariffToSeasons, tariffHasDaySpecificSchedules } from './tariff-timeline';
-
-export type TeslaRateAdjustment = {
-  season: string;
-  period: TariffPeriodName;
-  side: 'buy' | 'sell';
-  from: number;
-  to: number;
-  reason: 'raised_to_sell' | 'negative_to_zero';
-};
 
 export interface TeslaPlanMatchOptions {
   pwusageCurrency?: string;
@@ -151,13 +143,6 @@ const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
-
-export interface TeslaSyncProblem {
-  code: 'season_gap' | 'season_overlap' | 'season_name_conflict' | 'hour_gap' | 'hour_overlap' | 'label_rate_conflict' | 'currency' | 'day_specific_schedule';
-  season?: string;
-  period?: TariffPeriodName;
-  message: string;
-}
 
 export interface TeslaPlanPayloadInput {
   name: string;

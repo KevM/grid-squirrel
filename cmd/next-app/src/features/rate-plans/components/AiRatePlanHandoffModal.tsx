@@ -9,7 +9,7 @@ import type {
   TariffAlignedTimeRow,
   TariffPeriodName,
   TariffSelectionPreviewResponse,
-} from '@/lib/tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 

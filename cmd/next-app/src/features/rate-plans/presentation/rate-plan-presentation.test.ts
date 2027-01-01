@@ -6,7 +6,7 @@ import type {
   TariffReviewAffectedInterval,
   TariffReviewPlanSnapshot,
   TariffSelectionPreviewResponse,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import {
   canRestoreTesla,
   chooserLabel,

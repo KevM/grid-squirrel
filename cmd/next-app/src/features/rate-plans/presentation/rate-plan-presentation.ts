@@ -13,10 +13,10 @@ import type {
   TariffSelectionRequest,
   TariffUpdatedByDTO,
   TariffVerificationSummary,
-} from './tariff-contract';
-import type { TariffSource } from './db-types';
-import type { TeslaSyncStatus } from './tesla-tariff-sync-repo';
-import { formatCalendarDate, MONTH_DAYS, PERIOD_LABELS } from './rate-plan-editor';
+} from '@/features/rate-plans/contracts/tariff-contract';
+import type { TariffSource } from '@/lib/db-types';
+import type { TeslaSyncStatus } from '@/features/rate-plans/contracts/tariff-contract';
+import { formatCalendarDate, MONTH_DAYS, PERIOD_LABELS } from '@/features/rate-plans/domain/rate-plan-editor';
 
 /**
  * Owner-facing copy for the web rate plan editor, matching iOS's RatePlanSourcePresentation,

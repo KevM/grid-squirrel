@@ -1,6 +1,6 @@
 'use client';
 
-import type { TariffPeriodName } from '@/lib/tariff-contract';
+import type { TariffPeriodName } from '@/features/rate-plans/contracts/tariff-contract';
 import {
   FIXED_COMPARISON_DEFAULT_NAME,
   MONTH_DAYS,
@@ -13,8 +13,8 @@ import {
   type RateDraft,
   type ScheduleSlotDraft,
   type SeasonDraft,
-} from '@/lib/rate-plan-editor';
-import { monthAbbreviation } from '@/lib/rate-plan-presentation';
+} from '@/features/rate-plans/domain/rate-plan-editor';
+import { monthAbbreviation } from '@/features/rate-plans/presentation/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Label, Select } from '@/components/ui/Form';
 

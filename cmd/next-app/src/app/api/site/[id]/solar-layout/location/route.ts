@@ -3,7 +3,7 @@ import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { formatSiteDate } from '@/lib/date-utils';
 import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { validateSiteRateCountryInput } from '@/lib/rate-plan-eligibility';
+import { validateSiteRateCountryInput } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';

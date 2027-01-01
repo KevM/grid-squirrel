@@ -24,7 +24,7 @@ import type {
   TariffSeasonInput,
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
-} from './tariff-contract';
+} from '@/features/rate-plans/contracts/tariff-contract';
 import { TariffRepo } from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { addCalendarDays } from './tariff-timeline';

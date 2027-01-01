@@ -37,7 +37,7 @@ import {
 } from './tariff-timeline-repo';
 import { TariffValidationError } from './tariff-timeline';
 import { buildTariffSelectionPreview } from './tariff-selection';
-import type { TariffSeasonInput } from './tariff-contract';
+import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { PoolClient } from 'pg';
 
 describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {

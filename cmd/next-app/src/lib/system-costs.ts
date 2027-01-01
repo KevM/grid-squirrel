@@ -1,4 +1,4 @@
-import type { SystemCostDTO, SystemCostsDTO } from './tariff-contract';
+import type { SystemCostDTO, SystemCostsDTO } from '@/features/rate-plans/contracts/tariff-contract';
 import { addCalendarDays, siteLocalDateString, TariffValidationError } from './tariff-timeline';
 
 export const SYSTEM_COST_COMPONENTS = ['solar', 'powerwall'] as const;

@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { pool, Tariff, TariffSchedule } from './db';
 import { ParsedTariff, tariffContentHash } from './importer/tariff-parser';
 import { logEvent } from './observability';
-import { deriveRatePlanEligibility } from './rate-plan-eligibility';
+import { deriveRatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { SiteRepo } from './site-repo';
 import { enqueueReattributionOnClient, logReattributionEnqueued, type EnqueuedReattribution, type EnqueueReattributionParams } from './tariff-reattribution-queue';
 import { addCalendarDays, computeSpanMutations, isProtectedSpan, siteLocalDateString } from './tariff-timeline';

@@ -39,7 +39,7 @@ import {
   listPublicUtilityPlansForSite,
   previewTariffSelection,
 } from './tariff-selection-service';
-import { PublicPlansIneligibleError } from './rate-plan-eligibility';
+import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import {
   TariffNotFoundError,
   TariffSelectionConflictError,
@@ -48,7 +48,7 @@ import {
 } from './tariff-timeline-repo';
 import { compileSeasonsToParsedTariff, TariffValidationError } from './tariff-timeline';
 import { tariffContentHash } from './importer/tariff-parser';
-import type { TariffReviewPlanSnapshot, TariffSeasonInput } from './tariff-contract';
+import type { TariffReviewPlanSnapshot, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { UrdbRate } from './urdb/types';
 import { UrdbUnavailableError } from './urdb/client';
 

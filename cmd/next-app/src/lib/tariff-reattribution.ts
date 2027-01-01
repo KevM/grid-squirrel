@@ -10,7 +10,7 @@ import {
   type DayAttribution,
 } from './energy-history/day-attribution';
 import { Schedule } from './schedule';
-import type { ReattributionStatusDTO } from './tariff-contract';
+import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
 import { siteLocalDateString } from './tariff-timeline';
 import {
   enqueueReattributionOnClient,

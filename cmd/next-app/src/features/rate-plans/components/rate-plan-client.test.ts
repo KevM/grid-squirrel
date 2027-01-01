@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRatePlanClient, type FetchLike } from './rate-plan-client';
-import type { TariffSelectionCommit } from './tariff-contract';
+import type { TariffSelectionCommit } from '@/features/rate-plans/contracts/tariff-contract';
 
 function respond(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
