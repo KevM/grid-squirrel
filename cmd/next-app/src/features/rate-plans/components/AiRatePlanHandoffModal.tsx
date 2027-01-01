@@ -1,14 +1,15 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useReducer } from 'react';
+import { createRatePlanClient, type RatePlanClient } from './rate-plan-client';
+import { latestOnly } from '../domain/rate-plan-review';
+import { handoffReview, initialReview } from '../domain/handoff-review';
 import { AI_HANDOFF_FILENAME } from '../contracts/ai-handoff';
 import { buildRatePlanAiHandoffMarkdown } from '../presentation/ai-handoff-markdown';
 import { clockLabel } from '../presentation/rate-plan-presentation';
 import { TOU_PERIOD_LABELS as PERIOD_LABELS } from '@/lib/format-utils';
 import type {
   SiteTariffsTimelineResponse,
-  TariffAiHandoffCommitResponse,
-  TariffAiHandoffPreviewResponse,
   TariffAlignedTimeRow,
   TariffSelectionPreviewResponse,
 } from '@/features/rate-plans/contracts/tariff-contract';
@@ -17,6 +18,7 @@ import { Dialog } from '@/components/ui/Dialog';
 
 interface AiRatePlanHandoffModalProps {
   timeline: SiteTariffsTimelineResponse;
+  client?: RatePlanClient;
   isOpen: boolean;
   onClose: () => void;
   onApplied: (nextTimeline: SiteTariffsTimelineResponse) => void;
@@ -104,26 +106,20 @@ export function renderScopePreviewSection(
   );
 }
 
-export function AiRatePlanHandoffModal({
-  timeline,
-  isOpen,
-  onClose,
-  onApplied,
-}: AiRatePlanHandoffModalProps) {
+export function AiRatePlanHandoffModal(props: AiRatePlanHandoffModalProps) {
+  return props.isOpen ? <HandoffDialog key={props.timeline.siteId} {...props} /> : null;
+}
+
+function HandoffDialog({ timeline, client: injected, onClose, onApplied }: AiRatePlanHandoffModalProps) {
   const [step, setStep] = useState<'export' | 'import'>('export');
   const [copied, setCopied] = useState(false);
-  const [rawInput, setRawInput] = useState('');
-  const [preview, setPreview] = useState<TariffAiHandoffPreviewResponse | null>(null);
-  const [isPreviewing, setIsPreviewing] = useState(false);
-  const [isApplying, setIsApplying] = useState(false);
-  const [isAcknowledged, setIsAcknowledged] = useState(false);
-  const [isVerifiedAgainstBill, setIsVerifiedAgainstBill] = useState(false);
-  const [staleNotice, setStaleNotice] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
+  const [review, dispatch] = useReducer(handoffReview, initialReview);
+  const [requests] = useState(latestOnly);
+  const client = useMemo(() => injected ?? createRatePlanClient(timeline.siteId), [injected, timeline.siteId]);
+  const { rawInput, preview, isAcknowledged, isVerifiedAgainstBill, staleNotice, errorMessage } = review;
+  const isPreviewing = review.phase === 'previewing';
+  const isApplying = review.phase === 'applying';
   const markdown = useMemo(() => buildRatePlanAiHandoffMarkdown(timeline), [timeline]);
-
-  if (!isOpen) return null;
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(markdown);
@@ -142,77 +138,32 @@ export function AiRatePlanHandoffModal({
   };
 
   const handleInputChanged = (value: string) => {
-    setRawInput(value);
-    setPreview(null);
-    setIsAcknowledged(false);
-    setIsVerifiedAgainstBill(false);
-    setStaleNotice(null);
-    setErrorMessage(null);
+    requests.cancel();
+    dispatch({ type: 'edit', value });
   };
 
   const handlePreview = async () => {
-    setIsPreviewing(true);
-    setErrorMessage(null);
-    setStaleNotice(null);
-    try {
-      const res = await fetch(`/api/site/${timeline.siteId}/tariffs/ai-handoff/preview`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rawInput }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMessage(data.error || 'Could not preview rate plan changes.');
-        return;
-      }
-      setPreview(data as TariffAiHandoffPreviewResponse);
-      setIsAcknowledged(false);
-      setIsVerifiedAgainstBill(false);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Could not preview rate plan changes.');
-    } finally {
-      setIsPreviewing(false);
-    }
+    const accept = requests.begin();
+    dispatch({ type: 'previewing' });
+    const result = await client.previewHandoff(rawInput);
+    accept(() => dispatch(result.ok
+      ? { type: 'review', preview: result.data }
+      : { type: 'error', message: result.message }));
   };
 
   const handleApply = async () => {
-    if (!preview || !isAcknowledged) return;
-    setIsApplying(true);
-    setErrorMessage(null);
-    try {
-      const res = await fetch(`/api/site/${timeline.siteId}/tariffs/ai-handoff/commit`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          rawInput,
-          expectedReviewHash: preview.reviewHash,
-          verifiedAgainstBill: isVerifiedAgainstBill,
-        }),
-      });
-      const data = await res.json();
-      if (res.status === 409 && data.code === 'REVIEW_STALE' && data.preview) {
-        setPreview(data.preview as TariffAiHandoffPreviewResponse);
-        setIsAcknowledged(false);
-        setIsVerifiedAgainstBill(false);
-        setStaleNotice(
-          data.error ||
-            'Your rate plans changed while you were reviewing. Review the updated changes before applying.'
-        );
-        return;
-      }
-      if (!res.ok) {
-        setErrorMessage(data.error || 'Could not apply rate plan changes.');
-        return;
-      }
-      const committed = data as TariffAiHandoffCommitResponse;
-      onApplied(committed.timeline);
+    if (!preview || !isAcknowledged || review.phase !== 'idle') return;
+    dispatch({ type: 'applying' });
+    const result = await client.commitHandoff({
+      rawInput, expectedReviewHash: preview.reviewHash, verifiedAgainstBill: isVerifiedAgainstBill,
+    });
+    if (result.ok) {
+      onApplied(result.data.timeline);
       onClose();
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Could not apply rate plan changes.');
-    } finally {
-      setIsApplying(false);
+    } else if ('stale' in result) {
+      dispatch({ type: 'review', preview: result.stale, notice: result.notice });
+    } else {
+      dispatch({ type: 'error', message: result.message });
     }
   };
 
@@ -226,7 +177,7 @@ export function AiRatePlanHandoffModal({
           <h3 id="ai-handoff-modal-title" className="text-lg font-semibold text-gray-900 dark:text-white">
             Check with Your AI Assistant
           </h3>
-          <Button variant="outline" size="sm" onClick={onClose}>
+          <Button variant="outline" size="sm" disabled={isApplying} onClick={onClose}>
             Close
           </Button>
         </div>
@@ -293,6 +244,7 @@ export function AiRatePlanHandoffModal({
               <textarea
                 id="ai-reply-textarea"
                 rows={7}
+                disabled={isApplying}
                 value={rawInput}
                 onChange={e => handleInputChanged(e.target.value)}
                 placeholder="Paste your AI assistant's response containing the ```json block..."
@@ -302,7 +254,7 @@ export function AiRatePlanHandoffModal({
                 <Button
                   size="sm"
                   onClick={handlePreview}
-                  disabled={isPreviewing || rawInput.trim().length === 0}
+                  disabled={isApplying || isPreviewing || rawInput.trim().length === 0}
                 >
                   {isPreviewing ? 'Previewing...' : 'Preview Changes'}
                 </Button>
@@ -369,7 +321,8 @@ export function AiRatePlanHandoffModal({
                           tabIndex={0}
                           type="checkbox"
                           checked={isAcknowledged}
-                          onChange={e => setIsAcknowledged(e.target.checked)}
+                          disabled={isApplying}
+                          onChange={e => dispatch({ type: 'acknowledge', value: e.target.checked })}
                         />
                         <span>I reviewed these changes</span>
                       </label>
@@ -378,7 +331,8 @@ export function AiRatePlanHandoffModal({
                           tabIndex={0}
                           type="checkbox"
                           checked={isVerifiedAgainstBill}
-                          onChange={e => setIsVerifiedAgainstBill(e.target.checked)}
+                          disabled={isApplying}
+                          onChange={e => dispatch({ type: 'verify', value: e.target.checked })}
                         />
                         <span>Verified against my utility bill</span>
                       </label>
