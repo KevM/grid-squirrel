@@ -26,6 +26,12 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 - Components own interaction and rendering. Import browser-safe code directly and use type-only imports for contracts. Avoid an index that re-exports both client and server modules.
 - Use another feature's documented entry points. Keep shared infrastructure, generated artifacts and provider clients with their existing owners. Move a helper into shared code when multiple callers need the same behavior.
 
+### Automatic checks
+
+The [ESLint configuration](../../eslint.config.mjs) checks static imports and re-exports in every feature. Production modules cannot import from `app`. Feature roots, components, presentation, contracts and domain modules also exclude server code, Node built-ins, database access and the server-side `planning` folder. Domain and contract modules cannot import UI or presentation. Integration tests may exercise both sides of a boundary.
+
+Use `npm test -- --run scripts/feature-imports.test.ts` to check these rules against example modules. Review dynamic imports and indirect dependencies separately.
+
 ## Moving the next feature
 
 1. Trace a page and an API request. Identify the owner of each decision, the consumers of each type and which reads can run in parallel.
