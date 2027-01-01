@@ -6,6 +6,8 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 - `domain/rate-plan-editor.ts` owns schedule and price drafts. [Plan dates](domain/rate-plan-dates.ts) shares start limits with server validation and indexes gaps by period. [Review state](domain/rate-plan-review.ts) handles preview and apply transitions independently of the schedule engine. Use `domain/rate-plan-eligibility.ts` to determine available sources.
 - `presentation/rate-plan-presentation.ts` formats plan dates, ranges and sync status.
 
+[Period lists](components/RatePlanPeriods.tsx) place edit and gap actions on actual and comparison plans. [Plan details](components/RatePlanDetails.tsx) render source, verification, prices and schedules for both.
+
 ## Restoring Tesla rates
 
 [Selection spans](server/selection-spans.ts) split a displayed plan at saved original boundaries.
