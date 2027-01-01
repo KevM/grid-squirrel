@@ -80,7 +80,7 @@ extension DashboardCoordinator {
         evTrips = []
         evTripsLoadedFor = nil
         evTripsRequest.reset()
-        dropEvMapStops()
+        mapStopsModel.reset()
     }
 
     /// Share one coordinator-owned trip fetch per live forecast timestamp unless forced.

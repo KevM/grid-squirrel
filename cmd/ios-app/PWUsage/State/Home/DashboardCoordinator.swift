@@ -215,8 +215,7 @@ final class DashboardCoordinator: ObservableObject {
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
     /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
-    @Published var evMapStops: EvMapStops?
-    var evMapStopsRequest = EvMapStopsRequest()
+    let mapStopsModel: EvMapStopsModel
     var evChargeNotificationScheduler: EvChargeNotificationScheduler? = .shared
 
     struct PlanningContextCacheEntry {
@@ -258,6 +257,7 @@ final class DashboardCoordinator: ObservableObject {
         self.planningAPI = planningAPI
         self.accountScopeID = accountScopeID
         self.now = now
+        mapStopsModel = EvMapStopsModel(now: now)
         self.cadenceNow = cadenceNow
         self.timerInterval = timerInterval
         self.siteStore = siteStore
