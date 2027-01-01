@@ -146,6 +146,12 @@ Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to 
 
 When checking a server-side problem by hand, match the host to the build. Check `PWUSAGE_DEBUG_API_ORIGIN` before assuming which host a Debug build talks to: a `curl` against one host says nothing about what a build pointed at the other sees. Note that a `401` means the route exists but rejected the unauthenticated request, while a `404` means the route is not deployed at that host. The two are easy to conflate when only one host is checked.
 
+## Solar history synchronization
+
+`SolarHistoryStore` owns one `SolarHistorySyncQueue` on its actor. Forecast and bill syncs take turns
+per account and home. Removing a home releases the queue immediately, and old replies cannot write
+or release the replacement sync. Today and year-file merges are replayed before a page is committed.
+
 ## API transport
 
 `PWUsageAPI` constructs the authenticated session and site URLs. Its endpoint extensions own request

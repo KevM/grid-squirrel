@@ -3,11 +3,6 @@ import PWUsageCore
 
 enum SolarHistorySyncResult: Equatable, Sendable { case disabled, synced(timeZone: TimeZone) }
 
-struct SolarHistorySyncToken {
-    let generation: Int
-    let scopeGeneration: Int
-}
-
 actor SolarHistoryStore {
     static let shared = SolarHistoryStore()
     /// How many days back `hourlyActuals` reads.
@@ -27,25 +22,13 @@ actor SolarHistoryStore {
         let api: any SiteDaysAPI
         let now: Date
         let startingFrom: String
-        let generation: Int
-        let scopeGeneration: Int
-    }
-
-    struct SyncWaiter {
-        let id: UUID
-        let continuation: CheckedContinuation<Void, any Error>
+        let token: SolarHistorySyncToken
     }
 
     private let directory: URL
     private let fileManager: FileManager
     private var cache: [SolarForecastSiteScope: Persisted] = [:]
-    var generation = 0
-    var scopeGenerations: [SolarForecastSiteScope: Int] = [:]
-    /// Syncs running per scope, waiters serialized behind them, and days merged while one ran:
-    /// a sync saves the state it loaded before its pages, so it reapplies these first.
-    var activeSyncs: [SolarForecastSiteScope: Int] = [:]
-    var syncWaiters: [SolarForecastSiteScope: [SyncWaiter]] = [:]
-    var lateDays: [SolarForecastSiteScope: [SiteDayRecord]] = [:]
+    var syncQueue = SolarHistorySyncQueue()
 
     init(fileManager: FileManager = .default, directory customDirectory: URL? = nil) {
         self.fileManager = fileManager
@@ -58,8 +41,9 @@ actor SolarHistoryStore {
         api: any SiteDaysAPI,
         now: Date = .now
     ) async throws -> SolarHistorySyncResult {
-        let token = try await acquireSync(scope: scope)
-        defer { endSync(scope: scope) }
+        let id = UUID()
+        let token = try await acquireSync(scope: scope, id: id)
+        defer { syncQueue.release(scope: scope, id: id) }
         var state = try load(scope)
         let zone = TimeZone(identifier: state.timeZone ?? "UTC") ?? .gmt
         // The endpoint returns the site zone only with page one. Bootstrap 366 UTC days back, which
@@ -75,22 +59,17 @@ actor SolarHistoryStore {
         let from = Self.dayString(scanStart, timeZone: zone)
         let pageContext = PageSyncContext(
             scope: scope, api: api, now: now, startingFrom: from,
-            generation: token.generation, scopeGeneration: token.scopeGeneration)
+            token: token)
         let summary = try await fetchPages(pageContext, state: &state)
-        try validateGeneration(token.generation, scope: scope, scopeGeneration: token.scopeGeneration)
+        try validateSync(token, for: scope)
         state.isEnabled = true
         state.timeZone = summary.timeZone.identifier
         if let maxFetchedAt = summary.maxFetchedAt { state.syncedThrough = maxFetchedAt.addingTimeInterval(-300) }
         state.syncedAt = now
         applyLateDays(scope: scope, to: &state)
-        try validateGeneration(token.generation, scope: scope, scopeGeneration: token.scopeGeneration)
+        try validateSync(token, for: scope)
         try save(state, scope: scope)
         return .synced(timeZone: summary.timeZone)
-    }
-
-    func applyLateDays(scope: SolarForecastSiteScope, to state: inout SolarHistoryPersisted) {
-        _ = store(days: lateDays[scope] ?? [], in: &state, maximumFetchedAt: nil)
-        lateDays[scope] = []
     }
 
     /// Merge a single day record (for example from `POST /api/site/[id]/days/today/refresh`)
@@ -111,7 +90,7 @@ actor SolarHistoryStore {
         state.isEnabled = true
         _ = store(days: days, in: &state, maximumFetchedAt: nil)
         try save(state, scope: scope)
-        if activeSyncs[scope] != nil { lateDays[scope, default: []].append(contentsOf: days) }
+        syncQueue.record(days, for: scope)
     }
 
     private func fetchPages(_ context: PageSyncContext, state: inout Persisted) async throws -> PageSyncSummary {
@@ -128,8 +107,7 @@ actor SolarHistoryStore {
                 response = try await context.api.fetchSiteDays(
                     siteID: context.scope.siteID, from: pageFrom, changedSince: watermark)
             } catch PWUsageAPIError.requestRejected(statusCode: 400, message: _) where canRetryBoundary {
-                try validateGeneration(
-                    context.generation, scope: context.scope, scopeGeneration: context.scopeGeneration)
+                try validateSync(context.token, for: context.scope)
                 canRetryBoundary = false
                 let zone = state.timeZone.flatMap(TimeZone.init(identifier:)) ?? .gmt
                 pageFrom = Self.dayString(Self.localDay(daysBefore: 399, now: context.now, timeZone: zone),
@@ -137,8 +115,7 @@ actor SolarHistoryStore {
                 continue syncPages
             }
             canRetryBoundary = false
-            try validateGeneration(
-                context.generation, scope: context.scope, scopeGeneration: context.scopeGeneration)
+            try validateSync(context.token, for: context.scope)
             let siteZone = response.timeZone
             resultZone = siteZone
             var pageDays = response.days
@@ -290,8 +267,7 @@ actor SolarHistoryStore {
     }
 
     func remove(scope: SolarForecastSiteScope) throws {
-        scopeGenerations[scope, default: 0] += 1
-        cancelAllSyncWaiters(scope: scope)
+        syncQueue.invalidate(scope)
         cache.removeValue(forKey: scope)
         for url in [fileURL(scope), yearFileMarksURL(scope)] where fileManager.fileExists(atPath: url.path) {
             try fileManager.removeItem(at: url)
@@ -301,9 +277,7 @@ actor SolarHistoryStore {
     }
 
     func removeAll() throws {
-        generation += 1
-        scopeGenerations.removeAll()
-        cancelAllSyncWaiters()
+        syncQueue.invalidateAll()
         cache.removeAll()
         if fileManager.fileExists(atPath: directory.path) { try fileManager.removeItem(at: directory) }
     }
@@ -359,16 +333,6 @@ actor SolarHistoryStore {
         fileValues.isExcludedFromBackup = true
         var protectedFile = fileURL(scope)
         try protectedFile.setResourceValues(fileValues)
-    }
-
-    func validateGeneration(
-        _ expected: Int,
-        scope: SolarForecastSiteScope,
-        scopeGeneration expectedScopeGeneration: Int
-    ) throws {
-        guard generation == expected, scopeGenerations[scope, default: 0] == expectedScopeGeneration else {
-            throw CancellationError()
-        }
     }
 
     private func fileURL(_ scope: SolarForecastSiteScope) -> URL {
