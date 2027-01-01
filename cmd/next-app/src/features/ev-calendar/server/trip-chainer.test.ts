@@ -129,7 +129,7 @@ describe('chainDailyTrips', () => {
             ['ioniq', 'At A', 10, true, null],
         ]);
         // Same-spot legs never reach the router.
-        expect(calls.leg).toBe(4);
+        expect(calls).toEqual({ locate: 1, leg: 2 });
     });
 
     it("chains one car's day across calendars, applying each calendar's own driving limit", async () => {
@@ -228,4 +228,14 @@ describe('chainDailyTrips', () => {
         ]);
         expect(chained[1].chainOverride).toBe(true);
     });
+});
+
+it('shares geocoding and both home legs without combining trips across cars', async () => {
+    const { router, calls } = fakeRouter();
+    const planned = await chainDailyTrips([
+        trip('ioniq', 'A', '09:00', '10:00'),
+        trip('m3', 'A', '12:00', '13:00'),
+    ], { home: HOME, router, maxRoundTripMiles: 300, drivingByJob: driving });
+    expect(calls).toEqual({ locate: 1, leg: 2 });
+    expect(planned.map(t => t.distanceMiles)).toEqual([20, 20]);
 });

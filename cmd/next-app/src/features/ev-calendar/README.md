@@ -100,8 +100,9 @@ injected dependencies:
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
    `(miles / efficiencyMiPerKwh) / chargingEfficiency`.
-   Maps lookups run up to 6 at a time across all days, and Home → stop legs go out as one batched
-   `/v1/etas` call; `map-stops` shares one in-flight load per site and geocodes concurrently too.
+   [Route lookups](server/route-lookups.ts) geocode each address once per batch with up to six
+   workers. Cars visiting the same coordinates share the two home legs. A map lookup failure
+   skips that pin, while a routing error during sync preserves the previous plan.
 6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
    prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
    latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only

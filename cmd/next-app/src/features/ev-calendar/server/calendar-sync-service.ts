@@ -1,5 +1,6 @@
 import { tripKey } from '../domain/trip-key';
-import type { TransientMapStop, LatLng, LocatedPlace } from '../contracts/map';
+import type { TransientMapStop, LatLng } from '../contracts/map';
+import { locatePlaces } from './route-lookups';
 import { weatherArea } from './weather-area';
 import { isPaused } from '@/lib/emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
@@ -489,19 +490,9 @@ async function loadTransientMapStops(
         }
     }
 
-    const uniqueLocations = [...new Set(candidateTrips.map(item => item.trip.location))];
-    const coordsByLocation = new Map<string, LocatedPlace | null>();
-    const MAP_GEOCODE_CONCURRENCY = 6;
-    let locCursor = 0;
-    await Promise.all(
-        Array.from({ length: Math.min(MAP_GEOCODE_CONCURRENCY, uniqueLocations.length) }, async () => {
-            while (locCursor < uniqueLocations.length) {
-                const index = locCursor;
-                locCursor += 1;
-                const location = uniqueLocations[index];
-                coordsByLocation.set(location, await router.locate(location).catch(() => null));
-            }
-        }),
+    const coordsByLocation = await locatePlaces(
+        candidateTrips.map(item => item.trip.location),
+        location => router.locate(location).catch(() => null),
     );
 
     const stops: TransientMapStop[] = [];

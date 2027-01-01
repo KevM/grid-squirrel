@@ -1,3 +1,4 @@
+import { locatePlaces, mapRoutes } from './route-lookups';
 import { tripKey } from '../domain/trip-key';
 import type { TripSkipReason } from '../contracts/calendar';
 import type { LatLng, LocatedPlace } from '../contracts/map';
@@ -108,27 +109,6 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
     };
 }
 
-const ROUTER_CONCURRENCY = 6;
-
-async function mapWithConcurrency<T, R>(
-    items: readonly T[],
-    limit: number,
-    worker: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-    if (items.length === 0) return [];
-    const results = new Array<R>(items.length);
-    let cursor = 0;
-    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-        while (cursor < items.length) {
-            const index = cursor;
-            cursor += 1;
-            results[index] = await worker(items[index], index);
-        }
-    });
-    await Promise.all(workers);
-    return results;
-}
-
 /** Plans every car's day; returns one PlannedTrip per input trip, sorted by car, then start. */
 export async function chainDailyTrips(trips: readonly CalendarTrip[], options: ChainOptions): Promise<PlannedTrip[]> {
     const limitMiles = (trip: CalendarTrip) =>
@@ -154,50 +134,21 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
         }
     }
 
-    // Phase 1: Geocode all non-excluded trips concurrently instead of one-by-one.
-    const locatedList = await mapWithConcurrency(
-        activeTrips,
-        ROUTER_CONCURRENCY,
-        trip => options.router.locate(trip.location),
-    );
-    const locatedByTrip = new Map<CalendarTrip, LatLng | null>();
-    for (let i = 0; i < activeTrips.length; i += 1) {
-        locatedByTrip.set(activeTrips[i], locatedList[i]);
-    }
+    const places = await locatePlaces(activeTrips.map(trip => trip.location), location => options.router.locate(location));
 
     // Phase 2: Resolve Home→Stop (batched when the router supports legsFrom) and Stop→Home concurrently.
-    const resolvedTrips = activeTrips.filter(trip => locatedByTrip.get(trip) != null);
-    if (options.router.legsFrom && resolvedTrips.length > 0) {
-        const uniqueDestinations: LatLng[] = [];
-        const seenDest = new Set<string>();
-        for (const trip of resolvedTrips) {
-            const point = locatedByTrip.get(trip)!;
-            if (sameSpot(options.home, point)) continue;
-            const key = `${point.latitude},${point.longitude}`;
-            if (seenDest.has(key)) continue;
-            seenDest.add(key);
-            uniqueDestinations.push(point);
-        }
-        if (uniqueDestinations.length > 0) {
-            await options.router.legsFrom(options.home, uniqueDestinations);
-        }
+    const destinations = new Map<string, LocatedPlace>();
+    const pointKey = (point: LatLng) => `${point.latitude},${point.longitude}`;
+    for (const point of places.values()) {
+        if (point && !sameSpot(options.home, point)) destinations.set(pointKey(point), point);
     }
-    const homeLegsList = await mapWithConcurrency(
-        resolvedTrips,
-        ROUTER_CONCURRENCY,
-        async trip => {
-            const at = locatedByTrip.get(trip)!;
-            const [out, back] = await Promise.all([
-                leg(options.home, at),
-                leg(at, options.home),
-            ]);
-            return { out, back };
-        },
-    );
-    const homeLegsByTrip = new Map<CalendarTrip, { out: DrivingLeg | null; back: DrivingLeg | null }>();
-    for (let i = 0; i < resolvedTrips.length; i += 1) {
-        homeLegsByTrip.set(resolvedTrips[i], homeLegsList[i]);
-    }
+    const points = [...destinations.values()];
+    if (points.length) await options.router.legsFrom?.(options.home, points);
+    const legsByPoint = new Map(await mapRoutes(points, async at => {
+        const [out, back] = await Promise.all([leg(options.home, at), leg(at, options.home)]);
+        return [pointKey(at), { out, back }] as const;
+    }));
+    legsByPoint.set(pointKey(options.home), { out: ZERO_LEG, back: ZERO_LEG });
 
     const planned: PlannedTrip[] = [];
     interface DayChain {
@@ -212,8 +163,8 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
                 planned.push(plan(trip, { excluded: true }));
                 continue;
             }
-            const at = locatedByTrip.get(trip) ?? null;
-            const homeLegs = homeLegsByTrip.get(trip);
+            const at = places.get(trip.location) ?? null;
+            const homeLegs = at ? legsByPoint.get(pointKey(at)) : null;
             const out = homeLegs?.out ?? null;
             const back = homeLegs?.back ?? null;
             if (!at || !out || !back) {
@@ -248,9 +199,8 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
     const allDirectRequests = dayChains.flatMap((chain, chainIndex) =>
         chain.directPairs.map(pair => ({ chainIndex, ...pair })),
     );
-    const directResults = await mapWithConcurrency(
+    const directResults = await mapRoutes(
         allDirectRequests,
-        ROUTER_CONCURRENCY,
         req => leg(req.from, req.to),
     );
     const directByChainAndIndex = new Map<string, DrivingLeg | null>();
