@@ -7,7 +7,7 @@ import { pool as defaultPool } from '@/lib/db';
 import { Importer } from '@/lib/importer';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import { canonicalizeValue } from './tariff-selection';
-import { siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
+import { siteLocalDateString } from '@/lib/calendar-day';
 import {
   type ActiveActualPlan,
   TariffNotFoundError,

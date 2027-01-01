@@ -6,7 +6,8 @@ import { logEvent } from '@/lib/observability';
 import { deriveRatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { SiteRepo } from '@/lib/site-repo';
 import { enqueueReattributionOnClient, logReattributionEnqueued, type EnqueuedReattribution, type EnqueueReattributionParams } from './tariff-reattribution-queue';
-import { addCalendarDays, computeSpanMutations, isProtectedSpan, siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
+import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
+import { computeSpanMutations, isProtectedSpan } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   applyEstimatesOnClient,
   applySpanMutationPlan,

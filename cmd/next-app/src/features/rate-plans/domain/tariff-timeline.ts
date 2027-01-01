@@ -1,3 +1,4 @@
+import { addCalendarDays } from '@/lib/calendar-day';
 import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
 import type { ParsedSchedule, ParsedSeason, ParsedTariff } from '@/lib/importer/tariff-parser';
 import { matchesScheduleForDay, sortSchedulesBySpecificity } from '@/lib/schedule';
@@ -67,24 +68,6 @@ export interface SpanMutationPlan {
 
 export class TariffValidationError extends Error {
   readonly status = 400;
-}
-
-export function siteLocalDateString(date: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-  const byType = Object.fromEntries(parts.map(p => [p.type, p.value]));
-  return `${byType.year}-${byType.month}-${byType.day}`;
-}
-
-export function addCalendarDays(yyyyMmDd: string, delta: number): string {
-  const [y, m, d] = yyyyMmDd.split('-').map(Number);
-  const utc = Date.UTC(y, m - 1, d + delta);
-  const dt = new Date(utc);
-  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
 }
 
 function assertValidCalendarDate(value: string, field: string): void {

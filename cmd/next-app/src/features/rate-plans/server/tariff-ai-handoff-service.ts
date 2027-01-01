@@ -1,6 +1,7 @@
 import { deriveRatePlanEligibility } from '../domain/rate-plan-eligibility';
 import type { TariffAiHandoffCommitResponse, TariffAiHandoffPreviewResponse } from '../contracts/tariff-contract';
-import { siteLocalDateString, TariffValidationError } from '../domain/tariff-timeline';
+import { siteLocalDateString } from '@/lib/calendar-day';
+import { TariffValidationError } from '../domain/tariff-timeline';
 import { TariffNotFoundError, TariffTimelineRepo } from './tariff-timeline-repo';
 import { buildBatchAiHandoffPreview } from './tariff-ai-preview';
 

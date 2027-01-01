@@ -1,4 +1,5 @@
-import { addCalendarDays, isProtectedSpan, spanChoiceKind, type ExistingSpan, type NewSpanRow } from './tariff-timeline';
+import { addCalendarDays } from '@/lib/calendar-day';
+import { isProtectedSpan, spanChoiceKind, type ExistingSpan, type NewSpanRow } from './tariff-timeline';
 
 export interface DesiredEstimate {
   tariffId: number;

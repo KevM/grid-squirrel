@@ -9,7 +9,7 @@ import type {
   TariffSelectionRequest,
   TimePeriodWindowInput,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays, siteLocalDateString } from './tariff-timeline';
+import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import { TOU_PERIOD_LABELS } from '@/lib/format-utils';
 
 /**

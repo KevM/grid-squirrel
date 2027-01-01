@@ -9,6 +9,7 @@
  * failed request with nothing written causes no refresh.
  */
 
+import { addCalendarDays, diffDaysYmd, siteLocalDateString } from './calendar-day';
 import type { DayRecordJson } from './day-records';
 import { FULL_HISTORY_FREE_FILL_DAYS } from './full-history/history-access-contract';
 
@@ -88,29 +89,6 @@ const MAX_CONSECUTIVE_BUSY = 3;
 const MAX_RETRY_AFTER_MS = 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function parseYmdUtc(ymd: string): number {
-    const [y, m, d] = ymd.split('-').map(Number);
-    return Date.UTC(y, m - 1, d);
-}
-
-/** Format a `Date` as `YYYY-MM-DD` in `timeZone` (or browser local if omitted). */
-export function formatYmdInTimeZone(date: Date, timeZone?: string): string {
-    return new Intl.DateTimeFormat('en-CA', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-    }).format(date);
-}
-
-export function addDaysYmd(ymd: string, delta: number): string {
-    return new Date(parseYmdUtc(ymd) + delta * DAY_MS).toISOString().slice(0, 10);
-}
-
-export function diffDaysYmd(fromYmd: string, untilYmd: string): number {
-    return Math.round((parseYmdUtc(untilYmd) - parseYmdUtc(fromYmd)) / DAY_MS);
-}
-
 /** Split `[fromYmd, untilYmd)` into contiguous slices of at most `MAX_FILL_DAYS` days. */
 export function chunkDayRange(fromYmd: string, untilYmd: string, maxDays = MAX_FILL_DAYS): DaySlice[] {
     const slices: DaySlice[] = [];
@@ -119,7 +97,7 @@ export function chunkDayRange(fromYmd: string, untilYmd: string, maxDays = MAX_F
         const remaining = diffDaysYmd(cursor, untilYmd);
         const days = Math.min(remaining, maxDays);
         slices.push({ from: cursor, days });
-        cursor = addDaysYmd(cursor, days);
+        cursor = addCalendarDays(cursor, days);
     }
     return slices;
 }
@@ -133,9 +111,9 @@ export function planSyncSlices(
     now: Date,
     siteTimezone?: string,
 ): DaySlice[] {
-    const today = formatYmdInTimeZone(now, siteTimezone);
-    const startDay = formatYmdInTimeZone(range.start, siteTimezone);
-    const rawEndDay = formatYmdInTimeZone(range.end, siteTimezone);
+    const today = siteLocalDateString(now, siteTimezone);
+    const startDay = siteLocalDateString(range.start, siteTimezone);
+    const rawEndDay = siteLocalDateString(range.end, siteTimezone);
     // Only past complete days: POST /api/site/[id]/days requires `from + days <= today`.
     const clampedEndDay = rawEndDay < today ? rawEndDay : today;
 
@@ -144,9 +122,9 @@ export function planSyncSlices(
     let effectiveStart = startDay;
     let effectiveUntil = clampedEndDay;
     if (range.viewDate) {
-        const viewDay = formatYmdInTimeZone(range.viewDate, siteTimezone);
-        const viewMin = addDaysYmd(viewDay, -1);
-        const viewMaxUntil = addDaysYmd(viewDay, 2); // inclusive viewDay + 1 -> exclusive +2
+        const viewDay = siteLocalDateString(range.viewDate, siteTimezone);
+        const viewMin = addCalendarDays(viewDay, -1);
+        const viewMaxUntil = addCalendarDays(viewDay, 2); // inclusive viewDay + 1 -> exclusive +2
         const clampedViewUntil = viewMaxUntil < today ? viewMaxUntil : today;
         if (viewMin < clampedViewUntil) {
             if (effectiveStart >= effectiveUntil) {
@@ -161,9 +139,9 @@ export function planSyncSlices(
 
     if (effectiveStart >= effectiveUntil) return [];
 
-    const viewDay = formatYmdInTimeZone(range.viewDate ?? now, siteTimezone);
-    const rawHotStart = addDaysYmd(viewDay, -3);
-    const rawHotUntil = addDaysYmd(viewDay, 4); // inclusive viewDay + 3 -> exclusive +4
+    const viewDay = siteLocalDateString(range.viewDate ?? now, siteTimezone);
+    const rawHotStart = addCalendarDays(viewDay, -3);
+    const rawHotUntil = addCalendarDays(viewDay, 4); // inclusive viewDay + 3 -> exclusive +4
 
     const hotStart = rawHotStart > effectiveStart ? rawHotStart : effectiveStart;
     const hotUntil = rawHotUntil < effectiveUntil ? rawHotUntil : effectiveUntil;
@@ -208,7 +186,7 @@ function detectChangedDays(
     );
 
     for (let i = 0; i < slice.days; i++) {
-        const ymd = addDaysYmd(slice.from, i);
+        const ymd = addCalendarDays(slice.from, i);
         const rec = byDay.get(ymd);
         const nextSig = rec ? `${rec.status}:${rec.fetchedAt ?? ''}` : 'missing';
         const prevSig = knownDays.get(ymd);
@@ -430,15 +408,15 @@ export async function runDataSync(
     let allComplete = true;
     let knownHistoryStart: string | undefined;
     // The first day the server fills without the opt-in; the server checks the same rule.
-    const freeFrom = addDaysYmd(formatYmdInTimeZone(now, deps.siteTimezone), -FULL_HISTORY_FREE_FILL_DAYS);
+    const freeFrom = addCalendarDays(siteLocalDateString(now, deps.siteTimezone), -FULL_HISTORY_FREE_FILL_DAYS);
     let gated = false;
 
     for (const slice of slices) {
         if (sessionDeps.signal.aborted) return false;
-        if (knownHistoryStart && addDaysYmd(slice.from, slice.days) <= knownHistoryStart) {
+        if (knownHistoryStart && addCalendarDays(slice.from, slice.days) <= knownHistoryStart) {
             continue;
         }
-        if (gated && addDaysYmd(slice.from, slice.days) <= freeFrom) continue;
+        if (gated && addCalendarDays(slice.from, slice.days) <= freeFrom) continue;
         let outcome = await syncSliceUntilDone(sessionDeps, slice);
         if (outcome.notEnabled) {
             // Quiet skip, without a retry or an error: the slice reaches before the free year. Its
@@ -459,7 +437,7 @@ export async function runDataSync(
 
 /** The part of `slice` from `freeFrom` on; null when the slice has no day before or no day after it. */
 export function freePartOf(slice: DaySlice, freeFrom: string): DaySlice | null {
-    const until = addDaysYmd(slice.from, slice.days);
+    const until = addCalendarDays(slice.from, slice.days);
     if (slice.from >= freeFrom || until <= freeFrom) return null;
     return { from: freeFrom, days: diffDaysYmd(freeFrom, until) };
 }
@@ -572,7 +550,7 @@ export async function refreshTodayViaDayRefresh(
         || (etag !== null && lastSeenEtag.current !== null && etag !== lastSeenEtag.current);
     if (etag !== null) lastSeenEtag.current = etag;
     if (status === 'changed' || etagMoved) {
-        const today = formatYmdInTimeZone(deps.now?.() ?? new Date(), deps.siteTimezone);
+        const today = siteLocalDateString(deps.now?.() ?? new Date(), deps.siteTimezone);
         deps.onHistoryChanged([today]);
         return true;
     }

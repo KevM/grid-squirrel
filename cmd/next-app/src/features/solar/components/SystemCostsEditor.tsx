@@ -2,7 +2,7 @@
 
 import { DateField } from '@/components/ui/DateField';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
-import { addCalendarDays } from '@/features/rate-plans/domain/tariff-timeline';
+import { addCalendarDays } from '@/lib/calendar-day';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
