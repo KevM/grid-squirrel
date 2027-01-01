@@ -27,6 +27,18 @@ struct DestinationWeatherTests {
                                temperature: .init(value: 8, unit: .celsius), chance: 0.4)
     }
 
+    @Test func precipitationOnlyAppearsForNonzeroWholePercentages() {
+        func visible(_ chance: Double) -> Double? {
+            DestinationHour(start: .now, symbol: "cloud", condition: "Cloudy",
+                            temperature: .init(value: 8, unit: .celsius), chance: chance).visiblePrecipitationChance
+        }
+        #expect(visible(0) == nil)
+        #expect(visible(0.004) == nil)
+        #expect(visible(0.005) == 0.01)
+        #expect(visible(0.398) == 0.4)
+        #expect(visible(1) == 1)
+    }
+
     @Test func wholeDegreesAfterLocalConversion() {
         let hour = DestinationHour(start: .now, symbol: "sun.max", condition: "Clear",
                                    temperature: .init(value: 8.6, unit: .celsius), chance: 0)

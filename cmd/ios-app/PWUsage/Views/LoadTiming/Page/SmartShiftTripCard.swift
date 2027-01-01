@@ -2,6 +2,11 @@ import PWUsageCore
 import SwiftUI
 
 extension DestinationHour {
+    var visiblePrecipitationChance: Double? {
+        let percent = (chance * 100).rounded()
+        return percent > 0 ? percent / 100 : nil
+    }
+
     func formattedTemperature(locale: Locale) -> String {
         temperature.formatted(.measurement(width: .abbreviated, usage: .weather,
                                            numberFormatStyle: .number.precision(.fractionLength(0))).locale(locale))
@@ -245,8 +250,8 @@ struct TimelineOutingCard: View {
     private func destination(_ trip: EvTripForecast, point: EvTimeline.Point) -> some View {
         let chain = TimelineTripChain(trip: trip, ordered: editor.trips)
         return VStack(alignment: .leading, spacing: 6) {
-            if let hour = weather[trip.stableKey] {
-                Text("\(hour.chance.formatted(.percent.precision(.fractionLength(0)))) chance of precipitation")
+            if let chance = weather[trip.stableKey]?.visiblePrecipitationChance {
+                Text("\(chance.formatted(.percent)) chance of precipitation")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if stops.contains(where: { $0.id == trip.stableKey }),
