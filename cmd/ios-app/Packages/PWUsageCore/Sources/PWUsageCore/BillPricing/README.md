@@ -22,6 +22,8 @@ the Web module with `bash scripts/build-embedded-rules.sh` from the Web app.
 - `PWUsage/Models/Bill/`: presentation, copy, formatting and the observable editor and review models.
 - `PWUsage/State/Home/DashboardCoordinator+Bill.swift`: fetches and caches the server bill.
 - `PWUsage/Networking/PWUsageAPI+Tariffs.swift` and `+RatePlanSelection.swift`: transport.
+- `Sources/PWUsagePresentation/Rates/` formats plans, history, reviews and billing days.
+  `Energy/` presents the bill outlook and savings moves.
 - `PWUsage/Views/Bill/`: the screens.
 
 **Tests:** `Tests/PWUsageCoreTests/BillPricing/`. `Fixtures/BillPricing/` holds server-generated

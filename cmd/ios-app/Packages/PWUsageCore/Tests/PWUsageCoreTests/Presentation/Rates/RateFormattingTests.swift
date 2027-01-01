@@ -1,4 +1,4 @@
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Rate formatting and parsing")

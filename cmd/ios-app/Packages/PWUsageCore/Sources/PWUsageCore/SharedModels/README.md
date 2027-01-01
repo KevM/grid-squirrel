@@ -13,6 +13,7 @@ Wire contracts and value types more than one domain or target uses:
 - The optional `/api/sites` Home admin notice key is for signed-in presentation only and omitted from offline snapshots.
 - Site, bill and planning context contracts, and `MobileContractDecoder` (build one per response).
 - `PWUsageAPIError` and `AppUpdateRequirement` (HTTP 426 minimum-version gate payload).
+- Billing day responses and the save protocol (`MobileBillingDay.swift`).
 - Tariff timeline and metadata DTOs, site day-record and backfill contracts (`SiteDaysResponse`,
   `SiteTodayRefreshResponse`),
   settled-year day files (`SiteDayYearFiles.swift`, the client half of

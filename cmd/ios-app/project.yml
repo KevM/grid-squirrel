@@ -41,6 +41,7 @@ targets:
         excludes:
           - Features/EvCalendar/README.md
       - path: Shared
+      - path: Packages/PWUsageCore/Sources/PWUsagePresentation
     info:
       path: PWUsage/Info.plist
       properties:
@@ -127,6 +128,7 @@ targets:
     platform: iOS
     sources:
       - path: PWUsageWidgets
+      - path: Packages/PWUsageCore/Sources/PWUsagePresentation/SharedText
       - path: Shared
     info:
       path: PWUsageWidgets/Info.plist

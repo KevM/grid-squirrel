@@ -6,21 +6,6 @@ import Testing
 @MainActor
 @Suite("Reviewing a rate plan change before it applies")
 struct RatePlanReviewModelTests {
-    static func preview(
-        hash: String = "hash-1",
-        canRestore: Bool = true,
-        fromHistoryStart: Bool = false
-    ) throws -> TariffSelectionPreviewResponse {
-        let json = RatePlanResponseFixture.previewJSON
-            .replacingOccurrences(of: "\"hash-1\"", with: "\"\(hash)\"")
-            .replacingOccurrences(of: "\"canApplyRestoration\": true", with: "\"canApplyRestoration\": \(canRestore)")
-            .replacingOccurrences(
-                of: "\"recalculatesFromHistoryStart\": false",
-                with: "\"recalculatesFromHistoryStart\": \(fromHistoryStart)"
-            )
-        return try MobileContractDecoder.make().decode(TariffSelectionPreviewResponse.self, from: Data(json.utf8))
-    }
-
     static let request = TariffSelectionRequest(
         scope: .actual, candidate: .publicPlan(label: "abc"), effectiveFrom: "2025-03-01", effectiveTo: nil
     )
@@ -62,7 +47,7 @@ struct RatePlanReviewModelTests {
 
     @Test("Applying needs acknowledgement; bill verification stays unchecked unless chosen")
     func acknowledgementRequired() async throws {
-        let spy = try Spy(preview: Self.preview())
+        let spy = try Spy(preview: RatePlanResponseFixture.preview())
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
         #expect(model.preview?.reviewHash == "hash-1")
@@ -80,7 +65,7 @@ struct RatePlanReviewModelTests {
 
     @Test("Bill verification is sent only when the owner checks it")
     func verificationIsExplicit() async throws {
-        let spy = try Spy(preview: Self.preview())
+        let spy = try Spy(preview: RatePlanResponseFixture.preview())
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
         model.session.isAcknowledged = true
@@ -91,8 +76,8 @@ struct RatePlanReviewModelTests {
 
     @Test("A stale review shows the fresh one and asks again instead of applying it")
     func staleReviewReturnsToReview() async throws {
-        let spy = try Spy(preview: Self.preview())
-        spy.commitError = try RatePlanSelectionError.reviewStale(Self.preview(hash: "hash-2"))
+        let spy = try Spy(preview: RatePlanResponseFixture.preview())
+        spy.commitError = try RatePlanSelectionError.reviewStale(RatePlanResponseFixture.preview(hash: "hash-2"))
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
         model.session.isAcknowledged = true
@@ -108,7 +93,7 @@ struct RatePlanReviewModelTests {
 
     @Test("A failed apply keeps the review on screen with the error")
     func failedApply() async throws {
-        let spy = try Spy(preview: Self.preview())
+        let spy = try Spy(preview: RatePlanResponseFixture.preview())
         spy.commitError = PWUsageAPIError.recoverableServerError(statusCode: 503)
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
@@ -120,7 +105,7 @@ struct RatePlanReviewModelTests {
 
     @Test("A restoration with no saved Tesla original can't be applied")
     func restorationUnavailable() async throws {
-        let spy = try Spy(preview: Self.preview(canRestore: false))
+        let spy = try Spy(preview: RatePlanResponseFixture.preview(canRestore: false))
         let restore = TariffSelectionRequest(
             scope: .actual, candidate: .restoreTesla(originalSelectionID: 4),
             effectiveFrom: "2025-03-01", effectiveTo: nil
@@ -133,12 +118,12 @@ struct RatePlanReviewModelTests {
 
     @Test("A preview failure is shown and can be retried")
     func previewFailure() async throws {
-        let spy = try Spy(preview: Self.preview())
+        let spy = try Spy(preview: RatePlanResponseFixture.preview())
         spy.previewResult = .failure(PWUsageAPIError.requestRejected(statusCode: 400, message: "Bad dates."))
         let model = RatePlanReviewModel(request: Self.request, actions: spy.actions)
         await model.load()
         #expect(model.phase == .failed("Bad dates."))
-        spy.previewResult = try .success(Self.preview())
+        spy.previewResult = try .success(RatePlanResponseFixture.preview())
         await model.load()
         #expect(model.preview != nil)
         #expect(spy.previews.count == 2)
@@ -146,7 +131,7 @@ struct RatePlanReviewModelTests {
 
     @Test("Fixed comparison plan routes through reference-scope review and commit")
     func fixedReferencePlanReviewAndCommit() async throws {
-        let spy = try Spy(preview: Self.preview())
+        let spy = try Spy(preview: RatePlanResponseFixture.preview())
         let request = FixedRatePlanDraft.makeSelectionRequest(
             name: "Fixed Comparison",
             buyRate: 0.28,

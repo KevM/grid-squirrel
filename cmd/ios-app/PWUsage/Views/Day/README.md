@@ -19,7 +19,7 @@ The day energy screen and the chart behind the Home preview.
 - `DayEnergyNavigation` holds the day-range rules: `nil` is today, past days are unbounded, and forward
   stops at `maxDaysAhead` (7) for the arrows, swipes and calendar picker. A future day that becomes
   today after midnight resolves to `nil` (live readings); past days never collapse to today.
-- `DayEnergyPresentation` formats the scrub readout (including battery SoC), date titles, and the
+- `DayEnergyPresentation` in `PWUsagePresentation/Energy` formats the scrub readout (including battery SoC), date titles, and the
   VoiceOver summary.
 
 Data source: `coordinator.todayFlowDay` (for today) or `coordinator.flowDay(for:timeZone:)` (for

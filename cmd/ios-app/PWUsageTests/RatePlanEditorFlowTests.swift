@@ -290,7 +290,7 @@ struct RatePlanEditorFlowTests {
     @MainActor
     @Test("Review needs both dates, and any later edit discards the review")
     func reviewNeedsDatesAndEditsInvalidate() async throws {
-        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanReviewModelTests.preview())
+        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanResponseFixture.preview())
         let state = RatePlanEditorState(
             mode: .copy(Self.samplePeriod), timeZone: .gmt, currency: "USD", selection: spy.actions
         )
@@ -338,7 +338,7 @@ struct RatePlanEditorFlowTests {
     @MainActor
     @Test("A reviewed edit can extend a plan but not shorten it; Edit Dates handles that")
     func reviewedEditCannotShorten() throws {
-        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanReviewModelTests.preview())
+        let spy = try RatePlanReviewModelTests.Spy(preview: RatePlanResponseFixture.preview())
         let manual = TariffPeriodDTO(
             periodId: 99, tariffId: 7, name: "Manual Winter", version: 2, source: .manual,
             effectiveFrom: "2026-01-15", effectiveTo: nil, isCurrentToday: true, updatedBy: nil,
