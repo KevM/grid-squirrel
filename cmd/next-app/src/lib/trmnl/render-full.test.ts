@@ -3,7 +3,7 @@ import { TrmnlRenderer } from '../trmnl-renderer';
 import type { RenderContext } from './types';
 import type { TrmnlComponentConfig } from '../trmnl-component-config';
 import type { EnergyData } from '../db';
-import type { LoadTimingView } from '../load-timing';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 
 function makeSeries(): EnergyData[] {
     const base = new Date('2026-05-19T07:00:00Z').getTime();

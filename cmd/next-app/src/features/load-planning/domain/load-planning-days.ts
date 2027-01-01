@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import type { EnergyData } from './db-types';
+import type { EnergyData } from '@/lib/db-types';
 
 export const INTERVAL_MINUTES = 5;
 export const HALF_HOUR_MINUTES = 30;

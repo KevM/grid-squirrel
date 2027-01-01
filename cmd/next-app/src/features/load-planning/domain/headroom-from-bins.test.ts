@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activePeriodSurplusKwh } from './headroom-from-bins';
-import type { UsageData } from './energy-repo';
+import type { UsageData } from '@/lib/energy-repo';
 
 const MIDNIGHT = new Date('2026-08-24T07:00:00Z');
 

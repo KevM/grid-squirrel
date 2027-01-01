@@ -1,7 +1,7 @@
 import type { UsageData } from '@/lib/energy-repo';
 import { wattsToKilowatts } from '@/lib/energy-utils';
-import { computeLoadTiming, type LoadTimingActivePeriod, type LoadTimingView } from '@/lib/load-timing';
-import { buildLoadTimingTimeline, type LoadTimingTimelineSegment } from '@/lib/load-timing-timeline';
+import { computeLoadTiming, type LoadTimingActivePeriod, type LoadTimingView } from '@/features/load-planning/domain/load-timing';
+import { buildLoadTimingTimeline, type LoadTimingTimelineSegment } from '@/features/load-planning/domain/load-timing-timeline';
 import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 import type { Schedule, TariffPeriod } from '@/lib/schedule';
 

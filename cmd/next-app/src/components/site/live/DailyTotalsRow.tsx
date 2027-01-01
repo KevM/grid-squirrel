@@ -1,7 +1,7 @@
 import type { TodayTotals } from '@/lib/today-totals';
 import { energyColors } from '@/lib/energy-colors';
 import { LOAD_GLYPH_ICONS, LOAD_GLYPH_TONES } from '@/components/ui/load-glyph-icons';
-import type { LoadAffordanceNowView } from '@/lib/load-affordance-now';
+import type { LoadAffordanceNowView } from '@/features/load-planning/presentation/load-affordance-now';
 import { BatteryStatus, BatteryStatusGlyph, BatteryGlyph } from './BatteryIcons';
 
 export function getBatteryStatus(power: number): BatteryStatus {

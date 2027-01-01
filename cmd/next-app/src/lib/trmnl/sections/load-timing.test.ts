@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { loadTimingSection } from './load-timing';
 import type { RenderContext } from '../types';
 import type { LayoutState } from '../layout-engine';
-import type { LoadTimingView } from '../../load-timing';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 
 function layout(overrides?: Partial<LayoutState>): LayoutState {
     return {

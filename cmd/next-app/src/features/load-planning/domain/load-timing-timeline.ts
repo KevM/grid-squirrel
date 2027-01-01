@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import type { Schedule } from './schedule';
+import type { Schedule } from '@/lib/schedule';
 import { periodKey } from './next-cheaper-period';
 
 export interface LoadTimingTimelineSegment {

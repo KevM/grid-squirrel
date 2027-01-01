@@ -1,5 +1,5 @@
-import type { LoadPlanningContext, LoadPlanningSlot } from './load-planning-context';
-import type { GridHistory, GridHistorySlot } from './load-planning-grid-history';
+import type { LoadPlanningContext, LoadPlanningSlot } from '@/features/load-planning/domain/load-planning-context';
+import type { GridHistory, GridHistorySlot } from '@/features/load-planning/domain/load-planning-grid-history';
 
 export type HouseholdPatternSlot = LoadPlanningSlot & Omit<GridHistorySlot, 'localMinute'>;
 

@@ -1,4 +1,4 @@
-import type { EnergyData } from './db-types';
+import type { EnergyData } from '@/lib/db-types';
 import { alignHistoryDays, averageKw, HALF_HOUR_MINUTES, observedSlotRows } from './load-planning-days';
 
 export const GRID_HISTORY_DAYS = 28;

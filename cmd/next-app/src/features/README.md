@@ -6,6 +6,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | --- | --- |
 | URL, authorization, cookies, request validation or HTTP status | [Pages and route handlers](../app) |
 | Reserve holds, restoration and Live Activities | [Battery Saver](battery-saver/README.md) |
+| Load timing, cycle surplus and cost to run a job | [Load planning](load-planning/README.md) |
 | Panel layout, forecasts, health, savings and payback | [Solar](solar/README.md) |
 | Cycle dates, pricing, current bills and the Estimated Bill tab | [Billing](billing/README.md) |
 | Job editing, timing recommendations and the Smart Shift tab | [Smart Shift](smart-shift/README.md) |

@@ -1,7 +1,7 @@
-import { glyphForHeadroom, profileForHeadroom } from './load-affordance';
-import { LOAD_PROFILES, type LoadGlyph, type LoadProfile } from './load-profiles';
-import { formatTouName } from './format-utils';
-import type { LoadTimingView } from './load-timing';
+import { glyphForHeadroom, profileForHeadroom } from '@/features/load-planning/domain/load-affordance';
+import { LOAD_PROFILES, type LoadGlyph, type LoadProfile } from '@/features/load-planning/domain/load-profiles';
+import { formatTouName } from '@/lib/format-utils';
+import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 
 export interface LoadAffordanceNowView {
     /** Same glyph the header strip shows, so the two can never disagree. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLoadAffordanceNow } from './load-affordance-now';
-import type { LoadTimingPeriod, LoadTimingView } from './load-timing';
+import type { LoadTimingPeriod, LoadTimingView } from '@/features/load-planning/domain/load-timing';
 
 function period(overrides: Partial<LoadTimingPeriod> = {}): LoadTimingPeriod {
     return {

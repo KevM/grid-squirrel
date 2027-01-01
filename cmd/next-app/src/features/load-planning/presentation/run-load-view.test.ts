@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildRunLoadTiles } from './run-load-view';
-import type { LoadTimingPeriod } from './load-timing';
+import type { LoadTimingPeriod } from '@/features/load-planning/domain/load-timing';
 
 const periods: LoadTimingPeriod[] = [
     {

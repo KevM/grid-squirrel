@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { computeLoadTiming } from '@/lib/load-timing';
+import { computeLoadTiming } from '@/features/load-planning/domain/load-timing';
 import { buildBillLoadTiming } from '@/features/billing/domain/mobile-bill-summary';
-import { findNextCheaperPeriod, findNextStartsByKey, formatRelativeStart } from '@/lib/next-cheaper-period';
+import { findNextCheaperPeriod, findNextStartsByKey, formatRelativeStart } from '@/features/load-planning/domain/next-cheaper-period';
 import { computeMarginalCost } from '@/lib/marginal-cost';
 import { Schedule } from '@/lib/schedule';
 import type { UsageData } from '@/lib/energy-repo';

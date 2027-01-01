@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
-import type { EnergyData } from './db-types';
+import type { EnergyData } from '@/lib/db-types';
 import { buildLoadPlanningContext } from './load-planning-context';
 
 const TIME_ZONE = 'America/Los_Angeles';

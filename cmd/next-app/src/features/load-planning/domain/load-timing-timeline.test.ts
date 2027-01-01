@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Tariff } from './db-types';
-import { Schedule } from './schedule';
+import type { Tariff } from '@/lib/db-types';
+import { Schedule } from '@/lib/schedule';
 import { buildLoadTimingTimeline } from './load-timing-timeline';
 
 function makeSchedule(options: { switchHour?: number; switchMinute?: number; seasons?: Tariff['seasons'] } = {}): Schedule {

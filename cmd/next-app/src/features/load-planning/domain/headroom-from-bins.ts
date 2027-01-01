@@ -1,4 +1,4 @@
-import type { UsageData } from './energy-repo';
+import type { UsageData } from '@/lib/energy-repo';
 
 /**
  * Cycle-to-date surplus for one TOU period: the cached rollup of completed
