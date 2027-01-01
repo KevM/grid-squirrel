@@ -447,3 +447,21 @@ describe('syncSiteCalendars', () => {
         expect(pruneFinishedTrips).toHaveBeenCalledTimes(1);
     });
 });
+
+it('applies subscription-specific ignored locations to both saved trips and map pins', async () => {
+    const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(FAMILY_ICS));
+    await syncSiteCalendars('s1', deps);
+    const trip = saved.get('family')![0];
+    const active = { ...trip, endAt: trip.end.toInstant().toString() } as unknown as TripForecast;
+    deps.repo.listTripForecasts = async () => [active];
+    const hashes = new Set([trip.locationHash]);
+    const ignoredBySubscription = new Map([['other', hashes]]);
+    deps.repo.forecastBasis = async () => ({
+        excludedKeys: new Set(), ignoredLocationHashes: hashes, ignoredBySubscription, calendars: '',
+    });
+    expect((await getTransientMapStops('s1', null, deps)).stops).toHaveLength(1);
+    ignoredBySubscription.set('family', hashes);
+    expect((await getTransientMapStops('s1', null, deps)).stops).toHaveLength(0);
+    await syncSiteCalendars('s1', deps);
+    expect(saved.get('family')?.some(t => t.locationHash === trip.locationHash)).toBe(false);
+});
