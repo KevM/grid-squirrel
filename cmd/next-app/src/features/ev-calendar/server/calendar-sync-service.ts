@@ -182,8 +182,8 @@ async function runSyncSiteCalendars(
         ),
     );
 
-    const loaded = () => subscriptions.filter(s => fetched.get(s.id)!.kind === 'body');
-    if (loaded().length === 0) {
+    const hasBody = (feed: CalendarSubscriptionForSync) => fetched.get(feed.id)!.kind === 'body';
+    if (!subscriptions.some(hasBody)) {
         const outcomes: SubscriptionSyncOutcome[] = [];
         for (const subscription of subscriptions) {
             const result = fetched.get(subscription.id)!;
@@ -226,7 +226,7 @@ async function runSyncSiteCalendars(
     }
 
     const window = forecastWindow(now, context.timeZone);
-    const expanded = loaded().flatMap(subscription => {
+    const expanded = subscriptions.flatMap(subscription => {
         const result = fetched.get(subscription.id)!;
         if (result.kind !== 'body') return [];
         return [{ subscription, expansion: expandFeed(result.body, window) }];
