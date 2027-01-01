@@ -19,7 +19,7 @@ export interface SmartShiftBarGeometryResult {
     >;
 }
 
-const GEOMETRY_CONSTANTS = {
+export const GEOMETRY_CONSTANTS = {
     minimumSlotHeight: 22,
     minimumBlockHeight: 3,
     maximumPointsPerKwh: 8,
@@ -119,7 +119,7 @@ export function computeSmartShiftBarGeometry(
               : [zeroY, zeroY + GEOMETRY_CONSTANTS.stumpHeight];
 
         const state = activeChoice === 'now' ? bar.now : bar.recommended;
-        const blockBottom = yFor(bar.baselinePosition, bar);
+        const blockBottom = end;
         const blockTopRaw = yFor(state.totalPosition, bar);
         const blockTop = state.runKwh > 0 ? Math.min(blockTopRaw, blockBottom - GEOMETRY_CONSTANTS.minimumBlockHeight) : blockBottom;
         const blockRange: [number, number] = [blockTop, blockBottom];
