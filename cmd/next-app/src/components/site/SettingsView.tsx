@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { TimezoneDisplayForm } from '@/components/TimezoneDisplayForm';
-import { SankeyRendererForm } from '@/components/SankeyRendererForm';
+import { TimezoneDisplayForm } from '@/features/settings/components/TimezoneDisplayForm';
+import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { H2 } from '@/components/ui/Typography';
 import { DEFAULT_RENDERER_ID } from '@/lib/sankey/renderers/registry';
@@ -86,7 +86,7 @@ function SettingsPanel({ site, showTesla, section, devices, memberEmails, tariff
         case 'full-history':
             return <FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} withReason />;
         case 'display':
-            return <DisplaySettings site={site} />;
+            return <DisplaySettings key={site.id} site={site} />;
         case 'people':
             return <PeopleSettings emails={memberEmails} />;
         case 'connections':
@@ -103,7 +103,7 @@ function SettingsPanel({ site, showTesla, section, devices, memberEmails, tariff
                         </Card>
                     )}
                     <TrmnlSettings key={`displays-${site.id}`} siteId={site.id} devices={devices} />
-                    <Connections key={site.id} siteId={site.id} />
+                    <Connections siteId={site.id} />
                 </div>
             );
         case 'ev-calendars':

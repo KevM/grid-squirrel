@@ -8,14 +8,14 @@ vi.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock('@/app/site/[id]/settings/actions', () => ({
+vi.mock('@/features/settings/actions/site-preferences', () => ({
     updateBillingStartDay: vi.fn(),
     updateSankeyRenderer: vi.fn(),
     updateTimezoneDisplayMode: vi.fn(),
 }));
 
 import { BillDateNav } from '@/features/billing/components/BillDateNav';
-import { BillingStartDayForm } from './BillingStartDayForm';
+import { BillingStartDayForm } from '@/features/settings/components/BillingStartDayForm';
 import { AccountDeleteForm } from '@/features/account-deletion/components/AccountDeleteForm';
 import { Footer } from './Footer';
 import { CodeField } from './auth/CodeField';
@@ -31,9 +31,9 @@ import { GlobalHeader } from './GlobalHeader';
 import { LiveStatsShell } from './HeaderLiveStats';
 import { LoginAnnouncement } from './LoginAnnouncement';
 import NILMChart from '@/features/history/components/NILMChart';
-import { SankeyRendererForm } from './SankeyRendererForm';
+import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';
 import { SiteSetup } from './SiteSetup';
-import { TimezoneDisplayForm } from './TimezoneDisplayForm';
+import { TimezoneDisplayForm } from '@/features/settings/components/TimezoneDisplayForm';
 import { ConfirmHoldModal } from '@/features/battery-saver/components/ConfirmHoldModal';
 import { RunLoadNowWidget } from '@/features/load-planning/components/RunLoadNowWidget';
 import { SankeyCard } from '@/features/live/components/SankeyCard';

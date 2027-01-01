@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { updateBillingStartDay } from '@/app/site/[id]/settings/actions';
+import { updateBillingStartDay } from '@/features/settings/actions/site-preferences';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
 import { checkAuthAfterFailure } from '@/lib/auth-required-client';
