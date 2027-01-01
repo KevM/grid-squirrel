@@ -1,3 +1,4 @@
+import { usableForPlanning } from '@/features/solar/domain/forecast-freshness';
 import { createHash } from 'node:crypto';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { toPlanningContextDTO } from '@/features/load-planning/domain/household-pattern';
@@ -5,7 +6,7 @@ import { loadHouseholdPatternForSite } from '@/features/load-planning/server/hou
 import { SiteRepo } from '@/lib/site-repo';
 import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import type { SmartShiftLoadTimingDTO } from '@/features/load-planning/contracts';
-import { getSolarForecastForSite, MAXIMUM_USABLE_AGE_MS } from '@/features/solar/server/solar-forecast-service';
+import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { planVehicleCharges } from './charge-planner';
 import { drivingAdjustments } from './driving-temperature';
 import { EvCalendarRepo } from '../server/ev-calendar-repo';
@@ -70,12 +71,9 @@ export function planningRates(
     }
 
     const planningContext = toPlanningContextDTO(patternEntry, timeZone);
-    const forecastAgeMs = forecastResult.status === 'ready' ? now.getTime() - forecastResult.fetchedAtSec * 1000 : Infinity;
-    const intervals = forecastResult.status === 'ready' && forecastAgeMs >= 0 && forecastAgeMs <= MAXIMUM_USABLE_AGE_MS
-        ? forecastResult.intervals
-        : null;
-
-    const temperatureC = intervals && forecastResult.status === 'ready' ? forecastResult.temperatureC : undefined;
+    const forecast = usableForPlanning(forecastResult, now) ? forecastResult : null;
+    const intervals = forecast?.intervals ?? null;
+    const temperatureC = forecast?.temperatureC;
     const tariffVersions = billingResult.status === 'current' ? billingResult.tariffVersions : undefined;
     const adjustments = drivingAdjustments(trips, temperatureC);
     return { currencyCode, timing, context: planningContext, intervals, adjustments, billingCycleEndSec, tariffVersions };
