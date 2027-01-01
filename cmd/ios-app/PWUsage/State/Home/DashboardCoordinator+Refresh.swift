@@ -380,7 +380,7 @@ extension DashboardCoordinator {
         billTask?.cancel()
         tariffsTask?.cancel()
         flowSyncTask?.cancel()
-        solarAnalysisTask?.cancel()
+        solarAnalysis.cancelRefresh()
         todayTask = nil
         todayTaskImportsHistory = false
         // Not cancelled: its generation is already stale, and it stops at the next check.
@@ -390,6 +390,5 @@ extension DashboardCoordinator {
         billTask = nil
         tariffsTask = nil
         flowSyncTask = nil
-        solarAnalysisTask = nil
     }
 }

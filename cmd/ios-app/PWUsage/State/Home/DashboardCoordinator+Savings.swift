@@ -3,21 +3,8 @@ import PWUsageCore
 
 extension DashboardCoordinator {
     func presentedSavings(forCycle cycle: SavingsCycle? = nil) -> SavingsState {
-        guard usesServerSolarAnalysis else { return savings }
-        if solarAnalysis == .failed { return .notReady(.serverUnavailable) }
-        guard let snapshot = solarAnalysis.snapshot else { return .notReady(.serverPending) }
-        switch snapshot.savingsUnavailable {
-        case .repricing: return .notReady(.repricing)
-        case .noHistory: return .notReady(.flowsMissing)
-        case .noRatePlan: return .notReady(.noTimeline)
-        case .noFixedComparisonPlan: return .notReady(.noReferencePlan)
-        case nil: break
-        }
-        guard let result = snapshot.savings else { return .notReady(.serverPending) }
-        if let cycle, result.cycleStart != cycle.start || result.cycleEnd != cycle.end {
-            return .notReady(.serverPending)
-        }
-        return .server(result)
+        guard solarAnalysis.usesServer else { return savings }
+        return solarAnalysis.savings(forCycle: cycle)
     }
 
     /// Recomputes cached savings from `overrideTimeline` (if provided) or the stored rate-plan timeline.
@@ -38,7 +25,7 @@ extension DashboardCoordinator {
         }
         guard !Task.isCancelled, siteGeneration == generation else { return }
         savingsTimeline = timeline
-        guard !usesServerSolarAnalysis else { return }
+        guard !solarAnalysis.usesServer else { return }
         let updated = await savingsModel.refresh(
             scope: scope,
             timeline: timeline,
@@ -50,7 +37,7 @@ extension DashboardCoordinator {
     }
 
     func syncSavingsFlows(for response: MobileBillResponse, generation: Int) async {
-        guard !usesServerSolarAnalysis, let accountScopeID,
+        guard !solarAnalysis.usesServer, let accountScopeID,
               let timeZone = TimeZone(identifier: response.site.timezone) else { return }
         let bill = response.currentBill
         guard bill.cycleStart < bill.cycleEnd else { return }
@@ -133,7 +120,7 @@ extension DashboardCoordinator {
         do {
             let timeline = try await putSystemCosts(request)
             await refreshSavings(timeline: timeline)
-            await refreshSolarAnalysis()
+            await solarAnalysis.refresh()
             return nil
         } catch {
             return error.localizedDescription

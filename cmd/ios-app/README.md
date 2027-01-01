@@ -166,11 +166,15 @@ This exits non-zero when a route the app calls is absent from the base ref. A 40
 
 ### Solar analysis snapshots
 
+`SolarAnalysisModel` in `PWUsage/State/Solar` shares in-flight snapshot requests across Bill, Solar System
+and Settings. It tracks unread findings and checks bill cycle boundaries. The dashboard supplies
+the verified account and home, cancels requests when access changes and restores offline snapshots.
+
 Signed-in Bill Savings and the Solar System Savings, Payback and Panel Health sections read
 `GET /api/site/<id>/solar-analysis` through the regular authenticated client. A site may be waiting for
 its first scheduled result, and each analysis section has its own prerequisites. The app retains the
 last result per account and site in a backup-excluded file for offline launch and displays the server's
-calculation time. Bill Savings checks both cycle boundaries before showing a result.
+calculation time.
 
 Today and the forecast still read the history they use. Older history only downloads on the phone
 after a user asks for it. Demo analysis continues to use bundled fixtures.

@@ -116,7 +116,7 @@ extension DashboardCoordinator {
     }
 
     func refreshFlowConsumers(for response: MobileBillResponse, generation: Int) async {
-        if usesServerSolarAnalysis {
+        if solarAnalysis.usesServer {
             await catchUpToday(to: response.sources.energyDataThrough, generation: generation)
         } else {
             await syncSavingsFlows(for: response, generation: generation)
