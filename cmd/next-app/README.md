@@ -932,7 +932,7 @@ the initial Dev comparison.
 ## Live header and the web SiteStore
 
 Every `/site/[id]` view shares one client `SiteStore` per home
-(`src/lib/site-store/`). The `/site/[id]` layout reads the home's settings and
+(`src/features/site-state/`). The `/site/[id]` layout reads the home's settings and
 current tariffs (Vercel Data Cache), yesterday's and today's day records, today's
 refresh etag, the completed-days cycle balances and the stored live reading, after
 `verifySiteAccess`, without calling Tesla. That read streams in behind the page and

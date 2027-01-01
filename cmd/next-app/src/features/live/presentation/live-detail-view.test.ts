@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { DayRecordJson } from '@/lib/day-records';
 import type { Tariff } from '@/lib/db-types';
 import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
-import { STORED_LIVE_MAX_AGE_MS } from '@/lib/live-page-data';
+import { STORED_LIVE_MAX_AGE_MS } from '@/features/site-state/domain/live-page-data';
 import { deriveLiveDetailView, seedFromInitial, type LiveDetailSeed } from './live-detail-view';
-import type { SiteStoreInitialData, SiteStoreState } from '@/lib/site-store/site-store';
+import type { SiteStoreInitialData, SiteStoreState } from '@/features/site-state/site-store';
 
 const SLOTS = 288;
 

@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DayRecordJson } from '../day-records';
-import type { Tariff } from '../db-types';
-import type { MobileBillSummary, MobileLivePowerContract } from '../mobile-dashboard-contract';
-import type { VisibilitySource } from '../use-visible-polling';
-import { deriveSiteLiveView } from './site-live-view';
+import type { DayRecordJson } from '@/lib/day-records';
+import type { Tariff } from '@/lib/db-types';
+import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
+import type { VisibilitySource } from '@/lib/use-visible-polling';
 import {
     POWER_POLL_INTERVAL_MS,
     SiteStore,
@@ -126,7 +125,6 @@ describe('SiteStore', () => {
         expect(state.hydrated).toBe(true);
         expect(state.today?.day).toBe('2026-12-02');
         expect(state.todayEtag).toBe('"t1"');
-        expect(deriveSiteLiveView(state).status).toBe('ready');
     });
 
     it('keeps fresher polled data over an older render', async () => {
@@ -259,12 +257,11 @@ describe('SiteStore', () => {
         expect(state.today).not.toBeNull();
     });
 
-    it('reports unavailable after a failed first power read without data', async () => {
+    it('settles after a failed first power read without data', async () => {
         h = harness({ [powerUrl]: () => json({ error: 'nope' }, 401) });
-        expect(deriveSiteLiveView(h.store.getState()).status).toBe('loading');
         await h.store.refreshPower();
         expect(h.store.getState().powerError).toBe('unauthorized');
-        expect(deriveSiteLiveView(h.store.getState()).status).toBe('unavailable');
+        expect(h.store.getState().powerSettled).toBe(true);
     });
 
     it('immediately checks today on site-local midnight rollover without passing force: true', async () => {

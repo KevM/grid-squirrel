@@ -1,19 +1,19 @@
-import type { DayRecordJson } from '../day-records';
-import type { EnergyData, Tariff } from '../db-types';
-import { energyToAveragePower } from '../energy-utils';
+import type { DayRecordJson } from '@/lib/day-records';
+import type { EnergyData, Tariff } from '@/lib/db-types';
+import { energyToAveragePower } from '@/lib/energy-utils';
 import { activePeriodSurplusKwh } from '@/features/load-planning/domain/headroom-from-bins';
 import { glyphForHeadroom, profileForHeadroom } from '@/features/load-planning/domain/load-affordance';
-import type { MobileLivePowerContract } from '../mobile-dashboard-contract';
-import { getCurrentTariffLabel, Schedule } from '../schedule';
+import type { MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
+import { getCurrentTariffLabel, Schedule } from '@/lib/schedule';
 import type {
     SiteLiveDataHeadroom,
     SiteLiveSparklinePoint,
     SiteLiveSparklines,
     SiteLiveSparklineScale,
     SiteLiveSparklineScales,
-} from '../site-live-data-client';
+} from '@/features/site-state/contracts/live-header';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { sumTodayRows, type TodayTotals } from '../today-totals';
+import { sumTodayRows, type TodayTotals } from '@/lib/today-totals';
 
 /**
  * Pure projections the web SiteStore derives from its primitives (`today` and

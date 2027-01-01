@@ -4,8 +4,8 @@ import { readCurrentBilling } from '@/features/billing/server/current-billing-se
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { LatestStoredReadingSeed } from '@/features/live/presentation/live-detail-view';
-import { loadAuthorizedSiteStoreData } from '@/lib/site-store/load-site-store-initial';
-import type { SiteStoreInitialData } from '@/lib/site-store/site-store';
+import { loadAuthorizedSiteStoreData } from '@/features/site-state/server/load-site-store-initial';
+import type { SiteStoreInitialData } from '@/features/site-state/site-store';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { errorFields, logEvent } from '@/lib/observability';
 

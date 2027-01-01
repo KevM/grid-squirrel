@@ -9,7 +9,7 @@ import {
   type DataSyncDeps,
   type HistoryChangedDetail,
 } from '@/lib/data-sync-client';
-import { getSiteStore, resetSiteStoresForTests } from '@/lib/site-store/site-store';
+import { getSiteStore, resetSiteStoresForTests } from '@/features/site-state/site-store';
 import { DataSyncer } from './DataSyncer';
 
 const { routerRefreshMock, refreshTodayViaDayRefreshMock, runDataSyncMock } = vi.hoisted(() => ({

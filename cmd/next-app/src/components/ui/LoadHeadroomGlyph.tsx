@@ -1,5 +1,5 @@
 import { formatTouName } from '@/lib/format-utils';
-import type { SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
+import type { SiteLiveDataHeadroom } from '@/features/site-state/contracts/live-header';
 import { LOAD_GLYPH_ICONS, LOAD_GLYPH_TONES } from './load-glyph-icons';
 
 export interface LoadHeadroomGlyphProps {

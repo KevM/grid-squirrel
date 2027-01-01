@@ -1,5 +1,5 @@
-import type { LatestEnergySnapshot } from './energy-repo';
-import type { EnergySiteLiveStatus } from './tesla-client';
+import type { LatestEnergySnapshot } from '@/lib/energy-repo';
+import type { EnergySiteLiveStatus } from '@/lib/tesla-client';
 
 /**
  * A stored live reading older than this is not shown as current power or

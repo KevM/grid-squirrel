@@ -2,13 +2,13 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { isValidSiteId } from '@/lib/site-live-data-client';
-import type { SiteLiveSparklinePoint, SiteLiveSparklineScale, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
+import { isValidSiteId } from '@/features/site-state/site-live-data-client';
+import type { SiteLiveSparklinePoint, SiteLiveSparklineScale, SiteLiveDataHeadroom } from '@/features/site-state/contracts/live-header';
 import { Spinner } from '@/components/ui/Spinner';
 import { MiniSparkline } from '@/components/ui/MiniSparkline';
 import { BatteryStatusGlyph } from '@/components/ui/BatteryStatusGlyph';
 import { LoadHeadroomGlyph } from '@/components/ui/LoadHeadroomGlyph';
-import { useSiteLiveView } from '@/lib/site-store/use-site-store';
+import { useSiteLiveView } from '@/features/site-state/components/use-site-store';
 import { useEscapeKey } from '@/lib/use-escape-key';
 import { buildHeaderMetricsModel } from '@/lib/header-metrics';
 import type { HeaderMetricsModel } from '@/lib/header-metrics';

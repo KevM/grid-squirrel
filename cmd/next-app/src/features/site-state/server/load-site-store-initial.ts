@@ -1,21 +1,21 @@
 import { cache } from 'react';
 import { Temporal } from '@js-temporal/polyfill';
 import { getCurrentCycleStart } from '@/features/billing/domain/billing-cycle';
-import { getCachedCycleRollup } from '../cycle-rollup-cache';
-import { formatSiteDate, parseSiteLocalDateToMidnight } from '../date-utils';
-import { dayRecordJson } from '../day-records';
-import { todayRefreshEtag, versionsMatchRows } from '../day-records-http-cache';
-import { pool } from '../db';
-import { createEnergyRepo } from '../energy-repo-factory';
-import { readEnergyHistoryDays } from '../history-day-reads';
-import { storedLiveReading } from '../live-page-data';
-import { buildMobileLivePowerContract } from '../mobile-dashboard-contract';
-import { readMobileHistoryRevision } from '../mobile-history-revision';
-import { CompactHistoryStore } from '../energy-history/compact-history-store';
-import { verifySiteAccess } from '../auth-checks';
-import { SiteRepo } from '../site-repo';
-import type { PriorCycleBalances } from './derive';
-import type { SiteStoreInitialData } from './site-store';
+import { getCachedCycleRollup } from '@/lib/cycle-rollup-cache';
+import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
+import { dayRecordJson } from '@/lib/day-records';
+import { todayRefreshEtag, versionsMatchRows } from '@/lib/day-records-http-cache';
+import { pool } from '@/lib/db';
+import { createEnergyRepo } from '@/lib/energy-repo-factory';
+import { readEnergyHistoryDays } from '@/lib/history-day-reads';
+import { storedLiveReading } from '../domain/live-page-data';
+import { buildMobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
+import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
+import { CompactHistoryStore } from '@/lib/energy-history/compact-history-store';
+import { verifySiteAccess } from '@/lib/auth-checks';
+import { SiteRepo } from '@/lib/site-repo';
+import type { PriorCycleBalances } from '../domain/derive';
+import type { SiteStoreInitialData } from '../site-store';
 
 function settledValue<T>(result: PromiseSettledResult<T>, label: string): T | null {
     if (result.status === 'fulfilled') return result.value;
