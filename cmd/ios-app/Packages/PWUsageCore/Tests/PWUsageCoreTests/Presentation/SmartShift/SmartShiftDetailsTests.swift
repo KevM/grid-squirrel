@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// The numbers the details sheet holds for a server charging plan: one group of rows per charge.

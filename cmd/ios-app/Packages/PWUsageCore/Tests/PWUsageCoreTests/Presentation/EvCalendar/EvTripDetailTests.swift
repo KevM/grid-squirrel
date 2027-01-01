@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("A trip's detail line")
@@ -33,20 +33,10 @@ struct EvTripDetailTests {
     func bare() {
         #expect(trip(miles: nil, kwh: nil).detail(timeZoneID: "UTC", locale: english) == "3:00\u{202F}PM")
     }
-}
 
-@MainActor
-@Suite("The session a trips screen opened under")
-struct EvTripsSessionTests {
-    @Test("Current until sign-out, a home switch or a new sign-in")
-    func current() {
-        let coordinator = DashboardCoordinator(
-            siteID: "site-1", api: NoCalendarAPI(), accountScopeID: "account", now: { Date() }, timerInterval: nil)
-        let generation = coordinator.siteGeneration
-        #expect(coordinator.evCalendar.isCurrent(siteID: "site-1", generation: generation))
-        #expect(!coordinator.evCalendar.isCurrent(siteID: "site-2", generation: generation))
-        #expect(!coordinator.evCalendar.isCurrent(siteID: "site-1", generation: generation + 1))
-        coordinator.requiresSignIn = true
-        #expect(!coordinator.evCalendar.isCurrent(siteID: "site-1", generation: generation))
+    @Test func excludedTripBreaksTheChainOnBothSides() {
+        let chained = trip().with(chainedFromPrevious: true)
+        let groups = EvTripGroup.group([trip(), chained, chained.with(excluded: true), chained])
+        #expect(groups.map(\.trips.count) == [2, 1, 1])
     }
 }

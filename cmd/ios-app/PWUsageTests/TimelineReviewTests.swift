@@ -20,7 +20,7 @@
         }
 
         @Test func immediateChargeMovesOnlyWithTheRequestClock() {
-            let now = SmartShiftAnswerTests.now
+            let now = SmartShiftPlanFixtures.now
             func plan(_ seconds: Double, savings: Double = 2) -> EvVehicleChargePlan {
                 let charge = EvPlannedChargeSession(
                     startAt: now.addingTimeInterval(seconds).ISO8601Format(),
@@ -29,7 +29,7 @@
                     fromSocPct: 50, toSocPct: 65, periodName: "Daytime", estimatedCost: 1,
                     baselineCost: 3, estimatedSavings: savings, usesExportCushion: true,
                     exportCushionKwh: 10, gridKwh: 0, coveredThroughDate: "2026-12-17")
-                return SmartShiftAnswerTests.plan(charge1: charge)
+                return SmartShiftPlanFixtures.plan(charge1: charge)
             }
             let timeline = EvTimeline.demo(plan: plan(2), trips: [], efficiency: 0.9,
                                            zone: .gmt, now: now.addingTimeInterval(2))
@@ -40,9 +40,9 @@
         }
 
         @Test func midnightAllowancePrecedesTheCompletedOvernightCharge() throws {
-            let now = SmartShiftAnswerTests.now
-            let charge = SmartShiftAnswerTests.session(startAt: "2026-12-17T22:00:00Z", endAt: "2026-12-18T02:00:00Z")
-            let wire = EvTimeline.demo(plan: SmartShiftAnswerTests.plan(charge1: charge), trips: [],
+            let now = SmartShiftPlanFixtures.now
+            let charge = SmartShiftPlanFixtures.session(startAt: "2026-12-17T22:00:00Z", endAt: "2026-12-18T02:00:00Z")
+            let wire = EvTimeline.demo(plan: SmartShiftPlanFixtures.plan(charge1: charge), trips: [],
                                        efficiency: 0.9, zone: .gmt, now: now,
                                        sharedDrive: (now.addingTimeInterval(21599), 1))
             let day = try #require(wire.outlook?.first)

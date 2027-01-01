@@ -1,5 +1,5 @@
 import CoreGraphics
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 struct SmartShiftBarGeometryTests {

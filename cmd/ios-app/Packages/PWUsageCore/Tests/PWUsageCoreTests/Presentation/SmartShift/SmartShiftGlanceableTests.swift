@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 extension SmartShiftPresentationTests {
@@ -53,7 +53,7 @@ extension SmartShiftPresentationTests {
         #expect(verdict.rateBars[1].recommended.total == "4 kWh banked")
     }
     @Test func smallRunsAndTotalsDoNotShowSignedZero() throws {
-        let lanes = [Self.lane("Peak", start: 0.2, later: 0.1, startNow: 0.2)]
+        let lanes = [SmartShiftJobFixtures.lane("Peak", start: 0.2, later: 0.1, startNow: 0.2)]
         let comparison = Self.comparison(lanes: lanes)
         let verdict = try Self.verdict(Self.make(profile: Self.pump,
                                                  result: .init(comparison: comparison, unavailableReason: nil)))
@@ -85,8 +85,8 @@ extension SmartShiftPresentationTests {
         #expect(slot.label == "Save \(Self.money(1.89))")
     }
     @Test func cheaperBankedEnergyDoesNotCostTheLowestRateItsCheck() throws {
-        let lanes = [Self.lane("Peak", start: 4, later: 1, startNow: -10),
-                     Self.lane("Off-Peak", start: -371, later: -382, startNow: -371)]
+        let lanes = [SmartShiftJobFixtures.lane("Peak", start: 4, later: 1, startNow: -10),
+                     SmartShiftJobFixtures.lane("Off-Peak", start: -371, later: -382, startNow: -371)]
         let verdict = try Self.verdict(Self.make(profile: Self.pump,
                                                  result: .init(comparison: Self.comparison(lanes: lanes),
                                                                unavailableReason: nil)))
@@ -109,8 +109,8 @@ extension SmartShiftPresentationTests {
     }
 
     @Test func aRunThatOutgrowsItsBankSaysItBuysTheRest() throws {
-        let lanes = [Self.lane("Peak", start: -6, later: -6, startNow: -6),
-                     Self.lane("Off-Peak", start: 4, later: -10, startNow: 4)]
+        let lanes = [SmartShiftJobFixtures.lane("Peak", start: -6, later: -6, startNow: -6),
+                     SmartShiftJobFixtures.lane("Off-Peak", start: 4, later: -10, startNow: 4)]
         let verdict = try Self.verdict(Self.make(profile: Self.pump,
                                                  result: .init(comparison: Self.comparison(lanes: lanes),
                                                                unavailableReason: nil)))
@@ -138,7 +138,7 @@ extension SmartShiftPresentationTests {
     }
 
     @Test func noGainMeansNoSlot() throws {
-        let lanes = [Self.lane("Peak", start: -6, later: -20, startNow: -20)]
+        let lanes = [SmartShiftJobFixtures.lane("Peak", start: -6, later: -20, startNow: -20)]
         let comparison = Self.comparison(lanes: lanes)
         let verdict = try Self.verdict(Self.make(profile: Self.pump,
                                                  result: .init(comparison: comparison, unavailableReason: nil)))
