@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute } from '@/lib/observability';
-import { readSolarAnalysis, recordSolarAnalysisDemand } from '@/lib/solar-analysis-repo';
+import { readSolarAnalysis, recordSolarAnalysisDemand } from '@/features/solar/server/solar-analysis-repo';
 
 export const dynamic = 'force-dynamic';
 

@@ -1,7 +1,7 @@
 import type { EnergyData } from '@/lib/db-types';
 import { energyToAveragePower, wattsToKilowatts } from '@/lib/energy-utils';
 import { energyColors } from '@/lib/energy-colors';
-import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 import { buildTodayForecast } from '@/lib/today-chart-forecast';
 
 

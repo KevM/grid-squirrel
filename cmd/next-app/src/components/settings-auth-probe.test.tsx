@@ -28,7 +28,7 @@ vi.mock('next/navigation', () => ({
     useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
 
-vi.mock('@/components/site/solar/HomeLocationPicker', () => ({
+vi.mock('@/features/solar/components/HomeLocationPicker', () => ({
     HomeLocationPicker: () => null,
 }));
 

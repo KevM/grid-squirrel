@@ -13,7 +13,7 @@ import {
     MAXIMUM_USABLE_AGE_MS,
     OPEN_METEO_ATTRIBUTION,
     type SolarForecastResult,
-} from '@/lib/solar-forecast-service';
+} from '@/features/solar/server/solar-forecast-service';
 
 import type { SmartShiftViewModel } from '../view-model';
 

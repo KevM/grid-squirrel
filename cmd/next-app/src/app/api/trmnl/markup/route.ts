@@ -30,7 +30,7 @@ import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/doma
 import { aggregateUsage } from '@/lib/tou-aggregation';
 import { TariffRepo } from '@/lib/tariff-repo';
 import { addDaysInSiteTimezone, getSiteMidnight } from '@/lib/date-utils';
-import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
+import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { buildTodayForecast } from '@/lib/today-chart-forecast';
 
 export const dynamic = 'force-dynamic';

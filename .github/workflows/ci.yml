@@ -186,7 +186,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           # Both shards exclude exactly the file exercised by the solar runner.
-          solar=src/lib/solar-analysis-service.postgres.test.ts
+          solar=src/features/solar/server/solar-analysis-service.postgres.test.ts
           test -s wasm/pwusage-core.wasm
           if [[ "$SUITE" == solar ]]; then
             npm run test:compact -- "$solar"

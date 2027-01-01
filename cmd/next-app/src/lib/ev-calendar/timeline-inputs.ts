@@ -4,7 +4,7 @@ import { loadHouseholdPatternForSite, toPlanningContextDTO } from '../household-
 import { SiteRepo } from '../site-repo';
 import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import type { SmartShiftLoadTimingDTO } from '@/features/smart-shift/contracts';
-import { getSolarForecastForSite, MAXIMUM_USABLE_AGE_MS } from '../solar-forecast-service';
+import { getSolarForecastForSite, MAXIMUM_USABLE_AGE_MS } from '@/features/solar/server/solar-forecast-service';
 import { planVehicleCharges } from './charge-planner';
 import { drivingAdjustments } from './driving-temperature';
 import { EvCalendarRepo, type TripForecast } from './ev-calendar-repo';

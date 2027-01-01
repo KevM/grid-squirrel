@@ -13,9 +13,9 @@ import { BatterySaverQuickLink } from './BatterySaverQuickLink';
 import { BillingSettings } from './BillingSettings';
 import { Connections } from './Connections';
 import { EvCalendarSettings } from './EvCalendarSettings';
-import { SolarAnalysisPanels } from './solar-analysis/SolarAnalysisPanels';
-import { SystemCostsEditor } from './solar-analysis/SystemCostsEditor';
-import { SolarSystemCard } from './solar/SolarSystemCard';
+import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPanels';
+import { SystemCostsEditor } from '@/features/solar/components/SystemCostsEditor';
+import { SolarSystemCard } from '@/features/solar/components/SolarSystemCard';
 import { TrmnlSettings } from './TrmnlSettings';
 
 interface SettingsViewProps {

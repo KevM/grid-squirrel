@@ -1,7 +1,7 @@
 import type { SiteWithTariffs } from '@/lib/db-types';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
-import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
+import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { logEvent } from '@/lib/observability';
 import { EV_FORECAST_BILLING_OPTIONS, getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { SmartShiftJobsRepo } from './jobs-repo';

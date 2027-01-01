@@ -1,0 +1,23 @@
+# Solar
+
+Solar owns panel layout, generation forecasts, panel health, savings and payback. Start with the question the caller needs answered.
+
+| Question | Entry point |
+| --- | --- |
+| Which panels should the model use? | [Effective layout](domain/effective-layout.ts) gives manual systems precedence. It can use the largest detected plane to fill missing angles. A detected layout on its own requires usable confidence. |
+| Is an imported layout valid? | [Layout validation](domain/layout-validation.ts) checks location, manual systems and detector output. [Layout storage](server/solar-layout-repo.ts) owns the transaction that invalidates cached forecasts on writes. |
+| What should the Solar System screen show? | [System body](server/solar-system-body.ts) assembles the data. [Presentation](presentation/solar-system-presentation.ts) selects the phase and actions. [Day ledger](domain/day-ledger.ts) preserves the positions of missing days. |
+| What will the site produce? | [Forecast service](server/solar-forecast-service.ts) serves Bill, Smart Shift, EV planning and Live. Use the read-only option to avoid demand writes and refreshes. |
+| How did the system perform? | [Analysis service](server/solar-analysis-service.ts) refreshes stored [snapshots](contracts/solar-analysis-contract.ts) in the background. [History reads](server/solar-analysis-history.ts) use the [archive](../../lib/history-archive/README.md). |
+
+## Boundaries
+
+Keep HTTP authorization in the site routes. Browser components consume the [layout](contracts/layout.ts), [forecast](contracts/forecast.ts) and snapshot types directly. Domain rules run without database access or a Wasm instance. Forecast refreshes and historical weather analysis have different schedules and caches. The [snapshot lifecycle](../../../README.md#solar-analysis-snapshots) describes checkpoint and lease behavior.
+
+## Verification
+
+From the web app, run the feature tests with the current Swift Wasm build. The replay tests read the same fixtures as the iOS app.
+
+- `npm test -- --run src/features/solar` checks the component, domain, service and Wasm behavior.
+- `npm run test:compact -- src/features/solar/server/solar-analysis-service.postgres.test.ts src/features/solar/server/solar-health-month.postgres.test.ts` exercises analysis and monthly storage.
+- `npm run test:hold:postgres` includes the forecast lease and cache tests.

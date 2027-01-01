@@ -11,7 +11,7 @@ import type {
     SmartShiftPlanningContextDTO,
     SmartShiftTariffSegmentDTO,
 } from '@/features/smart-shift/contracts';
-import type { SolarForecastIntervalDTO } from '../solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 import type { TimelineTrace } from './timeline-projection';
 import { tripEnergy, type DrivingAdjustments } from './driving-temperature';
 import type { TripForecast } from './ev-calendar-repo';

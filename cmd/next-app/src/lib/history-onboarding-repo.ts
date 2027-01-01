@@ -2,7 +2,7 @@ import { pool } from './db';
 import { formatSiteDate } from './date-utils';
 import { siteConnectionUserSql } from './site-outage-sql';
 import { usableTeslaConnectionSql } from './tesla-refresh-outcome';
-import type { SiteHistoryTarget, SolarLayoutHistoryOutlook } from './solar-layout-wasm';
+import type { SiteHistoryTarget, SolarLayoutHistoryOutlook } from '@/features/solar/contracts/layout';
 
 export interface StoredHistorySummary {
   storedDays: number;

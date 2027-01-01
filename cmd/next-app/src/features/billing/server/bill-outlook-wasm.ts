@@ -3,7 +3,7 @@ import type { BillOutlookPoint } from '../domain/bill-outlook-history';
 import type { MobileBillOutlook } from '@/lib/mobile-dashboard-contract';
 import { buildSiteTimeZone, callPWUsageCoreJson } from '@/lib/pwusage-core-wasm';
 import type { SmartShiftPlanningContextDTO } from '@/features/smart-shift/contracts';
-import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
+import type { SolarForecastIntervalDTO } from '@/features/solar/contracts/forecast';
 
 export interface BillOutlookBucketDTO {
     tariffName: string;

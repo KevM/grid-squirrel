@@ -1,4 +1,4 @@
-import { SolarAnalysisPanels } from '@/components/site/solar-analysis/SolarAnalysisPanels';
+import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPanels';
 import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
@@ -30,7 +30,7 @@ import { SiteSetup } from '@/components/SiteSetup';
 import { BillDateNav } from '@/features/billing/components/BillDateNav';
 
 import { SiteTabs } from '@/components/site/SiteTabs';
-import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
+import { SolarOnboardingBanner } from '@/features/solar/components/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/features/billing/components/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
