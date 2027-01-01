@@ -1,60 +1,18 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input, Label } from '@/components/ui/Form';
-import type { UserOAuthGrantSummary } from '@/lib/oauth/oauth-repo';
+import type { UserOAuthGrantSummary } from '@/lib/oauth/types';
 import { BILLING_ENDPOINT, IntegrationTokenExamples } from './IntegrationTokenExamples';
 import { SignOutEverywhere } from './SignOutEverywhere';
 import Link from 'next/link';
 import { CopyField } from '@/components/ui/CopyField';
 import { preferredMcpServerUrl } from '@/lib/mcp/server-url';
 
-// The origin is fixed for the lifetime of this page and only available in the browser.
-const subscribeToOrigin = () => () => {};
-const browserMcpUrl = () => preferredMcpServerUrl(window.location.origin, process.env.NEXT_PUBLIC_APP_URL);
-const serverMcpUrl = () => preferredMcpServerUrl('https://your-pwusage-host', process.env.NEXT_PUBLIC_APP_URL);
-
-type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
-
-/** Every connection to this home, apps and integration tokens alike, in one request. */
-export async function requestConnections(siteId: string, fetchFn: FetchFn = fetch, signal?: AbortSignal) {
-    return (await connectionSummary(siteId, fetchFn, signal)).grants;
-}
-
-async function connectionSummary(siteId: string, fetchFn: FetchFn, signal?: AbortSignal) {
-    const res = await fetchFn(`/api/oauth/grants?siteId=${encodeURIComponent(siteId)}`, { signal });
-    if (!res.ok) throw new Error(`Couldn’t load connections (${res.status})`);
-    return (await res.json()) as { grants: UserOAuthGrantSummary[]; shared?: string[] };
-}
-
-/** Creates an integration token. The raw token is in this response only. */
-export async function requestCreateToken(siteId: string, name: string, fetchFn: FetchFn = fetch) {
-    const res = await fetchFn('/api/oauth/grants', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ siteId, name }),
-    });
-    if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-        throw new Error(typeof body?.error === 'string' ? body.error : 'Couldn’t create the integration token.');
-    }
-    return (await res.json()) as { grant: UserOAuthGrantSummary; token: string };
-}
-
-/** Disconnects an app or revokes a token. A 404 means it is already gone. */
-export async function requestRevoke(grantId: string, fetchFn: FetchFn = fetch): Promise<boolean> {
-    try {
-        const res = await fetchFn(`/api/oauth/grants/${encodeURIComponent(grantId)}`, { method: 'DELETE' });
-        return res.ok || res.status === 404;
-    } catch {
-        return false;
-    }
-}
-
-export const withCreated = (grants: UserOAuthGrantSummary[], grant: UserOAuthGrantSummary) => [grant, ...grants];
-export const withoutGrant = (grants: UserOAuthGrantSummary[], grantId: string) => grants.filter(g => g.id !== grantId);
+import { usePageOrigin } from '../use-page-origin';
+import { requestConnections, requestCreateToken, requestRevoke, withCreated, withoutGrant } from '../connections-client';
 
 function formatShortDate(iso: string): string {
     const date = new Date(iso);
@@ -127,6 +85,11 @@ export function CreatedToken({ token, copied, onCopy }: { token: string; copied:
 }
 
 export function Connections({ siteId }: { siteId: string }) {
+    // Never carry the previous home's grants or one-time token across navigation.
+    return <SiteConnections key={siteId} siteId={siteId} />;
+}
+
+function SiteConnections({ siteId }: { siteId: string }) {
     const [shared, setShared] = useState<string[]>([]);
     const [grants, setGrants] = useState<UserOAuthGrantSummary[] | null>(null);
     const [name, setName] = useState('');
@@ -138,7 +101,7 @@ export function Connections({ siteId }: { siteId: string }) {
 
     useEffect(() => {
         const controller = new AbortController();
-        connectionSummary(siteId, fetch, controller.signal)
+        requestConnections(siteId, fetch, controller.signal)
             .then(data => {
                 setGrants(data.grants);
                 setShared(data.shared ?? []);
@@ -188,7 +151,7 @@ export function Connections({ siteId }: { siteId: string }) {
     const apps = grants?.filter(grant => grant.kind !== 'token') ?? [];
     const tokens = grants?.filter(grant => grant.kind === 'token') ?? [];
     const onRevoke = (id: string) => void revoke(id);
-    const mcpUrl = useSyncExternalStore(subscribeToOrigin, browserMcpUrl, serverMcpUrl);
+    const mcpUrl = preferredMcpServerUrl(usePageOrigin(), process.env.NEXT_PUBLIC_APP_URL);
     return (
         <Card>
             <CardHeader>

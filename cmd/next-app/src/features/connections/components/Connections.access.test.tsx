@@ -35,3 +35,14 @@ it('keeps billing help inside token setup and separate from AI assistants', asyn
     expect(billing?.contains(screen.getByLabelText('Integration name'))).toBe(true);
     expect(billing?.contains(screen.getByText('AI Assistants'))).toBe(false);
 });
+
+it('drops the previous home’s connections before the next request finishes', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+        .mockResolvedValueOnce(Response.json({ grants: [], shared: ['First home app'] }))
+        .mockReturnValueOnce(new Promise(() => {})));
+    const view = render(<Connections siteId="first" />);
+    await screen.findByText(/First home app/);
+    view.rerender(<Connections siteId="second" />);
+    expect(screen.queryByText(/First home app/)).toBeNull();
+    expect(screen.getByText(/Loading connections/)).toBeTruthy();
+});

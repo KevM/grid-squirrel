@@ -4,17 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 
-type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
-
-/** Ends every session, disconnects every connected app and revokes every integration token. True when the server confirmed it. */
-export async function requestSignOutEverywhere(fetchFn: FetchFn = fetch): Promise<boolean> {
-    try {
-        const res = await fetchFn('/api/auth/sign-out-everywhere', { method: 'POST' });
-        return res.ok;
-    } catch {
-        return false;
-    }
-}
+import { requestSignOutEverywhere } from '../connections-client';
 
 interface PanelProps {
     confirming: boolean;
