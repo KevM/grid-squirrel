@@ -5,7 +5,7 @@ import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight, parseSiteLocalD
 import { objectStoreFromEnv } from '@/lib/history-archive/config';
 import { checkIoDeadline, withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, logEvent } from '@/lib/observability';
-import { HAS_SAMPLES_SQL } from '@/lib/energy-history/compact-history-store';
+import { HAS_SAMPLES_SQL } from '@/lib/energy-history/day-sql';
 import { PWUsageCoreWasmError } from '@/lib/pwusage-core-wasm';
 import type { SolarAnalysisSnapshot } from '../contracts/solar-analysis-contract';
 import { AnalysisYearLoader, readMonthDigests, yearLoadStatsFields } from './solar-analysis-history';
