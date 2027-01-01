@@ -9,7 +9,7 @@ import { locationHash } from './calendar-trips';
 import { EvCalendarRepo } from './ev-calendar-repo';
 import { CalendarUrlError } from './ics-fetch';
 import type { PlannedTrip } from './trip-chainer';
-import { VehicleSocRepo } from './vehicle-soc-repo';
+import { readVehicleSnapshots, VehicleSocRepo } from './vehicle-soc-repo';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const TABLES = [
@@ -635,6 +635,19 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         }
         await pool.query(`INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1');
             INSERT INTO "SiteMember" (site_id,user_id) VALUES ('s1','u1')`);
+    });
+
+    it('selects different anchors for current charge, charge detection and completed driving', async () => {
+        const recordedAt = new Date('2026-12-01T00:00:00Z');
+        await soc.record('s1', 'ioniq', { socPct: 65, source: 'manual', confidence: 'anchored', recordedAt });
+        await soc.record('s1', 'ioniq', { socPct: 76, source: 'detected_charge', confidence: 'estimated', recordedAt });
+        await soc.record('s1', 'ioniq', {
+            socPct: 0, unclampedSocPct: -3, source: 'estimated_drift', confidence: 'estimated', recordedAt,
+        });
+
+        expect((await soc.latestBySite('s1')).get('ioniq')).toMatchObject({ socPct: 0, unclampedSocPct: -3 });
+        expect((await soc.latestConfirmedAnchorsBySite('s1')).get('ioniq')?.socPct).toBe(76);
+        expect((await readVehicleSnapshots(pool, 's1', 'direct')).get('ioniq')?.socPct).toBe(65);
     });
 
     it('records charge snapshots for car jobs only and returns the latest', async () => {
