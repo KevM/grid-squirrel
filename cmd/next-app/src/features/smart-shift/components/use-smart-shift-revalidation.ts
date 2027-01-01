@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/lib/data-sync-client';
+import { subscribeToHistoryChanges } from '@/features/site-state/history-events';
 import { isValidSiteId } from '@/features/site-state/site-live-data-client';
 import { getSiteStore, type SiteStore } from '@/features/site-state/site-store';
 import { useSiteStoreState } from '@/features/site-state/components/use-site-store';
@@ -291,15 +291,9 @@ export function useSmartShiftRevalidation({
     }, [hydrated, todayEtag, hydratedTodayEtag, todayFetchedAt, triggerRevalidation]);
 
     // Trigger 2: Background history fill changed stored days in the cycle.
-    useEffect(() => {
-        const onHistoryChanged = (event: Event) => {
-            const detail = (event as CustomEvent<HistoryChangedDetail>).detail;
-            if (detail?.siteId !== siteId) return;
-            void triggerRevalidation({ fromHistoryEvent: true });
-        };
-        window.addEventListener(HISTORY_CHANGED_EVENT, onHistoryChanged);
-        return () => window.removeEventListener(HISTORY_CHANGED_EVENT, onHistoryChanged);
-    }, [siteId, triggerRevalidation]);
+    useEffect(() => subscribeToHistoryChanges(siteId, () => {
+        void triggerRevalidation({ fromHistoryEvent: true });
+    }), [siteId, triggerRevalidation]);
 
     // Trigger 3: Model became stale while visible (TOU boundaries / visibility regain).
     const checkStaleness = useCallback(() => {
