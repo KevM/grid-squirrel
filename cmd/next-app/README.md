@@ -752,7 +752,7 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 
 ## Preview and local database maintenance
 
-Run `npm run db:dev -- preview` or `npm run db:dev -- local` to inspect pending migrations.
+The labelled Preview workflow applies migrations from `main` before deployment. Run `npm run db:dev -- preview` or `npm run db:dev -- local` to inspect pending migrations.
 See [target setup, apply and optional reset](../../docs/dev-database-copy.md#update-preview-or-local-dev)
 before writing. Run `npm run test:dev-maintenance` to rehearse against disposable PostgreSQL.
 

@@ -16,7 +16,7 @@ async function refuses(run, reason) {
 
 let stage = 'arguments';
 async function exercise() {
-    for (const args of [['production'], ['local', 'reset'], ['preview', 'reset', '--erase-local'], ['preview', 'apply', 'extra']]) {
+    for (const args of [['production'], ['local', 'deploy'], ['local', 'reset'], ['preview', 'reset', '--erase-local'], ['preview', 'apply', 'extra']]) {
         await refuses(() => options(args), 'Use local');
     }
     for (const [target, host] of [['local', 'db.example.supabase.co'], ['preview', 'localhost'],
@@ -70,6 +70,10 @@ async function exercise() {
         await refuses(() => maintain(db, ['preview', 'reset', '--erase-preview']), 'Resolve reserve');
         check((await maintain(db, ['preview'])).versions.length === pending.length && await users() === 1);
         await db.query('DELETE FROM public."BatteryHoldStartClaim"');
+        stage = 'automated Preview refuses changes to live schedules';
+        const deploy = ['preview', 'deploy'];
+        await refuses(() => maintain(db, deploy), 'schedule review');
+        check((await maintain(db, ['preview'])).versions.length === pending.length);
         stage = 'upgrade';
         const result = await maintain(db, preview);
         check(result.versions.length === pending.length);
@@ -86,10 +90,18 @@ async function exercise() {
             FOR EACH ROW EXECUTE FUNCTION cron.disable_restore()`);
         await refuses(() => maintain(db, preview, reschedule), 'Migration would stop');
         await db.query('DROP TRIGGER simulate_disable ON cron.job');
+        await refuses(() => maintain(db, deploy, reschedule), 'schedule review');
         const updated = await maintain(db, preview, reschedule);
         check(updated.restoreRescheduled);
         check((await db.query("SELECT 1 FROM cron.job WHERE jobname='restore-reserve-trigger' AND active")).rowCount === 1);
         await db.query("DELETE FROM supabase_migrations.schema_migrations WHERE version='20990101000000'");
+        stage = 'automated Preview applies only pending SQL and preserves data';
+        const last = '20990101000001';
+        const ordinary = new Map(files);
+        ordinary.set(last, files.get('20261230173121'));
+        check((await maintain(db, deploy, ordinary)).versions.join() === last);
+        check((await maintain(db, deploy, ordinary)).versions.length === 0 && await users() === 1);
+        await db.query('DELETE FROM supabase_migrations.schema_migrations WHERE version=$1', [last]);
         stage = 'Preview archive references';
         await db.query(`INSERT INTO public."Site"(id, name, installed, timezone) VALUES ('archive', 'Fixture', now(), 'UTC');
             INSERT INTO public."SiteDayYearFile"(site_id, year, bucket, object_key, sha256, bytes, day_count, source_digest)

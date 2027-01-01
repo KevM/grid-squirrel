@@ -2,6 +2,19 @@
 
 ## Update Preview or local Dev
 
+The labelled Preview job checks that the tested merge and current `main` have identical
+migration files in both migration directories. It runs `npm run db:dev -- preview deploy`
+from `main` before loading the PR checkout and deploying to Vercel. Only that database
+step receives `DEV_DATABASE_URL`. A Supabase pooler URL on port 6543 uses the same
+host on session port 5432. Keep the secret pointed at the same Dev project as Vercel Preview.
+
+The command verifies the Dev marker and migration ledger, applies pending SQL in one
+transaction and requires zero remaining versions before commit. It never resets data.
+Changes to active cron jobs roll back for manual review. Use the manual procedure below
+for those migrations, then rerun Preview. For a migration mismatch, update the branch or
+merge the reviewed schema changes into main first. A failed Vercel deployment leaves
+committed migrations in place, so keep changes compatible with the previous beta.
+
 For shared Preview, run apply and reset only from a clean checkout of the latest
 fetched `origin/main`. Test unmerged migrations on local Dev. A branch-only version
 can block subsequent updates from main or leave beta users on an incompatible schema.
@@ -79,7 +92,7 @@ including pending migrations. Resolve the underlying issue before retrying.
 
 ## Pull request verification
 
-[Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. PRs now rehearse migrations in a disposable database on the runner. The required check retains its historical name, `Verify Migrations (Prod -> Dev)`, for branch protection. It never refreshes beta or copies production data. Each PR runs independently. Applying the `preview` label requests a deployment without updating the shared Dev schema. Rerun cancelled checks on the current head. Never add migration scope to beta.
+[Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. PRs now rehearse migrations in a disposable database on the runner. The required check retains its historical name, `Verify Migrations (Prod -> Dev)`, for branch protection. It never refreshes beta or copies production data. Each PR runs independently. The separate [Preview deployment step](#update-preview-or-local-dev) updates shared Dev from main only. Rerun cancelled checks on the current head. Never add migration scope to beta.
 
 The [migration runner](../cmd/next-app/scripts/test-dev-migrations.sh) applies ordered SQL to an empty private PostgreSQL cluster and scrubs it. Inert cron and Vault stand-ins exercise scheduling SQL without network extensions or job execution. Separate synthetic fixtures cover earlier schemas and protected fields. These tests cannot establish production data compatibility, real extension behavior or preview schema readiness. Before a preview needs a new schema, verify the target schema separately. A production-derived rehearsal still requires an approved isolated target and the controls below.
 

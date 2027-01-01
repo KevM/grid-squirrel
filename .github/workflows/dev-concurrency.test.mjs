@@ -157,7 +157,7 @@ test('push and manual releases queue together and reject out-of-order admission 
         mkdirSync(join(dir, path, '..'), { recursive: true });
         writeFileSync(join(dir, path), 'fixture');
         git('add', path);
-        git('commit', '-qm', 'fixture');
+        git('commit', '--no-gpg-sign', '-qm', 'fixture');
         return git('rev-parse', 'HEAD');
     };
     const current = candidate => spawnSync('/bin/bash', ['-ec', guards[0]], {
@@ -212,7 +212,7 @@ test('ignored events skip the PR caller before it can publish or cancel checks',
     ok(pr.includes('types: [opened, synchronize, reopened, edited, labeled]'));
     ok(pr.includes('uses: ./.github/workflows/ci.yml'));
     ok(!pr.includes('concurrency:'));
-    ok(!/DATABASE_URL|BACKUP_BLOB_READ_WRITE_TOKEN|DISCORD_WEBHOOK|secrets: inherit/.test(pr));
+    ok(!/secrets\.DATABASE_URL|BACKUP_BLOB_READ_WRITE_TOKEN|DISCORD_WEBHOOK|secrets: inherit/.test(pr));
     ok(pr.split('    paths:\n')[1].split('\n\n')[0] === ci.split('    paths:\n')[1].split('\n  workflow_call:')[0]);
     ok(ci.includes('group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}'));
     ok(ci.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
@@ -237,4 +237,62 @@ test('skipped jobs never expose unevaluated expressions in their titles', () => 
     ok(job('test').includes('name: Run Tests\n'));
     ok(job('build').includes('name: Build App\n'));
     ok(job('test-suite').includes("suite: [solar, '1/2', '2/2']"));
+});
+
+test('Preview applies trusted main before checking out the PR or deploying', () => {
+    const preview = job('deploy-preview');
+    const steps = [
+        'ref: refs/heads/main', 'npm ci --ignore-scripts --omit=dev', 'id: request',
+        'git diff --quiet', 'git ls-remote', 'DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}',
+        'node scripts/manage-dev-database.mjs preview deploy', 'uses: actions/checkout@',
+        'uses: actions/download-artifact@', 'id: deploy_preview', 'Assign and verify both beta hostnames',
+    ];
+    let pos = 0;
+    for (const step of steps) {
+        pos = preview.indexOf(step, pos);
+        ok(pos >= 0, step);
+    }
+    ok(!preview.includes('continue-on-error'));
+    ok(preview.includes("Apply and verify main migrations on shared Preview\n        if: steps.request.outputs.requested == 'true'"));
+    ok(workflow('pr.yml').includes('DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}'));
+    ok(ci.match(/secrets\.DEV_DATABASE_URL/g)?.length === 1);
+});
+
+test('Preview migration comparison blocks branch SQL in either directory', () => {
+    const diff = job('deploy-preview').split('\n').find(line => line.includes('git diff --quiet'));
+    ok(diff);
+    const cwd = mkdtempSync(join(tmpdir(), 'preview-diff-'));
+    const git = (...args) => {
+        const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+        ok(result.status === 0, result.stderr);
+        return result.stdout.trim();
+    };
+    try {
+        git('init', '-q');
+        const commit = () => {
+            git('add', '.');
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--no-gpg-sign', '-qm', 'fixture');
+            return git('rev-parse', 'HEAD');
+        };
+        const matches = sha => spawnSync('bash', ['-c', diff.split(' ||')[0]], {
+            cwd, env: { PATH: process.env.PATH, GITHUB_SHA: sha },
+        }).status === 0;
+        const dirs = ['cmd/next-app/db-migrations', 'cmd/next-app/supabase/migrations'];
+        for (const dir of dirs) {
+            mkdirSync(join(cwd, dir), { recursive: true });
+            writeFileSync(join(cwd, dir, 'fixture.sql'), 'SELECT 1');
+        }
+        const main = commit();
+        writeFileSync(join(cwd, 'app.ts'), 'export {}');
+        commit();
+        ok(matches(main));
+        for (const dir of dirs) {
+            const before = git('rev-parse', 'HEAD');
+            writeFileSync(join(cwd, dir, 'fixture.sql'), 'SELECT 2');
+            commit();
+            ok(!matches(before));
+        }
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
+    }
 });
