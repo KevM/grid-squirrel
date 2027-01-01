@@ -1,14 +1,13 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
-@MainActor
 @Suite("Battery Saver command transitions")
 struct BatteryHoldTransitionTests {
     @Test("Restore requires the original hold and a current snapshot")
     func restore() throws {
-        let hold = try BatteryHoldCoordinatorTests.hold()
+        let hold = try BatteryHoldFixture.hold()
         var state = BatteryHoldState()
         let now = Date()
         state.confirm(.init(hold: hold, notice: nil), asOf: 0, at: now)
@@ -25,7 +24,7 @@ struct BatteryHoldTransitionTests {
 
     @Test("Only a matching interrupted start produces a single confirmation", arguments: [true, false])
     func interrupted(matches: Bool) throws {
-        let hold = try BatteryHoldCoordinatorTests.hold()
+        let hold = try BatteryHoldFixture.hold()
         var state = BatteryHoldState()
         state.recovery = .started(matches ? hold.id : hold.id + 1)
         state.requiresReserveChoice = true

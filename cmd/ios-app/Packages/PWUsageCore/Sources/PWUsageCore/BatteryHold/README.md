@@ -8,13 +8,16 @@ Restore carries the ID confirmed by the user as `expectedHoldId` so a replacemen
 
 **App side**
 
-- `PWUsage/Models/BatteryHold/`: `BatteryHoldState`, `BatteryHoldFailure` (copy) and the Live
-  Activity content mapping.
-- `PWUsage/State/BatteryHold/` and `PWUsage/Views/BatteryHold/`: the Live Activity coordinator, the
-  sheet and its presentation.
-- `Shared/BatteryHold/`: the Live Activity attributes the widget renders.
+- [Battery Saver presentation](../../PWUsagePresentation/BatteryHold/) owns command transitions,
+  setup choices, reserve freshness and labels. Its `Activity/` folder contains the payload,
+  gauge geometry and display rules shared with the widget.
+- `PWUsage/State/BatteryHold/` owns command execution and activity lifecycle.
+- `PWUsage/Views/BatteryHold/` renders the sheet. `Shared/BatteryHold/` connects ActivityKit,
+  access storage and widget views.
 
-**Tests:** `Tests/PWUsageCoreTests/BatteryHold/`. Copy and state tests stay in `PWUsageTests`.
+Test state transitions, payloads and geometry under `Tests/PWUsageCoreTests/Presentation/BatteryHold/`.
+Keep coordinator integration, asset and layout checks in the app suite. Core rules have their own
+`Tests/PWUsageCoreTests/BatteryHold/` suite.
 
 `BatteryHoldReservePlan` also compiles as [Embedded Swift for Web](../../../../../../next-app/README.md#shared-smart-shift-rules).
 Invalid charge readings produce no plan. Only the server sends commands and manages restoration.

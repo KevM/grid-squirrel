@@ -1,8 +1,6 @@
 import CoreGraphics
-@testable import PWUsage
-import SwiftUI
+@testable import PWUsagePresentation
 import Testing
-import UIKit
 
 @Suite("Drawn battery gauge geometry")
 struct BatteryGaugeGeometryTests {
@@ -57,7 +55,8 @@ struct BatteryGaugeGeometryTests {
             let gauge = geometry(style, size: size, charge: nil, hold: hold)
             let line = try #require(gauge.holdLine)
             let cornerRadius = max(0, gauge.cornerRadius - gauge.lineWidth)
-            let inside = Path(roundedRect: gauge.inner, cornerRadius: cornerRadius, style: .circular)
+            let inside = CGPath(roundedRect: gauge.inner, cornerWidth: cornerRadius, cornerHeight: cornerRadius,
+                                transform: nil)
             #expect(inside.contains(CGPoint(x: line.midX, y: line.minY + 0.01)), "\(style) \(hold)% top")
             #expect(inside.contains(CGPoint(x: line.midX, y: line.maxY - 0.01)), "\(style) \(hold)% bottom")
             #expect(line.height >= gauge.inner.height * 0.4 - 0.001)
@@ -106,12 +105,5 @@ struct BatteryGaugeGeometryTests {
         let home = BatteryChargePlot(values: history, reserve: nil)
         #expect(home.values == history)
         #expect(home.reserve == nil)
-    }
-
-    @Test("The squirrel glyph ships as a template image")
-    func glyphAsset() throws {
-        let image = try #require(UIImage(named: BatteryHoldActivityPresentation.glyphName))
-        #expect(image.renderingMode == .alwaysTemplate)
-        #expect(image.size == CGSize(width: 24, height: 24))
     }
 }

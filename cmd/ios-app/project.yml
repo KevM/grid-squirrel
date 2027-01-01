@@ -129,6 +129,7 @@ targets:
     sources:
       - path: PWUsageWidgets
       - path: Packages/PWUsageCore/Sources/PWUsagePresentation/SharedText
+      - path: Packages/PWUsageCore/Sources/PWUsagePresentation/BatteryHold/Activity
       - path: Shared
     info:
       path: PWUsageWidgets/Info.plist
@@ -173,6 +174,7 @@ targets:
     platform: iOS
     sources:
       - path: PWUsageTests
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/BatteryHoldFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/RatePlanResponseFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/ManualSolarLayoutFixtures.swift

@@ -41,7 +41,9 @@ in `Packages/PWUsageCore/Sources/PWUsageCore/<Domain>/`, with tests in
 **Portable presentation** lives under `Packages/PWUsageCore/Sources/PWUsagePresentation/`.
 The app compiles those files directly. A separate SwiftPM target runs the same code on macOS
 without linking the app or adding presentation dependencies to the core library. Use this for
-Foundation-only copy, formatting and display decisions. Only `SharedText/` is also in the widget.
+copy, formatting, geometry and deterministic state transitions. The widget also compiles
+`SharedText/` and `BatteryHold/Activity/`. Keep ActivityKit conformance and file access in
+`Shared/BatteryHold/` so the same payload and display rules can run on macOS.
 Put tests under `Tests/PWUsageCoreTests/Presentation/` and import `PWUsagePresentation` with
 `@testable`. Keep UI and session integration assertions in the simulator suite.
 
