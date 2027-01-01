@@ -29,7 +29,7 @@ vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
         getLatestCancelledUnacked = m.getLatestCancelledUnacked;
     },
 }));
-vi.mock('@/lib/site-store/load-site-store-initial', () => ({
+vi.mock('@/features/site-state/server/load-site-store-initial', () => ({
     loadAuthorizedSiteStoreData: m.loadAuthorizedStore,
 }));
 vi.mock('@/features/billing/server/current-billing-service', () => ({

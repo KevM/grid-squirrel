@@ -3,7 +3,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
-import { getSiteStore, resetSiteStoresForTests, type SiteStoreInitialData } from '@/lib/site-store/site-store';
+import { getSiteStore, resetSiteStoresForTests, type SiteStoreInitialData } from '@/features/site-state/site-store';
 import { LiveDetailClient } from './LiveDetailClient';
 
 const nav = vi.hoisted(() => ({ refresh: vi.fn() }));

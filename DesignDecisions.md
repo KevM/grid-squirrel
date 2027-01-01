@@ -788,7 +788,7 @@ The solar-analysis refresh caches Savings one billing cycle at a time
 
 ## Web SiteStore: a module registry, streamed hydration and cached power
 
-The web `SiteStore` (`cmd/next-app/src/lib/site-store/`) is a per-site module registry read with
+The web `SiteStore` (`cmd/next-app/src/features/site-state/`) is a per-site module registry read with
 `useSyncExternalStore`, not a React context: the header strip that polls it lives in the root
 layout, outside `/site/[id]/layout.tsx`, and must share the instance the layout hydrates. Only the
 browser creates stores (`getSiteStore` throws on the server); module state on the server would be

@@ -12,7 +12,7 @@ import {
   getSiteStore,
   resetSiteStoresForTests,
   type SiteStoreInitialData,
-} from '@/lib/site-store/site-store';
+} from '@/features/site-state/site-store';
 import {
   reconcileRefreshedSmartShift,
   resolveServerUpdate,

@@ -1,16 +1,16 @@
-import type { DayRecordJson } from '../day-records';
-import type { Tariff } from '../db-types';
+import type { DayRecordJson } from '@/lib/day-records';
+import type { Tariff } from '@/lib/db-types';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import {
   requestTodayRefresh,
   type TodayHistoryStatus,
   type TodayRefreshOutcome,
   type TodayRefreshRequest,
-} from '../data-sync-client';
-import type { MobileBillSummary, MobileLivePowerContract } from '../mobile-dashboard-contract';
-import { fetchSitePower, SiteLiveDataFetchError } from '../site-live-data-client';
-import { startVisiblePolling, type VisibilitySource } from '../use-visible-polling';
-import { activePeriodKey, type PriorCycleBalances } from './derive';
+} from '@/lib/data-sync-client';
+import type { MobileBillSummary, MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
+import { fetchSitePower, SiteLiveDataFetchError } from './site-live-data-client';
+import { startVisiblePolling, type VisibilitySource } from '@/lib/use-visible-polling';
+import { activePeriodKey, type PriorCycleBalances } from './domain/derive';
 
 /**
  * The web SiteStore: one client-side owner per site of the primitives the

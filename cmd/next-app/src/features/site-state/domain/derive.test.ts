@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { dayRecordJson, type DayRecordJson } from '../day-records';
-import type { EnergyData, Tariff } from '../db-types';
-import type { MobileLivePowerContract } from '../mobile-dashboard-contract';
-import { Schedule } from '../schedule';
-import { sumTodayRows } from '../today-totals';
+import { dayRecordJson, type DayRecordJson } from '@/lib/day-records';
+import type { EnergyData, Tariff } from '@/lib/db-types';
+import type { MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
+import { Schedule } from '@/lib/schedule';
+import { sumTodayRows } from '@/lib/today-totals';
 import {
     activePeriodKey,
     buildSparklines,

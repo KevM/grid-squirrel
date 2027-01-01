@@ -6,10 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { formatSiteDate } from '@/lib/date-utils';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
-import { isValidSiteId } from '@/lib/site-live-data-client';
+import { isValidSiteId } from '@/features/site-state/site-live-data-client';
 import { deriveLiveDetailView, type LatestStoredReadingSeed, type LiveDetailSeed } from '@/features/live/presentation/live-detail-view';
-import { getSiteStore, type SiteStoreInitialData } from '@/lib/site-store/site-store';
-import { useSiteStoreState } from '@/lib/site-store/use-site-store';
+import { getSiteStore, type SiteStoreInitialData } from '@/features/site-state/site-store';
+import { useSiteStoreState } from '@/features/site-state/components/use-site-store';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 import { LiveDetailView, type LiveDetailViewProps } from './LiveDetailView';
 

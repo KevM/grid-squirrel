@@ -1,6 +1,6 @@
 import { Table } from '@/components/ui/Table';
 import { formatTouName } from '@/lib/format-utils';
-import type { TodayPeriodUsage } from '@/lib/site-store/derive';
+import type { TodayPeriodUsage } from '@/features/site-state/domain/derive';
 import { wattsToKilowatts } from '@/lib/energy-utils';
 import { energyColors } from '@/lib/energy-colors';
 

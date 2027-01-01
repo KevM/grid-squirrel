@@ -10,7 +10,7 @@ import {
     type DataSyncDeps,
     type HistoryChangedDetail,
 } from '@/lib/data-sync-client';
-import { getSiteStore } from '@/lib/site-store/site-store';
+import { getSiteStore } from '@/features/site-state/site-store';
 
 interface DataSyncerProps {
     siteId: string;

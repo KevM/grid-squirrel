@@ -10,23 +10,23 @@ const h = vi.hoisted(() => ({
     usageByTOU: vi.fn(),
 }));
 
-vi.mock('../auth-checks', () => ({ verifySiteAccess: h.verifyAccess }));
-vi.mock('../db', () => ({ pool: {} }));
-vi.mock('../site-repo', () => ({
+vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: h.verifyAccess }));
+vi.mock('@/lib/db', () => ({ pool: {} }));
+vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
         getSite = h.getSite;
         getLiveRefreshState = h.getLiveRefreshState;
     },
 }));
-vi.mock('../history-day-reads', () => ({ readEnergyHistoryDays: h.readDays }));
-vi.mock('../energy-history/compact-history-store', () => ({
+vi.mock('@/lib/history-day-reads', () => ({ readEnergyHistoryDays: h.readDays }));
+vi.mock('@/lib/energy-history/compact-history-store', () => ({
     CompactHistoryStore: class { getDayVersions = h.getDayVersions; },
 }));
-vi.mock('../mobile-history-revision', () => ({ readMobileHistoryRevision: h.historyRevision }));
-vi.mock('../energy-repo-factory', () => ({ createEnergyRepo: () => ({ getUsageByTOU: h.usageByTOU }) }));
+vi.mock('@/lib/mobile-history-revision', () => ({ readMobileHistoryRevision: h.historyRevision }));
+vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: () => ({ getUsageByTOU: h.usageByTOU }) }));
 
-import { clearCycleRollupCache } from '../cycle-rollup-cache';
-import { todayRefreshEtag } from '../day-records-http-cache';
+import { clearCycleRollupCache } from '@/lib/cycle-rollup-cache';
+import { todayRefreshEtag } from '@/lib/day-records-http-cache';
 import { loadAuthorizedSiteStoreData, loadSiteStoreInitialData } from './load-site-store-initial';
 
 const NOW = new Date('2026-12-02T12:00:00.000Z');

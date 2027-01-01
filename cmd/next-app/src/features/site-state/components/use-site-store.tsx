@@ -2,9 +2,10 @@
 
 import { Suspense, use, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { isValidSiteId } from '../site-live-data-client';
-import { buildSparklines, deriveActiveTariffLabel, deriveLoadHeadroom } from './derive';
-import { EMPTY_SITE_LIVE_VIEW, type SiteLiveView } from './site-live-view';
-import { getSiteStore, type SiteStore, type SiteStoreInitialData, type SiteStoreState } from './site-store';
+import { buildSparklines, deriveActiveTariffLabel, deriveLoadHeadroom } from '../domain/derive';
+import type { SiteLiveView } from '../contracts/live-header';
+import { EMPTY_SITE_LIVE_VIEW } from '../presentation/site-live-view';
+import { getSiteStore, type SiteStore, type SiteStoreInitialData, type SiteStoreState } from '../site-store';
 
 const noopSubscribe = () => () => {};
 const nullSnapshot = () => null;

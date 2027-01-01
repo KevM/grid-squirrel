@@ -1,34 +1,4 @@
-import type { LoadGlyph } from '@/features/load-planning/domain/load-profiles';
-import type { MobileLivePowerContract } from './mobile-dashboard-contract';
-
-export interface SiteLiveSparklinePoint {
-    timestamp: string;
-    watts: number;
-}
-
-export interface SiteLiveSparklines {
-    solar: SiteLiveSparklinePoint[];
-    grid: SiteLiveSparklinePoint[];
-    load: SiteLiveSparklinePoint[];
-}
-
-export interface SiteLiveSparklineScale {
-    minWatts: number;
-    maxWatts: number;
-}
-
-export interface SiteLiveSparklineScales {
-    solar: SiteLiveSparklineScale;
-    grid: SiteLiveSparklineScale;
-    load: SiteLiveSparklineScale;
-}
-
-export interface SiteLiveDataHeadroom {
-    surplusKwh: number;
-    periodName: string;
-    glyph: LoadGlyph | null;
-    profileLabel: string | null;
-}
+import type { MobileLivePowerContract } from '@/lib/mobile-dashboard-contract';
 
 export class SiteLiveDataFetchError extends Error {
     readonly status: number;
