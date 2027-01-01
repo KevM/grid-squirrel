@@ -166,9 +166,6 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         return <SiteSetup siteId={id} returning={await showReturningSetup(siteRepo, id, getMemberId)} />;
     }
 
-    const { historyAccess, connection, settings, homeAdminRequest, returningSetup } =
-        await timePageStage('dashboardMs', () => loadDashboardContext(id, siteRepo, settingsSection, getMemberId));
-
     const {
         site,
         billingDay,
@@ -188,11 +185,37 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         refDate
     } = result;
 
+    // Both loaders need a ready site, but neither depends on the other's result.
+    const loadTab = async () => {
+        if (activeTab === 'smart-shift') {
+            const data = await timePageStage('tabMs', () => loadSmartShiftTab(site, {
+                jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
+                memberId: getMemberId(),
+                scheduleBackground,
+            }));
+            return { view: activeTab, data } as const;
+        }
+        if (activeTab === 'bill') {
+            const data = await timePageStage('tabMs', () => loadBillTab(result, {
+                billPricing,
+                getMemberId,
+                scheduleBackground,
+            }));
+            return { view: activeTab, data } as const;
+        }
+        if (activeTab === 'history') return { view: activeTab } as const;
+        return { view: activeTab } as const;
+    };
+    const [{ historyAccess, connection, settings, homeAdminRequest, returningSetup }, tab] = await Promise.all([
+        timePageStage('dashboardMs', () => loadDashboardContext(id, siteRepo, settingsSection, getMemberId)),
+        loadTab(),
+    ]);
+
     const savedOnly = connection !== 'connected';
     const installedDate = historyEarliestDate(site.installed, site.timezone, site.fresh_history_start);
 
     let tabContent: ReactNode;
-    if (activeTab === 'history') {
+    if (tab.view === 'history') {
         tabContent = (
             <LazyHistoryTab
                 siteId={id}
@@ -206,7 +229,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 installed={installedDate}
             />
         );
-    } else if (activeTab === 'settings') {
+    } else if (tab.view === 'settings') {
         tabContent = (
             <LazySettingsView
                 site={{
@@ -224,12 +247,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 installed={installedDate}
             />
         );
-    } else if (activeTab === 'smart-shift') {
-        const { smartShiftModel, smartShiftPresentation, evForecast } = await timePageStage('tabMs', () => loadSmartShiftTab(site, {
-            jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
-            memberId: getMemberId(),
-            scheduleBackground,
-        }));
+    } else if (tab.view === 'smart-shift') {
+        const { smartShiftModel, smartShiftPresentation, evForecast } = tab.data;
         tabContent = (
             <LazySmartShiftView
                 siteId={id}
@@ -239,11 +258,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             />
         );
     } else {
-        const { pricedUsage, outlookModel, plannedEvForecast } = await timePageStage('tabMs', () => loadBillTab(result, {
-            billPricing,
-            getMemberId,
-            scheduleBackground,
-        }));
+        const { pricedUsage, outlookModel, plannedEvForecast } = tab.data;
         tabContent = (
             <EstimatedBillView
                 outlookModel={outlookModel}
