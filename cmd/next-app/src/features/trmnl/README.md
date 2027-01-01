@@ -12,6 +12,8 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 
 ## Charts
 
+Full and half screens convert five-minute readings through [power series](presentation/power-series.ts).
+[Energy plot](presentation/energy-plot.ts) projects the full-screen paths in kilowatts. Paired mashups share one time axis.
 [Energy paths](presentation/charts.ts), [battery charts](presentation/soc-chart.ts) and mashups share [site-local ticks](presentation/chart-axis.ts). The battery line uses [centered smoothing](../../lib/soc-chart.ts). Glyphs use measured checkpoints.
 
 ## Dashboard readings
