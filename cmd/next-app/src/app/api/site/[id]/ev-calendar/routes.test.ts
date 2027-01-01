@@ -209,6 +209,16 @@ describe('ev-calendar site API routes', () => {
         expect(csrf.status).toBe(403);
     });
 
+    it('rejects non-JSON writes before reading a session and keeps errors private', async () => {
+        const response = await POST_SUBS(new NextRequest('https://example.test/api/site/s1/ev-calendar/subscriptions', {
+            method: 'POST', body: '{}', headers: { 'content-type': 'text/plain' },
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(415);
+        expect(response.headers.get('cache-control')).toBe('private, no-store, max-age=0');
+        expect(getCurrentUserMock).not.toHaveBeenCalled();
+        expect(createSubscriptionMock).not.toHaveBeenCalled();
+    });
+
     it('creates, updates, and deletes subscriptions returning masked host only', async () => {
         createSubscriptionMock.mockResolvedValue({
             id: 'sub1', siteId: 's1', label: 'Family', urlHost: 'calendar.example.com',
