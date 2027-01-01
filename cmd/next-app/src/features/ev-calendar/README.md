@@ -324,3 +324,5 @@ The planner passes already computed driving demand to Core through `charge-windo
 Core prices the overlap with each tariff, expires the export cushion at the cycle boundary,
 compares candidates and projects battery headroom. TypeScript owns the calendar, availability,
 bank keys and household ordering. Regenerate with the [Web build instructions](../../../README.md#shared-smart-shift-rules).
+
+[Calendar settings](components/EvCalendarSettings.tsx) owns form state and action feedback. Its [client](components/settings-client.ts) handles subscription requests and ignored places. Only creation sends the private feed URL.

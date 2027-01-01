@@ -1,5 +1,6 @@
 'use client';
 
+import { changeSubscription, failure, loadSettings, removeIgnored, type CalendarSettings } from './settings-client';
 import { syncCalendar } from './forecast-client';
 import { CALENDAR_SHARING_NOTICE } from '../presentation/sharing-notice';
 import { useEffect, useId, useState, type FormEvent } from 'react';
@@ -8,14 +9,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input, Label } from '@/components/ui/Form';
 import type { CalendarSubscription, IgnoredLocation } from '../contracts/calendar';
 
-type SharedHome = Awaited<ReturnType<typeof import('@/lib/shared-home').sharedHome>>;
-
 interface EvCalendarSettingsProps {
     siteId: string;
 }
 
 export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
-    const [shared, setShared] = useState<SharedHome>();
+    const [shared, setShared] = useState<CalendarSettings['shared']>();
     const [subscriptions, setSubscriptions] = useState<CalendarSubscription[] | null>(null);
     const [ignoredLocations, setIgnoredLocations] = useState<IgnoredLocation[]>([]);
     const [busy, setBusy] = useState(false);
@@ -37,23 +36,15 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
 
     useEffect(() => {
         const controller = new AbortController();
-        fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/subscriptions`, {
-            signal: controller.signal,
-            cache: 'no-store',
-        })
-            .then(async res => {
-                if (!res.ok) throw new Error('Could not load EV calendars.');
-                const data = (await res.json()) as {
-                    subscriptions: CalendarSubscription[];
-                    shared?: SharedHome;
-                    ignoredLocations: IgnoredLocation[];
-                };
+        loadSettings(siteId, controller.signal)
+            .then(data => {
+                if (controller.signal.aborted) return;
                 setShared(data.shared);
                 setSubscriptions(data.subscriptions);
                 setIgnoredLocations(data.ignoredLocations);
             })
-            .catch(err => {
-                if (!(err instanceof DOMException && err.name === 'AbortError')) {
+            .catch(() => {
+                if (!controller.signal.aborted) {
                     setError('Could not load EV calendars.');
                 }
             });
@@ -81,38 +72,31 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
         return () => clearTimeout(timer);
     }, [shared]);
 
-    const handleAdd = async (event: FormEvent) => {
-        event.preventDefault();
+    async function run(action: keyof typeof failure, task: () => Promise<void>) {
         setBusy(true);
         setError(null);
-        setStatusMessage(null);
+        if (action !== 'forget') setStatusMessage(null);
         try {
-            const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/subscriptions`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    label: label.trim(),
-                    url: url.trim(),
-                    taggedOnly,
-                    maxRoundTripMiles: Number(maxRoundTripMiles),
-                }),
-            });
-            const data = (await res.json().catch(() => ({}))) as {
-                error?: string;
-                subscriptions?: CalendarSubscription[];
-            };
-            if (!res.ok) throw new Error(data.error || 'Could not add calendar.');
-            setSubscriptions(data.subscriptions ?? []);
+            await task();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : failure[action]);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    const handleAdd = (event: FormEvent) => {
+        event.preventDefault();
+        return run('POST', async () => {
+            setSubscriptions(await changeSubscription(siteId, {
+                method: 'POST', url, fields: { label, taggedOnly, maxRoundTripMiles },
+            }));
             setLabel('');
             setUrl('');
             setTaggedOnly(false);
             setMaxRoundTripMiles('300');
             setStatusMessage('Calendar added.');
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not add calendar.');
-        } finally {
-            setBusy(false);
-        }
+        });
     };
 
     const startEditing = (sub: CalendarSubscription) => {
@@ -122,94 +106,30 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
         setEditMaxMiles(String(sub.maxRoundTripMiles));
     };
 
-    const handleSaveEdit = async (subscriptionId: string) => {
-        setBusy(true);
-        setError(null);
-        setStatusMessage(null);
-        try {
-            const res = await fetch(
-                `/api/site/${encodeURIComponent(siteId)}/ev-calendar/subscriptions/${encodeURIComponent(subscriptionId)}`,
-                {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        label: editLabel.trim(),
-                        taggedOnly: editTaggedOnly,
-                        maxRoundTripMiles: Number(editMaxMiles),
-                    }),
-                },
-            );
-            const data = (await res.json().catch(() => ({}))) as {
-                error?: string;
-                subscriptions?: CalendarSubscription[];
-            };
-            if (!res.ok) throw new Error(data.error || 'Could not update calendar.');
-            setSubscriptions(data.subscriptions ?? []);
-            setEditingId(null);
-            setStatusMessage('Calendar updated.');
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not update calendar.');
-        } finally {
-            setBusy(false);
-        }
-    };
+    const handleSaveEdit = (id: string) => run('PATCH', async () => {
+        setSubscriptions(await changeSubscription(siteId, {
+            method: 'PATCH', id,
+            fields: { label: editLabel, taggedOnly: editTaggedOnly, maxRoundTripMiles: editMaxMiles },
+        }));
+        setEditingId(null);
+        setStatusMessage('Calendar updated.');
+    });
 
-    const handleDelete = async (subscriptionId: string) => {
-        setBusy(true);
-        setError(null);
-        setStatusMessage(null);
-        try {
-            const res = await fetch(
-                `/api/site/${encodeURIComponent(siteId)}/ev-calendar/subscriptions/${encodeURIComponent(subscriptionId)}`,
-                { method: 'DELETE' },
-            );
-            const data = (await res.json().catch(() => ({}))) as {
-                error?: string;
-                subscriptions?: CalendarSubscription[];
-            };
-            if (!res.ok) throw new Error(data.error || 'Could not remove calendar.');
-            setSubscriptions(data.subscriptions ?? []);
-            setConfirmDeleteId(null);
-            setStatusMessage('Calendar removed.');
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not remove calendar.');
-        } finally {
-            setBusy(false);
-        }
-    };
+    const handleDelete = (id: string) => run('DELETE', async () => {
+        setSubscriptions(await changeSubscription(siteId, { method: 'DELETE', id }));
+        setConfirmDeleteId(null);
+        setStatusMessage('Calendar removed.');
+    });
 
-    const handleSyncNow = async () => {
-        setBusy(true);
-        setError(null);
-        setStatusMessage(null);
-        try {
-            const { forecast } = await syncCalendar(siteId, 'Could not sync calendars.');
-            setSubscriptions(forecast.subscriptions);
-            setStatusMessage(forecast.calendarSummary ?? 'Check the sync status for each calendar.');
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not sync calendars.');
-        } finally {
-            setBusy(false);
-        }
-    };
+    const handleSyncNow = () => run('sync', async () => {
+        const { forecast } = await syncCalendar(siteId, failure.sync);
+        setSubscriptions(forecast.subscriptions);
+        setStatusMessage(forecast.calendarSummary ?? 'Check the sync status for each calendar.');
+    });
 
-    const handleRemoveIgnored = async (ignoredId: number) => {
-        setBusy(true);
-        setError(null);
-        try {
-            const res = await fetch(
-                `/api/site/${encodeURIComponent(siteId)}/ev-calendar/ignored-locations/${ignoredId}`,
-                { method: 'DELETE' },
-            );
-            if (!res.ok) throw new Error('Could not remove ignored place.');
-            const data = (await res.json()) as { ignoredLocations: IgnoredLocation[] };
-            setIgnoredLocations(data.ignoredLocations);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not remove ignored place.');
-        } finally {
-            setBusy(false);
-        }
-    };
+    const handleRemoveIgnored = (id: number) => run('forget', async () => {
+        setIgnoredLocations(await removeIgnored(siteId, id));
+    });
 
     return (
         <div className="space-y-6">

@@ -1,3 +1,4 @@
+import { endpoint } from './calendar-endpoint';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type { TripForecast } from '../contracts/calendar';
 import type { EvCalendarForecastDTO } from '../contracts/forecast';
@@ -9,10 +10,6 @@ type ChargeResponse = ForecastResponse & {
     jobs: SiteLoadProfile[];
     snapshot: { vehicleJobId: string } | null;
 };
-
-function endpoint(siteId: string, path: string) {
-    return `/api/site/${encodeURIComponent(siteId)}/ev-calendar/${path}`;
-}
 
 async function write<T>(siteId: string, path: string, body: object, message: string, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
     const response = await fetch(endpoint(siteId, path), {
