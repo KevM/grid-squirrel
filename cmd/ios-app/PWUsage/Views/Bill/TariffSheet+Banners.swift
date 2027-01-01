@@ -74,22 +74,13 @@ extension TariffSheet {
         activeModal = .teslaSync
     }
 
-    /// A sync Tesla hadn't confirmed when sent: check Tesla once, quietly, so the answer shows without a manual check.
-    func pullOnceForUnconfirmedSync() async {
-        guard !didPullForUnconfirmedSync, let current = timeline, TeslaSyncPrompt.shouldPullOnOpen(current) else {
-            return
-        }
-        didPullForUnconfirmedSync = true
-        if let refreshed = try? await actions.refreshFromTesla() { timeline = refreshed }
-    }
-
     var rateHistorySheet: some View {
         RatePlanHistorySheet(
             // Opens from the loaded timeline (the Find button lives on it), so its reference periods are there.
             teslaPlanName: timeline?.teslaSync.latestTariffName, currency: timeline?.currency ?? "USD",
             referencePeriods: timeline?.referencePeriods ?? [],
             load: { try await actions.loadRateHistory() },
-            save: { timeline = try await actions.saveRateHistory($0) }
+            save: { model.accept(try await actions.saveRateHistory($0)) }
         )
     }
 
@@ -110,7 +101,7 @@ extension TariffSheet {
 
     /// An applied change returns the new timeline and offers Sync to Tesla when it covers today.
     func selectionApplied(_ response: TariffSelectionCommitResponse, _ request: TariffSelectionRequest) {
-        timeline = response.timeline
+        model.accept(response.timeline)
         offersTeslaSyncAfterApply = TeslaSyncPrompt.offers(afterApplying: request, timeline: response.timeline)
     }
 

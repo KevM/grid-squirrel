@@ -294,6 +294,8 @@ A site's bill start day defaults to 1 on the server, so a stored 1 cannot say wh
 
 `TariffTimelineRepository` in `PWUsage/State/Home` pairs saved rate plans with their ETags.
 Edits preserve the full receipt, validate the returned home and compare pricing inputs before the dashboard reprices a bill.
+The site-scoped `TariffTimelineModel` manages visible data, retry errors, polling and minute updates.
+The sheet owns cancellation through its view tasks. A successful refresh clears its own failure banner.
 A read that overlaps a successful edit cannot replace that edit. `TariffSession` checks the
 original home and access before and after requests. It also rechecks the home and Tesla connection after command verification and sends the reviewed fingerprint once. The dashboard publishes the result to
 Savings and the widget and refreshes the bill when its pricing inputs change.
