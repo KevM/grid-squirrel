@@ -1,6 +1,6 @@
 
-import type { SystemAnnouncement } from './announcement-repo';
-import { getAppBaseUrl } from './url-utils';
+import type { SystemAnnouncement } from '../contracts/announcement';
+import { getAppBaseUrl } from '@/lib/url-utils';
 
 function announcementWebhook() {
     if (process.env.VERCEL_ENV !== 'production') return;
@@ -17,10 +17,7 @@ function stripImages(content: string): string {
     return content.replace(/!\[.*?\]\(https?:\/\/.*?\)/g, '').trim();
 }
 
-export async function sendDiscordAnnouncement(announcement: SystemAnnouncement): Promise<string | undefined> {
-    const webhook = announcementWebhook();
-    if (!webhook) return;
-
+function discordPayload(announcement: SystemAnnouncement, edited: boolean) {
     const newsUrl = `${APP_URL}/news`;
 
     const imageUrl = extractFirstImage(announcement.content);
@@ -30,10 +27,10 @@ export async function sendDiscordAnnouncement(announcement: SystemAnnouncement):
         ? cleanContent.substring(0, 497) + '...'
         : cleanContent;
 
-    const payload = {
-        username: "Grid Squirrel Announcements",
+    return {
+        username: edited ? undefined : "Grid Squirrel Announcements",
         embeds: [{
-            title: `📢 ${announcement.title}`,
+            title: `📢 ${announcement.title}${edited ? ' (Edited)' : ''}`,
             url: newsUrl,
             description: description,
             color: 0x5865F2, // Discord Blurple
@@ -50,6 +47,13 @@ export async function sendDiscordAnnouncement(announcement: SystemAnnouncement):
             ]
         }]
     };
+}
+
+export async function sendDiscordAnnouncement(announcement: SystemAnnouncement): Promise<string | undefined> {
+    const webhook = announcementWebhook();
+    if (!webhook) return;
+
+    const payload = discordPayload(announcement, false);
 
     try {
         const url = new URL(webhook);
@@ -81,33 +85,7 @@ export async function updateDiscordAnnouncement(messageId: string, announcement:
     const webhook = announcementWebhook();
     if (!webhook) return;
 
-    const newsUrl = `${APP_URL}/news`;
-    const imageUrl = extractFirstImage(announcement.content);
-    const cleanContent = stripImages(announcement.content);
-
-    const description = cleanContent.length > 500
-        ? cleanContent.substring(0, 497) + '...'
-        : cleanContent;
-
-    const payload = {
-        embeds: [{
-            title: `📢 ${announcement.title} (Edited)`,
-            url: newsUrl,
-            description: description,
-            color: 0x5865F2,
-            image: imageUrl ? { url: imageUrl } : undefined,
-            footer: {
-                text: "Grid Squirrel Admin"
-            },
-            timestamp: new Date().toISOString(),
-            fields: [
-                {
-                    name: "Read more",
-                    value: `[in the news feed](${newsUrl})`
-                }
-            ]
-        }]
-    };
+    const payload = discordPayload(announcement, true);
 
     try {
         const response = await fetch(`${webhook}/messages/${messageId}`, {

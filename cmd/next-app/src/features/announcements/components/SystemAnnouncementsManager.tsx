@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import type { SystemAnnouncement } from '@/lib/announcement-repo';
+import type { SystemAnnouncement } from '../contracts/announcement';
 import { Markdown } from '@/components/ui/Markdown';
 import { Button } from '@/components/ui/Button';
 import { Input, Label, Textarea } from '@/components/ui/Form';

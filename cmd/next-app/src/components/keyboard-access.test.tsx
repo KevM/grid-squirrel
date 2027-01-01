@@ -29,7 +29,7 @@ import { Markdown } from './ui/Markdown';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalHeader } from '@/features/header/components/GlobalHeader';
 import { LiveStatsShell } from '@/features/header/components/HeaderLiveStats';
-import { LoginAnnouncement } from './LoginAnnouncement';
+import { LoginAnnouncement } from '@/features/announcements/components/LoginAnnouncement';
 import NILMChart from '@/features/history/components/NILMChart';
 import { SankeyRendererForm } from '@/features/settings/components/SankeyRendererForm';
 import { SiteSetup } from '@/features/dashboard/components/SiteSetup';

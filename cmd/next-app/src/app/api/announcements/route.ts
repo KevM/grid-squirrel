@@ -1,153 +1,65 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { AnnouncementRepo } from '@/features/announcements/server/announcement-repo';
+import { editAnnouncement, publishAnnouncement, removeAnnouncement } from '@/features/announcements/server/publish';
+import { getCurrentUser, isUserAdmin } from '@/lib/auth-checks';
 import { isTrustedAdminWrite } from '@/lib/request-security';
 
-import { NextResponse } from 'next/server';
-import { AnnouncementRepo } from '@/lib/announcement-repo';
-import { isUserAdmin } from '@/lib/auth-checks';
-import { getCurrentUser } from '@/lib/auth-checks';
+const draft = z.object({
+    title: z.string().min(1),
+    content: z.string().min(1),
+    createdAt: z.string().nullish().transform(value => value || undefined).pipe(z.coerce.date<string>().optional()),
+});
+const edit = draft.extend({ id: z.string().min(1) });
 
-const repo = new AnnouncementRepo();
+function failure(operation: string) {
+    console.error(`Failed to ${operation} announcements`);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+}
 
-/**
- * GET: Fetch announcements (Public)
- * Query Params:
- *  - latest=true: Fetch only the latest announcement (for checking updates).
- */
 export async function GET(request: Request) {
-    const { searchParams } = new URL(request.url);
-    const latest = searchParams.get('latest') === 'true';
-
+    const repo = new AnnouncementRepo();
     try {
-        if (latest) {
-            const announcement = await repo.getLatest();
-            return NextResponse.json(announcement || {});
-        } else {
-            const announcements = await repo.getAll();
-            return NextResponse.json(announcements);
-        }
+        const latest = new URL(request.url).searchParams.get('latest') === 'true';
+        return NextResponse.json(latest ? await repo.getLatest() ?? {} : await repo.getAll());
     } catch {
-        console.error('Failed to fetch announcements');
-        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+        return failure('fetch');
     }
 }
 
-/**
- * POST: Create announcement (Admin only)
- */
-import { sendDiscordAnnouncement, updateDiscordAnnouncement, deleteDiscordAnnouncement } from '@/lib/discord';
-
-// ... existing imports
-
-// ... existing GET ...
-
-/**
- * POST: Create announcement (Admin only)
- */
-export async function POST(request: Request) {
+async function adminWrite(request: Request, write: () => Promise<Response>) {
     if (!isTrustedAdminWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const isAdmin = await isUserAdmin();
-    if (!isAdmin) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
+    if (!await isUserAdmin()) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     try {
-        const body = await request.json();
-        const { title, content, createdAt } = body;
+        return await write();
+    } catch {
+        return failure(request.method);
+    }
+}
 
-        if (!title || !content) {
-            return NextResponse.json({ error: 'Title and content are required' }, { status: 400 });
-        }
-
-        // Get current user ID to set as author
+export function POST(request: Request) {
+    return adminWrite(request, async () => {
+        const body = draft.safeParse(await request.json().catch(() => null));
+        if (!body.success) return NextResponse.json({ error: 'Title and content are required' }, { status: 400 });
         const user = await getCurrentUser();
-
-        let announcement = await repo.create(title, content, user?.id, undefined, createdAt ? new Date(createdAt) : undefined);
-
-        // Send Discord notification and update DB with the message ID
-        try {
-            const discordId = await sendDiscordAnnouncement(announcement);
-            if (discordId) {
-                const updated = await repo.update(announcement.id, announcement.title, announcement.content, discordId);
-                if (updated) {
-                    announcement = updated;
-                }
-            }
-        } catch {
-            console.error('Failed to send/save Discord notification');
-        }
-
-        return NextResponse.json(announcement, { status: 201 });
-    } catch {
-        console.error('Failed to create announcement');
-        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
-    }
+        return NextResponse.json(await publishAnnouncement(body.data, user?.id), { status: 201 });
+    });
 }
 
-/**
- * PUT: Update announcement (Admin only)
- */
-export async function PUT(request: Request) {
-    if (!isTrustedAdminWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const isAdmin = await isUserAdmin();
-    if (!isAdmin) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    try {
-        const body = await request.json();
-        const { id, title, content, createdAt } = body;
-
-        if (!id || !title || !content) {
-            return NextResponse.json({ error: 'ID, title, and content are required' }, { status: 400 });
-        }
-
-        // Check for existing Discord message ID
-        const existing = await repo.getById(id);
-        if (existing?.discord_message_id) {
-            // Update Discord message in background
-            updateDiscordAnnouncement(existing.discord_message_id, { ...existing, title, content })
-                .catch(() => console.error('Failed to update Discord message'));
-        }
-
-        const updated = await repo.update(id, title, content, undefined, createdAt ? new Date(createdAt) : undefined);
-        if (!updated) {
-            return NextResponse.json({ error: 'Announcement not found' }, { status: 404 });
-        }
-
-        return NextResponse.json(updated);
-    } catch {
-        console.error('Failed to update announcement');
-        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
-    }
+export function PUT(request: Request) {
+    return adminWrite(request, async () => {
+        const body = edit.safeParse(await request.json().catch(() => null));
+        if (!body.success) return NextResponse.json({ error: 'ID, title, and content are required' }, { status: 400 });
+        const updated = await editAnnouncement(body.data.id, body.data);
+        return updated ? NextResponse.json(updated) : NextResponse.json({ error: 'Announcement not found' }, { status: 404 });
+    });
 }
 
-/**
- * DELETE: Delete announcement (Admin only)
- */
-export async function DELETE(request: Request) {
-    if (!isTrustedAdminWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const isAdmin = await isUserAdmin();
-    if (!isAdmin) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    try {
-        const { searchParams } = new URL(request.url);
-        const id = searchParams.get('id');
-
-        if (!id) {
-            return NextResponse.json({ error: 'ID is required' }, { status: 400 });
-        }
-
-        const existing = await repo.getById(id);
-        if (existing?.discord_message_id) {
-            deleteDiscordAnnouncement(existing.discord_message_id)
-                .catch(() => console.error('Failed to delete Discord message'));
-        }
-
-        await repo.delete(id);
+export function DELETE(request: Request) {
+    return adminWrite(request, async () => {
+        const id = new URL(request.url).searchParams.get('id');
+        if (!id) return NextResponse.json({ error: 'ID is required' }, { status: 400 });
+        await removeAnnouncement(id);
         return NextResponse.json({ success: true });
-    } catch {
-        console.error('Failed to delete announcement');
-        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
-    }
+    });
 }
