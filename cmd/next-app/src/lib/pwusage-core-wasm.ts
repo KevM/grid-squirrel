@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -78,6 +78,7 @@ export interface WasmSiteTimeZone {
 const DAY_SECONDS = 86_400;
 const transitionCache = new Map<string, WasmSiteTimeZone>();
 
+const wasmLoaderId = randomUUID();
 let coreInstance: Promise<PWUsageCoreExports> | undefined;
 
 function buildWasmFetchUrls(): string[] {
@@ -188,6 +189,7 @@ async function initializeCore(): Promise<PWUsageCoreExports> {
     const instance = await WebAssembly.instantiate(compiled, wasi.getImportObject() as WebAssembly.Imports);
     wasi.initialize(instance);
     logEvent('info', 'bill-pricing.wasm.initialized', {
+        wasmLoaderId,
         bytes: bytes.length,
         ...load,
         readMs,
