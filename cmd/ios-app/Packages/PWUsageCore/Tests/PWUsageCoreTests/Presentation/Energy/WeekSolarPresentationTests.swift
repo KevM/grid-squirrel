@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Week solar presentation")
@@ -29,6 +29,12 @@ struct WeekSolarPresentationTests {
         return try #require(WeekSolarOutlook(
             intervals: intervals, usualDailyUseKwh: usual, timeZone: timeZone, now: now
         ))
+    }
+
+    @Test func scaleIncludesUsageAndLeavesRoomForTheLabel() throws {
+        let forecast = try outlook(kwh: [2, 4, 6, 5, 4, 3, 1], usual: 10)
+        #expect(WeekSolarScale(outlook: forecast).domain.upperBound == 11.5)
+        #expect(Set(forecast.days.map(WeekSolarScale.key)).count == 7)
     }
 
     @Test func summaryWithUsualUse() throws {
