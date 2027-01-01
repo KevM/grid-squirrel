@@ -75,6 +75,7 @@ function setup(
         respond(String(url), options?.etag !== undefined || options?.lastModified !== undefined));
     const deps: CalendarSyncDeps = {
         repo: {
+            calendarRevision: async () => '',
             listSubscriptionsForSync: async () => subscriptions,
             recordFetch: async (id, record) => { records.push({ id, ...record }); },
             getSiteContext: async () => ({ timeZone: 'America/Los_Angeles', home: { latitude: 0, longitude: 0 }, memberEmails: [] }),
@@ -364,6 +365,7 @@ describe('syncSiteCalendars', () => {
         const { deps, records, saved } = setup([subscription('family')], () => ok(FAMILY_ICS));
         const calls: string[] = [];
         let revision = 'family:v1';
+        deps.repo.calendarRevision = async () => { calls.push('revision'); return revision; };
         deps.repo.forecastBasis = async () => {
             calls.push('basis');
             return { excludedKeys: new Set(), ignoredLocationHashes: new Set(), calendars: revision };
@@ -377,7 +379,7 @@ describe('syncSiteCalendars', () => {
 
         expect((await syncSiteCalendars('s1', deps)).status).toBe('conflict');
         // The revision is read before the settings, so it can only be older than them, never newer.
-        expect(calls.slice(0, 2)).toEqual(['basis', 'list']);
+        expect(calls).toEqual(['revision', 'list', 'basis']);
         expect(replace).not.toHaveBeenCalled();
         expect(saved.size).toBe(0);
         expect(records.map(r => [r.id, r.status, r.parsedAt])).toEqual([['family', 'conflict', undefined]]);
@@ -386,6 +388,7 @@ describe('syncSiteCalendars', () => {
     it('checks the stored plan against the settings snapshot it planned with', async () => {
         const { deps } = setup([subscription('family')], () => ok(FAMILY_ICS));
         let revision = 'family:v1';
+        deps.repo.calendarRevision = async () => revision;
         deps.repo.forecastBasis = async () => ({ excludedKeys: new Set(), ignoredLocationHashes: new Set(), calendars: revision });
         const replace = deps.repo.replaceSiteTripForecasts;
         const bases: string[] = [];
@@ -477,4 +480,11 @@ it('skips geocoding trips outside the requested map date', async () => {
     const result = await getTransientMapStops('s1', '2026-12-08', deps);
     expect(result.stops).toHaveLength(1);
     expect(locate.mock.calls).toEqual([['Field']]);
+});
+
+it('skips trip flags and ignored locations when no feed changed', async () => {
+    const { deps } = setup([subscription('family')], () => notModified);
+    const basis = vi.spyOn(deps.repo, 'forecastBasis');
+    expect((await syncSiteCalendars('s1', deps)).status).toBe('not_modified');
+    expect(basis).not.toHaveBeenCalled();
 });

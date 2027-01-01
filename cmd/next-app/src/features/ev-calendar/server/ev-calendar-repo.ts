@@ -208,6 +208,15 @@ export interface SiteForecastBasis {
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 
+async function readCalendarRevision(db: Queryable, siteId: string, memberId?: string): Promise<string> {
+    const calendars = await db.query<{ revision: string }>(
+        `SELECT id || ':' || to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS revision
+         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${activeFeeds()}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
+        [siteId, memberId ?? null],
+    );
+    return calendars.rows.map(r => r.revision).join(',');
+}
+
 async function readForecastBasis(db: Queryable, siteId: string, memberId?: string): Promise<SiteForecastBasis> {
     // Sequential on purpose: withLockedCalendars passes a transaction client.
     const tripFlags = await db.query<{ event_uid_hash: string; vehicle_job_id: string; excluded: boolean; chain_override: boolean | null }>(
@@ -229,11 +238,7 @@ async function readForecastBasis(db: Queryable, siteId: string, memberId?: strin
         places.add(row.normalized_location_hash);
         ignoredBySubscription.set(row.id, places);
     }
-    const calendars = await db.query<{ revision: string }>(
-        `SELECT id || ':' || to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS revision
-         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${activeFeeds()}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
-        [siteId, memberId ?? null],
-    );
+    const calendars = await readCalendarRevision(db, siteId, memberId);
     const excludedKeys = new Set<string>();
     const chainOverrides = new Map<string, boolean>();
     for (const r of tripFlags.rows) {
@@ -246,7 +251,7 @@ async function readForecastBasis(db: Queryable, siteId: string, memberId?: strin
         chainOverrides,
         ignoredBySubscription,
         ignoredLocationHashes: new Set(ignored.rows.map(r => r.id + ":" + r.normalized_location_hash)),
-        calendars: calendars.rows.map(r => r.revision).join(','),
+        calendars,
     };
 }
 
@@ -502,6 +507,10 @@ export class EvCalendarRepo {
             home,
             memberEmails: emailsRes.rows.map(r => r.email),
         };
+    }
+
+    calendarRevision(siteId: string): Promise<string> {
+        return readCalendarRevision(this.db, siteId, this.memberId);
     }
 
     /**

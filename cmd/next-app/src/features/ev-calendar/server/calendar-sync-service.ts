@@ -71,7 +71,7 @@ export interface SiteCalendarSyncResult {
 
 export interface CalendarSyncDeps {
     repo: Pick<EvCalendarRepo,
-        'listSubscriptionsForSync' | 'recordFetch' | 'getSiteContext' | 'forecastBasis' | 'replaceSiteTripForecasts'>
+        'calendarRevision' | 'listSubscriptionsForSync' | 'recordFetch' | 'getSiteContext' | 'forecastBasis' | 'replaceSiteTripForecasts'>
         & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips' | 'listTripForecasts'>>;
     listJobs(siteId: string): Promise<SiteLoadProfile[]>;
     fetchIcs: typeof fetchIcs;
@@ -142,7 +142,7 @@ async function runSyncSiteCalendars(
     if (await isPaused('calendars_paused')) return { status: 'paused', subscriptions: [] };
     // The calendars' settings revision is read before the settings themselves, so it can only be older
     // than the snapshot planned with: an edit in between makes the plan look stale, never current.
-    const calendarsRevision = (await deps.repo.forecastBasis(siteId)).calendars;
+    const calendarsRevision = await deps.repo.calendarRevision(siteId);
     const subscriptions = await deps.repo.listSubscriptionsForSync(siteId);
     if (subscriptions.length === 0) return { status: 'no_subscriptions', subscriptions: [] };
     const now = deps.now();
@@ -242,11 +242,10 @@ async function runSyncSiteCalendars(
     const matchedTags = new Map<string, string[]>();
     const stats = new Map<string, CalendarSyncStats>();
     for (let attempt = 0; attempt < MAX_PLAN_ATTEMPTS && stored === null; attempt += 1) {
-        const current = await deps.repo.forecastBasis(siteId);
+        const basis = await deps.repo.forecastBasis(siteId);
         // Calendar settings changed since they were read: re-planning with the old snapshot cannot
         // help. The edit cleared "parsed today", so the next sync starts over with the new settings.
-        if (current.calendars !== calendarsRevision) return recordEach('conflict');
-        const basis = { ...current, calendars: calendarsRevision };
+        if (basis.calendars !== calendarsRevision) return recordEach('conflict');
         const trips: CalendarTrip[] = [];
         for (const { subscription, expansion } of expanded) {
             const attribution = attributeFeed(siteId, subscription, expansion, cars, basis, context.memberEmails);
