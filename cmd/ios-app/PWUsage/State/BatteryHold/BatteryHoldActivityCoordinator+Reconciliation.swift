@@ -28,7 +28,8 @@ extension BatteryHoldActivityCoordinator {
         }
         // Reads the database-backed status only; never a Tesla request.
         let activeSites = Set(tracked.values.map(\.handle.attributes.siteID))
-        for siteID in activeSites.union(sitesToResume()) {
+        let resuming = returns.sitesToResume(authorized: Set(siteNames.keys), member: api.activityAccount, now: now())
+        for siteID in activeSites.union(resuming) {
             await refreshSite(siteID)
             guard generation == self.generation else { return }
         }
@@ -36,20 +37,28 @@ extension BatteryHoldActivityCoordinator {
 
     private func reconcile(_ handle: any BatteryHoldActivityHandle) async {
         let attributes = handle.attributes
-        if siteNames[attributes.siteID] == nil, handle.lifecycle != .dismissed {
+        switch handle.lifecycle.reconciliation(authorized: siteNames[attributes.siteID] != nil) {
+        case .remove:
             _ = untrack(handle.id)
             await handle.end(nil, immediately: true)
             await unregister(attributes)
-        } else if handle.lifecycle == .pending {
+        case .wait:
             return
-        } else if handle.lifecycle == .active || handle.lifecycle == .stale {
+        case .observe:
             track(handle)
             // Retries a registration that gave up, or a token rotated while suspended.
             if let token = handle.pushToken { tokenReceived(token, activityID: handle.id) }
-        } else {
+        case .retire:
             _ = untrack(handle.id)
             if store.entry(attributes.registrationID) != nil { await unregister(attributes) }
         }
+    }
+
+    func resumeIfNeeded(_ response: BatteryHoldResponse, siteID: String) {
+        guard sessionActive, siteNames[siteID] != nil,
+              let zone = returns.consume(response, siteID: siteID, member: api.activityAccount, now: now()),
+              let hold = response.hold else { return }
+        start(hold, siteID: siteID, timeZone: zone)
     }
 
     func refreshSite(_ siteID: String) async {

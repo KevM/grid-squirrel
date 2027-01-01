@@ -6,14 +6,14 @@ extension BatteryHoldActivityCoordinator {
         guard sessionActive else { return }
         switch confirmation {
         case .started(let hold):
-            forgetResume(siteID)
+            returns.forget(siteID, member: api.activityAccount)
             start(hold, siteID: siteID, timeZone: timeZone)
         case .refreshed(let response):
             resumeIfNeeded(response, siteID: siteID)
             let current = activityIDs(siteID: siteID)
             Task { await apply(response, siteID: siteID, to: current) }
         case .stopped(let holdID):
-            forgetResume(siteID)
+            returns.forget(siteID, member: api.activityAccount)
             Task {
                 for item in trackedItems(siteID: siteID) where item.handle.attributes.holdID == holdID {
                     await end(item, as: item.handle.state.ended(as: .restored, reason: .manual, at: now()))
@@ -25,7 +25,7 @@ extension BatteryHoldActivityCoordinator {
     /// The sheet's offer, for a hold started elsewhere or whose activity was dismissed.
     func show(_ hold: BatteryHold, siteID: String, timeZone: String?) {
         guard sessionActive else { return }
-        forgetResume(siteID)
+        returns.forget(siteID, member: api.activityAccount)
         start(hold, siteID: siteID, timeZone: timeZone)
     }
 
