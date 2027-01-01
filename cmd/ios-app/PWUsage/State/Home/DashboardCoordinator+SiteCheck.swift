@@ -11,6 +11,7 @@ extension DashboardCoordinator {
             stopTimer()
             siteGeneration += 1
             solar.invalidate()
+            planningContexts?.cancelRequests()
             cancelInFlightRequests()
             historySync?.cancel()
         }

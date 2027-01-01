@@ -17,18 +17,18 @@ extension DashboardCoordinator {
     func loadSolarPlanningDetail(manual: Bool, purpose: SolarForecastModel.Purpose = .planning) async {
         guard canRequestAccountData else { return }
         let siteID = selectedSiteID
-        let planning = planningAPI.map { api in
-            { @MainActor @Sendable [self] in await forecastInput(siteID: siteID, api: api) }
+        let planning = planningContexts.map { store in
+            { @MainActor @Sendable [self] in await forecastInput(siteID: siteID, store: store) }
         }
         await solar.refresh(purpose: purpose, manual: manual, planning: planning)
     }
 
     private func forecastInput(
-        siteID: String, api: any MobileLoadPlanningDataAPI
+        siteID: String, store: PlanningContextStore
     ) async -> SolarForecastModel.PlanningInput {
         let before = billSuccessGeneration
         async let billRefresh: Void = refreshBill(trigger: .screenAppearance)
-        let outcome = await planningContext(siteID: siteID, api: api)
+        let outcome = await store.load(siteID: siteID)
         await billRefresh
         return .init(context: outcome.context, unavailableReason: outcome.unavailableReason,
                      billSucceeded: billSuccessGeneration > before || billIsFresh(at: now()),

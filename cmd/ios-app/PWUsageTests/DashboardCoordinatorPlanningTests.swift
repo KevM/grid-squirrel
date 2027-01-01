@@ -146,7 +146,7 @@ extension DashboardCoordinatorTests {
     /// The same fall-through, reached through *re-validation* rather than the
     /// entry's own 24h lifetime. `sourceAge` is `requestTime - asOf`, so an entry
     /// cached at the exact `maximumAge` edge is the only one that can be inside
-    /// `planningContextLifetime` and still fail re-validation a moment later: every
+    /// the 24-hour cache lifetime and still fail re-validation a moment later: every
     /// other entry is either comfortably inside `maximumAge` or has already tripped
     /// the lifetime guard first. This is where the audit's "re-rejects the same bad
     /// entry on every read rather than refetching" claim has to be true or false.
