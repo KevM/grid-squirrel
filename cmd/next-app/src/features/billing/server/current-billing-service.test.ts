@@ -34,6 +34,23 @@ describe('current bill usage for EV planning', () => {
     });
     afterEach(() => { vi.useRealTimers(); });
 
+    it('starts planning usage before the forward tariff schedule resolves', async () => {
+        let release!: () => void;
+        const waiting = new Promise<void>(resolve => { release = resolve; });
+        projection.mockImplementationOnce(async () => {
+            await waiting;
+            return { schedule: { getTariffPeriod: () => null } };
+        });
+        const result = readCurrentBilling('home', { loadTimingHorizonDays: 11 });
+        try {
+            await vi.waitFor(() => expect(readUsage).toHaveBeenCalledTimes(1));
+        } finally {
+            release();
+            await result;
+        }
+        expect(readUsage).toHaveBeenCalledTimes(1);
+    });
+
     it('shares the snapshot, caps the watermark and keeps the EV horizon beyond month end', async () => {
         const result = await readCurrentBilling('home', { cycleUsage, loadTimingHorizonDays: 11 });
         expect(readUsage).not.toHaveBeenCalled();

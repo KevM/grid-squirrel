@@ -74,9 +74,24 @@ async function readCurrentBillingInternal(siteId: string, {
     const billingDay = site.billing_start_day || 1;
     const cycleStart = getCurrentCycleStart(billingDay, now, site.timezone);
     const cycleEnd = getNextCycleStart(billingDay, cycleStart, site.timezone);
+    // EV planning still needs its own forward schedule, which can extend past the bill.
+    const snapshot = !includeOutlook && !refreshStale && !acceptRevision
+        && cycleUsage?.siteId === siteId && cycleUsage.timezone === site.timezone
+        && +cycleUsage.start === +cycleStart && +cycleUsage.end === +cycleEnd
+        ? cycleUsage : undefined;
+    const readInputs = (reattribution?: Awaited<ReturnType<typeof getSiteReattributionStatus>>) => Promise.all([
+        readBillingAvailability(async () => includeOutlook
+            ? energyRepo.getBillOutlook(siteId, cycleStart, cycleEnd)
+            : { usage: snapshot?.usage ?? await energyRepo.getUsageByTOU(siteId, cycleStart, cycleEnd), outlook: null },
+            { usage: [], outlook: null }),
+        currentConfig ? Promise.resolve(currentConfig.currency) : siteRepo.getSiteCurrencyCode(siteId),
+        energyDataThrough === undefined ? energyRepo.getLatestTimestamp(siteId) : Promise.resolve(energyDataThrough),
+        reattribution === undefined ? getSiteReattributionStatus(siteId) : Promise.resolve(reattribution),
+    ]);
+
     // Every caller's load timing walks days ahead, so each needs the plans in effect then, and
     // its revision must change when a future plan is edited.
-    const [projection, beforeReattribution, beforeHistory] = await Promise.all([
+    const [projection, beforeReattribution, beforeHistory, planningInputs] = await Promise.all([
         readProjectionSchedule(
             site,
             new Date(Math.min(includeOutlook ? +cycleStart : +now, +now - TIMELINE_LOOKBACK_MS)),
@@ -84,6 +99,8 @@ async function readCurrentBillingInternal(siteId: string, {
         ),
         currentConfig ? getSiteReattributionStatus(siteId) : Promise.resolve(undefined),
         currentConfig ? readMobileHistoryRevision(siteId, cycleStart, cycleEnd) : Promise.resolve(undefined),
+        // Planning has no conditional response. Mobile validators must run before any usage reads.
+        !acceptRevision && !refreshStale && !includeOutlook ? readInputs() : undefined,
     ]);
     const schedule = projection.schedule;
     const before = currentConfig
@@ -93,20 +110,7 @@ async function readCurrentBillingInternal(siteId: string, {
     if (before && acceptRevision?.(before, energyDataThrough)) {
         return { status: 'unchanged', revision: before, energyDataThrough: energyDataThrough ?? null };
     }
-    // EV planning still needs its own forward schedule, which can extend past the bill.
-    const snapshot = !includeOutlook && !refreshStale && !acceptRevision
-        && cycleUsage?.siteId === siteId && cycleUsage.timezone === site.timezone
-        && +cycleUsage.start === +cycleStart && +cycleUsage.end === +cycleEnd
-        ? cycleUsage : undefined;
-    const [billing, currencyCode, latest, fetchedReattribution] = await Promise.all([
-        readBillingAvailability(async () => includeOutlook
-            ? energyRepo.getBillOutlook(siteId, cycleStart, cycleEnd)
-            : { usage: snapshot?.usage ?? await energyRepo.getUsageByTOU(siteId, cycleStart, cycleEnd), outlook: null },
-            { usage: [], outlook: null }),
-        currentConfig ? Promise.resolve(currentConfig.currency) : siteRepo.getSiteCurrencyCode(siteId),
-        energyDataThrough === undefined ? energyRepo.getLatestTimestamp(siteId) : Promise.resolve(energyDataThrough),
-        beforeReattribution === undefined ? getSiteReattributionStatus(siteId) : Promise.resolve(beforeReattribution),
-    ]);
+    const [billing, currencyCode, latest, fetchedReattribution] = planningInputs ?? await readInputs(beforeReattribution);
     let tariffReattribution = fetchedReattribution;
     let revision: string | undefined;
     if (before && billing.status === 'complete') {
