@@ -115,6 +115,14 @@ export async function getEvCalendarForecastForSite(
     const carJobs = jobs.filter(job => job.kind === 'car' && job.carSettings);
     const timeZone = site.timezone;
 
+    // Meter history is independent of calendar writes. Observe failures immediately
+    // even if a later calendar read fails before we reach loadVehicleCharge.
+    const recentEnergy = includeChargeDetection && carJobs.length > 0
+        ? timeEvStage('energyMs', () => readRecentEnergy(
+            siteId, timeZone, new Date(now.getTime() - DETECT_LOOKBACK_MS), now,
+        )).catch(() => [])
+        : [];
+
     // Call after any sync or pruning so completed drives are reflected in both
     // the planner and the charge prompt. A prompt can also exist without feeds.
     async function loadVehicleCharge() {
@@ -126,9 +134,7 @@ export async function getEvCalendarForecastForSite(
             socRepo.latestBySite(siteId),
             socRepo.latestConfirmedAnchorsBySite?.(siteId) ?? emptyAnchors,
             includeChargeDetection ? socRepo.getDismissedChargeEndedAt(siteId) : null,
-            includeChargeDetection
-                ? readRecentEnergy(siteId, timeZone, new Date(now.getTime() - DETECT_LOOKBACK_MS), now).catch(() => [])
-                : [],
+            recentEnergy,
         ]);
         for (const car of carJobs) {
             socByJob.set(car.id, resolveVehicleCurrentSoc(car, snapshotsByJob.get(car.id) ?? null, now));
