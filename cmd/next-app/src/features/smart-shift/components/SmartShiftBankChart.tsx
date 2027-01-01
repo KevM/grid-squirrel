@@ -1,13 +1,8 @@
 'use client';
 
 import { SectionCard } from '@/components/ui/SectionCard';
-import {
-    computeSmartShiftBarGeometry,
-    SMART_SHIFT_COPY,
-    type SmartShiftBar,
-    type SmartShiftChoiceID,
-    type SmartShiftVerdict,
-} from '@/features/smart-shift/presentation/build-presentation';
+import { computeSmartShiftBarGeometry } from '@/features/smart-shift/presentation/bar-geometry';
+import { SMART_SHIFT_COPY, type SmartShiftBar, type SmartShiftChoiceID, type SmartShiftVerdict } from '@/features/smart-shift/presentation/presentation-model';
 
 interface SmartShiftBankChartProps {
     verdict: SmartShiftVerdict;

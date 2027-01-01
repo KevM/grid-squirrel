@@ -3,11 +3,7 @@
 import { useState } from 'react';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Table } from '@/components/ui/Table';
-import {
-    SMART_SHIFT_COPY,
-    type SmartShiftChoiceID,
-    type SmartShiftVerdict,
-} from '@/features/smart-shift/presentation/build-presentation';
+import { SMART_SHIFT_COPY, type SmartShiftChoiceID, type SmartShiftVerdict } from '@/features/smart-shift/presentation/presentation-model';
 
 interface SmartShiftDetailsPanelProps {
     verdict: SmartShiftVerdict;
