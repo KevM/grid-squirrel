@@ -475,6 +475,7 @@ export function TariffList({
       </Card>
       {timeline && (
         <AiRatePlanHandoffModal
+          client={client}
           timeline={timeline}
           isOpen={aiModalOpen}
           onClose={() => setAiModalOpen(false)}

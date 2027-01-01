@@ -1,5 +1,8 @@
 import type {
   PublicUtilityPlansResponse,
+  TariffAiHandoffPreviewResponse,
+  TariffAiHandoffCommitRequest,
+  TariffAiHandoffCommitResponse,
   SiteTariffsTimelineResponse,
   TariffSelectionCommit,
   TariffSelectionCommitResponse,
@@ -72,6 +75,22 @@ const jsonPost = (body: unknown, method = 'POST'): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** A stale review requires a new acknowledgement. Never retry the write automatically. */
+async function commitReview<T, P>(
+  fetchImpl: FetchLike, url: string, commit: object, fallback: string, staleNotice?: string,
+): Promise<ClientResult<T> | { ok: false; stale: P; notice?: string }> {
+  const result = await send<T>(fetchImpl, url, jsonPost(commit), fallback);
+  if (result.ok) return result;
+  const body = (result.body ?? {}) as ErrorBody;
+  if (result.status === 409 && body.code === 'REVIEW_STALE' && body.preview) {
+    return {
+      ok: false, stale: body.preview as P,
+      ...(staleNotice && { notice: errorMessage(409, body, staleNotice) }),
+    };
+  }
+  return { ok: false, status: result.status, message: result.message };
+}
+
 const defaultFetch: FetchLike = (input, init) => fetch(input, init);
 
 export function createRatePlanClient(siteId: string, fetchImpl: FetchLike = defaultFetch) {
@@ -90,26 +109,21 @@ export function createRatePlanClient(siteId: string, fetchImpl: FetchLike = defa
       return call(fetchImpl, `${base}/tariffs/selection/preview`, jsonPost(request), "Couldn't prepare the review.");
     },
 
-    /** A 409 with a fresh review comes back as `stale`; it is never applied on the owner's behalf. */
-    async commitSelection(
-      commit: TariffSelectionCommit
-    ): Promise<
-      | { ok: true; data: TariffSelectionCommitResponse }
-      | { ok: false; stale: TariffSelectionPreviewResponse }
-      | ClientError
-    > {
-      const result = await send<TariffSelectionCommitResponse>(
-        fetchImpl,
-        `${base}/tariffs/selection`,
-        jsonPost(commit),
-        "Couldn't save this change. Nothing was changed."
+    commitSelection(commit: TariffSelectionCommit) {
+      return commitReview<TariffSelectionCommitResponse, TariffSelectionPreviewResponse>(
+        fetchImpl, `${base}/tariffs/selection`, commit, "Couldn't save this change. Nothing was changed."
       );
-      if (result.ok) return { ok: true, data: result.data };
-      const body = (result.body ?? {}) as ErrorBody;
-      if (result.status === 409 && body.code === 'REVIEW_STALE' && body.preview) {
-        return { ok: false, stale: body.preview as TariffSelectionPreviewResponse };
-      }
-      return { ok: false, status: result.status, message: result.message };
+    },
+
+    previewHandoff(rawInput: string): Promise<ClientResult<TariffAiHandoffPreviewResponse>> {
+      return call(fetchImpl, `${base}/tariffs/ai-handoff/preview`, jsonPost({ rawInput }), 'Could not preview rate plan changes.');
+    },
+
+    commitHandoff(commit: TariffAiHandoffCommitRequest) {
+      return commitReview<TariffAiHandoffCommitResponse, TariffAiHandoffPreviewResponse>(
+        fetchImpl, `${base}/tariffs/ai-handoff/commit`, commit, 'Could not apply rate plan changes.',
+        'Your rate plans changed while you were reviewing. Review the updated changes before applying.'
+      );
     },
 
     async loadPublicPlans(effectiveDate: string): Promise<ClientResult<PublicUtilityPlansResponse>> {

@@ -115,3 +115,20 @@ it('retries attribution for the encoded site and reports the server refusal', as
   });
   expect(result).toEqual({ ok: false, status: 409, message: 'Already running' });
 });
+
+it('sends the reviewed handoff once and returns the new preview on conflict', async () => {
+  const input = { rawInput: 'draft', expectedReviewHash: 'original', verifiedAgainstBill: true };
+  const preview = { reviewHash: 'new' };
+  const fetchImpl = fetchReturning(409, { code: 'REVIEW_STALE', preview, error: 'Review again' });
+  const result = await createRatePlanClient('a/b', fetchImpl).commitHandoff(input);
+  expect(result).toEqual({ ok: false, stale: preview, notice: 'Review again' });
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  expect(fetchImpl).toHaveBeenCalledWith('/api/site/a%2Fb/tariffs/ai-handoff/commit', expect.objectContaining({
+    method: 'POST', credentials: 'include', body: JSON.stringify(input),
+  }));
+});
+
+it('uses the shared offline error when previewing a handoff', async () => {
+  const result = await createRatePlanClient('a', async () => { throw new Error('offline'); }).previewHandoff('text');
+  expect(result).toMatchObject({ ok: false, status: 0, message: expect.stringContaining('connection') });
+});

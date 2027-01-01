@@ -1,6 +1,6 @@
 # Rate plans
 
-Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.tsx` for editing and `TeslaSyncDialog.tsx` for reviewing a write to Tesla. The editor calls the HTTP adapter in `components/rate-plan-client.ts`.
+Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.tsx` for editing and `TeslaSyncDialog.tsx` for reviewing a write to Tesla. The editor and AI handoff share stale-review handling through `components/rate-plan-client.ts`.
 
 - `contracts/tariff-contract.ts` defines the browser and HTTP types, including sync preview, adjustments, problems and outcomes. Browser code must be able to describe a sync without importing a Tesla client or repository.
 - `domain/rate-plan-editor.ts` owns schedule and price drafts. [Plan dates](domain/rate-plan-dates.ts) shares start limits with server validation and indexes gaps by period. [Review state](domain/rate-plan-review.ts) handles preview and apply transitions independently of the schedule engine. Use `domain/rate-plan-eligibility.ts` to determine available sources.
@@ -26,6 +26,8 @@ Preserve the distinction between the selection that replaced a plan and the orig
 - `server/tariff-reattribution.ts` applies queued changes to history. Run `npm run test:hold:postgres` for the timeline and selection audit database tests.
 
 ## Reviewing a change
+
+[Handoff review](domain/handoff-review.ts) clears acknowledgements when input or preview changes. The dialog drops superseded preview responses with the same request guard as public plan search.
 
 The preview and [locked commit](server/commit-reviewed-selection.ts) share [candidate construction](server/selection-candidates.ts) and [snapshot reads](server/selection-snapshot.ts). Read the spans again under the site lock before accepting a review hash.
 
