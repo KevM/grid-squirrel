@@ -77,7 +77,7 @@ it.each(['2026-03-08', '2026-11-01'])('preserves DST day detail and billing boun
 });
 
 it('preserves web/mobile billing, TRMNL series and analysis when billing dates change', async () => {
-    const { aggregateUsage } = await import('../tou-aggregation');
+    const { aggregateUsage } = await import('@/features/trmnl/domain/tou-aggregation');
     const { Schedule } = await import('../schedule');
     const tariffs = [1, 3].map(id => ({ id, site_id: 'site', name: 'Utility', updated: start }));
     const schedules = [2, 4].map((id, index) => ({ id, season_id: id, name: 'ON_PEAK', buy_rate: index ? 0.31 : 0.30, sell_rate: 0.04,

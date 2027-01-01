@@ -1,3 +1,4 @@
+import type { TariffGroup } from '../contracts/usage';
 import type { EnergyData } from '@/lib/db-types';
 import type { TrmnlComponentConfig } from '../domain/trmnl-component-config';
 import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
@@ -7,20 +8,6 @@ export interface TrmnlSolarForecast extends TodayForecast {
     todayStart: Date;
     now: Date;
     attribution: { label: string; url: string };
-}
-
-export interface TariffGroup {
-    tariffId: number;
-    tariffName: string;
-    periods: {
-        touName: string;
-        label: string;
-        home: number;
-        grid: number;
-        solar: number;
-        battery: number;
-        cost: number;
-    }[];
 }
 
 export interface RenderContext {

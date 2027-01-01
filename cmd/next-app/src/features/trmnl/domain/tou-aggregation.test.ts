@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { aggregateUsage } from './tou-aggregation';
-import { Schedule } from './schedule';
-import { SiteWithTariffs, EnergyData, Tariff } from './db';
-import { CycleAggregateRow } from './energy-repo';
+import { Schedule } from '@/lib/schedule';
+import { SiteWithTariffs, EnergyData, Tariff } from '@/lib/db-types';
+import { CycleAggregateRow } from '@/lib/energy-repo';
 
 function makeTestTariff(): Tariff[] {
     return [

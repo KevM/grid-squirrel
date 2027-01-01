@@ -5,7 +5,8 @@
  * and alternative layout entry points (Half Vertical, Half Horizontal, Quadrant).
  */
 
-import type { RenderContext, TariffGroup } from './types';
+import type { TariffGroup } from '../contracts/usage';
+import type { RenderContext } from './types';
 import { wattsToKilowatts } from '@/lib/energy-utils';
 import { CHARGING_ICON, DISCHARGING_ICON } from './icons';
 import { renderMashupCharts, type MashupPane } from './mashup-charts';

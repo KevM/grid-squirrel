@@ -1,5 +1,5 @@
 import { EnergyRepo, type CycleAggregateRow } from '../energy-repo';
-import { aggregateUsage } from '../tou-aggregation';
+import { aggregateUsage } from '@/features/trmnl/domain/tou-aggregation';
 import { Schedule } from '../schedule';
 import type { SiteWithTariffs, TariffSchedule } from '../db';
 
