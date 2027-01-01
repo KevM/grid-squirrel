@@ -1,7 +1,6 @@
 'use client';
 
-import { HistoryView } from '@/components/site/HistoryView';
-import LoadAnalysisClientPage from '@/components/LoadAnalysisClientPage';
+import LoadAnalysisClientPage from '@/features/history/components/LoadAnalysisClientPage';
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 
 export interface HistoryTabProps {
@@ -21,10 +20,5 @@ export interface HistoryTabProps {
 
 /** The History tab's content. Loaded only when History is the selected tab (see `SiteTabPanels`). */
 export default function HistoryTab(props: HistoryTabProps) {
-    return (
-        <HistoryView
-            chartNavSlot={null}
-            analysisSlot={<LoadAnalysisClientPage {...props} />}
-        />
-    );
+    return <div className="space-y-8"><LoadAnalysisClientPage {...props} /></div>;
 }

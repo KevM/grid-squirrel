@@ -1,5 +1,5 @@
 import { addCalendarDays } from '@/lib/calendar-day';
-import { formatSiteDate } from './date-utils';
+import { formatSiteDate } from '@/lib/date-utils';
 
 /** Before any Powerwall history. */
 export const HISTORY_EARLIEST_DATE = '2015-01-01';

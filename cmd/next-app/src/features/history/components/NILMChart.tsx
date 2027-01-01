@@ -15,14 +15,7 @@ import {
 import { buildSocCheckpoints } from '@/lib/soc-checkpoints';
 import { energyHex } from '@/lib/energy-colors';
 
-export interface HistoryPowerPoint {
-    timestamp: Date | string;
-    powerWatts: number;
-    solarWatts?: number;
-    batteryWatts?: number;
-    gridWatts?: number;
-    batterySoc?: number | null;
-}
+import type { HistoryPowerPoint } from '../domain/history-chart';
 
 interface NILMChartProps {
     data: HistoryPowerPoint[];

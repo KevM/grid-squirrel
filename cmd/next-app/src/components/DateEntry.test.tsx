@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BillDateNav } from '@/features/billing/components/BillDateNav';
-import LoadAnalysisClientPage from './LoadAnalysisClientPage';
+import LoadAnalysisClientPage from '@/features/history/components/LoadAnalysisClientPage';
 import { SystemCostsEditor } from '@/features/solar/components/SystemCostsEditor';
 import { DateField } from './ui/DateField';
 
@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({
     usePathname: () => '/history',
     useSearchParams: () => new URLSearchParams('tab=history'),
 }));
-vi.mock('./NILMChart', () => ({
+vi.mock('@/features/history/components/NILMChart', () => ({
     default: ({ data, emptyMessage }: { data: unknown[]; emptyMessage: string }) =>
         <div>{data.length ? 'Chart with saved readings' : emptyMessage}</div>,
 }));
