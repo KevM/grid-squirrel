@@ -1,4 +1,4 @@
-import { roundCoord } from './solar-layout-repo';
+import { roundCoord } from '@/features/solar/domain/layout-validation';
 
 export interface LocationSearchResult {
   id: string;

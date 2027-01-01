@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
 import { logEvent, observeRoute } from '@/lib/observability';
 import { pool } from '@/lib/db';
 import { isUserAdmin } from '@/lib/auth-checks';

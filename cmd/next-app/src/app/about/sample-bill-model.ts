@@ -1,5 +1,5 @@
-import type { BillOutlookBucket, BillOutlookPoint } from '@/lib/bill-outlook-history';
-import type { BillOutlookViewModel } from '@/lib/bill-outlook-service';
+import type { BillOutlookBucket, BillOutlookPoint } from '@/features/billing/domain/bill-outlook-history';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
 
 const TIME_ZONE = 'America/Chicago';
 const TARIFF = 'Sample rate plan';

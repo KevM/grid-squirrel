@@ -6,8 +6,8 @@ import { useSearchParams } from 'next/navigation';
 
 import { siteSettingsHref } from '@/lib/site-settings';
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
-import { ScreenCard } from '@/components/trmnl/ScreenCard';
-import { TrmnlLivePreview } from '@/components/trmnl/TrmnlLivePreview';
+import { ScreenCard } from '@/features/trmnl/components/ScreenCard';
+import { TrmnlLivePreview } from '@/features/trmnl/components/TrmnlLivePreview';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { ErrorPanel, LoadingPanel } from '@/components/ui/AsyncState';
 import { Button } from '@/components/ui/Button';
@@ -23,12 +23,12 @@ import {
     normalizeTrmnlComponentScreens,
     TrmnlComponentConfig,
     TrmnlComponentScreen
-} from '@/lib/trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 import {
     createManageLaunchController,
     ManageAccessError,
     stripManageCredentialsFromUrl
-} from '@/lib/trmnl-manage-client';
+} from '@/features/trmnl/components/trmnl-manage-client';
 
 interface ScreenPreviewState {
     html: string;

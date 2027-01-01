@@ -90,11 +90,11 @@ async function main(id: string): Promise<void> {
         const site = siteRes.rows[0];
         if (!site) throw new Error(`Site ${id} was not found in the development database.`);
 
-        const { readSolarSystemRows } = await import('../src/lib/solar-system-body');
-        const { SolarLayoutRepo } = await import('../src/lib/solar-layout-repo');
+        const { readSolarSystemRows } = await import('../src/features/solar/server/solar-system-body');
+        const { SolarLayoutRepo } = await import('../src/features/solar/server/solar-layout-repo');
         const { formatSiteDate } = await import('../src/lib/date-utils');
         const { readSolarHistoryDays } = await import('../src/lib/history-day-reads');
-        const { detectSolarLayoutWasm } = await import('../src/lib/solar-layout-wasm');
+        const { detectSolarLayoutWasm } = await import('../src/features/solar/server/solar-layout-wasm');
 
         // Egress
         await readSolarSystemRows(site); // warm-up, not counted

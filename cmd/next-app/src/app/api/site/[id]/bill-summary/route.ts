@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
-import { readCurrentBilling } from '@/lib/current-billing-service';
+import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
 import { withRequestContext } from '@/lib/request-context';
 

@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({ getCurrentUser: vi.fn(), deleteAccount: vi.fn() }));
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
-vi.mock('@/lib/account-deletion-service', () => ({ deleteAccount: mocks.deleteAccount }));
+vi.mock('@/features/account-deletion/server/account-deletion-service', () => ({ deleteAccount: mocks.deleteAccount }));
 
 import { DELETE } from './route';
 

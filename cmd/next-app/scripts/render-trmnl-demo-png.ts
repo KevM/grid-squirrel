@@ -34,7 +34,7 @@ function middayPacificToday(): Date {
 }
 
 async function main(): Promise<void> {
-    const { renderTrmnlDemoDocument } = await import('../src/lib/trmnl/demo-screen');
+    const { renderTrmnlDemoDocument } = await import('../src/features/trmnl/presentation/demo-screen');
     const work = mkdtempSync(path.join(tmpdir(), 'trmnl-demo-'));
     try {
         const page = path.join(work, 'screen.html');

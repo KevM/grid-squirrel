@@ -2,7 +2,7 @@ import './bootstrap-env';
 import { parseArgs } from 'node:util';
 import { pool } from '../src/lib/db';
 import * as api from '../src/lib/urdb/client';
-import { previewUrdbEstimatesForSite, runUrdbEstimatesForSite } from '../src/lib/urdb/estimate-job';
+import { previewUrdbEstimatesForSite, runUrdbEstimatesForSite } from '../src/features/rate-plans/server/urdb/estimate-job';
 
 let poolInitialized = false;
 

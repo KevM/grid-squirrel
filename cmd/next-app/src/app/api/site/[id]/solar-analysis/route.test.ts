@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
     user: vi.fn(), access: vi.fn(), read: vi.fn(), demand: vi.fn(),
 }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.user, verifySiteAccess: mocks.access }));
-vi.mock('@/lib/solar-analysis-repo', () => ({
+vi.mock('@/features/solar/server/solar-analysis-repo', () => ({
     readSolarAnalysis: mocks.read, recordSolarAnalysisDemand: mocks.demand,
 }));
 

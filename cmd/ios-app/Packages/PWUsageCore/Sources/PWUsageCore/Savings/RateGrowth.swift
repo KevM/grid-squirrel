@@ -1,4 +1,9 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+    import WASILibc
+#else
+    import Foundation
+#endif
 
 /// How fast the site's actual rate plans have risen per year, for projecting savings forward.
 public struct RateGrowth: Codable, Equatable, Sendable {
@@ -26,8 +31,7 @@ public struct RateGrowth: Codable, Equatable, Sendable {
     /// strictly covered day on or after `firstDay`. Hours the actual timeline does not cover are skipped.
     /// Returns `.typical` when the windows are less than two years apart or either window has no known hours.
     static func measure(actual: RatePeriodResolver, firstDay: Date, now: Date) -> RateGrowth {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = actual.siteTimeZone
+        let calendar = SiteCalendar(siteZone: actual.siteTimeZone)
         let nowDay = calendar.startOfDay(for: now)
         guard let lastStart = calendar.date(byAdding: .day, value: 1 - windowDays, to: nowDay),
               let firstStart = firstCoveredDay(
@@ -58,7 +62,7 @@ public struct RateGrowth: Codable, Equatable, Sendable {
         actual: RatePeriodResolver,
         from startDay: Date,
         before endDay: Date,
-        calendar: Calendar
+        calendar: SiteCalendar
     ) -> Date? {
         var day = startDay
         if let earliest = actual.earliestEffectiveFrom,
@@ -75,7 +79,7 @@ public struct RateGrowth: Codable, Equatable, Sendable {
         return nil
     }
 
-    private static func dayHasCoverage(actual: RatePeriodResolver, day: Date, calendar: Calendar) -> Bool {
+    private static func dayHasCoverage(actual: RatePeriodResolver, day: Date, calendar: SiteCalendar) -> Bool {
         for hour in 0 ..< 24 {
             guard let instant = calendar.date(
                 bySettingHour: hour, minute: sampleMinute, second: 0, of: day
@@ -92,7 +96,7 @@ public struct RateGrowth: Codable, Equatable, Sendable {
     private static func meanBuyRate(
         actual: RatePeriodResolver,
         windowStart: Date,
-        calendar: Calendar
+        calendar: SiteCalendar
     ) -> Double? {
         var total = 0.0
         var count = 0

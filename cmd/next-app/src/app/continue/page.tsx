@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/lib/auth-checks';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Button } from '@/components/ui/Button';
-import { safeInternalPath, isIOSUserAgent } from './continue-logic';
+import { safeInternalPath, isIOSUserAgent } from '@/lib/continue-logic';
 import { CameraScanInfographic } from './CameraScanInfographic';
 import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { BRAND_NAME } from '@/lib/brand';

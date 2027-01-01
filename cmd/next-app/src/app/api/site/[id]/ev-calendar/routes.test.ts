@@ -13,7 +13,7 @@ const {
     listIgnoredLocationsMock,
     listTripForecastsMock,
     getSiteContextMock,
-    setTripExcludedMock,
+    updateTripMock,
     ignoreTripLocationMock,
     removeIgnoredLocationMock,
     pruneFinishedTripsMock,
@@ -37,7 +37,7 @@ const {
     listIgnoredLocationsMock: vi.fn(),
     listTripForecastsMock: vi.fn(),
     getSiteContextMock: vi.fn(),
-    setTripExcludedMock: vi.fn(),
+    updateTripMock: vi.fn(),
     ignoreTripLocationMock: vi.fn(),
     removeIgnoredLocationMock: vi.fn(),
     pruneFinishedTripsMock: vi.fn(),
@@ -58,8 +58,8 @@ vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: getCurrentUserMock,
 }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: isCrossOriginMock }));
-vi.mock('@/lib/ev-calendar/ev-calendar-repo', async () => {
-    const actual = await vi.importActual<typeof import('@/lib/ev-calendar/ev-calendar-repo')>('@/lib/ev-calendar/ev-calendar-repo');
+vi.mock('@/features/ev-calendar/server/ev-calendar-repo', async () => {
+    const actual = await vi.importActual<typeof import('@/features/ev-calendar/server/ev-calendar-repo')>('@/features/ev-calendar/server/ev-calendar-repo');
     return {
         ...actual,
         EvCalendarRepo: class {
@@ -72,25 +72,27 @@ vi.mock('@/lib/ev-calendar/ev-calendar-repo', async () => {
             listIgnoredLocations = listIgnoredLocationsMock;
             listTripForecasts = listTripForecastsMock;
             getSiteContext = getSiteContextMock;
-            setTripExcluded = setTripExcludedMock;
+            updateTrip = updateTripMock;
             ignoreTripLocation = ignoreTripLocationMock;
             removeIgnoredLocation = removeIgnoredLocationMock;
         },
     };
 });
-vi.mock('@/lib/ev-calendar/calendar-sync-service', async () => {
-    const actual = await vi.importActual<typeof import('@/lib/ev-calendar/calendar-sync-service')>('@/lib/ev-calendar/calendar-sync-service');
+vi.mock('@/features/ev-calendar/server/transient-map-stops', () => ({
+    getTransientMapStops: getTransientMapStopsMock,
+}));
+vi.mock('@/features/ev-calendar/server/calendar-sync-service', async () => {
+    const actual = await vi.importActual<typeof import('@/features/ev-calendar/server/calendar-sync-service')>('@/features/ev-calendar/server/calendar-sync-service');
     return {
         ...actual,
         syncSiteCalendars: syncSiteCalendarsMock,
-        getTransientMapStops: getTransientMapStopsMock,
     };
 });
-vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
+vi.mock('@/features/ev-calendar/server/ev-calendar-forecast-service', () => ({
     getEvCalendarForecastForSite: getForecastMock,
 }));
-vi.mock('@/lib/ev-calendar/vehicle-soc-repo', async () => {
-    const actual = await vi.importActual<typeof import('@/lib/ev-calendar/vehicle-soc-repo')>('@/lib/ev-calendar/vehicle-soc-repo');
+vi.mock('@/features/ev-calendar/server/vehicle-soc-repo', async () => {
+    const actual = await vi.importActual<typeof import('@/features/ev-calendar/server/vehicle-soc-repo')>('@/features/ev-calendar/server/vehicle-soc-repo');
     return {
         ...actual,
         VehicleSocRepo: class {
@@ -122,8 +124,8 @@ vi.mock('@/lib/ev-calendar/vehicle-soc-repo', async () => {
         },
     };
 });
-vi.mock('@/lib/smart-shift-jobs-repo', async () => {
-    const actual = await vi.importActual<typeof import('@/lib/smart-shift-jobs-repo')>('@/lib/smart-shift-jobs-repo');
+vi.mock('@/features/load-planning/server/jobs-repo', async () => {
+    const actual = await vi.importActual<typeof import('@/features/load-planning/server/jobs-repo')>('@/features/load-planning/server/jobs-repo');
     return {
         ...actual,
         SmartShiftJobsRepo: class {
@@ -207,6 +209,16 @@ describe('ev-calendar site API routes', () => {
         expect(csrf.status).toBe(403);
     });
 
+    it('rejects non-JSON writes before reading a session and keeps errors private', async () => {
+        const response = await POST_SUBS(new NextRequest('https://example.test/api/site/s1/ev-calendar/subscriptions', {
+            method: 'POST', body: '{}', headers: { 'content-type': 'text/plain' },
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(415);
+        expect(response.headers.get('cache-control')).toBe('private, no-store, max-age=0');
+        expect(getCurrentUserMock).not.toHaveBeenCalled();
+        expect(createSubscriptionMock).not.toHaveBeenCalled();
+    });
+
     it('creates, updates, and deletes subscriptions returning masked host only', async () => {
         createSubscriptionMock.mockResolvedValue({
             id: 'sub1', siteId: 's1', label: 'Family', urlHost: 'calendar.example.com',
@@ -264,6 +276,31 @@ describe('ev-calendar site API routes', () => {
         );
     });
 
+    it('returns the saved ignore edit and cached forecast if the forced sync fails', async () => {
+        ignoreTripLocationMock.mockResolvedValueOnce({ id: 5, label: 'Office' });
+        syncSiteCalendarsMock.mockRejectedValueOnce(new Error('offline'));
+        const response = await POST_IGNORED(new NextRequest('https://example.test/api/site/s1/ev-calendar/ignored-locations', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ tripId: 12, label: 'Office' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(201);
+        expect(await response.json()).toMatchObject({ ignoredLocation: { id: 5 }, trips: [], forecast: { siteId: 's1' } });
+        expect(getSiteContextMock).toHaveBeenCalledWith('s1', { includeMemberEmails: false });
+        expect(getForecastMock).toHaveBeenCalledWith('s1', expect.objectContaining({ memberId: 'u1', syncIfStale: false }));
+    });
+
+    it('saves both trip fields in one edit and reads trips only for the response', async () => {
+        updateTripMock.mockResolvedValueOnce(true);
+        const response = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/12', {
+            method: 'PATCH', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ excluded: false, chainOverride: null }),
+        }), { params: Promise.resolve({ id: 's1', tripId: '12' }) });
+        expect(response.status).toBe(200);
+        expect(updateTripMock).toHaveBeenCalledExactlyOnceWith('s1', 12, { excluded: false, chainOverride: null });
+        expect(syncSiteCalendarsMock).toHaveBeenCalledTimes(1);
+        expect(listTripForecastsMock).toHaveBeenCalledTimes(1);
+    });
+
     it('handles trip exclusion, ignored locations, map stops, forecast, and SoC confirmation', async () => {
         const forecastRes = await GET_FORECAST(new NextRequest('https://example.test/api/site/s1/ev-calendar/forecast'), {
             params: Promise.resolve({ id: 's1' }),
@@ -275,14 +312,14 @@ describe('ev-calendar site API routes', () => {
         });
         expect(tripsRes.status).toBe(200);
 
-        setTripExcludedMock.mockResolvedValue(true);
+        updateTripMock.mockResolvedValue(true);
         const patchTrip = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/12', {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ excluded: true }),
         }), { params: Promise.resolve({ id: 's1', tripId: '12' }) });
         expect(patchTrip.status).toBe(200);
-        expect(setTripExcludedMock).toHaveBeenCalledWith('s1', 12, true);
+        expect(updateTripMock).toHaveBeenCalledWith('s1', 12, { excluded: true });
 
         ignoreTripLocationMock.mockResolvedValue({ id: 5, label: 'Office', createdAt: '2026-12-07T00:00:00Z' });
         const ignoreRes = await POST_IGNORED(new NextRequest('https://example.test/api/site/s1/ev-calendar/ignored-locations', {
@@ -413,7 +450,7 @@ describe('ev-calendar site API routes', () => {
             skipReason: null,
         };
         listTripForecastsMock.mockResolvedValue([standaloneTrip]);
-        setTripExcludedMock.mockResolvedValue(true);
+        updateTripMock.mockResolvedValue(true);
         getSiteContextMock.mockResolvedValue({ timeZone: 'America/Chicago', home: null, memberEmails: [] });
         getForecastMock.mockResolvedValue({ siteId: 's1', hasCalendars: true });
 
@@ -451,7 +488,7 @@ vi.mock('@/lib/observability', async importOriginal => ({
     logEvent: outcomeLog,
 }));
 const timeline = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/ev-calendar/timeline-service', () => ({ getTimeline: timeline }));
+vi.mock('@/features/ev-calendar/planning/timeline-service', () => ({ getTimeline: timeline }));
 import { POST as postTimeline } from './timeline/route';
 
 describe('read-only timeline', () => {
@@ -471,7 +508,7 @@ describe('read-only timeline', () => {
     });
 
     it('emits one allowlisted terminal outcome even on stale inputs, sensitive errors and serialization failure', async () => {
-        const { Conflict } = await import('@/lib/ev-calendar/timeline-alternatives');
+        const { Conflict } = await import('@/features/ev-calendar/planning/timeline-alternatives');
         const canary = 'Private visit, 123 Main St, 43.751,-87.713';
         const baseline = { vehicleJobId: 'private-car', edits: [] };
         const preview = { ...baseline, token: '123.' + 'b'.repeat(64), revision: 'a'.repeat(64), sessionKey: 'charge-0' };
@@ -517,7 +554,7 @@ describe('read-only timeline', () => {
     });
 
     it('bounds previews, checks member scope and reports stale constraints', async () => {
-        const { Conflict } = await import('@/lib/ev-calendar/timeline-alternatives');
+        const { Conflict } = await import('@/features/ev-calendar/planning/timeline-alternatives');
         const body = { vehicleJobId: 'car', token: '123.' + 'b'.repeat(64), revision: 'a'.repeat(64),
             sessionKey: 'charge-0', edits: [{ kind: 'skip', sessionKey: 'charge-1' }] };
         expect((await request({ ...body, edits: [...body.edits, ...body.edits] })).status).toBe(400);

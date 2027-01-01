@@ -2,7 +2,7 @@ import { billingColumnSql } from './utility-service-billing';
 import { mappedHomeGuard, readableMembersSql } from './home-membership-access';
 import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { memberLabel, type MemberIdentity } from './member-identity';
-import { ActiveBatterySaverError, lockBatterySaverSites } from './battery-saver-guard';
+import { ActiveBatterySaverError, lockBatterySaverSites } from '@/features/battery-saver/server/battery-saver-guard';
 import type { TeslaAppId } from './tesla-apps';
 import { type TeslaConnectionState, isRefreshLeaseActive, requiresTeslaReconnect, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
 

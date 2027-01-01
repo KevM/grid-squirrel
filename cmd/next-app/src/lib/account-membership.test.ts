@@ -40,7 +40,7 @@ vi.mock('./observability', () => ({
 }));
 vi.mock('./shared-home', () => ({ sharedIntegrations: fixture.shared }));
 vi.mock('./db', () => ({ pool: {} }));
-vi.mock('./full-history/history-access', () => ({ readHistoryAccess: fixture.history }));
+vi.mock('@/features/full-history/server/history-access', () => ({ readHistoryAccess: fixture.history }));
 vi.mock('./emergency-controls', () => ({ changeControl: fixture.change }));
 vi.mock('./oauth/oauth-repo', () => ({
     listUserOAuthGrantsForSite: fixture.list,

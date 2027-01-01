@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { ensureRoles } from '../src/lib/battery-hold-activity-test-db';
+import { ensureRoles } from '../src/features/battery-saver/server/battery-hold-activity-test-db';
 import { createHash } from 'node:crypto';
 import { Client, Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';

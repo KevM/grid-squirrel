@@ -18,8 +18,8 @@ vi.mock('@/lib/observability', () => ({
   setLogContext: vi.fn(),
 }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.getSite; } }));
-vi.mock('@/lib/solar-layout-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/solar-layout-repo')>();
+vi.mock('@/features/solar/server/solar-layout-repo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/solar/server/solar-layout-repo')>();
   return {
     ...actual,
     SolarLayoutRepo: class {

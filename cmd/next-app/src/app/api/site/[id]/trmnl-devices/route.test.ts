@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { verifyMock, listMock } = vi.hoisted(() => ({ verifyMock: vi.fn(), listMock: vi.fn() }));
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: async () => ({ id: 'owner' }), verifySiteAccess: verifyMock }));
-vi.mock('@/lib/trmnl-service', () => ({
+vi.mock('@/features/trmnl/server/trmnl-service', () => ({
     TrmnlService: class {
         getInstallationsBySiteId = listMock;
     }

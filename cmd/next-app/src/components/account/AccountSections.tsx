@@ -2,7 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { SignInEmail } from './SignInEmail';
 import { PasskeyList, type PasskeyRow } from '@/components/auth/PasskeyList';
-import { SignOutEverywhere } from '@/components/site/SignOutEverywhere';
+import { SignOutEverywhere } from '@/features/connections/components/SignOutEverywhere';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';

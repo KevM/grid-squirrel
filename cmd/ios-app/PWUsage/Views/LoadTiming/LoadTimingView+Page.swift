@@ -13,7 +13,7 @@ extension LoadTimingView {
                          ready: EvTimelineModel.Ready?) -> some View {
         let refresh = SmartShiftRefreshTimes.next(
             comparison: pass.priced.plan == nil ? pass.priced.evaluation?.result.comparison : nil,
-            plan: pass.priced.plan, planExpiry: coordinator.evForecastState.nextPlanExpiry(now: pass.now),
+            plan: pass.priced.plan, planExpiry: evCalendar.forecast.state.nextPlanExpiry(now: pass.now),
             now: pass.now)
         return Group {
             if pass.job.kind == .car {
@@ -60,7 +60,7 @@ extension LoadTimingView {
             SmartShiftJobsOfflineNote(store: profileStore)
         } outlook: {
             if let ready {
-                SmartShiftTimeline(ready: ready, stops: coordinator.evMapStops, reveal: {
+                SmartShiftTimeline(ready: ready, stops: evCalendar.mapStops, reveal: {
                     reader.scrollTo($0, anchor: .top)
                 }, openTrips: { key in
                     weekMap = WeekMapRoute(ready: ready, initialKey: key, showsList: true,
@@ -68,8 +68,8 @@ extension LoadTimingView {
                 }, openWeek: { key in
                     weekMap = WeekMapRoute(ready: ready, initialKey: key, projection: simulation.display(ready))
                 }, returning: $weekReturn, simulation: simulation,
-                previewAPI: coordinator.evCalendarAPI as? any EvPreviewAPI,
-                refresh: { await coordinator.refreshAfterTripEdit() })
+                previewAPI: evCalendar.api as? any EvPreviewAPI,
+                refresh: { await evCalendar.refreshAfterTripEdit() })
             } else {
                 startTimes(pass)
                 missingOutlook(request: timelineRequest(pass))
@@ -96,7 +96,7 @@ extension LoadTimingView {
                 onOpenCalendarSettings: { isCalendarSettingsPresented = true },
                 onConfirmCharge: confirmCharge,
                 onDismissCharge: { prompt in
-                    Task { await coordinator.dismissDetectedEvCharge(chargeEndedAt: prompt.chargeEndedAt) }
+                    Task { await evCalendar.dismissCharge(chargeEndedAt: prompt.chargeEndedAt) }
                 })
         }
         SmartShiftAnswerCard(answer: answer, restore: {
@@ -138,11 +138,11 @@ extension LoadTimingView {
     private func batteryPlan(for pass: SmartShiftPass) -> EvVehicleChargePlan? {
         let beforeEdit = forecastsBeforeEdit[pass.job.id]
         if let plan = pass.priced.plan {
-            let predatesEdit = beforeEdit != nil && beforeEdit == coordinator.evForecastState.forecast?.generatedAt
+            let predatesEdit = beforeEdit != nil && beforeEdit == evCalendar.displayedForecast?.generatedAt
             return predatesEdit ? nil : plan
         }
         return SmartShiftBatteryLevel.serverPlan(
-            in: coordinator.loadedEvForecast, jobID: pass.job.id, now: pass.now, predatingEdit: beforeEdit)
+            in: evCalendar.forecast.live, jobID: pass.job.id, now: pass.now, predatingEdit: beforeEdit)
     }
 
     // MARK: - Notices
@@ -151,9 +151,9 @@ extension LoadTimingView {
         let isCar = pass.job.kind == .car
         return SmartShiftNotice.first(
             isOutOfDate: isCar && SmartShiftNotice.isOutOfDate(
-                state: coordinator.evForecastState, refreshFailed: coordinator.evForecastRefreshFailed),
-            forecast: isCar ? coordinator.evCalendarForecast : nil,
-            detected: coordinator.loadedEvForecast?.detectedCharge)
+                state: evCalendar.forecast.state, refreshFailed: evCalendar.forecast.refreshFailed),
+            forecast: isCar ? evCalendar.displayedForecast : nil,
+            detected: evCalendar.forecast.live?.detectedCharge)
     }
 
     private func confirmCharge(_ candidate: EvDetectedChargeCandidate, _ prompt: EvDetectedChargePrompt) {
@@ -161,7 +161,7 @@ extension LoadTimingView {
         confirmingCharge = true
         Task {
             defer { confirmingCharge = false }
-            await coordinator.confirmDetectedEvCharge(
+            await evCalendar.confirmCharge(
                 vehicleJobID: candidate.vehicleJobId, socPct: candidate.estimatedSocPct,
                 chargeEndedAt: prompt.chargeEndedAt, profileStore: profileStore)
         }
@@ -176,7 +176,7 @@ extension LoadTimingView {
         }
     }
 
-    var tripsTimeZone: String { coordinator.evCalendarForecast?.timeZone ?? timeZone }
+    var tripsTimeZone: String { evCalendar.displayedForecast?.timeZone ?? timeZone }
 
     static func offersRetry(hasCalendars: Bool?) -> Bool {
         hasCalendars != false
@@ -184,7 +184,7 @@ extension LoadTimingView {
 
     @ViewBuilder
     func missingOutlook(request: EvTimelineModel.Request? = nil) -> some View {
-        let forecast = coordinator.evCalendarForecast
+        let forecast = evCalendar.displayedForecast
         if Self.offersRetry(hasCalendars: forecast?.hasCalendars) {
             LoadTimingCard {
                 Text("Battery outlook unavailable").font(.headline)
@@ -208,7 +208,7 @@ extension LoadTimingView {
 
     @ViewBuilder
     func carPrompt(_ job: LoadProfile) -> some View {
-        if job.kind == .car, let forecast = coordinator.evCalendarForecast {
+        if job.kind == .car, let forecast = evCalendar.displayedForecast {
             if !forecast.hasCalendars {
                 SmartShiftCalendarInvitation { isCalendarSettingsPresented = true }
             } else if let draft = job.efficiencyPromptDraft {

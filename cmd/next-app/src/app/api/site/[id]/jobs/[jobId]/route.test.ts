@@ -17,7 +17,7 @@ vi.mock('@/lib/observability', () => ({
     observeRoute: (_name: string, handler: () => Promise<Response>) => () => handler(),
     setLogContext: vi.fn(),
 }));
-vi.mock('@/lib/smart-shift-jobs-repo', () => ({
+vi.mock('@/features/load-planning/server/jobs-repo', () => ({
     SmartShiftJobsNotFoundError: class extends Error {},
     SmartShiftJobsValidationError: class extends Error {},
     SmartShiftJobsRepo: class {
@@ -25,9 +25,9 @@ vi.mock('@/lib/smart-shift-jobs-repo', () => ({
         update = mocks.update;
     },
 }));
-vi.mock('@/lib/ev-calendar/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: vi.fn() }));
-vi.mock('@/lib/smart-shift-presentation', () => ({ buildSmartShiftPresentation: vi.fn(() => ({})) }));
-vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: mocks.evaluate }));
+vi.mock('@/features/ev-calendar/server/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: vi.fn() }));
+vi.mock('@/features/smart-shift/presentation/build-presentation', () => ({ buildSmartShiftPresentation: vi.fn(() => ({})) }));
+vi.mock('@/features/smart-shift/server/evaluate', () => ({ evaluateSmartShiftForSite: mocks.evaluate }));
 
 import { PATCH } from './route';
 

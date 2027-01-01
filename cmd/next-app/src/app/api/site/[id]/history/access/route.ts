@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { pool } from '@/lib/db';
-import { readHistoryAccess } from '@/lib/full-history/history-access';
-import type { HistoryAccessBody } from '@/lib/full-history/history-access-contract';
+import { readHistoryAccess } from '@/features/full-history/server/history-access';
+import type { HistoryAccessBody } from '@/features/full-history/contracts/history-access-contract';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';

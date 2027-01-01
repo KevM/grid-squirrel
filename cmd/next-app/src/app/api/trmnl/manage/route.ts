@@ -1,7 +1,7 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 
 import { NextResponse } from 'next/server';
-import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
+import { TrmnlInstallationRepo } from '@/features/trmnl/server/trmnl-installation-repo';
 import { getCurrentUser, getAuthorizedSiteIds } from '@/lib/auth-checks';
 import {
     extractTrmnlCarouselIndex,
@@ -9,7 +9,7 @@ import {
     MAX_TRMNL_COMPONENT_SCREENS,
     mergeTrmnlComponentScreensIntoInstallationJson,
     normalizeTrmnlComponentScreens
-} from '@/lib/trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { observeRoute, logEvent } from '@/lib/observability';

@@ -39,11 +39,11 @@ export async function GET(request: Request) {
                 } else {
                     if (await isPaused('trmnl_paused')) return pausedResponse();
                     // Trmnl Auth Fallback
-                    const { verifyTrmnlToken } = await import('@/lib/trmnl-auth');
+                    const { verifyTrmnlToken } = await import('@/features/trmnl/server/trmnl-auth');
                     await verifyTrmnlToken(token, uuid);
 
                     // If verified, require the original installer to remain active and a member of the site.
-                    const { TrmnlInstallationRepo } = await import('@/lib/trmnl-installation-repo');
+                    const { TrmnlInstallationRepo } = await import('@/features/trmnl/server/trmnl-installation-repo');
                     const bound = await new TrmnlInstallationRepo().findByUuidWithSite(uuid);
 
                     if (bound?.site) {

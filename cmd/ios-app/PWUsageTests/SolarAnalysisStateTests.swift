@@ -1,5 +1,5 @@
-import Combine
 import Foundation
+import Observation
 @testable import PWUsage
 import PWUsageCore
 import Testing
@@ -11,12 +11,12 @@ struct SolarAnalysisStateTests {
         let api = AnalysisDashboardAPI()
         let store = makeStore()
         let original = coordinator(api, store: store)
-        await original.refreshSolarAnalysis()
+        await original.solarAnalysis.refresh()
         let timestamp = try #require(original.solarAnalysis.snapshot?.computedAt)
 
         api.offline = true
         let restored = coordinator(api, store: store)
-        await restored.refreshSolarAnalysis()
+        await restored.solarAnalysis.refresh()
         #expect(restored.solarAnalysis.snapshot?.computedAt == timestamp)
         #expect(coordinator(api, account: "another-account", store: store).solarAnalysis.snapshot == nil)
         restored.selectSite("second")
@@ -29,14 +29,14 @@ struct SolarAnalysisStateTests {
         let api = AnalysisDashboardAPI()
         api.holdRequests = true
         let subject = coordinator(api, store: makeStore())
-        let first = Task { await subject.refreshSolarAnalysis() }
+        let first = Task { await subject.solarAnalysis.refresh() }
         try await eventually { api.pending != nil }
         subject.selectSite("second")
         api.completeRequest()
         await first.value
         #expect(subject.solarAnalysis.snapshot == nil)
 
-        let second = Task { await subject.refreshSolarAnalysis() }
+        let second = Task { await subject.solarAnalysis.refresh() }
         try await eventually { api.pending != nil }
         subject.authenticationInvalidated()
         api.completeRequest()
@@ -44,12 +44,87 @@ struct SolarAnalysisStateTests {
         #expect(subject.solarAnalysis.snapshot == nil)
     }
 
+    @Test func concurrentReadersShareTheFetchWhenOneLeaves() async throws {
+        let api = AnalysisDashboardAPI()
+        let subject = coordinator(api, store: makeStore())
+        api.holdRequests = true
+        let first = Task { await subject.solarAnalysis.refresh() }
+        try await eventually { api.pending != nil }
+        let second = Task { await subject.solarAnalysis.refresh() }
+        first.cancel()
+        try await staysTrue { api.analysisRequests == ["first"] }
+        api.completeRequest()
+        await first.value
+        await second.value
+        #expect(api.analysisRequests == ["first"])
+        #expect(subject.solarAnalysis.snapshot != nil)
+    }
+
+    @Test func cancelledRequestCannotSaveAfterReturningToTheSameHome() async throws {
+        let api = AnalysisDashboardAPI()
+        let store = makeStore()
+        let subject = coordinator(api, store: store)
+        api.holdRequests = true
+        let old = Task { await subject.solarAnalysis.refresh() }
+        try await eventually { api.pending != nil }
+        subject.selectSite("second")
+        subject.selectSite("first")
+        api.completeRequest()
+        await old.value
+        #expect(subject.solarAnalysis.state == .pending)
+        #expect(coordinator(api, store: store).solarAnalysis.snapshot == nil)
+    }
+
+    @Test func failedSiteCheckStopsARefreshWithoutLosingTheOfflineReading() async throws {
+        let api = AnalysisDashboardAPI()
+        let store = makeStore()
+        let subject = coordinator(api, store: store)
+        await subject.solarAnalysis.refresh()
+        let previous = try #require(subject.solarAnalysis.snapshot)
+        api.holdRequests = true
+        api.denied = true
+        let stale = Task { await subject.solarAnalysis.refresh() }
+        try await eventually { api.pending != nil }
+        subject.launchSiteCheckFailed()
+        api.completeRequest()
+        await stale.value
+        await subject.solarAnalysis.refresh()
+        #expect(api.analysisRequests.count == 2)
+        #expect(subject.solarAnalysis.snapshot == previous)
+        #expect(coordinator(api, store: store).solarAnalysis.snapshot == previous)
+    }
+
+    @Test func pendingResultPreservesLastSuccessfulSnapshot() async throws {
+        let api = AnalysisDashboardAPI()
+        let subject = coordinator(api, store: makeStore())
+        await subject.solarAnalysis.refresh()
+        let snapshot = try #require(subject.solarAnalysis.snapshot)
+        api.returnsPending = true
+        await subject.solarAnalysis.refresh()
+        #expect(subject.solarAnalysis.snapshot == snapshot)
+        #expect(api.analysisRequests.count == 2)
+    }
+
+    @Test func signOutClearsTheScreenAndReverificationAllowsAnotherFetch() async {
+        let api = AnalysisDashboardAPI()
+        let subject = coordinator(api, store: makeStore())
+        await subject.solarAnalysis.refresh()
+        subject.authenticationInvalidated()
+        await subject.solarAnalysis.refresh()
+        #expect(subject.solarAnalysis.snapshot == nil)
+        #expect(api.analysisRequests.count == 1)
+        subject.authenticationRestored()
+        await subject.solarAnalysis.refresh()
+        #expect(api.analysisRequests.count == 2)
+        #expect(subject.solarAnalysis.snapshot != nil)
+    }
+
     @Test func pendingAnalysisAndAnalysisRefreshDoNotRequestHistory() async {
         let api = AnalysisDashboardAPI()
         api.returnsPending = true
         let subject = coordinator(api, store: makeStore())
-        await subject.refreshSolarAnalysis()
-        #expect(subject.solarAnalysis == .pending)
+        await subject.solarAnalysis.refresh()
+        #expect(subject.solarAnalysis.state == .pending)
         #expect(api.analysisRequests == ["first"])
         #expect(api.historyRequests == 0)
     }
@@ -57,7 +132,7 @@ struct SolarAnalysisStateTests {
     @Test func presentsBillSavingsOnlyForTheBillCycleInTheSnapshot() async throws {
         let api = AnalysisDashboardAPI()
         let subject = coordinator(api, store: makeStore())
-        await subject.refreshSolarAnalysis()
+        await subject.solarAnalysis.refresh()
         let cycleStart = try #require(subject.solarAnalysis.snapshot?.savings?.cycleStart)
         let cycleEnd = try #require(subject.solarAnalysis.snapshot?.savings?.cycleEnd)
         let cycle = SavingsCycle(start: cycleStart, end: cycleEnd)
@@ -106,10 +181,10 @@ struct SolarAnalysisStateTests {
         let api = AnalysisDashboardAPI()
         let store = makeStore()
         let subject = coordinator(api, store: store)
-        await subject.refreshSolarAnalysis()
+        await subject.solarAnalysis.refresh()
         api.denied = true
-        await subject.refreshSolarAnalysis()
-        #expect(subject.solarAnalysis == .failed)
+        await subject.solarAnalysis.refresh()
+        #expect(subject.solarAnalysis.state == .failed)
         #expect(coordinator(api, store: store).solarAnalysis.snapshot == nil)
     }
 
@@ -118,7 +193,7 @@ struct SolarAnalysisStateTests {
         let subject = coordinator(api, store: makeStore())
         subject.restoreLaunchCache(nil, sessionVerified: false)
         subject.scenePhaseChanged(isActive: true)
-        await subject.refreshSolarAnalysis()
+        await subject.solarAnalysis.refresh()
         #expect(api.analysisRequests.isEmpty)
 
         subject.authenticationRestored()
@@ -130,13 +205,16 @@ struct SolarAnalysisStateTests {
         let api = AnalysisDashboardAPI()
         api.includesHealth = true
         let subject = coordinator(api, store: makeStore())
-        await subject.refreshSolarAnalysis()
+        await subject.solarAnalysis.refresh()
         #expect(subject.solarAnalysis.snapshot?.solarHealth?.report != nil)
-        var changes = 0
-        let observation = subject.objectWillChange.sink { changes += 1 }
-        defer { observation.cancel() }
-        subject.markSolarAnalysisFindingsSeen()
-        #expect(changes == 1)
+        await confirmation("Settings observes the unread indicator") { changed in
+            _ = withObservationTracking {
+                subject.solarAnalysis.hasUnreadFinding
+            } onChange: {
+                changed()
+            }
+            subject.solarAnalysis.markFindingsSeen()
+        }
     }
 
     private func makeStore() -> SolarAnalysisStore {
@@ -146,10 +224,9 @@ struct SolarAnalysisStateTests {
     private func coordinator(
         _ api: AnalysisDashboardAPI, account: String = "account", store: SolarAnalysisStore
     ) -> DashboardCoordinator {
-        let result = DashboardCoordinator(siteID: "first", api: api, accountScopeID: account, timerInterval: nil)
-        result.solarAnalysisStore = store
-        result.restoreSolarAnalysis()
-        return result
+        DashboardCoordinator(
+            siteID: "first", api: api, accountScopeID: account, timerInterval: nil, solarAnalysisStore: store
+        )
     }
 }
 

@@ -32,17 +32,8 @@ extension PWUsageAppModel {
         }
     }
 
-    /// A site's Jobs come from the server through the model's API. Their saved copy lives beside the
-    /// model's other settings, so a model on its own defaults (the screenshot run) keeps it there too.
-    /// One store per site for the session: leaving a home and coming back finds the same store, so a
-    /// write still in flight lands in the list on screen rather than in an abandoned copy.
     func loadProfileStore(siteID: String) -> LoadProfileStore {
-        if let store = jobsStores[siteID] { return store }
-        let store = LoadProfileStore(
-            siteID: siteID, transport: api, cache: SiteJobsCache(userDefaults: userDefaults),
-            picks: JobPickStore(userDefaults: userDefaults))
-        jobsStores[siteID] = store
-        return store
+        jobsStores.store(for: siteID)
     }
 
     /// Rebuilds every tab's stack for an external route, Settings' path included.
@@ -65,6 +56,8 @@ extension PWUsageAppModel {
             return
         }
         if url == DashboardLink.url {
+            pendingNavigation = nil
+            batteryHoldNavigationMessage = nil
             dismissCompetingPresentations()
             resetNavigation()
             selectTab(.home)
@@ -76,7 +69,7 @@ extension PWUsageAppModel {
         }
         guard url.scheme == NavigationScheme.current, url.host == "battery-hold" else { return }
         guard let siteID = BatteryHoldLink.siteID(from: url) else {
-            pendingBatteryHoldSiteID = nil
+            pendingNavigation = nil
             dismissCompetingPresentations()
             batteryHoldNavigationMessage = "Choose a site in the Battery Saver control’s configuration, then try again."
             return
@@ -85,7 +78,7 @@ extension PWUsageAppModel {
     }
 
     func openBatteryHold(siteID: String) async {
-        pendingBatteryHoldSiteID = siteID
+        pendingNavigation = .batteryHold(siteID)
         batteryHoldNavigationMessage = nil
         dismissCompetingPresentations()
         // Even a warm launch rechecks the current account's sites. A saved picker
@@ -94,10 +87,11 @@ extension PWUsageAppModel {
     }
 
     func openSmartShift(_ target: SmartShiftLinkTarget) async {
-        pendingSmartShiftRoute = target
+        pendingNavigation = .smartShift(target)
+        batteryHoldNavigationMessage = nil
         dismissCompetingPresentations()
         if sessionVerified, !sites.isEmpty {
-            resolveSmartShiftNavigation()
+            resolvePendingNavigation()
         } else {
             await reloadSitesAfterSignIn()
         }
@@ -120,13 +114,22 @@ extension PWUsageAppModel {
     /// Dismissing the launcher alert abandons the request. Without this the
     /// pending site survives and hijacks the next successful site load.
     func cancelBatteryHoldNavigation() {
-        pendingBatteryHoldSiteID = nil
+        if case .batteryHold = pendingNavigation { pendingNavigation = nil }
         batteryHoldNavigationMessage = nil
     }
 
-    func resolveBatteryHoldNavigation() {
-        guard let requestedID = pendingBatteryHoldSiteID else { return }
-        pendingBatteryHoldSiteID = nil
+    func resolvePendingNavigation() {
+        guard let route = pendingNavigation else { return }
+        pendingNavigation = nil
+        switch route {
+        case .batteryHold(let requestedID): showBatteryHold(requestedID)
+        case .smartShift(let target):
+            guard !sites.isEmpty else { return }
+            showSmartShift(target)
+        }
+    }
+
+    private func showBatteryHold(_ requestedID: String) {
         guard let site = sites.first(where: { $0.id == requestedID }) else {
             batteryHoldNavigationMessage = "This control’s site is no longer available to this account. "
                 + "Choose an available site in the control’s configuration."
@@ -140,9 +143,7 @@ extension PWUsageAppModel {
         coordinator?.isBatteryHoldSheetPresented = true
     }
 
-    func resolveSmartShiftNavigation() {
-        guard let target = pendingSmartShiftRoute else { return }
-        pendingSmartShiftRoute = nil
+    private func showSmartShift(_ target: SmartShiftLinkTarget) {
         if let siteID = target.siteID {
             guard let site = sites.first(where: { $0.id == siteID }) else { return }
             selectSite(site)
@@ -150,25 +151,5 @@ extension PWUsageAppModel {
         resetNavigation()
         selectTab(.smartShift)
         coordinator?.focusedEvVehicleJobID = target.jobID
-    }
-}
-
-struct SmartShiftLinkTarget: Equatable, Sendable {
-    let siteID: String?
-    let jobID: String?
-}
-
-enum SmartShiftLink {
-    static func target(from url: URL) -> SmartShiftLinkTarget? {
-        guard url.scheme == Brand.legacyURLScheme, url.host == "smart-shift" else { return nil }
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let siteID = items.first(where: { $0.name == "siteId" })?.value?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let jobID = items.first(where: { $0.name == "jobId" })?.value?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return SmartShiftLinkTarget(
-            siteID: siteID?.isEmpty == false ? siteID : nil,
-            jobID: jobID?.isEmpty == false ? jobID : nil
-        )
     }
 }

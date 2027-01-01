@@ -31,7 +31,7 @@ vi.mock('@/lib/site-repo', () => ({
     }
 }));
 
-vi.mock('@/lib/trmnl-service', () => ({
+vi.mock('@/features/trmnl/server/trmnl-service', () => ({
     TrmnlService: class {
         exchangeCodeForToken = mocks.exchangeCodeForToken;
         getInstallationByUuid = mocks.getInstallationByUuid;
@@ -43,7 +43,7 @@ vi.mock('@/lib/request-context', () => ({
     withRequestContext: mocks.withRequestContext
 }));
 
-import { TrmnlPluginConflictError } from '@/lib/trmnl-installation-repo';
+import { TrmnlPluginConflictError } from '@/features/trmnl/server/trmnl-installation-repo';
 import { POST } from './route';
 
 describe('POST /api/trmnl/setup', () => {

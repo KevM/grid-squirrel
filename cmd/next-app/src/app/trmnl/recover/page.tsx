@@ -5,7 +5,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { getAuthorizedSites, getCurrentUser } from '@/lib/auth-checks';
 import { siteSettingsHref } from '@/lib/site-settings';
-import { TRMNL_ADD_PLUGIN_URL } from '@/lib/trmnl-plugin-url';
+import { TRMNL_ADD_PLUGIN_URL } from '@/features/trmnl/domain/trmnl-plugin-url';
 
 export default async function RecoverDisplay() {
     if (!await getCurrentUser()) redirect('/continue?to=%2Ftrmnl%2Frecover');

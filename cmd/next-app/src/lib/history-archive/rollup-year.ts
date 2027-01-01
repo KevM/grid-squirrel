@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { parseSiteLocalDateToMidnight } from '../date-utils';
-import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
-import type { CompactHistoryStore } from '../prototypes/compact-history-store';
+import { DAY_GAP_HEAL_DAYS } from '../energy-history/day-attribution';
+import type { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { packArchiveObject, yearKey } from './archive-object';
 import { putVerifyAttach } from './archive-month';
 import { checksumHexSql } from './checksum-columns';

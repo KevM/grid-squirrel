@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BillOutlookPoint } from '@/lib/bill-outlook-history';
+import type { BillOutlookPoint } from '@/features/billing/domain/bill-outlook-history';
 
 import { buildSampleBillModel } from './sample-bill-model';
 

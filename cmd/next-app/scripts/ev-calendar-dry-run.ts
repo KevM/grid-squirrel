@@ -38,13 +38,13 @@ loadEnvConfig(values['env-dir'] ?? path.resolve(__dirname, '../'));
 async function main(): Promise<void> {
     // Imported after the env loads.
     const { Temporal } = await import('@js-temporal/polyfill');
-    const { resolveCarDrivingSettings } = await import('../src/lib/smart-shift-jobs');
-    const { appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } = await import('../src/lib/ev-calendar/apple-maps-client');
-    const { attributeTrips } = await import('../src/lib/ev-calendar/calendar-trips');
-    const { fetchIcs } = await import('../src/lib/ev-calendar/ics-fetch');
-    const { parseIcs } = await import('../src/lib/ev-calendar/ics-parse');
-    const { expandEvents, forecastWindow } = await import('../src/lib/ev-calendar/ics-recurrence');
-    const { chainDailyTrips } = await import('../src/lib/ev-calendar/trip-chainer');
+    const { resolveCarDrivingSettings } = await import('../src/features/load-planning/domain/jobs');
+    const { appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } = await import('../src/features/ev-calendar/server/apple-maps-client');
+    const { attributeTrips } = await import('../src/features/ev-calendar/server/calendar-trips');
+    const { fetchIcs } = await import('../src/features/ev-calendar/server/ics-fetch');
+    const { parseIcs } = await import('../src/features/ev-calendar/server/ics-parse');
+    const { expandEvents, forecastWindow } = await import('../src/features/ev-calendar/server/ics-recurrence');
+    const { chainDailyTrips } = await import('../src/features/ev-calendar/server/trip-chainer');
 
     const icsUrl = values.ics ?? process.env.EV_CALENDAR_ICS_URL;
     const homeInput = values.home ?? process.env.EV_CALENDAR_HOME;
@@ -63,7 +63,7 @@ async function main(): Promise<void> {
     let timeZone = values.tz ?? 'America/Los_Angeles';
     let home: { latitude: number; longitude: number } | null = null;
     if (values.site) {
-        const { EvCalendarRepo } = await import('../src/lib/ev-calendar/ev-calendar-repo');
+        const { EvCalendarRepo } = await import('../src/features/ev-calendar/server/ev-calendar-repo');
         const { pool } = await import('../src/lib/db');
         const context = await new EvCalendarRepo().getSiteContext(values.site);
         await pool.end();

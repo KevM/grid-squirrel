@@ -1,5 +1,5 @@
 import type { MobileLivePowerContract } from './mobile-dashboard-contract';
-import { isValidSiteId } from './site-live-data-client';
+import { isValidSiteId } from '@/features/site-state/site-live-data-client';
 
 export interface PolledProduct {
     id: string;

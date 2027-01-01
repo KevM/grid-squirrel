@@ -63,7 +63,7 @@ struct BillView: View {
         }
         .homeRefreshable {
             Task { await coordinator.refreshSavings() }
-            async let refreshAnalysis: Void = coordinator.refreshSolarAnalysis()
+            async let refreshAnalysis: Void = coordinator.solarAnalysis.refresh()
             await coordinator.billOutlookRefreshed()
             await refreshAnalysis
         }
@@ -72,11 +72,11 @@ struct BillView: View {
                 Task { await coordinator.refreshSavings() }
                 await coordinator.billOutlookAppeared()
             } else {
-                coordinator.solarSurfaceDisappeared(.bill)
+                coordinator.solar.disappeared(.bill)
             }
         }
         .task(id: "\(site.id)-\(isSelected)-\(scenePhase)") {
-            if isSelected, scenePhase == .active { await coordinator.keepSolarAnalysisCurrent() }
+            if isSelected, scenePhase == .active { await coordinator.solarAnalysis.keepCurrent() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active && isSelected {
@@ -84,7 +84,7 @@ struct BillView: View {
                 Task { await coordinator.billOutlookAppeared(markVisible: false) }
             }
         }
-        .onDisappear { coordinator.solarSurfaceDisappeared(.bill) }
+        .onDisappear { coordinator.solar.disappeared(.bill) }
         .background { SectionTheme.bill.screenBackground }
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -125,8 +125,8 @@ struct BillView: View {
     }
 
     @ViewBuilder private func outlook(_ response: MobileBillResponse, now: Date) -> some View {
-        let context = coordinator.loadPlanningContext ?? coordinator.householdPattern
-        let forecast = coordinator.pricingForecastIntervals(at: now)
+        let context = coordinator.solar.loadPlanningContext ?? coordinator.solar.householdPattern
+        let forecast = coordinator.solar.pricingForecastIntervals(at: now)
         let isPending = !state.isUnavailable && coordinator.billProjectionIsPending(at: now)
         let result: BillOutlook.ProjectionResult = {
             guard let history = response.outlook, let context, context.timeZone == timeZone,
@@ -180,7 +180,7 @@ struct BillView: View {
                 onAddRatePlan: prompt != .pickPlan ? { sheet = .ratePlans(startsAdding: true, scrollTo: nil) } : nil
             )
         }
-        if let evForecast = coordinator.loadedEvForecast, evForecast.billSummary.hasPlannedCharges {
+        if let evForecast = coordinator.evCalendar.forecast.live, evForecast.billSummary.hasPlannedCharges {
             plannedEvCard(evForecast)
         }
         savingsCard(bill)
@@ -281,7 +281,7 @@ struct BillView: View {
                                                          dateStyle: .short, timeStyle: .short)
                 Text("Energy through \(through)")
             }
-            if let source = coordinator.attributionDescriptor(usesSolar: usesSolar) {
+            if let source = coordinator.solar.attributionDescriptor(usesSolar: usesSolar) {
                 SolarForecastAttributionView(descriptor: source)
             }
         }

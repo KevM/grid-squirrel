@@ -1,4 +1,8 @@
-import Foundation
+#if os(WASI)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public enum SavingsCalculator {
     private struct BucketKey: Hashable {
@@ -108,8 +112,7 @@ public enum SavingsCalculator {
             dayStatuses: [:]
         )
 
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = SiteCalendar(siteZone: timeZone)
 
         let yearResults = Array(cycleResults.suffix(12))
         func figures(_ results: [CycleResult]) -> SavingsFigures {
@@ -134,9 +137,8 @@ public enum SavingsCalculator {
         )
     }
 
-    private static func cycleSavings(_ result: CycleResult, in timeZone: TimeZone) -> CycleSavings {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+    private static func cycleSavings(_ result: CycleResult, in timeZone: SiteZone) -> CycleSavings {
+        let calendar = SiteCalendar(siteZone: timeZone)
         return CycleSavings(
             start: result.start,
             end: result.end,
@@ -267,7 +269,7 @@ public enum SavingsCalculator {
         from results: [CycleResult],
         firstStoredDay: Date?,
         now: Date,
-        calendar: Calendar,
+        calendar: SiteCalendar,
         reference: RatePeriodResolver
     ) -> SavingsFigures {
         let totalCosts = results.reduce(.zero) { $0 + $1.costs }
@@ -291,7 +293,7 @@ public enum SavingsCalculator {
     }
 
     private static func coverageGaps(
-        results: [CycleResult], startDay: Date, today: Date, calendar: Calendar, fixedRatePlanStart: String?
+        results: [CycleResult], startDay: Date, today: Date, calendar: SiteCalendar, fixedRatePlanStart: String?
     ) -> (daysInPeriod: Int, gaps: [SavingsCoverageGap]) {
         let statuses = results.reduce(into: [String: DayStatus]()) { merged, result in
             merged.merge(result.dayStatuses) { _, new in new }

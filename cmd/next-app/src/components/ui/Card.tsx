@@ -61,7 +61,7 @@ export function CardTitle({ className = '', children, density = 'default', ...pr
     const titleClass = density === 'compact' ? 'text-base' : 'text-xl';
 
     return (
-        <h3 className={`font-semibold ${titleClass} leading-none tracking-tight text-gray-900 dark:text-white ${className}`} {...props}>
+        <h3 className={`wrap-anywhere font-semibold ${titleClass} leading-none tracking-tight text-gray-900 dark:text-white ${className}`} {...props}>
             {children}
         </h3>
     );

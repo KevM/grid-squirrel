@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
-import { parseBillingDay } from '@/lib/billing-cycle';
+import { parseBillingDay } from '@/features/billing/domain/billing-cycle';
 import { SiteRepo } from '@/lib/site-repo';
 import { withRequestContext } from '@/lib/request-context';
 import { isOwnOrigin } from '@/lib/request-security';

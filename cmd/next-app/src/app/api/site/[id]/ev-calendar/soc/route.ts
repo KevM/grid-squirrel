@@ -1,32 +1,24 @@
-import { after, NextRequest, NextResponse } from 'next/server';
-import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
+import { scheduleBackground, json, calendarMemberId, rejectCalendarWrite } from '../calendar-http';
+import { calendarCars } from '@/features/ev-calendar/domain/calendar-cars';
+import { NextRequest } from 'next/server';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
-import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
-import { EvCalendarRepo } from '@/lib/ev-calendar/ev-calendar-repo';
-import { VehicleSocRepo, VehicleSocValidationError } from '@/lib/ev-calendar/vehicle-soc-repo';
-import { resolveCarDrivingSettings, snapCarCharge } from '@/lib/smart-shift-jobs';
-import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
+import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
+import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
+import { VehicleSocRepo, VehicleSocValidationError } from '@/features/ev-calendar/server/vehicle-soc-repo';
+import { snapCarCharge } from '@/features/load-planning/domain/jobs';
+import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-    NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
-
-function isJsonContentType(req: NextRequest): boolean {
-    const contentType = req.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-    return contentType === 'application/json';
-}
-
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
     return observeRoute('/api/site/[id]/ev-calendar/soc', async () => {
-        if (isCrossOriginRequest(req)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
-        if (!isJsonContentType(req)) return json({ error: 'Content-Type must be application/json' }, 415);
+        const rejected = rejectCalendarWrite(req, 'json');
+        if (rejected) return rejected;
 
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        const user = await getCurrentUser();
-        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
+        const memberId = await calendarMemberId(siteId);
+        if (!memberId) return json({ error: 'Unauthorized' }, 401);
 
         const body = (await req.json().catch(() => null)) as {
             action?: unknown;
@@ -38,10 +30,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
 
         const socRepo = new VehicleSocRepo();
         const jobsRepo = new SmartShiftJobsRepo();
-        const calendarRepo = new EvCalendarRepo(undefined, undefined, user.id);
-        const scheduleBackground = (fn: () => Promise<void>) => {
-            try { after(fn); } catch { /* Outside request lifecycle */ }
-        };
+        const calendarRepo = new EvCalendarRepo(undefined, undefined, memberId);
 
         try {
             if (body.action === 'dismiss_charge') {
@@ -51,11 +40,9 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 const endedAt = new Date(body.chargeEndedAt);
                 await socRepo.dismissDetectedCharge(siteId, endedAt);
                 const forecast = await getEvCalendarForecastForSite(siteId, {
-                    memberId: user.id,
+                    memberId,
                     syncIfStale: false,
-                    scheduleBackground: fn => {
-                        try { after(fn); } catch { /* Outside request lifecycle */ }
-                    },
+                    scheduleBackground,
                 });
                 return json({ forecast }, 200);
             }
@@ -94,20 +81,12 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                     resolveProposal: async () => {
                         const jobsBefore = await jobsRepo.listOrSeed(siteId);
                         lastJobs = jobsBefore;
-                        const pruneCars = jobsBefore
-                            .filter(j => j.kind === 'car' && j.carSettings)
-                            .map(j => ({
-                                jobId: j.id,
-                                capacityKwh: j.carSettings!.capacityKwh,
-                                initialStateOfCharge: j.carSettings!.initialStateOfCharge,
-                                driving: resolveCarDrivingSettings(j.carSettings!),
-                                createdAt: j.createdAt ?? null,
-                            }));
+                        const pruneCars = calendarCars(jobsBefore, 'subscription');
                         if (pruneCars.length > 0 && typeof calendarRepo.pruneFinishedTrips === 'function') {
                             await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
                         }
                         const freshForecast = await getEvCalendarForecastForSite(siteId, {
-                            memberId: user.id,
+                            memberId,
                             syncIfStale: false,
                             now,
                             scheduleBackground,
@@ -133,7 +112,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                         lastJobs ? Promise.resolve(lastJobs) : jobsRepo.listOrSeed(siteId),
                         lastForecast
                             ? Promise.resolve(lastForecast)
-                            : getEvCalendarForecastForSite(siteId, { memberId: user.id, syncIfStale: false, scheduleBackground }),
+                            : getEvCalendarForecastForSite(siteId, { memberId, syncIfStale: false, scheduleBackground }),
                     ]);
                     return json({ snapshot: null, jobs, forecast }, 200);
                 }
@@ -158,7 +137,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             const [jobs, forecast] = await Promise.all([
                 jobsRepo.listOrSeed(siteId),
                 getEvCalendarForecastForSite(siteId, {
-                    memberId: user.id,
+                    memberId,
                     syncIfStale: false,
                     scheduleBackground,
                 }),

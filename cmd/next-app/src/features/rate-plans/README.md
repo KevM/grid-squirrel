@@ -1,0 +1,26 @@
+# Rate plans
+
+Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.tsx` for editing and `TeslaSyncDialog.tsx` for reviewing a write to Tesla. The editor calls the HTTP adapter in `components/rate-plan-client.ts`.
+
+- `contracts/tariff-contract.ts` defines the browser and HTTP types, including sync preview, adjustments, problems and outcomes. Browser code must be able to describe a sync without importing a Tesla client or repository.
+- `domain/rate-plan-editor.ts` owns editing and review decisions. Use `domain/rate-plan-eligibility.ts` to determine available sources.
+- `presentation/rate-plan-presentation.ts` formats plan dates, ranges and sync status.
+
+## History and selection
+
+- `domain/tariff-timeline.ts` owns calendar spans and schedule validation. `domain/tariff-estimates.ts` fits estimates around protected spans.
+- `server/tariff-repo.ts` stores [append-only tariff versions](../../../../../DesignDecisions.md#2-append-only-tariff-versioning). Use `server/tariff-selection-service.ts` for preview and selection. The timeline repository owns the transaction, including the queue entry for any affected history.
+- AI-assisted imports use `server/tariff-ai-handoff-service.ts`. Both initial review and the locked commit use the same preview builder in `server/tariff-ai-preview.ts`. Pass spans into that builder so it never needs to start its own transaction.
+- `server/tariff-reattribution.ts` applies queued changes to history. Run `npm run test:hold:postgres` for the timeline and selection audit database tests.
+
+## Tesla sync
+
+Use `server/tesla-tariff-sync-service.ts` for preview and commit. The repository records attempts. The importer passes fresh site information to `server/settle-tesla-sync.ts`, which compares each outstanding attempt against its original payload.
+
+`domain/tesla-plan.ts` validates, adjusts and compares rates and builds the outbound payload. `server/tesla-tou-sync.ts` parses the stored tariff once, retaining the weekday-specific flag alongside the projected seasons. A weekday/weekend summary alone cannot establish a match.
+
+Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site-local labels shared with history sync. Keep tariff-specific validity rules in the timeline.
+
+## Utility estimates
+
+[Conversion and matching](domain/urdb) translate utility rates into tariff seasons and compare revisions. [Estimate jobs](server/urdb/estimate-job.ts) coordinate history reads and writes. [History candidates](server/urdb/history-candidates.ts) and [expansion](server/urdb/history-expand.ts) serve selection previews. The [URDB client](../../lib/urdb/client.ts), provider types, utility aliases and recorded fixtures stay shared.

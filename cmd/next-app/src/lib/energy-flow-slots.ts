@@ -1,4 +1,4 @@
-import type { EnergyHistoryDay } from './prototypes/compact-history-store';
+import type { EnergyHistoryDay } from './energy-history/compact-history-store';
 
 const SLOT_MS = 300000;
 

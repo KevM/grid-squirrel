@@ -1,0 +1,241 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import { startTransition, useCallback, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { buildOutlookLanes, buildScrubberPoints } from '../presentation/outlook-lanes';
+import {
+    formatCurrencyExact,
+    formatOutlookDateShort,
+    getLaneSummary,
+    selectNearestOutlookPoint,
+} from '../presentation/bill-outlook-presentation';
+import type { BillOutlookViewModel } from '@/features/billing/contracts';
+import { formatTouName } from '@/lib/format-utils';
+
+// Load Recharts lazily so its ~450 KB bundle never blocks hydration of tabs, buttons,
+// or the scrubber on /site/[id]. Fixed-height placeholder prevents layout shift.
+const LazyBillOutlookLaneChart = dynamic(
+    () => import('./BillOutlookLaneChart').then((mod) => mod.BillOutlookLaneChart),
+    {
+        ssr: false,
+        loading: () => (
+            <div
+                aria-hidden="true"
+                className="h-full w-full rounded-md bg-slate-100/70 dark:bg-slate-800/40"
+            />
+        ),
+    },
+);
+
+interface BillOutlookLanesCardProps {
+    model: BillOutlookViewModel;
+}
+
+export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
+    const [selectedDateIso, setSelectedDateIso] = useState<string | null>(null);
+
+    const scrubberPoints = useMemo(() => buildScrubberPoints(model), [model]);
+    const { lanes, distinctTariffsCount } = useMemo(() => buildOutlookLanes(model), [model]);
+
+    const handleChartSelectDate = useCallback((isoDate: string) => {
+        startTransition(() => {
+            setSelectedDateIso((prev) => (prev === isoDate ? prev : isoDate));
+        });
+    }, []);
+
+    if (lanes.length === 0) {
+        return null;
+    }
+
+    const selectedPoint = selectedDateIso
+        ? selectNearestOutlookPoint(scrubberPoints, selectedDateIso)
+        : null;
+    const selectedIndex = selectedPoint
+        ? scrubberPoints.findIndex((point) => point.date === selectedPoint.date)
+        : -1;
+    const defaultScrubIndex = Math.max(0, model.recordedPoints.length - 1);
+    const activeScrubIndex = selectedIndex >= 0 ? selectedIndex : defaultScrubIndex;
+
+    const cycleStartMs = Date.parse(model.cycleStart);
+    const cycleEndMs = Math.max(Date.parse(model.cycleEnd), cycleStartMs + 3_600_000);
+    const nowMs = Date.parse(model.now);
+    const observedThroughMs = model.observedThrough ? Date.parse(model.observedThrough) : null;
+
+    const stepSelection = (direction: -1 | 1) => {
+        if (scrubberPoints.length === 0) return;
+        const baseIndex = selectedIndex >= 0 ? selectedIndex : defaultScrubIndex;
+        const nextIndex = selectedIndex < 0
+            ? baseIndex
+            : Math.min(Math.max(baseIndex + direction, 0), scrubberPoints.length - 1);
+        setSelectedDateIso(scrubberPoints[nextIndex].date);
+    };
+
+    const isProjectedSelection = selectedPoint !== null &&
+        observedThroughMs !== null &&
+        Date.parse(selectedPoint.date) > observedThroughMs;
+
+    const scrubberValueText = scrubberPoints[activeScrubIndex]
+        ? `${formatOutlookDateShort(scrubberPoints[activeScrubIndex].date, model.timeZone)}, ${formatCurrencyExact(scrubberPoints[activeScrubIndex].estimatedCost, model.currency)}`
+        : '';
+
+    return (
+        <SectionCard>
+            <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                        Bill outlook
+                    </h3>
+                    <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-300">
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="inline-block h-0.5 w-5 bg-slate-900 dark:bg-slate-100" />
+                            Recorded
+                        </span>
+                        {model.projectedPoints.length > 1 ? (
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="inline-block h-0.5 w-5 border-t-2 border-dashed border-slate-900 dark:border-slate-100" />
+                                Estimated
+                            </span>
+                        ) : null}
+                    </div>
+                </div>
+
+                <div className="space-y-4">
+                    {lanes.map((lane) => {
+                        const laneSummary = getLaneSummary(
+                            lane.tariffName,
+                            lane.periodName,
+                            model.periodsSoFar,
+                            selectedPoint ? selectedPoint.periods : null,
+                        );
+                        const selectedDotY = selectedPoint
+                            ? (selectedPoint.periods.find(
+                                (p) => p.tariffName === lane.tariffName && p.periodName === lane.periodName,
+                            )?.netGridKwh ?? 0)
+                            : null;
+
+                        return (
+                            <div key={lane.key} className="space-y-1.5">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <div>
+                                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                            {formatTouName(lane.periodName)}
+                                        </span>
+                                        {distinctTariffsCount > 1 ? (
+                                            <span className="block text-xs text-slate-500 dark:text-slate-400 sm:ml-2 sm:inline">
+                                                {lane.tariffName}
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    {laneSummary ? (
+                                        <span className="text-xs font-medium text-slate-700 tabular-nums dark:text-slate-300">
+                                            {laneSummary}
+                                        </span>
+                                    ) : null}
+                                </div>
+
+                                <div
+                                    className="h-[125px] w-full text-slate-900 dark:text-slate-100"
+                                    aria-label={`${formatTouName(lane.periodName)} export cushion and import gap in kilowatt-hours`}
+                                >
+                                    <LazyBillOutlookLaneChart
+                                        lane={lane}
+                                        cycleStartMs={cycleStartMs}
+                                        cycleEndMs={cycleEndMs}
+                                        nowMs={nowMs}
+                                        selectedDateMs={selectedPoint ? Date.parse(selectedPoint.date) : null}
+                                        selectedDotY={selectedDotY}
+                                        onSelectDate={handleChartSelectDate}
+                                    />
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span>{formatOutlookDateShort(model.cycleStart, model.timeZone)}</span>
+                    <span>{formatOutlookDateShort(model.cycleEnd, model.timeZone)}</span>
+                </div>
+
+                {scrubberPoints.length > 0 ? (
+                    <div className="flex items-center gap-2">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => stepSelection(-1)}
+                            disabled={selectedIndex === 0}
+                            aria-label="Previous day"
+                        >
+                            Prev
+                        </Button>
+                        <input tabIndex={0}
+                            type="range"
+                            min={0}
+                            max={Math.max(0, scrubberPoints.length - 1)}
+                            value={activeScrubIndex}
+                            onChange={(event) => {
+                                const index = Number(event.target.value);
+                                const point = scrubberPoints[index];
+                                if (point) {
+                                    setSelectedDateIso(point.date);
+                                }
+                            }}
+                            aria-label="Inspect bill outlook date"
+                            aria-valuetext={scrubberValueText}
+                            className="h-2 flex-1 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                        />
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => stepSelection(1)}
+                            disabled={selectedIndex === scrubberPoints.length - 1}
+                            aria-label="Next day"
+                        >
+                            Next
+                        </Button>
+                    </div>
+                ) : null}
+
+                <div
+                    aria-live="polite"
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+                >
+                    {selectedPoint ? (
+                        <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                    {formatOutlookDateShort(selectedPoint.date, model.timeZone)}
+                                </span>
+                                <span className="font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                                    {formatCurrencyExact(selectedPoint.estimatedCost, model.currency)}
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
+                                <span>
+                                    {isProjectedSelection
+                                        ? 'Estimated from expected energy use'
+                                        : 'Estimated from recorded energy'}
+                                </span>
+                                <button tabIndex={0}
+                                    type="button"
+                                    onClick={() => setSelectedDateIso(null)}
+                                    className="font-medium text-slate-900 underline-offset-2 hover:underline dark:text-slate-100"
+                                >
+                                    Show totals so far
+                                </button>
+                            </div>
+                        </div>
+                    ) : (
+                        <p className="text-slate-600 dark:text-slate-300">
+                            Showing totals so far. Scrub or select a date to inspect daily progress.
+                        </p>
+                    )}
+                </div>
+            </div>
+        </SectionCard>
+    );
+}

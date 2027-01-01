@@ -6,17 +6,18 @@ import {
   assertSiteContextUsEligible,
   PublicPlansIneligibleError,
   publicPlansIneligiblePayload,
-} from '@/lib/rate-plan-eligibility';
+} from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { jsonWithETag } from '@/lib/tariff-etag';
-import { siteLocalDateString, TariffValidationError } from '@/lib/tariff-timeline';
-import { averageSell, type FixedComparisonWrite, TariffNotFoundError, TariffTimelineRepo, UtilityChangedError } from '@/lib/tariff-timeline-repo';
+import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
+import { siteLocalDateString } from '@/lib/calendar-day';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { averageSell, type FixedComparisonWrite, TariffNotFoundError, TariffTimelineRepo, UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
 import * as urdb from '@/lib/urdb/client';
-import { monthlyUsage } from '@/lib/urdb/estimate-job';
-import { memoisedApi } from '@/lib/urdb/memoised-api';
-import { buildRatePlanHistory, mapWithConcurrency } from '@/lib/urdb/history-candidates';
-import { actualSellFallbackAt, expandFollowedHistoryPeriod, expandHistoryPeriod, HistoryPeriodError, type HistoryPeriodInput } from '@/lib/urdb/history-expand';
-import { startPendingEstimates } from '@/lib/urdb/start-estimates';
+import { monthlyUsage } from '@/features/rate-plans/server/urdb/estimate-job';
+import { memoisedApi } from '@/features/rate-plans/server/urdb/memoised-api';
+import { buildRatePlanHistory, mapWithConcurrency } from '@/features/rate-plans/server/urdb/history-candidates';
+import { actualSellFallbackAt, expandFollowedHistoryPeriod, expandHistoryPeriod, HistoryPeriodError, type HistoryPeriodInput } from '@/features/rate-plans/server/urdb/history-expand';
+import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;

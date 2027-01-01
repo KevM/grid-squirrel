@@ -3,7 +3,7 @@ import {
     DAY_RECORDS_FINAL_CACHE_CONTROL, DAY_RECORDS_REVALIDATE_CACHE_CONTROL, dayRecordsCacheControl, dayRecordsEtag,
     ifNoneMatchMatches, todayRefreshEtag, versionsMatchRows, type DayRecordsEtagInput, type TodayRefreshEtagInput,
 } from './day-records-http-cache';
-import type { DayVersion } from './prototypes/compact-history-store';
+import type { DayVersion } from './energy-history/compact-history-store';
 
 const version = (day: number, overrides: Partial<DayVersion> = {}): DayVersion => ({
     dayStart: new Date(Date.UTC(2026, 9, day, 5)),

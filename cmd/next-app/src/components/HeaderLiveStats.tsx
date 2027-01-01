@@ -2,13 +2,13 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { isValidSiteId } from '@/lib/site-live-data-client';
-import type { SiteLiveSparklinePoint, SiteLiveSparklineScale, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
+import { isValidSiteId } from '@/features/site-state/site-live-data-client';
+import type { SiteLiveSparklinePoint, SiteLiveSparklineScale, SiteLiveDataHeadroom } from '@/features/site-state/contracts/live-header';
 import { Spinner } from '@/components/ui/Spinner';
 import { MiniSparkline } from '@/components/ui/MiniSparkline';
 import { BatteryStatusGlyph } from '@/components/ui/BatteryStatusGlyph';
 import { LoadHeadroomGlyph } from '@/components/ui/LoadHeadroomGlyph';
-import { useSiteLiveView } from '@/lib/site-store/use-site-store';
+import { useSiteLiveView } from '@/features/site-state/components/use-site-store';
 import { useEscapeKey } from '@/lib/use-escape-key';
 import { buildHeaderMetricsModel } from '@/lib/header-metrics';
 import type { HeaderMetricsModel } from '@/lib/header-metrics';
@@ -129,7 +129,7 @@ export function LiveStatsShell({
 
     const shellClass = isExpanded
         ? "absolute md:relative top-2 md:top-auto left-[48px] right-0 md:left-auto md:right-auto w-auto h-auto min-h-[40px] md:h-auto z-50 md:z-0 flex items-center justify-center gap-2 md:gap-3 rounded-lg border border-gray-200 bg-white dark:border-slate-800 dark:bg-slate-900 px-3 py-2 md:py-1.5 shadow-md md:shadow-sm md:border-gray-200 md:bg-bg-muted/60 dark:md:bg-slate-900/70 md:px-2.5 md:py-1.5 md:justify-start overflow-hidden transition-all duration-300 ease-in-out cursor-pointer group"
-        : "relative md:relative h-[34px] flex items-center justify-center gap-2 md:gap-3 rounded-lg border border-transparent bg-gray-100/50 dark:bg-slate-800/40 px-2 py-1 shadow-sm md:border-gray-200 md:bg-bg-muted/60 dark:md:bg-slate-900/70 md:px-2.5 md:py-1.5 md:justify-start overflow-hidden transition-all duration-300 ease-in-out cursor-pointer hover:shadow-md group";
+        : "relative md:relative min-h-[34px] flex items-center justify-center gap-2 md:gap-3 rounded-lg border border-transparent bg-gray-100/50 dark:bg-slate-800/40 px-1 @min-[15rem]/live:px-2 py-1 shadow-sm md:border-gray-200 md:bg-bg-muted/60 dark:md:bg-slate-900/70 md:px-2.5 md:py-1.5 md:justify-start overflow-hidden transition-all duration-300 ease-in-out cursor-pointer hover:shadow-md group";
 
     const titleText = isExpanded
         ? "Click to view live detail page"
@@ -172,9 +172,9 @@ function LiveStateIndicator({
                 : 'bg-red-500 dark:bg-red-400';
 
     return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-1.5 py-0.5 sm:px-2 text-[11px] font-medium uppercase tracking-wide text-gray-600 dark:bg-slate-800/80 dark:text-gray-300 shrink-0">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-0.5 py-0.5 @min-[19rem]/live:px-2 text-[11px] font-medium uppercase tracking-wide text-gray-600 dark:bg-slate-800/80 dark:text-gray-300 shrink-0">
             <span className={`h-1.5 w-1.5 rounded-full ${toneClass}`} aria-hidden="true" />
-            <span className={isExpanded ? 'inline' : 'hidden sm:inline'}>{label}</span>
+            <span className={isExpanded ? 'inline' : 'hidden @min-[26rem]/live:inline'}>{label}</span>
         </span>
     );
 }
@@ -217,11 +217,11 @@ export function HeaderMetricsStrip({
                         : 'text-green-900 dark:text-green-500';
 
     return (
-        <div className={`flex ${isExpanded ? 'flex-wrap justify-center lg:justify-start gap-y-1.5' : 'flex-nowrap'} items-center gap-x-2 md:gap-x-3 flex-1 min-w-0 group`}>
+        <div className={`flex flex-wrap justify-center ${isExpanded ? 'lg:justify-start gap-y-1.5 gap-x-2 md:gap-x-3 text-sm' : 'text-xs @min-[17rem]/live:text-sm gap-x-0.5 @min-[15rem]/live:gap-x-1 gap-y-1 @min-[19rem]/live:gap-x-2 @min-[26rem]/live:gap-x-3'} items-center flex-1 min-w-0 group`}>
             <LiveStateIndicator tone="live" label="Live" isExpanded={isExpanded} />
 
             {/* Battery - hidden below sm, percentage hidden below md */}
-            <div className={`${isExpanded ? 'inline-flex' : 'hidden sm:inline-flex'} items-center gap-1 shrink-0`}>
+            <div className={`${isExpanded ? 'inline-flex' : 'hidden @min-[26rem]/live:inline-flex'} items-center gap-1 shrink-0`}>
                 <span className="inline-flex items-center gap-0.5 leading-none">
                     {batteryPercentage !== null ? (
                         <BatteryStatusGlyph
@@ -233,7 +233,7 @@ export function HeaderMetricsStrip({
                         <BatteryActivityGlyph status={model.batteryActivity} />
                     ) : null}
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-xs font-semibold tabular-nums ${batteryValueClassName}`}>
+                <span className={`text-xs font-semibold tabular-nums ${batteryValueClassName}`}>
                     {batteryPercentage !== null ? `${Math.round(batteryPercentage)}%` : (
                         <>
                             <span aria-hidden="true">--%</span>
@@ -248,13 +248,13 @@ export function HeaderMetricsStrip({
                 <span className="text-amber-500 dark:text-amber-400 shrink-0">
                     <SolarIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden @min-[36rem]/live:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Solar
                 </span>
-                <span className="text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-300">
+                <span className="font-semibold tabular-nums text-amber-800 dark:text-amber-300">
                     {model.solarFormatted}
                 </span>
-                <span className={`${isExpanded ? 'inline-flex' : 'hidden lg:inline-flex'} items-center ml-1 shrink-0`}>
+                <span className={`${isExpanded ? 'inline-flex' : 'hidden @min-[44rem]/live:inline-flex'} items-center ml-1 shrink-0`}>
                     <MiniSparkline
                         series={solarSparkline}
                         yMin={solarScale?.minWatts}
@@ -270,13 +270,13 @@ export function HeaderMetricsStrip({
                 <span className="text-blue-500 dark:text-blue-400 shrink-0">
                     <LoadIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden @min-[36rem]/live:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Home
                 </span>
-                <span className="text-sm font-semibold tabular-nums text-blue-700 dark:text-blue-300">
+                <span className="font-semibold tabular-nums text-blue-700 dark:text-blue-300">
                     {model.loadFormatted}
                 </span>
-                <span className={`${isExpanded ? 'inline-flex' : 'hidden lg:inline-flex'} items-center ml-1 shrink-0`}>
+                <span className={`${isExpanded ? 'inline-flex' : 'hidden @min-[44rem]/live:inline-flex'} items-center ml-1 shrink-0`}>
                     <MiniSparkline
                         series={loadSparkline}
                         yMin={loadScale?.minWatts}
@@ -292,10 +292,10 @@ export function HeaderMetricsStrip({
                 <span className="text-gray-600 dark:text-gray-400 shrink-0">
                     <GridIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden @min-[36rem]/live:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Grid
                 </span>
-                <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100 flex items-center">
+                <span className="font-semibold tabular-nums text-gray-900 dark:text-gray-100 flex items-center">
                     {model.gridFormatted}
                     {model.gridDirection !== 'none' && (
                         <span className="ml-0.5 font-sans font-bold text-xs" role="img" aria-label={model.gridDirection === 'import' ? 'Grid Import' : 'Grid Export'}>
@@ -303,7 +303,7 @@ export function HeaderMetricsStrip({
                         </span>
                     )}
                 </span>
-                <span className={`${isExpanded ? 'inline-flex' : 'hidden lg:inline-flex'} items-center ml-1 shrink-0`}>
+                <span className={`${isExpanded ? 'inline-flex' : 'hidden @min-[44rem]/live:inline-flex'} items-center ml-1 shrink-0`}>
                     <MiniSparkline
                         series={gridSparkline}
                         includeZero
@@ -325,10 +325,10 @@ export function HeaderMetricsStrip({
             <LoadHeadroomGlyph headroom={loadHeadroom} />
 
             {/* View detail link affordance */}
-            <span className={`inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 rounded-full border hover:bg-blue-100 dark:hover:bg-blue-900/70 hover:text-blue-700 dark:hover:text-blue-300 shrink-0 min-w-0 whitespace-nowrap transition-all duration-300 ease-in-out view-details-pill ${
-                isExpanded 
-                    ? 'opacity-100 w-24 px-2 border-blue-100 dark:border-blue-900/50 ml-1.5' 
-                    : 'opacity-0 w-0 px-0 border-transparent ml-0 overflow-hidden hidden lg:inline-flex lg:group-hover:opacity-100 lg:group-hover:w-24 lg:group-hover:px-2 lg:group-hover:border-blue-100 dark:lg:group-hover:border-blue-900/50 lg:group-hover:ml-1.5'
+            <span className={`items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 rounded-full border hover:bg-blue-100 dark:hover:bg-blue-900/70 hover:text-blue-700 dark:hover:text-blue-300 shrink-0 min-w-0 whitespace-nowrap transition-all duration-300 ease-in-out view-details-pill ${
+                isExpanded
+                    ? 'inline-flex w-24 px-2 border-blue-100 dark:border-blue-900/50 ml-1.5'
+                    : 'opacity-0 w-0 px-0 border-transparent ml-0 overflow-hidden hidden @min-[51rem]/live:inline-flex lg:group-hover:opacity-100 lg:group-hover:w-24 lg:group-hover:px-2 lg:group-hover:border-blue-100 dark:lg:group-hover:border-blue-900/50 lg:group-hover:ml-1.5'
             }`}>
                 <span>View details</span>
                 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3 h-3">

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createActivityTestDatabase, ensureRoles, safeActivityTestSocket } from '../src/lib/battery-hold-activity-test-db';
+import { createActivityTestDatabase, ensureRoles, safeActivityTestSocket } from '../src/features/battery-saver/server/battery-hold-activity-test-db';
 import { provisionCron } from './set-vault-secret';
 
 describe('cron provisioning boundaries', () => {

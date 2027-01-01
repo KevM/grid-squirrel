@@ -253,7 +253,7 @@ struct BatteryHoldSheet: View {
             return
         }
         while !Task.isCancelled, lookup == request {
-            let result = await coordinator.readSetupReserve(siteID: site.id)
+            let result = await coordinator.batteryHoldModel.readSetupReserve(siteID: site.id)
             guard !Task.isCancelled, lookup == request else { return }
             reserve.record(result, generation: request.generation)
             do { try await Task.sleep(for: .seconds(90)) } catch { return }
@@ -304,7 +304,7 @@ struct BatteryHoldSheet: View {
         Task {
             guard coordinator.siteGeneration == generation,
                   coordinator.batteryHold.response?.hold?.id == holdID else { return }
-            await coordinator.sendBatteryHoldCommand(command) { showingRefreshNotice = true }
+            await coordinator.batteryHoldModel.send(command) { showingRefreshNotice = true }
         }
     }
 
@@ -321,21 +321,15 @@ struct BatteryHoldSheet: View {
         guard coordinator.selectedSiteID == site.id else { return }
         await coordinator.refreshAll(trigger: .userGesture)
         guard coordinator.selectedSiteID == site.id, !Task.isCancelled else { return }
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
     }
 
     private func refreshWhileActive() async {
         guard scenePhase == .active else { return }
-        var force = true
-        while !Task.isCancelled, coordinator.selectedSiteID == site.id {
-            await coordinator.refreshBatteryHold(force: force)
-            if force, coordinator.batteryHold.response != nil,
-               coordinator.batteryHold.response?.hold == nil,
-               coordinator.batteryHoldStateOfCharge(at: .now) == nil {
+        await coordinator.batteryHoldModel.poll(siteID: site.id, surface: .sheet) {
+            if coordinator.batteryHoldStateOfCharge(at: .now) == nil {
                 await coordinator.refreshAll(trigger: .automaticRecovery)
             }
-            force = false
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
         }
     }
 }

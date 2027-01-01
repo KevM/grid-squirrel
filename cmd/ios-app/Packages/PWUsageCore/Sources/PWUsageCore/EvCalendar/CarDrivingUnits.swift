@@ -73,21 +73,19 @@ public enum CarDrivingUnits {
         var tags: [String] = []
         let parts = raw.split { $0 == "," || $0.isWhitespace }
         for part in parts {
-            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = String(part)
             let withoutHash = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
             let normalized = withoutHash.lowercased()
             guard !normalized.isEmpty, isNormalizedTag(normalized) else { return nil }
             if !tags.contains(normalized) { tags.append(normalized) }
         }
-        guard tags.count <= 10 else { return nil }
+        guard tags.count <= JobRules.tagLimit else { return nil }
         return tags
     }
 
     public static func isNormalizedTag(_ tag: String) -> Bool {
-        !tag.isEmpty && tag.count <= 32 && tag.unicodeScalars.allSatisfy { scalar in
-            (scalar >= "a" && scalar <= "z")
-                || (scalar >= "0" && scalar <= "9")
-                || scalar == "_" || scalar == "-"
+        !tag.isEmpty && tag.utf8.count <= JobRules.tagLength && tag.unicodeScalars.allSatisfy {
+            JobRules.tagCharacter($0.value)
         }
     }
 }

@@ -5,8 +5,8 @@ import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
-import { SolarLayoutRepo } from '@/lib/solar-layout-repo';
-import { buildSolarSystemPresentation } from '@/lib/solar-system-presentation';
+import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
+import { buildSolarSystemPresentation } from '@/features/solar/presentation/solar-system-presentation';
 
 export const dynamic = 'force-dynamic';
 

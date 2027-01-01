@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import type { Pool } from 'pg';
 import { expect, it, vi } from 'vitest';
 import { memberLabel } from './member-identity';
-import { memberInstallations } from './trmnl-devices';
+import { memberDevices } from '@/features/trmnl/server/trmnl-devices';
 import { sharedHome } from './shared-home';
-import { EvCalendarRepo } from './ev-calendar/ev-calendar-repo';
+import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock('./db', () => ({ pool: { query } }));
@@ -33,8 +33,8 @@ it('projects shared trips to exactly three fields and excludes ended trips', asy
 it('restricts editable settings and maps to the connecting member', async () => {
     const row = { id: 1, site_id: 'home', installed_by_user_id: 'owner', uuid: 'device',
         plugin_setting_id: 2, created_at: new Date(), json: { unrelated: true } };
-    expect(memberInstallations([row], 'other').length).toBe(0);
-    expect(JSON.stringify(memberInstallations([row], 'owner')).includes('unrelated')).toBe(false);
+    expect(memberDevices([row], 'other').length).toBe(0);
+    expect(JSON.stringify(memberDevices([row], 'owner')).includes('unrelated')).toBe(false);
     const statements: string[] = [];
     const client = {
         query: async (sql: string, args: unknown[] = []) => {
@@ -50,8 +50,8 @@ it('restricts editable settings and maps to the connecting member', async () => 
     await repo.listSubscriptions('home');
     await repo.listSubscriptionsForSync('home');
     await repo.listTripForecasts('home');
-    expect(await repo.setTripExcluded('home', 1, true)).toBe(false);
-    expect(await repo.setTripChainOverride('home', 1, true)).toBe(false);
+    expect(await repo.updateTrip('home', 1, { excluded: true })).toBe(false);
+    expect(await repo.updateTrip('home', 1, { chainOverride: true })).toBe(false);
     expect(await repo.ignoreTripLocation('home', 1, 'Place')).toBeNull();
     expect(await repo.updateSubscription('home', 'calendar', { taggedOnly: true })).toBeNull();
     expect(await repo.deleteSubscription('home', 'calendar')).toBe(false);

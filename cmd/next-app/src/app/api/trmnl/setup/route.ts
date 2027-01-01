@@ -2,8 +2,8 @@ import { isCrossOriginRequest } from '@/lib/request-security';
 import { errorFields, logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
-import { TrmnlPluginConflictError } from '@/lib/trmnl-installation-repo';
-import { TrmnlService } from '@/lib/trmnl-service';
+import { TrmnlPluginConflictError } from '@/features/trmnl/server/trmnl-installation-repo';
+import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import { getAuthorizedSiteIds, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { SiteRepo } from '@/lib/site-repo';
 import { withRequestContext } from '@/lib/request-context';
@@ -11,7 +11,7 @@ import {
     buildDefaultTrmnlComponentScreens,
     coercePositiveInt,
     mergeTrmnlComponentScreensIntoInstallationJson
-} from '@/lib/trmnl-component-config';
+} from '@/features/trmnl/domain/trmnl-component-config';
 
 function pluginConflict() {
     logEvent('warn', 'trmnl.setup.plugin-conflict');

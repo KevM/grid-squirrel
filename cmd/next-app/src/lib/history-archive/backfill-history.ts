@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '../date-utils';
-import { historyWalkDataSql, historyWalkOptedInSql } from '../full-history/walk-sql';
+import { historyWalkDataSql, historyWalkOptedInSql } from '@/features/full-history/server/walk-sql';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { siteConnectionUserSql } from '../site-outage-sql';

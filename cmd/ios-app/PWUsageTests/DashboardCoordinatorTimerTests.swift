@@ -49,7 +49,7 @@ extension DashboardCoordinatorTests {
         )
         coordinator.isForeground = true
         coordinator.startTimer()
-        coordinator.timerTask?.cancel()
+        coordinator.scheduler.timer?.cancel()
 
         try await eventually { !coordinator.pollingTimerIsActive }
     }

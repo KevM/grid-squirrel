@@ -26,7 +26,7 @@ struct BatteryHoldSetupPreviewTests {
             let coordinator = DashboardCoordinator(
                 siteID: "preview-home", api: BatteryHoldPreviewAPI(mode: mode), timerInterval: nil)
             await coordinator.refreshAll(trigger: .userGesture)
-            await coordinator.refreshBatteryHold()
+            await coordinator.batteryHoldModel.refresh()
             #expect(coordinator.batteryHold.response != nil)
             #expect((coordinator.batteryHold.response?.hold != nil) == (mode != .idle))
             let site = MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility")
@@ -50,19 +50,19 @@ struct BatteryHoldSetupPreviewTests {
             let initial = sheet.view.bounds.height
             #expect(initial > 400 && initial < window.bounds.height - 100)
             for polling in [true, false] {
-                coordinator.batteryHold.isRefreshing = polling
+                coordinator.batteryHoldModel.state.isRefreshing = polling
                 try await Task.sleep(for: .milliseconds(100))
                 #expect(sheet.view.bounds.height == initial)
             }
             if mode == .idle {
                 let choice = BatteryHoldChoice(mode: .auto, durationHours: 4, reserveChoice: nil)
-                await coordinator.sendBatteryHoldCommand(.park(choice))
+                await coordinator.batteryHoldModel.send(.park(choice))
                 #expect(coordinator.batteryHold.response?.hold?.originalReserve == 20)
                 try await Task.sleep(for: .milliseconds(400))
                 #expect(host.presentedViewController === sheet)
                 #expect(sheet.view.bounds.height == initial)
                 let id = try #require(coordinator.batteryHold.response?.hold?.id)
-                await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: id))
+                await coordinator.batteryHoldModel.send(.restore(expectedHoldID: id))
                 #expect(coordinator.batteryHold.response?.hold == nil)
                 try await Task.sleep(for: .milliseconds(400))
                 #expect(host.presentedViewController === sheet)
@@ -270,12 +270,12 @@ struct BatteryHoldSetupPreviewTests {
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         let hold = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(BatteryHoldTests.holdJSON.utf8))
         api.response = .init(hold: hold, notice: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(!coordinator.batteryHold.canReadSetupReserve)
 
         api.response = .init(hold: nil, notice: nil)
         api.pauseRead = true
-        let restore = Task { await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) }
+        let restore = Task { await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1)) }
         await api.waitForCommand()
         #expect(coordinator.batteryHold.response?.hold == nil)
         #expect(!coordinator.batteryHold.canReadSetupReserve)
@@ -284,7 +284,7 @@ struct BatteryHoldSetupPreviewTests {
         await restore.value
 
         #expect(coordinator.batteryHold.canReadSetupReserve)
-        let reading = await coordinator.readSetupReserve(siteID: "site-1")
+        let reading = await coordinator.batteryHoldModel.readSetupReserve(siteID: "site-1")
         #expect(reading?.reserve == 20)
         #expect(api.reserveReads == 1)
     }
@@ -294,14 +294,14 @@ struct BatteryHoldSetupPreviewTests {
     func onDemand() async {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "home", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(api.reserveReads == 0)
-        let reading = await coordinator.readSetupReserve(siteID: "home")
+        let reading = await coordinator.batteryHoldModel.readSetupReserve(siteID: "home")
         #expect(reading?.reserve == 20)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         #expect(api.reserveReads == 1)
         api.error = URLError(.notConnectedToInternet)
-        let offline = await coordinator.readSetupReserve(siteID: "home")
+        let offline = await coordinator.batteryHoldModel.readSetupReserve(siteID: "home")
         #expect(offline?.reserve == nil)
         #expect(coordinator.batteryHold.isCurrent)
         #expect(api.commands.isEmpty)
@@ -312,9 +312,9 @@ struct BatteryHoldSetupPreviewTests {
     func lateReserve(signOut: Bool) async {
         let api = BatteryHoldAPISpy()
         let coordinator = DashboardCoordinator(siteID: "home", api: api, timerInterval: nil)
-        await coordinator.refreshBatteryHold()
+        await coordinator.batteryHoldModel.refresh()
         api.pauseRead = true
-        let pending = Task { await coordinator.readSetupReserve(siteID: "home") }
+        let pending = Task { await coordinator.batteryHoldModel.readSetupReserve(siteID: "home") }
         await api.waitForCommand()
         if signOut { coordinator.authenticationInvalidated() } else { coordinator.selectSite("other") }
         api.resume()

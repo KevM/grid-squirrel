@@ -16,6 +16,7 @@ import {
     REFRESH_TOKEN_PREFIX,
     REFRESH_TOKEN_TTL_SECONDS,
     type GrantKind,
+    type UserOAuthGrantSummary,
     type OAuthAccessContext,
     type OAuthClientMetadata,
     type OAuthScope,
@@ -51,22 +52,6 @@ export type TokenExchangeResult =
           error: 'invalid_grant' | 'invalid_request';
           errorDescription: string;
       };
-
-export interface UserOAuthGrantSummary {
-    id: string;
-    kind: GrantKind;
-    clientId: string;
-    clientName: string;
-    clientUri: string | null;
-    scopes: OAuthScope[];
-    createdAt: string;
-    lastUsedAt: string | null;
-    /** Null when the grant never expires on its own (integration tokens). */
-    maxExpiresAt: string | null;
-    siteCount: number;
-    /** Host serving the app's CIMD document; null for a self-registered (DCR) app, whose name is unverified. */
-    publisherHost: string | null;
-}
 
 export interface OAuthCleanupCounts {
     deletedClients: number;

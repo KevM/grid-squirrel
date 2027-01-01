@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeslaRateLimitError, type TeslaClient } from './tesla-client';
-import type { DayRecordStatus, EmptyDayState } from './prototypes/day-attribution';
+import type { DayRecordStatus, EmptyDayState } from './energy-history/day-attribution';
 
 const mocks = vi.hoisted(() => ({
     coverage: vi.fn(),

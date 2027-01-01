@@ -12,20 +12,20 @@ struct AutomaticForecastLifecycleTests {
         try await harness.serveSetup(pending: true)
         harness.coordinator.scenePhaseChanged(isActive: true)
         await harness.coordinator.loadTimingDetailAppeared()
-        #expect(harness.coordinator.solarForecastState == .basic)
-        guard case .enabled(_, _, let reason) = harness.coordinator.solarLayoutStatus else {
+        #expect(harness.coordinator.solar.state == .basic)
+        guard case .enabled(_, _, let reason) = harness.coordinator.solar.layoutStatus else {
             Issue.record("Expected enabled status")
             return
         }
         #expect(reason == .pending)
 
         try await harness.serveSetup()
-        harness.coordinator.invalidateSolarLayout()
+        harness.coordinator.solar.invalidateLayout()
         await harness.coordinator.loadTimingDetailAppeared()
         try await eventually {
-            harness.coordinator.solarForecastSource == .openMeteo
+            harness.coordinator.solar.source == .openMeteo
         }
-        guard case .enabled(_, let layout?, _) = harness.coordinator.solarLayoutStatus else {
+        guard case .enabled(_, let layout?, _) = harness.coordinator.solar.layoutStatus else {
             Issue.record("Expected a layout from the server body")
             return
         }

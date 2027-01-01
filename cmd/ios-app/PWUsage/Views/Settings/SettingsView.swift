@@ -79,7 +79,7 @@ struct SettingsView: View {
             }
         }
         .task(id: site.id) { await loadTrmnlDevices() }
-        .task(id: site.id) { await coordinator.refreshSolarAnalysis() }
+        .task(id: site.id) { await coordinator.solarAnalysis.refresh() }
     }
 
     private var integration: SettingsDestination? {
@@ -97,7 +97,7 @@ struct SettingsView: View {
                 NavigationLink(value: SettingsDestination.solarSystem()) {
                     LabeledContent {
                         HStack(spacing: 6) {
-                            if solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding {
+                            if solarHealth?.hasUnreadFinding == true || coordinator.solarAnalysis.hasUnreadFinding {
                                 Circle()
                                     .fill(Color.emphasis)
                                     .frame(width: 8, height: 8)
@@ -121,7 +121,7 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.connections")
                 }
-                if coordinator.evCalendarAPI != nil {
+                if coordinator.evCalendar.api != nil {
                     NavigationLink(value: SettingsDestination.evCalendars) {
                         Label("EV Calendars", systemImage: "calendar.badge.clock")
                     }
@@ -202,8 +202,8 @@ struct SettingsView: View {
     func categories(deviceCount: Int? = nil, onSelect: @escaping () -> Void = {}) -> SettingsCategories {
         SettingsCategories(
             path: $path, integration: integration,
-            hasCalendars: coordinator.evCalendarAPI != nil,
-            unread: solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding,
+            hasCalendars: coordinator.evCalendar.api != nil,
+            unread: solarHealth?.hasUnreadFinding == true || coordinator.solarAnalysis.hasUnreadFinding,
             exitDemo: onExitDemo, deviceCount: deviceCount, onSelect: onSelect)
     }
 

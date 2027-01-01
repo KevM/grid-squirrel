@@ -47,7 +47,7 @@ extension PWUsageAppModel {
         await expiryTask?.value
         await cleanupTask?.value
         await liveActivities?.signOut()
-        pendingBatteryHoldSiteID = nil
+        pendingNavigation = nil
         batteryHoldNavigationMessage = nil
         screenState = .signedOut
         signInMessage = nil
@@ -144,8 +144,7 @@ extension PWUsageAppModel {
         siteInstallGeneration += 1
         sessionVerified = false
         // End the stores first: a reply still on its way would otherwise save the Jobs again.
-        jobsStores.values.forEach { $0.invalidate() }
-        jobsStores.removeAll()
+        jobsStores.invalidateAll()
         coordinatorAuthSubscription = nil
         coordinator?.authenticationInvalidated()
         coordinator?.scenePhaseChanged(isActive: false)

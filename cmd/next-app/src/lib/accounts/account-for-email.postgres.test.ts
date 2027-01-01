@@ -11,7 +11,7 @@ vi.mock('../tesla-client-factory', () => ({ createTeslaClientForUser }));
 
 import { accountForConfirmedEmail, confirmEmailForAccount } from './account-for-email';
 import { reconcileDueMemberships } from '../site-membership-daily';
-import { BatteryHoldRepo } from '../battery-hold-repo';
+import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
 import { SiteRepo } from '../site-repo';
 import { UserRepo } from '../user-repo';
 

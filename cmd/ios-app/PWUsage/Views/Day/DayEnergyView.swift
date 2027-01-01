@@ -92,7 +92,7 @@ struct DayEnergyView: View {
     }
 
     private var forecastIntervals: [SolarForecastInterval] {
-        coordinator.solarForecastPublication?.intervals ?? []
+        coordinator.solar.publication?.intervals ?? []
     }
 
     private var model: DayChartModel? {
@@ -100,7 +100,7 @@ struct DayEnergyView: View {
             return DayChartModel(
                 futureDayStart: activeDayStart,
                 forecast: forecastIntervals,
-                usualUse: coordinator.householdPattern,
+                usualUse: coordinator.solar.householdPattern,
                 usualDailyUseKwh: coordinator.usualDailyUseKwh,
                 timeZone: timeZone
             )

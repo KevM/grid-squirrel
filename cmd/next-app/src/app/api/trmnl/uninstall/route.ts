@@ -1,6 +1,6 @@
 import { errorFields, logEvent } from '@/lib/observability';
 import { NextResponse } from 'next/server';
-import { TrmnlService } from '@/lib/trmnl-service';
+import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 
 export async function POST(request: Request) {
     try {

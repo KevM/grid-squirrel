@@ -8,14 +8,14 @@ import {
 } from '@/lib/day-records-http-cache';
 import { pool } from '@/lib/db';
 import { Importer, planMissingWindows } from '@/lib/importer';
-import { CompactHistoryStore } from '@/lib/prototypes/compact-history-store';
+import { CompactHistoryStore } from '@/lib/energy-history/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-stats';
 import { observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
 import { readEnergyHistoryDays } from '@/lib/history-day-reads';
-import { isFullHistoryEnabled } from '@/lib/full-history/opt-in';
-import { FULL_HISTORY_FREE_FILL_DAYS } from '@/lib/full-history/history-access-contract';
+import { isFullHistoryEnabled } from '@/features/full-history/server/opt-in';
+import { FULL_HISTORY_FREE_FILL_DAYS } from '@/features/full-history/contracts/history-access-contract';
 import { SiteRepo } from '@/lib/site-repo';
 import { siteHistoryStart } from '@/lib/site-history-start';
 import { TeslaRateLimitError } from '@/lib/tesla-client';

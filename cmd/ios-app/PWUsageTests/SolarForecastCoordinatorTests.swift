@@ -31,7 +31,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.solarForecastState == .basic)
+        #expect(coordinator.solar.state == .basic)
         #expect(api.contextSiteIDs == ["site-a"])
         #expect(api.billSiteIDs == ["site-a"])
         #expect(api.liveSiteIDs.isEmpty)
@@ -67,9 +67,9 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern != nil)
-        #expect(coordinator.householdPattern?.timeZone == "UTC")
-        #expect(coordinator.loadPlanningContext == nil)
+        #expect(coordinator.solar.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern?.timeZone == "UTC")
+        #expect(coordinator.solar.loadPlanningContext == nil)
     }
 
     @Test("Fresh validated context is reused for twenty four hours")
@@ -103,8 +103,8 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.solarForecastState == .basic)
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.state == .basic)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Stale context keeps the basic estimate")
@@ -119,8 +119,8 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.solarForecastState == .basic)
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.state == .basic)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Planning context is validated at receive time and permits an hour of source clock skew")
@@ -137,7 +137,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
     }
 
     @Test("Planning context more than an hour in the future is rejected")
@@ -152,7 +152,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Planning context without five usable day votes and sufficient coverage is rejected")
@@ -169,7 +169,7 @@ struct SolarForecastCoordinatorTests {
 
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
     }
 
     @Test("Simultaneous detail appearances share one planning context request")
@@ -184,13 +184,32 @@ struct SolarForecastCoordinatorTests {
 
         let first = Task { await coordinator.loadTimingDetailAppeared() }
         let second = Task { await coordinator.loadTimingDetailAppeared() }
-        try await waitUntil { !api.contextSiteIDs.isEmpty }
-        for _ in 0 ..< 20 { await Task.yield() }
-
-        #expect(api.contextSiteIDs.count == 1)
+        try await eventually { !api.contextSiteIDs.isEmpty }
+        try await staysTrue { api.contextSiteIDs.count == 1 }
         api.resumeContextResponses()
         await first.value
         await second.value
+    }
+
+    @Test("Signing out discards a household profile even if the transport ignores cancellation")
+    func lateProfileAfterSignOut() async throws {
+        let api = ForecastDashboardAPISpy()
+        let coordinator = DashboardCoordinator(
+            siteID: "site-a", api: api, planningAPI: api,
+            accountScopeID: "local-account", now: { api.now }, timerInterval: nil
+        )
+        api.holdContextResponses = true
+        let first = Task { await coordinator.loadTimingDetailAppeared() }
+        try await eventually { api.contextSiteIDs.count == 1 }
+        coordinator.authenticationInvalidated()
+        api.resumeContextResponses()
+        await first.value
+        #expect(coordinator.solar.householdPattern == nil)
+
+        coordinator.authenticationRestored()
+        await coordinator.loadTimingDetailAppeared()
+        #expect(api.contextSiteIDs == ["site-a", "site-a"])
+        #expect(coordinator.solar.householdPattern != nil)
     }
 
     @Test("A failed shared planning context request is removed so a later detail can retry")
@@ -204,12 +223,12 @@ struct SolarForecastCoordinatorTests {
         )
 
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.householdPattern == nil)
+        #expect(coordinator.solar.householdPattern == nil)
         api.contextError = nil
         api.now = api.now.addingTimeInterval(6 * 60)
         await coordinator.loadTimingDetailAppeared()
 
-        #expect(coordinator.householdPattern != nil)
+        #expect(coordinator.solar.householdPattern != nil)
         #expect(api.contextSiteIDs == ["site-a", "site-a"])
     }
 
@@ -222,11 +241,8 @@ struct SolarForecastCoordinatorTests {
             api.contextError = error
             api.contextIsUnavailable = unavailable
             api.contextUnavailableReason = reasonText
-            let coordinator = DashboardCoordinator(
-                siteID: "site-a", api: api, planningAPI: api,
-                accountScopeID: "local-account", now: { api.now }, timerInterval: nil
-            )
-            return await coordinator.planningContext(siteID: "site-a", api: api).unavailableReason
+            let store = PlanningContextStore(api: api, now: { api.now })
+            return await store.load(siteID: "site-a").unavailableReason
         }
 
         #expect(await reason(error: PWUsageAPIError.recoverableServerError(statusCode: 500)) == .requestFailed)
@@ -350,13 +366,4 @@ private final class ForecastDashboardAPISpy: MobileDashboardDataAPI, MobileLoadP
         contextContinuations.removeAll()
         pending.forEach { $0.resume() }
     }
-}
-
-@MainActor
-private func waitUntil(_ condition: () -> Bool) async throws {
-    for _ in 0 ..< 100 {
-        if condition() { return }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    Issue.record("Timed out waiting for coordinator test condition")
 }

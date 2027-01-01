@@ -1,0 +1,32 @@
+# EV Calendar
+
+Start with `EvCalendarModel`. The dashboard supplies the API, clock, account and selected home.
+It reports session changes and checks access when the feature needs it. Views that stay open
+across a home switch must check the session generation as well as the home ID before applying edits.
+
+| Folder | Responsibility |
+| --- | --- |
+| Forecast | Live and saved charging plans, shared requests, expiry, cooldown and protected storage |
+| Trips | Verified trip cache, All Trips editor, undo, routes and presentation |
+| Map | In-memory stops, shared map requests and destination weather |
+| Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
+| Settings | Calendar links, providers, subscriptions, ignored places and sync status |
+| Timeline | Loading the car timeline and simulating alternative charging sessions |
+
+The model extensions coordinate these parts. A calendar sync includes both the forecast and its trips.
+A failed session check keeps offline readings while cancelling network work. A changed location hides
+old distances until a fresh forecast validates them. Sign-out clears the in-memory plan and reminders.
+Only a live forecast may drive a detected-charge prompt or schedule a reminder.
+
+`EvTripCache` shares the verified list across screens. The editor keeps a working list and publishes
+confirmed edits. Map coordinates stay in memory. Never log them or put them in a saved plan.
+The map reuses stops for 30 minutes, refreshes early for added trips, and backs off for five minutes
+after a failure unless explicitly refreshed.
+
+## Related code
+
+- [Core contracts and calculations](../../../Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/README.md)
+- [HTTP client](../../Networking/PWUsageAPI+EvCalendar.swift) and [demo client](../../Demo/DemoAPI+EvCalendar.swift)
+- [Smart Shift page](../../Views/LoadTiming/) and [Bill Outlook](../../Views/Bill/)
+- [Home location saving](../../State/Home/DashboardCoordinator+HomeLocation.swift)
+- [Simulator suites](../../../PWUsageTests/EvCalendar/) and [shared fixtures](../../../PWUsageTests/Fixtures/)

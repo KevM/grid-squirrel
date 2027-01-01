@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 import PWUsageCore
-import UserNotifications
 
 @MainActor
 final class DashboardCoordinator: ObservableObject {
@@ -16,20 +15,6 @@ final class DashboardCoordinator: ObservableObject {
 
         var skipsCadence: Bool { self == .userGesture || self == .automaticRecovery }
     }
-
-    static let liveInterval: TimeInterval = 5 * 60
-    static let livePowerInterval: TimeInterval = 60
-    static let summaryInterval: TimeInterval = 30 * 60
-    static let billInterval: TimeInterval = 30 * 60
-    /// Floor under appearance-driven bill refreshes, so opening the Load timing
-    /// screen twice in a row does not bill twice but still feels fresh.
-    static let billMinimumInterval: TimeInterval = 5 * 60
-    /// With Solcast set up, the bill is fetched early once its energy data is this
-    /// old, so Smart Shift's forecast comparison (which needs data under an hour
-    /// old, or 30 minutes without grid history) doesn't pause between the 30-minute
-    /// fetches or after the app returns.
-    static let forecastEnergyDataRefreshAge: TimeInterval = 20 * 60
-    static let planningContextLifetime: TimeInterval = 24 * 60 * 60
 
     @Published var selectedSiteID: String
     @Published var today = DashboardEndpointState<SiteTodayState>()
@@ -55,61 +40,17 @@ final class DashboardCoordinator: ObservableObject {
     /// is on screen, so the root view's alert and loading overlay are not left
     /// stranded underneath a sheet that is still up.
     @Published var presentedSheet: DashboardSheet?
-    @Published var batteryHold = BatteryHoldState()
+    private(set) lazy var batteryHoldModel = BatteryHoldModel(api: api, session: self)
+    var batteryHold: BatteryHoldState { batteryHoldModel.state }
     /// Told about confirmed hold state only; it can never change the hold.
     var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
-    @Published var evForecastState: EvForecastState = .unsupported
-    @Published var evTrips: [EvSavedTrip] = []
-    // A stepper save and the editor's final save can overlap across tabs.
-    @Published var calendarEditsInFlight = 0
-    var isUpdatingTrips: Bool { calendarEditsInFlight > 0 }
-    /// The `generatedAt` of the forecast whose trips have landed, so "no trips" is only claimed from real data.
-    var evTripsLoadedFor: String?
-    @Published var evCalendarError: String?
-    @Published var evForecastRefreshFailed = false
-    /// The latest plan end already answered with a fresh fetch, so a still-expired answer isn't asked for again.
-    var evHandledExpiry: Date?
-    /// The page asked for the forecast before the launch site check had passed; it is fetched once it does.
-    var evForecastAwaitsSession = false
-    @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
+    private(set) lazy var evCalendar = EvCalendarModel(
+        siteID: selectedSiteID, accountScopeID: accountScopeID, generation: siteGeneration,
+        api: api as? any EvCalendarAPI, now: now, hasAccess: { [weak self] in self?.canRequestAccountData == true })
     @Published var focusedEvVehicleJobID: String?
-    @Published var solarForecastState: SolarForecastEnhancementState = .basic
-    @Published var solarForecastConnection: SolarForecastConnectionState = .checking
-    @Published var solarForecastUnavailableCause: SolarForecastUnavailableCause?
-    /// This device could not write its forecast state. Not a cause: the forecast
-    /// on screen is usable, so it must not claim to be unavailable.
-    ///
-    /// Re-derived on every path that reaches a refresh *result* — both refresh
-    /// paths set it from the result, and set it back to `false` when they fall
-    /// back to basic. The early returns that never reach a refresh (no store, no
-    /// credential, no array selection) deliberately leave it alone, and that is
-    /// inert rather than merely untidy: the overlay reads this only on the
-    /// enhanced-and-ready branch, and every one of those returns sets the state to
-    /// `.basic` or `.awaitingArraySelection`, which cannot reach it.
-    @Published var solarForecastSaveFailure = false
-    @Published var solarForecastUnavailableReason: SolarForecastUnavailableReason?
-    @Published var loadPlanningContext: LoadTimingForecastEstimator.PlanningContext?
-    /// The household pattern with grid history, published whether or not Solcast
-    /// is connected, so Smart Shift can project banks from history alone.
-    @Published var householdPattern: LoadTimingForecastEstimator.PlanningContext?
-    /// Which provider's forecast is published, if any. Solcast connection state stays in
-    /// `solarForecastConnection`; an automatic forecast never claims Solcast is ready.
-    @Published var solarForecastSource: SolarForecastProviderID?
-    /// The selected site's beta layout status, for settings and the forecast choice.
-    @Published var solarLayoutStatus: MobileSolarLayoutResponse?
-    /// The automatic provider's published forecast, already corrected.
-    @Published var solarForecastPublication: SolarForecastPublication? {
-        didSet {
-            if solarForecastPublication != oldValue {
-                siteStore?.storeSolarForecast(solarForecastPublication?.intervals ?? [], for: selectedSiteID)
-            }
-        }
-    }
-    @Published var solarForecastAttempt: SolarForecastPublicationAttempt?
-    @Published var solarAnalysis: SolarAnalysisState = .pending
-    var solarAnalysisStore = SolarAnalysisStore.shared
-    var solarAnalysisTask: Task<Void, Never>?
+    let solar: SolarForecastModel
+    let solarAnalysis: SolarAnalysisModel
     @Published var savings: SavingsState = .notReady(.noTimeline)
     @Published var savingsTimeline: SiteTariffsTimelineResponse? {
         didSet { if savingsTimeline != oldValue { updateTodayRateBands() } }
@@ -125,32 +66,22 @@ final class DashboardCoordinator: ObservableObject {
     /// Median home kWh over the last 28 complete days of on-device history; `nil` under seven days.
     @Published var usualDailyUseKwh: Double?
 
-    var pollingTimerIsActive: Bool { timerTask != nil }
+    var pollingTimerIsActive: Bool { scheduler.timer != nil }
     var livePowerIsUnavailable: Bool { power.isUnavailable }
     var canFetchTariffs: Bool { api is any MobileTariffDataAPI }
 
     let api: any MobileDashboardDataAPI
-    let planningAPI: (any MobileLoadPlanningDataAPI)?
+    let planningContexts: PlanningContextStore?
     let accountScopeID: String?
-    let forecastService: (any SolarForecastServing)?
     let history: SolarHistoryStore
     let records: any SolarLayoutRecordSource
     /// Where the solar setup is written. Nil in previews that only read.
     let solarSetup: ServerSolarLayoutRecords?
-    let ratePlanTimelines: RatePlanTimelineStore
+    let tariffRepository: TariffTimelineRepository
     let savingsModel: SavingsModel
     /// Brings recent solar history to the phone. Nil where the forecast is off (previews).
     let historySync: SolarHistorySync?
     var billingDay: Int = 1
-    var historyEnabled = true
-    var layoutInvalidated = false
-    var activeSolarLayoutLookups = 0
-    var isPerformingSolarLayoutLookup: Bool { activeSolarLayoutLookups > 0 }
-    var visibleSolarSurfaces: Set<SolarForecastSurface> = []
-    var solarSurfaceVisible: Bool { !visibleSolarSurfaces.isEmpty }
-    @Published var forecastOperationPending = false
-    /// Whether a forecast load has finished for the selected site, whatever its outcome.
-    @Published var forecastLoadSettled = false
     var siteStore: SiteStore?
     var sessionVerified = true
     var canRequestAccountData: Bool { sessionVerified && !requiresSignIn }
@@ -162,80 +93,22 @@ final class DashboardCoordinator: ObservableObject {
     var sceneIsActive = false
     /// When the app last left the foreground: the readings were on screen until then.
     var leftForegroundAt: Date?
-    var timerTask: Task<Void, Never>?
-    /// Identity of the running timer loop, so an exiting loop clears only its own handle.
-    var timerTaskToken: UUID?
-    var todayTask: Task<Void, Never>?
-    /// The refresh a raise, sign-in or site switch started, until it finishes (see `waitForPendingToday`).
-    var raiseRefreshTask: Task<Void, Never>?
-    /// Whether `todayTask` asked the server to import today's history (`force: true`).
-    var todayTaskImportsHistory = false
-    /// Counts Today requests sent, so a refresh can tell one landed while it waited.
-    var todayRequestsSent = 0
-    var manualRefreshCount = 0
-    /// Waits before each read-only check on another request's import.
-    var pendingHistoryCheckDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
-    var powerTask: Task<Void, Never>?
-    /// Whether a selected screen shows live power. Not published: nothing draws from it.
-    var livePowerIsVisible = true
-    var billTask: Task<Void, Never>?
-    var tariffsTask: Task<Void, Never>?
-    var flowSyncTask: Task<Void, Never>?
+    let scheduler = DashboardRefreshScheduler()
+    var historyRefresh = TodayHistoryRefresh()
+    private(set) lazy var livePowerRefresh = LivePowerRefresh(
+        api: api, scheduler: scheduler, cadenceNow: cadenceNow)
+    var livePowerIsVisible: Bool { livePowerRefresh.isVisible }
+    let savingsFlowSync = SavingsFlowSync()
     var siteGeneration = 0 {
         didSet {
             if siteGeneration != oldValue {
-                calendarEditsInFlight = 0
-                locationCalendarSync?.cancel()
-                locationCalendarSync = nil
+                evCalendar.sessionChanged(siteID: selectedSiteID, generation: siteGeneration)
             }
         }
     }
-    var forecastGeneration = 0
     var billSuccessGeneration = 0
-    /// Counts bill launches so a refresh can tell whether another caller attempted the bill while it waited on live.
-    var billAttempts = 0
-    /// The local history generation available when the latest bill request began.
-    var latestBillHistoryGeneration = 0
-    var historyGeneration = 0
-    var planningContextCache: [String: PlanningContextCacheEntry] = [:]
-    var planningContextTasks: [String: PlanningContextTask] = [:]
-    /// Unlike in-flight reads, a saved location survives temporary loss of connectivity.
-    var awaitingLocationForecast = false
-    var locationCalendarSync: Task<Void, Never>?
-    var evCalendarTask: Task<Bool, Never>?
-    var evCalendarForceSync = false
-    let evCalendarReloads = EvCalendarReloads()
-    // Advances before the trip read. The published revision waits for the trip list too.
-    var evLocationRevision = 0
-    @Published var evLocationSyncRevision = 0
-    var evCalendarRequestToken = 0
-    var evCalendarLastLoadedAt: Date?
-    var evPlanStore = EvPlanStore.shared
-    var evTripsRequest = EvTripsRequest()
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
-    /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
-    @Published var evMapStops: EvMapStops?
-    var evMapStopsRequest = EvMapStopsRequest()
-    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = .shared
-
-    struct PlanningContextCacheEntry {
-        let response: MobileLoadPlanningContextResponse
-        let fetchedAt: Date
-    }
-
-    /// The result of a planning-context fetch, keeping the failure instead of
-    /// collapsing it. `try?` here previously discarded the error, which made a
-    /// rejected request indistinguishable from an unreachable one.
-    struct PlanningContextFetchResult {
-        let response: MobileLoadPlanningContextResponse?
-        let error: (any Error)?
-    }
-
-    struct PlanningContextTask {
-        let id: UUID
-        let task: Task<PlanningContextFetchResult, Never>
-    }
 
     init(
         siteID: String,
@@ -251,40 +124,39 @@ final class DashboardCoordinator: ObservableObject {
         records: any SolarLayoutRecordSource = ServerSolarLayoutRecords.shared,
         solarSetup: ServerSolarLayoutRecords? = .shared,
         ratePlanTimelines: RatePlanTimelineStore = .shared,
-        historySync: SolarHistorySync? = nil
+        historySync: SolarHistorySync? = nil,
+        solarAnalysisStore: SolarAnalysisStore = .shared
     ) {
         selectedSiteID = siteID
         self.api = api
-        self.planningAPI = planningAPI
+        planningContexts = planningAPI.map { PlanningContextStore(api: $0, now: now) }
         self.accountScopeID = accountScopeID
         self.now = now
         self.cadenceNow = cadenceNow
         self.timerInterval = timerInterval
         self.siteStore = siteStore
-        self.forecastService = forecastService
+        solar = SolarForecastModel(
+            scope: accountScopeID.map { SolarForecastSiteScope(accountScopeID: $0, siteID: siteID) },
+            service: forecastService, history: history, historySync: historySync,
+            records: records, solarSetup: solarSetup, now: now)
+        solarAnalysis = SolarAnalysisModel(api: api as? any SolarAnalysisAPI, store: solarAnalysisStore)
         self.history = history
         self.records = records
         self.solarSetup = solarSetup
-        self.ratePlanTimelines = ratePlanTimelines
+        tariffRepository = TariffTimelineRepository(store: ratePlanTimelines)
         self.savingsModel = SavingsModel(store: history)
         self.historySync = historySync
+        solarAnalysis.authorizedScope = { [weak self] in
+            guard let self, canRequestAccountData else { return nil }
+            return solarScope
+        }
+        solar.onPublication = { [weak self] intervals in
+            guard let self else { return }
+            self.siteStore?.storeSolarForecast(intervals, for: selectedSiteID)
+        }
         configureHistorySync()
         if sessionVerified { siteStore?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
-    }
-
-    /// Stops the polling timer. That cancel is the only one with any effect: the
-    /// timer loop captures `self` weakly, so it is the one task that can still be
-    /// running when the last strong reference goes away. `liveTask`/`billTask`
-    /// capture `self` strongly, so they keep the coordinator alive until they
-    /// finish — by the time `deinit` runs they are already complete or nil and
-    /// cancelling them would be a no-op. Dropping an in-flight authenticated
-    /// response after sign-out is prevented by `authenticationInvalidated()`,
-    /// which the app model calls explicitly; that, not this `deinit`, is what
-    /// delivers the backstop.
-    deinit {
-        timerTask?.cancel()
-        flowSyncTask?.cancel()
     }
 
     func scenePhaseChanged(isActive: Bool) {
@@ -298,19 +170,20 @@ final class DashboardCoordinator: ObservableObject {
             holdStaleReadings(at: now(), seenUntil: leftForegroundAt)
             startTimer()
             // Notification permission can change in iOS Settings, where the Smart Shift bell sends people.
-            Task { await syncEvNotificationsIfNeeded() }
-            startRaiseRefresh { [self] in
+            Task { await evCalendar.syncReminders() }
+            let generation = siteGeneration
+            scheduler.startRaise { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)
+                guard generation == siteGeneration, !Task.isCancelled else { return }
                 await refreshAll(trigger: .scheduled, revalidatingHistory: true)
             }
         } else {
             sceneIsActive = false
             if isForeground { leftForegroundAt = now() }
             isForeground = false
-            batteryHold.leave()
+            batteryHoldModel.state.leave()
             stopTimer()
-            cancelLayoutRevalidation()
             if let currentPower = power.response {
                 siteStore?.storePower(currentPower, at: power.lastSuccess ?? now())
             }
@@ -321,6 +194,7 @@ final class DashboardCoordinator: ObservableObject {
     /// Call after the app verifies both the session and authorized site access.
     func authenticationRestored() {
         guard !canRequestAccountData || requiresTeslaReconnect else { return }
+        if requiresSignIn { solarAnalysis.restore(scope: solarScope) }
         sessionVerified = true
         requiresSignIn = false
         siteStore?.selectWidgetSite(selectedSiteID)
@@ -334,8 +208,8 @@ final class DashboardCoordinator: ObservableObject {
         refreshSettled = false
         holdStaleReadings(at: now())
         startTimer()
-        startRaiseRefresh { [self] in await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
-        if usesServerSolarAnalysis { Task { await refreshSolarAnalysis() } }
+        scheduler.startRaise { [self] in await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
+        if solarAnalysis.usesServer { Task { await solarAnalysis.refresh() } }
     }
 
     /// Invalidates all in-flight authenticated work before the app state is
@@ -346,20 +220,13 @@ final class DashboardCoordinator: ObservableObject {
         presentedSheet = nil
         siteStore?.selectWidgetSite(nil)
         sessionVerified = false
-        forecastGeneration += 1
         siteGeneration += 1
-        awaitingLocationForecast = false
         cancelInFlightRequests()
         refreshSettled = false
-        batteryHold = BatteryHoldState()
-        restoreEvPlan(loadSaved: false)
+        batteryHoldModel.reset()
+        evCalendar.signOut()
         launchSiteCheckHasFailed = false
-        evCalendarError = nil
-        evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
-        if let scheduler = evChargeNotificationScheduler {
-            _ = scheduler.beginClearingNotifications()
-        }
         today.response = nil
         today.isRestored = false
         livePowerNeedsConnection = false
@@ -369,15 +236,11 @@ final class DashboardCoordinator: ObservableObject {
         tariffs.response = nil
         tariffs.isRestored = false
         requiresSignIn = true
-        resetForecastEnhancement(state: .basic, connection: .notConnected)
-        householdPattern = nil
-        forecastLoadSettled = false
-        clearSolarLayoutState()
-        historyEnabled = true
-        layoutInvalidated = false
+        planningContexts?.reset()
+        solar.reset(scope: nil, connection: .notConnected)
         historySync?.cancel()
         savingsModel.reset()
-        solarAnalysis = .pending
+        solarAnalysis.restore(scope: nil)
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil

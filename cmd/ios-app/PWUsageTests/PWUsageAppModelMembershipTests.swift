@@ -246,7 +246,7 @@ extension PWUsageAppModelTests {
         api.sitesError = URLError(.timedOut)
         #expect(await !app.verifyRefreshAccess())
         let trips = TripsAPIStub()
-        let sheet = EvTripsPresentation(coordinator: dashboard, siteID: "a", jobID: "car", api: trips)
+        let sheet = EvTripsPresentation(calendar: dashboard.evCalendar, siteID: "a", jobID: "car", api: trips)
         let offline = sheet.model
         await offline.reload()
         guard case .failed = offline.phase else { Issue.record("Expected a retry action"); return }
@@ -275,7 +275,7 @@ extension PWUsageAppModelTests {
         await app.bootstrap()
         let dashboard = try #require(app.coordinator)
         let trips = TripsAPIStub()
-        let sheet = EvTripsPresentation(coordinator: dashboard, siteID: "a", jobID: "car", api: trips)
+        let sheet = EvTripsPresentation(calendar: dashboard.evCalendar, siteID: "a", jobID: "car", api: trips)
         let original = sheet.model
         trips.fetchFailure = URLError(.timedOut)
         await original.reload()
