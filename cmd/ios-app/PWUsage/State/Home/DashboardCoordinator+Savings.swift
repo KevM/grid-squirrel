@@ -18,7 +18,8 @@ extension DashboardCoordinator {
         }
         var timeline = overrideTimeline
         if timeline == nil {
-            timeline = await savedTimeline(for: scope)?.timeline ?? savingsTimeline
+            timeline = await tariffRepository.saved(for: scope)?.timeline ?? savingsTimeline
+            guard generation == siteGeneration, !Task.isCancelled else { return }
         }
         if timeline == nil, canRequestAccountData {
             timeline = try? await revalidateTariffTimeline()
