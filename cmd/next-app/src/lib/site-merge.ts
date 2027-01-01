@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from './db';
 import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
-import { invalidateClosedDayDerivedCaches } from './history-day-reads';
+import { invalidateClosedDayDerivedCaches } from './energy-history/closed-day-cache';
 import { SiteRepo } from './site-repo';
 import { secondaryDayCoverage } from './site-duplicate-report';
 

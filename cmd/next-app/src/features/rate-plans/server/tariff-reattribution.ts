@@ -2,7 +2,8 @@ import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import type { SiteTariffReattributionRow, Tariff } from '@/lib/db-types';
 import { errorFields, flushLogEvents, logEvent } from '@/lib/observability';
-import { CompactHistoryStore, DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from '@/lib/energy-history/compact-history-store';
+import { CompactHistoryStore } from '@/lib/energy-history/compact-history-store';
+import { DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from '@/lib/energy-history/day-sql';
 import {
   deriveDayAttribution,
   isAttributionComplete,

@@ -2,11 +2,9 @@ import { unstable_cache } from 'next/cache';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from '@/lib/date-utils';
 import { pool } from '@/lib/db';
 import { CompactHistoryStore, type SolarHistoryDay } from '@/lib/energy-history/compact-history-store';
-import {
-  isNextCacheUnavailableError,
-  readSolarHistoryDays,
-  solarActualsClosedTag,
-} from '@/lib/history-day-reads';
+import { isNextCacheUnavailableError } from '@/lib/next-cache-utils';
+import { solarActualsClosedTag } from '@/lib/energy-history/closed-day-cache';
+import { readSolarHistoryDays } from '@/lib/history-day-reads';
 import type { SolarActualsHourDTO } from '../contracts/forecast';
 
 export const SOLAR_ACTUALS_DAYS = 14;
