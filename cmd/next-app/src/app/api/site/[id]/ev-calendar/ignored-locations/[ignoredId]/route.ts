@@ -3,7 +3,7 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
+import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { EvCalendarRepo } from '@/features/ev-calendar/server/ev-calendar-repo';
 
@@ -31,7 +31,6 @@ export function DELETE(
         const removed = await repo.removeIgnoredLocation(siteId, ignoredId);
         if (!removed) return json({ error: 'Ignored location not found.' }, 404);
 
-        clearTransientMapStops(siteId);
         if (await repo.hasSubscriptions(siteId)) {
             await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
         }

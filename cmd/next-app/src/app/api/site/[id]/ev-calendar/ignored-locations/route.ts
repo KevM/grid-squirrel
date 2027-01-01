@@ -3,7 +3,7 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
+import { defaultCalendarSyncDeps, syncSiteCalendars } from '@/features/ev-calendar/server/calendar-sync-service';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/features/ev-calendar/server/ev-calendar-repo';
 
@@ -47,7 +47,6 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 return json({ error: 'Provide tripId or location.' }, 400);
             }
 
-            clearTransientMapStops(siteId);
             await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
 
             const siteContext = await repo.getSiteContext(siteId);
