@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Conflict, gaps, optionsFor, type Scenario } from './timeline-alternatives';
+import { priceSlice, preferred, projectBattery } from './charge-window-rules';
 import { jobRules } from '../job-rules';
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
@@ -542,28 +543,15 @@ function scoreWindow(params: {
 
         pricedSeconds += overlapSec;
 
-        // Current-cycle export cushions expire at billingCycleEndSec: energy drawn after the
-        // boundary is priced at the grid rate and does not consume current-cycle banks.
-        const inCycleSec = Math.max(0, Math.min(overlapEnd, params.billingCycleEndSec) - overlapStart);
-        const afterCycleSec = overlapSec - inCycleSec;
-        const drawnInCycle = powerKw * (inCycleSec / 3600);
-        const drawnAfterCycle = powerKw * (afterCycleSec / 3600);
-
-        if (drawnInCycle > 0) {
-            const key = bankKey(seg.tariffName, seg.periodKey);
-            const availableBank = Math.max(0, banks.get(key) ?? 0);
-            const fromBank = Math.min(drawnInCycle, availableBank);
-            const fromGrid = drawnInCycle - fromBank;
-            banks.set(key, (banks.get(key) ?? 0) - drawnInCycle);
-            cost += fromBank * seg.sellRate + fromGrid * seg.buyRate;
-            exportCushionKwh += fromBank;
-            gridKwh += fromGrid;
-        }
-        if (drawnAfterCycle > 0) {
-            cost += drawnAfterCycle * seg.buyRate;
-            gridKwh += drawnAfterCycle;
-        }
-        kwhByPeriod.set(seg.name, (kwhByPeriod.get(seg.name) ?? 0) + drawnInCycle + drawnAfterCycle);
+        const key = bankKey(seg.tariffName, seg.periodKey);
+        const bank = banks.get(key) ?? 0;
+        const slice = priceSlice(overlapStart, overlapEnd, params.billingCycleEndSec,
+            powerKw, bank, seg.buyRate, seg.sellRate);
+        if (slice.current > 0) banks.set(key, bank - slice.current);
+        cost += slice.cost;
+        exportCushionKwh += slice.cushion;
+        gridKwh += slice.current - slice.cushion + slice.later;
+        kwhByPeriod.set(seg.name, (kwhByPeriod.get(seg.name) ?? 0) + slice.current + slice.later);
     }
 
     // A partial tariff window would make missing energy look free.
@@ -680,7 +668,7 @@ function findBestWindow(params: {
         // Candidates are chronological, so the last complete price is the baseline.
         baseline = scored;
         // Earliest start wins ties within $0.005.
-        if (!best || scored.cost < best.cost - 0.005) {
+        if (!best || preferred(scored.cost, best.cost)) {
             best = scored;
         }
     }
@@ -726,13 +714,7 @@ function batteryAtTime(
     initialBatteryKwh: number,
     atSec: number,
 ): number {
-    let running = initialBatteryKwh;
-    for (const ev of collectConsumptionEvents(demands)) {
-        if (ev.atSec <= atSec) {
-            running -= ev.batteryKwh;
-        }
-    }
-    return Math.max(0, running);
+    return projectBattery(collectConsumptionEvents(demands), initialBatteryKwh, atSec);
 }
 
 /**
@@ -746,26 +728,8 @@ function earliestStartWithHeadroomSec(
     addBatteryKwh: number,
     headroomCeilingKwh: number,
 ): number {
-    const events = collectConsumptionEvents(demands);
-    let running = batteryAfterCharge1Kwh;
-    let candidate = earliestSec;
-    for (const ev of events) {
-        if (ev.atSec <= candidate) {
-            running -= ev.batteryKwh;
-        }
-    }
-    if (running + addBatteryKwh <= headroomCeilingKwh + 1e-6) {
-        return candidate;
-    }
-    for (const ev of events) {
-        if (ev.atSec <= candidate) continue;
-        candidate = ev.atSec;
-        running -= ev.batteryKwh;
-        if (running + addBatteryKwh <= headroomCeilingKwh + 1e-6) {
-            return candidate;
-        }
-    }
-    return candidate;
+    return projectBattery(collectConsumptionEvents(demands), batteryAfterCharge1Kwh, earliestSec,
+        addBatteryKwh, headroomCeilingKwh);
 }
 
 /**

@@ -274,5 +274,5 @@ Follow [phase 5](docs/plans/2026-12-30-smart-shift-event-timeline.md#slice-5--re
 
 ## Shared Core rules
 - [x] Job definitions and synchronous editing
-- [ ] Charging math and temperature branch compatibility
+- [x] Charging math and temperature branch compatibility
 - [ ] Rate schedule editing, validation and request fields
