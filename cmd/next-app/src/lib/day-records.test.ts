@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import artifact from './day-totals.generated.json';
 import { describe, it, expect } from 'vitest';
 import type { EnergyHistoryDay, EnergyHistorySample } from './energy-history/compact-history-store';
 import { flowSlots } from './energy-flow-slots';
@@ -105,4 +108,21 @@ describe('withMissingDays', () => {
             '2026-03-09T05:00:00.000Z',
         ]);
     });
+});
+
+it('ships current, import-free Core rules within the size budget', () => {
+    expect(createHash('sha256').update(readFileSync(artifact.source)).digest('hex')).toBe(artifact.sha256);
+    const bytes = Buffer.from(artifact.wasm, 'base64');
+    expect(bytes.length).toBeLessThanOrEqual(768);
+    expect(WebAssembly.Module.imports(new WebAssembly.Module(bytes))).toEqual([]);
+});
+
+it('carries fractional Wh across batches and resets between days', () => {
+    const samples = Array.from({ length: 513 }, (_, i) => sample(new Date(i * 1000), {
+        solar: i === 0 || i === 512 ? 0.04 : 0, load: 1, grid: i % 2 ? 2 : -3, battery: -1,
+    }));
+    expect(dayTotals(day({ samples }))).toEqual({
+        solarWh: 0.1, loadWh: 513, importWh: 512, exportWh: 771, chargeWh: 0, dischargeWh: 513,
+    });
+    expect(dayTotals(day()).solarWh).toBe(0);
 });
