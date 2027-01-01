@@ -9,7 +9,7 @@ import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import { SolarLayoutValidationError, validateCoordinates, validateLocationSource } from '@/features/solar/domain/layout-validation';
 import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/features/solar/server/solar-system-body';
-import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
+import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
 

@@ -15,8 +15,8 @@ import {
   validateTariffSelectionRequest,
   type ExistingTimelineSpanInput,
 } from './tariff-selection';
-import { REATTRIBUTION_HISTORY_START } from './tariff-reattribution-queue';
-import { TariffValidationError } from './tariff-timeline';
+import { REATTRIBUTION_HISTORY_START } from '../domain/tariff-timeline';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const summerWinterPlanA: TariffSeasonInput[] = [
   {

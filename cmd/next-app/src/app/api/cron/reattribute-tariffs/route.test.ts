@@ -7,7 +7,7 @@ const { runPendingMock, logEventMock, flushLogEventsMock, setLogContextMock } = 
   setLogContextMock: vi.fn(),
 }));
 
-vi.mock('@/lib/tariff-reattribution', () => ({
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   REATTRIBUTION_MAX_TIME_MS: 35_000,
   runPendingReattributionsCron: runPendingMock,
 }));

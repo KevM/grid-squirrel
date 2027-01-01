@@ -91,7 +91,7 @@ rotate by prepending a new key.
 (`version` + `is_current` on the `Tariff` root, deduped by `content_hash`) and
 flips the previous current row to `is_current = false`. There is no
 delete-and-reinsert. `EnergyData`'s UNIQUE key is `(timestamp, site_id)` —
-**not** `(timestamp, site_id, tariff_id)`. (PR #63; `src/lib/tariff-repo.ts`,
+**not** `(timestamp, site_id, tariff_id)`. (PR #63; `src/features/rate-plans/server/tariff-repo.ts`,
 `src/lib/energy-repo.ts`.)
 
 > The authoritative uniqueness key is `(timestamp, site_id)` — see

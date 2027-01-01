@@ -29,7 +29,7 @@ vi.mock('@/lib/observability', () => ({
 }));
 vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSite: createClient }));
 vi.mock('@/lib/importer', () => ({ Importer: class { ensureSite = ensureSite; } }));
-vi.mock('@/lib/tariff-timeline-repo', () => ({
+vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({
   TariffTimelineRepo: class {
     getTimeline = getTimelineMock;
   },

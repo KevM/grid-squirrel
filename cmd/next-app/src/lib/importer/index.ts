@@ -5,7 +5,7 @@ import { EnergyRepo, type DailyCoverageStat } from '../energy-repo';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { SiteRepo } from '../site-repo';
 import { UserRepo } from '../user-repo';
-import { TariffRepo } from '../tariff-repo';
+import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 import { parseTariffContent, buildDefaultTariff } from './tariff-parser';
 import { transformEnergyPoints, type EnergyDataRow } from './energy-transformer';
 import { planImport, selectWindows, splitAtSiteMidnight, auditDays, type DateWindow, type PlannedWindow } from './import-planner';

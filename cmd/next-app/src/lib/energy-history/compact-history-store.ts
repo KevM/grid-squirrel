@@ -19,8 +19,8 @@ import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } fro
 import type { HistoryReadStats } from '../history-read-stats';
 import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot, FinalizedHistoryDay, HistorySnapshot, HistorySnapshotStore } from './compact-history-reader';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
-import { siteLocalDateString } from '../tariff-timeline';
-import { TariffTimelineRepo } from '../tariff-timeline-repo';
+import { siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { invalidateCycleRollupCache } from '../cycle-rollup-cache';
 import { invalidateClosedDayDerivedCaches } from '../history-day-reads';
 

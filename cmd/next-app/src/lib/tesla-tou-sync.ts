@@ -3,7 +3,7 @@ import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from 
 import type { Tariff } from './db-types';
 import { parseTariffContent } from './importer/tariff-parser';
 import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from './tesla-client';
-import { compileSeasonsToParsedTariff, decompileTariffToSeasons, tariffHasDaySpecificSchedules } from './tariff-timeline';
+import { compileSeasonsToParsedTariff, decompileTariffToSeasons, tariffHasDaySpecificSchedules } from '@/features/rate-plans/domain/tariff-timeline';
 
 export interface TeslaPlanMatchOptions {
   pwusageCurrency?: string;

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildRatePlanHistory, historyPlans, mapWithConcurrency } from './history-candidates';
 import { urdbRateToSeasons } from './convert';
-import { compileSeasonsToParsedTariff } from '../tariff-timeline';
+import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 import type { Tariff } from '../db-types';
 import type { UrdbRate } from './types';
 import type { UrdbApi } from './estimate-job';

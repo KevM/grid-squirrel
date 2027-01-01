@@ -4,20 +4,20 @@ import { safeActivityTestSocket } from '@/features/battery-saver/server/battery-
 import { createTariffTestDatabase } from './tariff-test-db';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as Pool }));
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args),
     connect: () => local.database.connect(),
   },
 }));
-vi.mock('./energy-repo-factory', () => ({
+vi.mock('@/lib/energy-repo-factory', () => ({
   createEnergyRepo: () => ({ getCycleAggregates: async () => [] }),
 }));
 
-import type { Tariff } from './db';
-import { isObservedHoliday } from './holidays';
-import type { ParsedTariff } from './importer/tariff-parser';
-import { Schedule } from './schedule';
+import type { Tariff } from '@/lib/db';
+import { isObservedHoliday } from '@/lib/holidays';
+import type { ParsedTariff } from '@/lib/importer/tariff-parser';
+import { Schedule } from '@/lib/schedule';
 import type {
   TariffAlignedSeasonComparison,
   TariffComparisonSlotRate,
@@ -27,10 +27,10 @@ import type {
 } from '@/features/rate-plans/contracts/tariff-contract';
 import { TariffRepo } from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
-import { addCalendarDays } from './tariff-timeline';
+import { addCalendarDays } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffTimelineRepo } from './tariff-timeline-repo';
-import { runUrdbEstimatesForSite, type UrdbApi } from './urdb/estimate-job';
-import type { UrdbRate } from './urdb/types';
+import { runUrdbEstimatesForSite, type UrdbApi } from '@/lib/urdb/estimate-job';
+import type { UrdbRate } from '@/lib/urdb/types';
 
 /**
  * The review promises what a change will do; this suite checks every promise against what the

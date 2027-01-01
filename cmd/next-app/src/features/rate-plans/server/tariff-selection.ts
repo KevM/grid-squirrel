@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { REATTRIBUTION_HISTORY_START } from './tariff-reattribution-queue';
+import { REATTRIBUTION_HISTORY_START } from '../domain/tariff-timeline';
 import type {
   TariffAlignedSeasonComparison,
   TariffAlignedTimeRow,
@@ -24,7 +24,7 @@ import {
   TariffValidationError,
   validateEffectiveDates,
   validateTariffPlanInput,
-} from './tariff-timeline';
+} from '@/features/rate-plans/domain/tariff-timeline';
 
 const MONTH_MAX_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const RATE_EPSILON = 1e-9;

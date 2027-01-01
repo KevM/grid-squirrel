@@ -1,6 +1,6 @@
 import type { Tariff, TariffStartSource } from '../db-types';
 import { Schedule } from '../schedule';
-import { addCalendarDays } from '../tariff-timeline';
+import { addCalendarDays } from '@/features/rate-plans/domain/tariff-timeline';
 import { isFixedRate, urdbBuyRateAt } from './convert';
 import type { RatePlanKind } from '@/features/rate-plans/contracts/tariff-contract';
 import type { UrdbRate } from './types';

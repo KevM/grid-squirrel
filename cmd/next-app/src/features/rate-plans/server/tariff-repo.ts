@@ -1,12 +1,12 @@
-import { billingOwnerSql } from './utility-service-billing';
+import { billingOwnerSql } from '@/lib/utility-service-billing';
 import type { PoolClient } from 'pg';
-import { pool, Tariff, TariffSchedule } from './db';
-import { ParsedTariff, tariffContentHash } from './importer/tariff-parser';
-import { logEvent } from './observability';
+import { pool, Tariff, TariffSchedule } from '@/lib/db';
+import { ParsedTariff, tariffContentHash } from '@/lib/importer/tariff-parser';
+import { logEvent } from '@/lib/observability';
 import { deriveRatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { SiteRepo } from './site-repo';
+import { SiteRepo } from '@/lib/site-repo';
 import { enqueueReattributionOnClient, logReattributionEnqueued, type EnqueuedReattribution, type EnqueueReattributionParams } from './tariff-reattribution-queue';
-import { addCalendarDays, computeSpanMutations, isProtectedSpan, siteLocalDateString } from './tariff-timeline';
+import { addCalendarDays, computeSpanMutations, isProtectedSpan, siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   applyEstimatesOnClient,
   applySpanMutationPlan,

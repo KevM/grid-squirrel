@@ -8,21 +8,21 @@ const { connectMock, clientQueryMock, releaseMock, queryMock, invalidateCacheMoc
   invalidateCacheMock: vi.fn(),
 }));
 
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     connect: connectMock,
     query: queryMock,
   },
 }));
 
-vi.mock('./site-repo', () => ({
+vi.mock('@/lib/site-repo', () => ({
   SiteRepo: class {
     invalidateCache = invalidateCacheMock;
   },
 }));
 
 import { TariffRepo } from './tariff-repo';
-import type { ParsedTariff } from './importer/tariff-parser';
+import type { ParsedTariff } from '@/lib/importer/tariff-parser';
 
 const parsed: ParsedTariff = {
   name: 'PG&E',
@@ -75,7 +75,7 @@ describe('TariffRepo.addTariffVersion', () => {
   });
 
   it('is a no-op when the latest tesla version already has the same content_hash', async () => {
-    const { tariffContentHash } = await import('./importer/tariff-parser');
+    const { tariffContentHash } = await import('@/lib/importer/tariff-parser');
     const matching = tariffContentHash(parsed);
     clientQueryMock.mockImplementation(async (sql: string) => {
       if (sql.includes(`source = 'tesla'`)) return { rows: [{ id: 1, content_hash: matching }] };

@@ -6,11 +6,11 @@ import { isCrossOriginRequest } from '@/lib/request-security';
 import {
   commitAiRatePlanHandoff,
   TariffAiHandoffConflictError,
-} from '@/lib/tariff-ai-handoff-service';
-import { jsonWithETag } from '@/lib/tariff-etag';
-import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/lib/tariff-reattribution';
-import { TariffValidationError } from '@/lib/tariff-timeline';
-import { TariffNotFoundError } from '@/lib/tariff-timeline-repo';
+} from '@/features/rate-plans/server/tariff-ai-handoff-service';
+import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
+import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { startPendingEstimates } from '@/lib/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';

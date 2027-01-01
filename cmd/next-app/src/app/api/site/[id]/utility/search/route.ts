@@ -7,7 +7,7 @@ import {
   PublicPlansIneligibleError,
   publicPlansIneligiblePayload,
 } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
+import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { UrdbUnavailableError, utilityNames } from '@/lib/urdb/client';
 import { searchUtilities } from '@/lib/urdb/utility-lookup';
 

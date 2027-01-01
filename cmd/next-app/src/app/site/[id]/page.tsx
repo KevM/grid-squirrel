@@ -9,7 +9,7 @@ import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
-import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
+import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { memberInstallations } from '@/lib/trmnl-devices';
 import { UserRepo } from '@/lib/user-repo';
 import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';

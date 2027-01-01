@@ -9,26 +9,26 @@ const dbMocks = vi.hoisted(() => ({
   getCycleAggregatesMock: vi.fn(),
 }));
 
-vi.mock('./db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: {
     connect: dbMocks.connectMock,
     query: dbMocks.queryMock,
   },
 }));
 
-vi.mock('./site-repo', () => ({
+vi.mock('@/lib/site-repo', () => ({
   SiteRepo: class {
     invalidateCache = dbMocks.invalidateCacheMock;
   },
 }));
 
-vi.mock('./observability', () => ({
+vi.mock('@/lib/observability', () => ({
   accountFingerprint: (id: string) => `fp_${id}`,
   logEvent: dbMocks.logEventMock,
   errorFields: () => ({}),
 }));
 
-vi.mock('./energy-repo-factory', () => ({
+vi.mock('@/lib/energy-repo-factory', () => ({
   createEnergyRepo: () => ({
     getCycleAggregates: dbMocks.getCycleAggregatesMock,
   }),
@@ -46,11 +46,11 @@ import {
   TariffTimelineRepo,
   UtilityChangedError,
 } from './tariff-timeline-repo';
-import { compileSeasonsToParsedTariff, TariffValidationError } from './tariff-timeline';
-import { tariffContentHash } from './importer/tariff-parser';
+import { compileSeasonsToParsedTariff, TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import type { TariffReviewPlanSnapshot, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
-import type { UrdbRate } from './urdb/types';
-import { UrdbUnavailableError } from './urdb/client';
+import type { UrdbRate } from '@/lib/urdb/types';
+import { UrdbUnavailableError } from '@/lib/urdb/client';
 
 const sampleSeasons: TariffSeasonInput[] = [
   {

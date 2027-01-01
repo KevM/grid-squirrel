@@ -15,7 +15,7 @@ import { Schedule } from '@/lib/schedule';
 import { buildLoadTimingTimeline } from '@/features/load-planning/domain/load-timing-timeline';
 import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from './mobile-bill-revision';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
-import { getSiteReattributionStatus } from '@/lib/tariff-reattribution';
+import { getSiteReattributionStatus } from '@/features/rate-plans/server/tariff-reattribution';
 import { refreshTodayData } from '@/lib/today-refresh';
 import { logEvent } from '@/lib/observability';
 

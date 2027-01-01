@@ -42,20 +42,20 @@ vi.mock('@/lib/observability', () => ({
   errorFields: () => ({}),
 }));
 
-vi.mock('@/lib/tariff-reattribution', () => ({
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   REATTRIBUTION_AFTER_MAX_TIME_MS: 6000,
   runSiteReattribution: mocks.runSiteReattribution,
 }));
 
-vi.mock('@/lib/tariff-selection-service', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/tariff-selection-service')>(),
+vi.mock('@/features/rate-plans/server/tariff-selection-service', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/tariff-selection-service')>(),
   commitTariffSelection: mocks.commitTariffSelection,
 }));
 
 import { POST } from './route';
 import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { TariffValidationError } from '@/lib/tariff-timeline';
-import { TariffNotFoundError, TariffSelectionConflictError, UtilityChangedError } from '@/lib/tariff-timeline-repo';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError, TariffSelectionConflictError, UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { UrdbUnavailableError } from '@/lib/urdb/client';
 
 const context = { params: Promise.resolve({ id: 'site-1' }) };

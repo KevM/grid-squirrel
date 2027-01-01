@@ -1,12 +1,12 @@
-import { billingOwnerSql } from './utility-service-billing';
-import { layoutTimeline } from './tariff-estimates';
+import { billingOwnerSql } from '@/lib/utility-service-billing';
+import { layoutTimeline } from '@/features/rate-plans/domain/tariff-estimates';
 import {
   buildBatchAiHandoffPreviewWithDetails,
   TariffAiHandoffConflictError,
-} from './tariff-ai-handoff-service';
-import { estimateFreshness } from './urdb/match';
+} from './tariff-ai-preview';
+import { estimateFreshness } from '@/lib/urdb/match';
 import type { PoolClient } from 'pg';
-import { pool } from './db';
+import { pool } from '@/lib/db';
 import type {
   ExportRateProvenance,
   RateCountrySource,
@@ -22,15 +22,15 @@ import type {
   TariffSelectionScope,
   TariffSelectionVerificationRow,
   TariffSource,
-} from './db-types';
-import { buildDefaultTariff, tariffContentHash, type ParsedTariff } from './importer/tariff-parser';
-import { accountFingerprint, logEvent } from './observability';
-import { observedHolidayDates } from './holidays';
-import { mapSystemCostRows, SYSTEM_COST_COMPONENTS, type SystemCostRow, type SystemCostsInput } from './system-costs';
-import { SiteRepo } from './site-repo';
-import { fillWindowBounds, loadHistoryWindow, loadHistoryWindowInput, uncoveredPieces, type HistoryWindow } from './urdb/history-window';
-import type { ExpandedRevision } from './urdb/history-expand';
-import { isFixedRate } from './urdb/convert';
+} from '@/lib/db-types';
+import { buildDefaultTariff, tariffContentHash, type ParsedTariff } from '@/lib/importer/tariff-parser';
+import { accountFingerprint, logEvent } from '@/lib/observability';
+import { observedHolidayDates } from '@/lib/holidays';
+import { mapSystemCostRows, SYSTEM_COST_COMPONENTS, type SystemCostRow, type SystemCostsInput } from '@/lib/system-costs';
+import { SiteRepo } from '@/lib/site-repo';
+import { fillWindowBounds, loadHistoryWindow, loadHistoryWindowInput, uncoveredPieces, type HistoryWindow } from '@/lib/urdb/history-window';
+import type { ExpandedRevision } from '@/lib/urdb/history-expand';
+import { isFixedRate } from '@/lib/urdb/convert';
 import { enqueueReattributionOnClient, logReattributionEnqueued, type EnqueuedReattribution, type EnqueueReattributionParams } from './tariff-reattribution-queue';
 import {
   buildTariffSelectionPreview,
@@ -42,7 +42,7 @@ import {
   type ExistingTimelineSpanInput,
   type RestorationTargetSpanInput,
 } from './tariff-selection';
-import type { UrdbRate } from './urdb/types';
+import type { UrdbRate } from '@/lib/urdb/types';
 import type {
   ReattributionStatusDTO,
   SiteBatteryDTO,
@@ -59,8 +59,8 @@ import type {
   TariffVerificationSummary,
   TeslaSyncUnavailableDbReason,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import type { TeslaSyncAttempt } from './tesla-tariff-sync-repo';
-import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
+import type { TeslaSyncAttempt } from '@/lib/tesla-tariff-sync-repo';
+import { TeslaTariffSyncRepo } from '@/lib/tesla-tariff-sync-repo';
 import {
   assertUsRatePlanEligibility,
   deriveRatePlanEligibility,
@@ -86,8 +86,8 @@ import {
   type NewSpanRow,
   type SpanMutationPlan,
   type TariffPlanWriteInput,
-} from './tariff-timeline';
-import { teslaPlansMatch } from './tesla-tou-sync';
+} from '@/features/rate-plans/domain/tariff-timeline';
+import { teslaPlansMatch } from '@/lib/tesla-tou-sync';
 
 export { PublicPlansIneligibleError, UtilityChangedError };
 
@@ -120,7 +120,7 @@ export interface PeriodQueryRow {
   source: TariffSource;
   updated_by_user_id: string | null;
   updated_by_email: string | null;
-  start_source?: import('./db-types').TariffStartSource | null;
+  start_source?: import('@/lib/db-types').TariffStartSource | null;
   owner_history?: boolean;
   anchor_start?: string | null;
   name: string | null;

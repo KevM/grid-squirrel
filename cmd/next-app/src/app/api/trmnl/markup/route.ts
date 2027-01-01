@@ -28,7 +28,7 @@ import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
 import { continueUrl } from '@/lib/continue-logic';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
 import { aggregateUsage } from '@/lib/tou-aggregation';
-import { TariffRepo } from '@/lib/tariff-repo';
+import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 import { addDaysInSiteTimezone, getSiteMidnight } from '@/lib/date-utils';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { buildTodayForecast } from '@/lib/today-chart-forecast';

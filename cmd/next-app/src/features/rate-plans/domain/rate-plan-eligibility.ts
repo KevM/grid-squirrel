@@ -1,5 +1,5 @@
 import type { RateCountrySource, RatePlanEligibility } from '@/lib/db-types';
-import { TariffValidationError } from '@/lib/tariff-timeline';
+import { TariffValidationError } from './tariff-timeline';
 
 export type { RateCountrySource, RatePlanEligibility };
 

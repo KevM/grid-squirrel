@@ -14,7 +14,7 @@ vi.mock('./db', () => ({
 import { EnergyRepo, sumTodayRows, type EnergyHistoryReader } from './energy-repo';
 import type { EnergyData } from './db';
 import { SiteRepo } from './site-repo';
-import { TariffRepo } from './tariff-repo';
+import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 
 /** Every read is spied per test; nothing reaches it. */
 const unusedReader = {} as EnergyHistoryReader;

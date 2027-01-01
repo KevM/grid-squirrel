@@ -30,15 +30,15 @@ vi.mock('@/lib/observability', () => ({
   errorFields: () => ({}),
 }));
 
-vi.mock('@/lib/tariff-selection-service', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/tariff-selection-service')>(),
+vi.mock('@/features/rate-plans/server/tariff-selection-service', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/tariff-selection-service')>(),
   previewTariffSelection: mocks.previewTariffSelection,
 }));
 
 import { POST } from './route';
 import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { TariffValidationError } from '@/lib/tariff-timeline';
-import { TariffNotFoundError, UtilityChangedError } from '@/lib/tariff-timeline-repo';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError, UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { UrdbUnavailableError } from '@/lib/urdb/client';
 
 const context = { params: Promise.resolve({ id: 'site-1' }) };

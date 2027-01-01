@@ -23,7 +23,7 @@ vi.mock('@/lib/energy-repo-factory', () => ({
     createEnergyRepo: () => ({ getLatestTimestamp: mocks.latest, getUsageByTOU: mocks.usage }),
 }));
 vi.mock('@/lib/mobile-history-revision', () => ({ readMobileHistoryRevision: mocks.history }));
-vi.mock('@/lib/tariff-reattribution', () => ({ getSiteReattributionStatus: async () => null }));
+vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({ getSiteReattributionStatus: async () => null }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: mocks.refresh }));
 vi.mock('@/lib/grant-rate-limit', async (importOriginal) => {
     const { grantRateLimitRejection: actualRejection } = await importOriginal<typeof import('@/lib/grant-rate-limit')>();
