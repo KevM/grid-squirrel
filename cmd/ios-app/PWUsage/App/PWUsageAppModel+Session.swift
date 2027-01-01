@@ -7,45 +7,61 @@ extension PWUsageAppModel {
         requiredUpdate = requirement
     }
 
-    func retryAfterUpdateRequired() async {
-        let generation = claimSiteInstall()
-        do {
-            let availableSites = try await api.fetchSites()
-            guard !Task.isCancelled, generation == siteInstallGeneration else { return }
-            requiredUpdate = nil
-            await installAuthorizedSites(availableSites, generation: generation)
-            if screenState == .signedIn, sessionVerified, let coordinator {
-                await coordinator.refreshAll(trigger: .userGesture)
-            }
-        } catch PWUsageAPIError.updateRequired(let requirement) {
-            requireAppUpdate(requirement)
-        } catch let error as PWUsageAPIError where error == .signInRequired {
-            guard generation == siteInstallGeneration else { return }
-            requiredUpdate = nil
-            await invalidateSession(message: "Your session expired. Sign in to continue.")
-        } catch {
-            // Keep the update gate active until a server response confirms compatibility.
-        }
-    }
-
     func openSitePicker() {
         guard screenState == .signedIn, !sites.isEmpty else { return }
         isSitePickerPresented = true
     }
 
+    private enum SessionEnd {
+        case signOut
+        case invalidated
+    }
+
     func signOut() async {
         if isDemo { return presentDemoSheet() }
+        await endSession(.signOut, message: nil, refreshStatus: true)
+    }
+
+    func sessionExpired() async {
+        await invalidateSession(message: "Your session expired. Sign in to continue.")
+    }
+
+    func invalidateSession(message: String?, refreshStatus: Bool = true) async {
+        await endSession(.invalidated, message: message, refreshStatus: refreshStatus)
+    }
+
+    /// Hold the sign-out lock across the entire transition, including any previous cleanup.
+    /// Explicit logout drops pending links. Expiry keeps them for the next sign-in.
+    private func endSession(_ reason: SessionEnd, message: String?, refreshStatus: Bool) async {
         guard !isSigningOut else { return }
         isSigningOut = true
-        passkeys?.reset()
-        suppressPasskeyAfterSignOut = true
         defer { isSigningOut = false }
-        // First, while the session cookie can still unregister this device's pushes.
+        if reason == .signOut {
+            passkeys?.reset()
+            suppressPasskeyAfterSignOut = true
+        }
         screenState = .signedOut
-        var cleanupFailed = !teardownCoordinator()
+        let clearedHome = teardownCoordinator()
         cleanupGeneration += 1
         await expiryTask?.value
         await cleanupTask?.value
+        let clearedCredentials: Bool
+        switch reason {
+        case .signOut:
+            clearedCredentials = await logoutDevice()
+        case .invalidated:
+            clearedCredentials = await expireDeviceSession()
+        }
+        let cleanupFailed = !clearedHome || !clearedCredentials
+        screenState = .signedOut
+        userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
+        solarCleanupPending = cleanupFailed
+        signInMessage = cleanupFailed ? "Could not clear saved home data. Try again." : message
+        if refreshStatus { await routeToAccountSignInIfNeeded() }
+    }
+
+    private func logoutDevice() async -> Bool {
+        // Unregister this device while the cookie is still available.
         await liveActivities?.signOut()
         pendingNavigation = nil
         batteryHoldNavigationMessage = nil
@@ -55,15 +71,26 @@ extension PWUsageAppModel {
         do {
             try await authService.logout(beforeRemoteLogout: clearSignedInState)
         } catch let error as MobileAuthService.AuthError where error == .forecastCleanupFailed {
-            cleanupFailed = true
+            return false
         } catch {
             // A remote logout failure does not prevent local sign-out.
         }
-        screenState = .signedOut
-        userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
-        solarCleanupPending = cleanupFailed
-        signInMessage = cleanupFailed ? "Could not clear saved home data. Try again." : nil
-        await routeToAccountSignInIfNeeded()
+        return true
+    }
+
+    private func expireDeviceSession() async -> Bool {
+        await EvChargeNotificationScheduler.shared.clearAllNotifications()
+        await liveActivities?.sessionInvalidated()
+        var cleared = true
+        do {
+            try await authService.invalidateAuthenticatedSession()
+        } catch {
+            cleared = false
+        }
+        if awaitingDeletionCheck { passkeyPreference.isPreferred = false }
+        await clearSignedInState()
+        passkeys?.reset()
+        return cleared
     }
 
     private func clearSignedInState() async {
@@ -76,39 +103,6 @@ extension PWUsageAppModel {
         userDefaults.removeObject(forKey: Self.selectedSiteDefaultsKey)
         clearSelectedTab()
         await clearAccountScopeID()
-    }
-
-    func sessionExpired() async {
-        guard !isSigningOut else { return }
-        await invalidateSession(message: "Your session expired. Sign in to continue.")
-    }
-
-    func invalidateSession(message: String?, refreshStatus: Bool = true) async {
-        guard !isSigningOut else { return }
-        isSigningOut = true
-        defer { isSigningOut = false }
-        screenState = .signedOut
-        var cleanupFailed = !teardownCoordinator()
-        cleanupGeneration += 1
-        await expiryTask?.value
-        await cleanupTask?.value
-        await EvChargeNotificationScheduler.shared.clearAllNotifications()
-        await liveActivities?.sessionInvalidated()
-        do {
-            try await authService.invalidateAuthenticatedSession()
-        } catch {
-            cleanupFailed = true
-        }
-        if awaitingDeletionCheck { passkeyPreference.isPreferred = false }
-        await clearSignedInState()
-        screenState = .signedOut
-        passkeys?.reset()
-        userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
-        solarCleanupPending = cleanupFailed
-        signInMessage = cleanupFailed
-            ? "Could not clear saved home data. Try again."
-            : message
-        if refreshStatus { await routeToAccountSignInIfNeeded() }
     }
 
     func clearSharedHome() -> Bool {
