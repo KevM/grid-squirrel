@@ -62,6 +62,7 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 | How much charging fits? | [Charge sizing](planning/charge-sizing.ts) retries with minimum headroom. The first session requires a full increase after driving. Recovery can accept a partial increase. |
 | Is a second plug-in worth it? | [Split charge comparison](planning/split-charge.ts) walks daily reserve needs once and compares equal amounts of energy against the full charge. |
 | Which session is cheapest? | [Charge windows](planning/charge-windows.ts) visits rates in start-time order and prices each candidate against its own copy of the banks. Only the chosen plan updates the shared balance. The planner and edited sessions share [home windows](planning/home-windows.ts) over ordered absences. |
+| What if the next drive needs more charging? | [Later charges](planning/later-charges.ts) allocates home windows backwards from departure and checks earlier reserves before replacing a schedule. |
 | What happens after skipping or moving a charge? | [Scenario replay](planning/replay-scenario.ts) keeps fixed sessions and rechecks later windows using unrounded battery gains. |
 
 Run `npm test -- --run src/features/ev-calendar/planning` for scheduling, timeline and boundary tests.
