@@ -5,7 +5,7 @@ import { applyHandoff, type HandoffInput } from './apply-handoff';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import type { RateCountrySource, RatePlanEligibility, Tariff, TariffSchedule, TariffSelectionScope, TariffSource } from '@/lib/db-types';
-import { buildDefaultTariff, tariffContentHash } from '@/lib/importer/tariff-parser';
+import { loadSiteSellFallbackOnClient, loadTeslaFallbackTariff } from './tesla-rate-fallback';
 import { SYSTEM_COST_COMPONENTS, type SystemCostsInput } from '@/lib/system-costs';
 import { SiteRepo } from '@/lib/site-repo';
 import { loadHistoryWindow, type HistoryWindow } from '@/features/rate-plans/server/urdb/history-window';
@@ -31,7 +31,7 @@ import { loadSelectionAuditHistory, type SelectionAuditRecord } from './selectio
 
 import { commitReviewedSelection } from './commit-reviewed-selection';
 import type { CommitReviewedSelectionInput, SitePublicConversionContext } from './selection-candidates';
-import { loadSiteSellFallbackOnClient, loadSelectionTimelineSnapshot, type SelectionTimelineSnapshot } from './selection-snapshot';
+import { loadSelectionTimelineSnapshot, type SelectionTimelineSnapshot } from './selection-snapshot';
 
 import { writeRateCountry } from './write-rate-country';
 import { writeSiteUtility, writePlanLabel } from './write-site-utility';
@@ -39,7 +39,8 @@ import { writeRateHistory } from './write-rate-history';
 
 export { TariffSelectionConflictError } from './commit-reviewed-selection';
 export { resolvePublicSelectionPlans, type CommitReviewedSelectionInput, type PreparedPublicSelection, type ResolvedPublicCandidatePlan, type SitePublicConversionContext } from './selection-candidates';
-export { loadSiteSellFallbackOnClient, type SelectionTimelineSnapshot } from './selection-snapshot';
+export { loadSiteSellFallbackOnClient };
+export { type SelectionTimelineSnapshot } from './selection-snapshot';
 export type { SelectionAuditRecord } from './selection-audit';
 export { PublicPlansIneligibleError, UtilityChangedError };
 
@@ -199,9 +200,7 @@ export class TariffTimelineRepo {
   /** The fill window (null when nothing is left to fill) and the newest real Tesla version, for the history guide. */
   async getRatePlanHistoryInputs(siteId: string, today: string): Promise<{ window: HistoryWindow | null; tesla: Tariff | null }> {
     const window = await loadHistoryWindow(pool, siteId, today);
-    const fallbackHash = tariffContentHash(buildDefaultTariff('Default Rate'));
-    const latest = (await pool.query<{ id: number }>(`SELECT id FROM "Tariff" WHERE site_id = $1 AND source = 'tesla' AND content_hash IS DISTINCT FROM $2 ORDER BY updated DESC, id DESC LIMIT 1`, [siteId, fallbackHash])).rows[0];
-    const tesla = latest ? (await hydrateTariffs(pool, [Number(latest.id)])).get(Number(latest.id)) ?? null : null;
+    const tesla = await loadTeslaFallbackTariff(pool, siteId);
     return { window, tesla };
   }
 

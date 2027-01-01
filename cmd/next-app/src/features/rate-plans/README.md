@@ -58,6 +58,8 @@ rates under one deadline. [History writes](server/write-rate-history.ts), [count
 [utility settings](server/write-site-utility.ts) share a [transaction](server/utility-transaction.ts).
 Queue the full changed date range before commit and release the connection before invalidating the cache.
 
+[Tesla export credits](server/tesla-rate-fallback.ts) prefer the plan covering the requested date, then a preserved original, then the latest real Tesla tariff. The history guide uses the last option directly.
+
 ## AI handoff files
 
 The [handoff contract](contracts/ai-handoff.ts) defines the accepted schemas and limits.
