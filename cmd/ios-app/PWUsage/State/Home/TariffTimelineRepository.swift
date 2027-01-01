@@ -85,7 +85,7 @@ final class TariffTimelineRepository {
     }
 
     /// Keep the timeline and its validator together, even if the widget cache has a different version.
-    func cachedEntry(_ session: TariffSession, siteStore: SiteStore?) async -> Entry? {
+    private func cachedEntry(_ session: TariffSession, siteStore: SiteStore?) async -> Entry? {
         if let saved = await saved(for: session.scope) {
             return Entry(timeline: saved.timeline, etag: saved.etag)
         }
@@ -103,7 +103,27 @@ final class TariffTimelineRepository {
         try? await store.save(entry.timeline, etag: entry.etag, scope: scope)
     }
 
-    static func billInputsChanged(
+    /// Keep the server receipt intact. Only the validated timeline may enter the caches.
+    struct Edit<Receipt> {
+        let receipt: Receipt
+        let entry: Entry
+        let changesPricing: Bool
+    }
+
+    func edit<Receipt>(
+        _ session: TariffSession, siteStore: SiteStore?,
+        timeline: KeyPath<Receipt, SiteTariffsTimelineResponse>,
+        action: (any MobileTariffDataAPI, String) async throws -> Receipt
+    ) async throws -> Edit<Receipt> {
+        let previous = await cachedEntry(session, siteStore: siteStore)?.timeline
+        let receipt = try await session.query(action)
+        let validated = try receipt[keyPath: timeline].validating(siteID: session.siteID)
+        // An edit has no read validator. Reusing the prior ETag could hide a later change.
+        return Edit(receipt: receipt, entry: Entry(timeline: validated, etag: nil),
+                    changesPricing: Self.billInputsChanged(from: previous, to: validated))
+    }
+
+    private static func billInputsChanged(
         from previous: SiteTariffsTimelineResponse?, to current: SiteTariffsTimelineResponse
     ) -> Bool {
         guard let previous else { return true }

@@ -37,23 +37,22 @@ extension DashboardCoordinator {
         _ action: (any MobileTariffDataAPI, String) async throws -> Value
     ) async throws -> Value {
         try await withTariffSession { session in
-            let previous = await tariffRepository.cachedEntry(session, siteStore: siteStore)?.timeline
-            let result = try await session.query(action)
-            let validated = try result[keyPath: timeline].validating(siteID: session.siteID)
-            let refreshesBill = (bill.response != nil || scheduler[.bill] != nil)
-                && TariffTimelineRepository.billInputsChanged(from: previous, to: validated)
+            let edit = try await tariffRepository.edit(
+                session, siteStore: siteStore, timeline: timeline, action: action
+            )
+            let refreshesBill = edit.changesPricing && (bill.response != nil || scheduler[.bill] != nil)
             if refreshesBill, let running = scheduler[.bill] {
                 running.cancel()
                 await running.value
             }
             try session.checkAccess()
             tariffRepository.recordEdit()
-            try await publishTimeline(.init(timeline: validated, etag: nil), session: session)
+            try await publishTimeline(edit.entry, session: session)
             if refreshesBill {
                 await refreshBillDiscardingRunning()
                 try session.checkAccess()
             }
-            return result
+            return edit.receipt
         }
     }
 
