@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { evaluateSmartShiftForSite } from './smart-shift-service';
-import type { SiteLoadProfile } from './smart-shift-jobs';
-import { MOBILE_DASHBOARD_CONTRACT_VERSION } from './mobile-dashboard-contract';
+import { evaluateSmartShiftForSite } from './evaluate';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { MOBILE_DASHBOARD_CONTRACT_VERSION } from '@/lib/mobile-dashboard-contract';
 
 const baseNow = new Date('2026-11-28T16:00:00Z'); // 10:00 AM America/Chicago (Peak or Off-Peak)
 

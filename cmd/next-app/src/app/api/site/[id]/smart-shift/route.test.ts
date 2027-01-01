@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
+import { smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 
 const mocks = vi.hoisted(() => ({
     access: vi.fn(),
@@ -14,8 +14,8 @@ vi.mock('@/lib/observability', () => ({
     setLogContext: vi.fn(),
 }));
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: vi.fn() }));
-vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: mocks.evaluate }));
-vi.mock('@/lib/smart-shift-presentation', () => ({ buildSmartShiftPresentation: mocks.present }));
+vi.mock('@/features/smart-shift/server/evaluate', () => ({ evaluateSmartShiftForSite: mocks.evaluate }));
+vi.mock('@/features/smart-shift/presentation/build-presentation', () => ({ buildSmartShiftPresentation: mocks.present }));
 
 import { GET } from './route';
 

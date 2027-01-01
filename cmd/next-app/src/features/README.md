@@ -1,0 +1,30 @@
+# Web feature ownership
+
+Start with the behavior you want to change. A feature owns the rules, data access, presentation and UI for that behavior. [Smart Shift](smart-shift/README.md) is the first example. Existing modules can stay in place until there is a reason to move them.
+
+| Change | Start here |
+| --- | --- |
+| URL, authorization, cookies, request validation or HTTP status | [Pages and route handlers](../app) |
+| Job editing, timing recommendations and the Smart Shift tab | [Smart Shift](smart-shift/README.md) |
+| Calendar sync, trip privacy and vehicle charging forecasts | [EV calendar](../lib/ev-calendar/README.md) |
+| Day records, sample encoding and tariff attribution | [Energy history](../lib/energy-history/README.md) |
+| History access, opt-in and activity | [Full history](../lib/full-history/README.md) |
+| Archive objects, backfill and rollups | [History archive](../lib/history-archive/README.md) |
+| Sign-in challenges and account lifecycle | [Accounts](../lib/accounts/README.md) |
+| Shared interactive controls and styling | [UI](../components/ui) and the [style guide](../app/styleguide/page.tsx) |
+
+## Dependency rules
+
+- Pages establish access and pass request data to feature loaders. Route handlers translate between HTTP and feature operations. Keep the feature independent of route files.
+- Server services coordinate reads, writes and external calls. Keep SQL in repositories and keep transactions under one owner. A loader may share work across services for one request.
+- Domain code owns decisions. Pass it values so a rule can be tested without a database, provider or request. Presentation code converts results into labels and display data.
+- Components own interaction and rendering. Import browser-safe code directly and use type-only imports for contracts. Avoid an index that re-exports both client and server modules.
+- Use another feature's documented entry points. Keep shared infrastructure, generated artifacts and provider clients with their existing owners. Move a helper into shared code when multiple callers need the same behavior.
+
+## Moving the next feature
+
+1. Trace a page and an API request. Identify the owner of each decision, the consumers of each type and which reads can run in parallel.
+2. Record existing behavior with tests at the entry points, including failure paths, request counts and authorization. Check scripts, dynamic imports, mocks, generated files and CI paths.
+3. Move the implementation with its tests. Use only the directories the feature needs. Extract orchestration separately from changes to business rules.
+4. Document what callers may import and what remains shared. Add a narrow lint rule for a boundary that is easy to cross accidentally.
+5. Run the [web verification sequence](../../AGENTS.md#verification-before-finishing). Check that the original entry points and their tests still exercise the moved code.

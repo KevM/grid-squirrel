@@ -20,7 +20,7 @@ import {
     type JobTemplate,
     type SiteLoadProfile,
     type UpdateJobInput,
-} from '@/lib/smart-shift-jobs';
+} from '@/features/smart-shift/domain/jobs';
 import {
     CROSSOVER_MI_PER_KWH,
     formatEfficiency,

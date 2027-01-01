@@ -5,12 +5,12 @@ import { jobRules } from '../job-rules';
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatTouName } from '../format-utils';
-import { drivingWallKwh, resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
+import { drivingWallKwh, resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import type {
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningContextDTO,
     SmartShiftTariffSegmentDTO,
-} from '../smart-shift-wasm';
+} from '@/features/smart-shift/contracts';
 import type { SolarForecastIntervalDTO } from '../solar-forecast-wasm';
 import type { TimelineTrace } from './timeline-projection';
 import { tripEnergy, type DrivingAdjustments } from './driving-temperature';

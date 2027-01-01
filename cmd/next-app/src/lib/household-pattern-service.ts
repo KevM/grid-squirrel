@@ -10,7 +10,7 @@ import {
 import { buildLoadPlanningContext } from './load-planning-context';
 import { buildGridHistory, GRID_HISTORY_DAYS } from './load-planning-grid-history';
 import { householdPatternTag, isNextCacheUnavailableError } from './history-day-reads';
-import type { SmartShiftPlanningContextDTO } from './smart-shift-wasm';
+import type { SmartShiftPlanningContextDTO } from '@/features/smart-shift/contracts';
 
 const HOUSEHOLD_PATTERN_REVALIDATE_SECONDS = 60 * 60 * 26;
 

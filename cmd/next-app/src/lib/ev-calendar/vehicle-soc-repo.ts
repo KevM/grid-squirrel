@@ -1,7 +1,7 @@
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '../db';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 
 // State-of-charge snapshots per EV job. v1 writes manual and estimated anchors; v2 telemetry
 // (WiCAN Pro, Home Assistant, Shortcuts, Tesla vehicle API) writes measured ones through the same

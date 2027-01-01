@@ -40,7 +40,7 @@ vi.mock('./calendar-sync-service', () => ({
     syncSiteCalendars: syncSiteCalendarsMock,
 }));
 
-import type { SiteLoadProfile } from '../smart-shift-jobs';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { syncEvCalendarAfterJobChange } from './job-sync-hook';
 
 const baseCar: SiteLoadProfile = {

@@ -5,8 +5,8 @@ import { isCrossOriginRequest } from '@/lib/request-security';
 import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { EvCalendarRepo } from '@/lib/ev-calendar/ev-calendar-repo';
 import { VehicleSocRepo, VehicleSocValidationError } from '@/lib/ev-calendar/vehicle-soc-repo';
-import { resolveCarDrivingSettings, snapCarCharge } from '@/lib/smart-shift-jobs';
-import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
+import { resolveCarDrivingSettings, snapCarCharge } from '@/features/smart-shift/domain/jobs';
+import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 
 export const dynamic = 'force-dynamic';
 

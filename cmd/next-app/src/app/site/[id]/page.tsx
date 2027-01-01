@@ -27,7 +27,6 @@ import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
 import { summarizeBillUsage } from '@/lib/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
-import { SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
 import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { DataSyncer } from '@/components/DataSyncer';
@@ -40,15 +39,11 @@ import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
-import { readCurrentBilling } from '@/lib/current-billing-service';
 import {
-    EV_FORECAST_BILLING_OPTIONS,
     getEvCalendarForecastForSite,
     type EvCalendarForecastDTO,
 } from '@/lib/ev-calendar/ev-calendar-forecast-service';
-import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
-import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
-import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
+import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { historyEarliestDate } from '@/lib/history-days-urls';
 import { touchSiteActivity } from '@/lib/full-history/site-activity';
@@ -61,6 +56,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { BRAND_NAME } from '@/lib/brand';
+import { loadSmartShiftTab } from '@/features/smart-shift/server/load-smart-shift-tab';
 
 export const metadata: Metadata = { title: `Site Overview | ${BRAND_NAME}` };
 
@@ -69,6 +65,14 @@ export const dynamic = 'force-dynamic';
 // calendar sync, two bill reads) plus its after() work runs past that, and each timeout kills
 // the instance so the next request is cold again. 60 s is the Hobby cap.
 export const maxDuration = 60;
+
+function scheduleBackground(fn: () => Promise<void>) {
+    try {
+        after(fn);
+    } catch {
+        // Outside Next.js request lifecycle (e.g. unit tests).
+    }
+}
 
 async function loadHomeAdminRequest(siteId: string) {
     const session = await getCurrentSession();
@@ -280,52 +284,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             />
         );
     } else if (activeTab === 'smart-shift') {
-        const bgSchedule = (fn: () => Promise<void>) => {
-            try {
-                after(fn);
-            } catch {
-                // Outside Next.js request lifecycle (e.g. unit tests).
-            }
-        };
-        const now = new Date();
-        // Start shared reads once so Smart Shift and the EV calendar forecast don't duplicate DB work.
-        const billing = readCurrentBilling(id, EV_FORECAST_BILLING_OPTIONS);
-        const householdPattern = loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now);
-        const solarForecast = getSolarForecastForSite(
-            { id: site.id, timezone: site.timezone },
-            { now, allowBlockingRefresh: false, scheduleBackground: bgSchedule },
-        ).catch(() => {
-            logEvent('warn', 'site.forecast.failed', { siteId: id });
-            return { status: 'none' as const };
+        const { smartShiftModel, smartShiftPresentation, evForecast } = await loadSmartShiftTab(site, {
+            jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
+            memberId: getCurrentUser().then(user => user?.id),
+            scheduleBackground,
         });
-        const jobs = new SmartShiftJobsRepo().listOrSeed(id);
-        // Observe rejections without changing what consumers await, so an early return never leaves an unhandled rejection.
-        void Promise.allSettled([billing, householdPattern, solarForecast, jobs]);
-        const [smartShiftModel, evForecast] = await Promise.all([
-            evaluateSmartShiftForSite(id, {
-                now,
-                site,
-                billing,
-                householdPattern,
-                solarForecast,
-                jobs,
-                scheduleBackground: bgSchedule,
-                jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
-            }),
-            getEvCalendarForecastForSite(id, {
-                memberId: (await getCurrentUser())?.id,
-                now,
-                site,
-                syncIfStale: true,
-                allowBlockingSync: false,
-                billing,
-                householdPattern,
-                solarForecast,
-                jobs,
-                scheduleBackground: bgSchedule,
-            }).catch(() => null),
-        ]);
-        const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;
         tabContent = (
             <LazySmartShiftView
                 siteId={id}
@@ -360,17 +323,10 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     energyDataThrough: outlook?.observedThrough ?? null,
                 },
             };
-            const bgSchedule = (fn: () => Promise<void>) => {
-                try {
-                    after(fn);
-                } catch {
-                    // Outside Next.js request lifecycle (e.g. unit tests).
-                }
-            };
             const solarForecastPromise = getSolarForecastForSite(site, {
                 now,
                 allowBlockingRefresh: false,
-                scheduleBackground: bgSchedule,
+                scheduleBackground,
             }).catch(() => {
                 logEvent('warn', 'site.forecast.failed', { siteId: id });
                 return { status: 'none' as const };
@@ -397,7 +353,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     solarForecast: solarForecastPromise,
                     householdPattern: householdPatternPromise,
                     now,
-                    scheduleBackground: bgSchedule,
+                    scheduleBackground,
                 }).catch(() => null),
             ]);
             plannedEvForecast = loadedEvForecast;

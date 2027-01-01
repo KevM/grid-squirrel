@@ -6,7 +6,7 @@ import {
     pickSmartShiftJob,
     rememberSmartShiftJob,
     smartShiftJobCookieName,
-} from './smart-shift-job-pick';
+} from './job-pick';
 
 function cookieValue(name: string): string | undefined {
     const entry = document.cookie.split('; ').find(part => part.startsWith(`${name}=`));

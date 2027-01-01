@@ -1,5 +1,5 @@
 import { pool } from './db';
-import { HAS_SAMPLES_SQL } from './prototypes/compact-history-store';
+import { HAS_SAMPLES_SQL } from './energy-history/compact-history-store';
 
 export interface MobileHistoryRevision {
     revision: string;

@@ -1,7 +1,7 @@
 import { unstable_cache } from 'next/cache';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from './date-utils';
 import { pool } from './db';
-import { CompactHistoryStore, type SolarHistoryDay } from './prototypes/compact-history-store';
+import { CompactHistoryStore, type SolarHistoryDay } from './energy-history/compact-history-store';
 import {
   isNextCacheUnavailableError,
   readSolarHistoryDays,

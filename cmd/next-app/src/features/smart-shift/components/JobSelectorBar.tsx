@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import type { SiteLoadProfile } from '@/lib/smart-shift-jobs';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { CarQuickEdit } from './CarQuickEdit';
 
 interface JobSelectorBarProps {

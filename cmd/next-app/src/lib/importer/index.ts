@@ -12,10 +12,10 @@ import { planImport, selectWindows, splitAtSiteMidnight, auditDays, type DateWin
 import { addDaysInSiteTimezone, getSiteMidnight } from '../date-utils';
 import { withImportLock } from '../import-lock';
 import { pool } from '../db';
-import { CompactHistoryStore } from '../prototypes/compact-history-store';
-import { fetchDayForWrite } from '../prototypes/compact-day-fetch';
+import { CompactHistoryStore } from '../energy-history/compact-history-store';
+import { fetchDayForWrite } from '../energy-history/compact-day-fetch';
 import { isDayFetchFinal } from '../tesla-sample-timing';
-import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
+import { DAY_GAP_HEAL_DAYS } from '../energy-history/day-attribution';
 import { TeslaTariffSyncRepo } from '../tesla-tariff-sync-repo';
 import { seasonsFromTeslaContent, teslaContentHasDaySpecificSchedules, teslaPlansMatch } from '../tesla-tou-sync';
 

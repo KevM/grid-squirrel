@@ -24,8 +24,8 @@ vi.mock('./tariff-timeline-repo', () => ({
   },
 }));
 
-vi.mock('./prototypes/compact-history-store', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./prototypes/compact-history-store')>();
+vi.mock('./energy-history/compact-history-store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./energy-history/compact-history-store')>();
   return {
     ...actual,
     CompactHistoryStore: class extends actual.CompactHistoryStore {
@@ -41,7 +41,7 @@ vi.mock('./observability', () => ({
   flushLogEvents: mocks.flushLogEventsMock,
 }));
 
-import { tariffTimelineRevision } from './prototypes/day-attribution';
+import { tariffTimelineRevision } from './energy-history/day-attribution';
 import {
   enqueueTariffReattribution,
   REATTRIBUTION_MAX_ATTEMPTS,

@@ -72,9 +72,9 @@ vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connecti
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
-vi.mock('@/lib/smart-shift-jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
+vi.mock('@/features/smart-shift/server/jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
-vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
+vi.mock('@/features/smart-shift/server/evaluate', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
 vi.mock('@/lib/observability', async importOriginal => ({
     ...(await importOriginal<typeof import('@/lib/observability')>()),
     logEvent: logEventMock,
@@ -102,7 +102,7 @@ vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SignInRequired } from '@/components/auth/SignInRequired';
-import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
+import { smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 import SitePage, { maxDuration } from './page';
 
 function readyResult(view: string) {
@@ -459,6 +459,9 @@ describe('site page tabs', () => {
         const smartShiftOpts = evaluateSmartShiftMock.mock.calls[0][1];
         const evOpts = getEvForecastMock.mock.calls[0][1];
         expect(smartShiftOpts.billing).toBeInstanceOf(Promise);
+        expect(evOpts.memberId).toBe('u1');
+        expect(evOpts.now).toBe(smartShiftOpts.now);
+        expect(evOpts.scheduleBackground).toBe(smartShiftOpts.scheduleBackground);
         expect(evOpts.billing).toBe(smartShiftOpts.billing);
         expect(evOpts.householdPattern).toBe(smartShiftOpts.householdPattern);
         expect(evOpts.solarForecast).toBe(smartShiftOpts.solarForecast);

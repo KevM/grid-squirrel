@@ -25,6 +25,6 @@ export const LazySettingsView = dynamic(
 );
 
 export const LazySmartShiftView = dynamic(
-    () => import('./smart-shift/SmartShiftView').then(module => module.SmartShiftView),
+    () => import('@/features/smart-shift/components/SmartShiftView').then(module => module.SmartShiftView),
     { loading: PanelLoading }
 );

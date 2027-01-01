@@ -1,8 +1,8 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from './date-utils';
 import { flowSlots } from './energy-flow-slots';
-import type { DayRecordStatus } from './prototypes/day-attribution';
-import type { EnergyHistoryDay } from './prototypes/compact-history-store';
+import type { DayRecordStatus } from './energy-history/day-attribution';
+import type { EnergyHistoryDay } from './energy-history/compact-history-store';
 
 /** Per-day energy totals in Wh, with the sign rules of `rollupDay`: import/export from grid, charge/discharge from battery. */
 export interface DayEnergyTotals { solarWh: number; loadWh: number; importWh: number; exportWh: number; chargeWh: number; dischargeWh: number }

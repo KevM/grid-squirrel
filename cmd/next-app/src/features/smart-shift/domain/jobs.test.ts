@@ -11,8 +11,8 @@ import {
     stepDownCarCharge,
     stepUpCarCharge,
     validateJobFields,
-} from './smart-shift-jobs';
-import { deriveCarEnergyAndDuration } from './smart-shift-jobs-repo';
+} from './jobs';
+import { deriveCarEnergyAndDuration } from '@/features/smart-shift/server/jobs-repo';
 
 describe('smart-shift-jobs validation & car charge steps', () => {
     it('snaps car charge values to 5% increments and enforces target >= current', () => {

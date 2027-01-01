@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { EvTripsMapKitView } from './smart-shift/EvTripsMapKitView';
+import { EvTripsMapKitView } from '@/features/smart-shift/components/EvTripsMapKitView';
 import { EvCalendarSettings } from './EvCalendarSettings';
 
 it('explains shared trips and routing before calendar submission and separate place removal', () => {

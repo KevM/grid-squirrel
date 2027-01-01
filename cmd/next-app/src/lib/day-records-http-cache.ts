@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { dayIsFinal } from './day-records';
-import type { DayVersion, EnergyHistoryDay } from './prototypes/compact-history-store';
+import type { DayVersion, EnergyHistoryDay } from './energy-history/compact-history-store';
 
 /**
  * Browser caching for `GET /api/site/[id]/days` (calendar reads only; `changedSince` syncs and fills stay

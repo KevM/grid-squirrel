@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { SiteTariffReattributionRow } from './db-types';
 import { accountFingerprint, logEvent } from './observability';
-import { HAS_SAMPLES_SQL } from './prototypes/compact-history-store';
+import { HAS_SAMPLES_SQL } from './energy-history/compact-history-store';
 import type { ReattributionStatusDTO } from './tariff-contract';
 import { addCalendarDays } from './tariff-timeline';
 

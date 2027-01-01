@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { loadTimingHorizonEnd } from '../mobile-bill-summary';
-import type { SiteLoadProfile } from '../smart-shift-jobs';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { getEvCalendarForecastForSite, type EvCalendarForecastOptions } from './ev-calendar-forecast-service';
 
 vi.mock('../db', () => ({ pool: {} }));
@@ -544,7 +544,7 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
     const { EvCalendarRepo } = await import('./ev-calendar-repo');
     const { VehicleSocRepo } = await import('./vehicle-soc-repo');
     const { SiteRepo } = await import('../site-repo');
-    const { SmartShiftJobsRepo } = await import('../smart-shift-jobs-repo');
+    const { SmartShiftJobsRepo } = await import('@/features/smart-shift/server/jobs-repo');
     const { jobs, options, now, syncCalendars, pruneFinishedTrips } = scenario();
     const deps = options.deps!;
     jobs.push({ ...jobs[0], id: 'car-2' });

@@ -1,8 +1,8 @@
 import { weatherArea } from './weather-area';
 import { isPaused } from '../emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
-import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
-import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
+import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { SmartShiftJobsRepo } from '@/features/smart-shift/server/jobs-repo';
 import { AppleMapsError, appleMapsCredentialsFromEnv, createAppleMapsClient, createAppleMapsTripRouter } from './apple-maps-client';
 import { attributeTrips, type CalendarCar, type CalendarTrip, type TripExclusionReason } from './calendar-trips';
 import {

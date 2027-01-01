@@ -1,6 +1,6 @@
 import { formatSiteDate } from './date-utils';
 import { flowSlots } from './energy-flow-slots';
-import type { EnergyHistoryDay } from './prototypes/compact-history-store';
+import type { EnergyHistoryDay } from './energy-history/compact-history-store';
 import { buildSiteTimeZone, callPWUsageCoreJson } from './pwusage-core-wasm';
 import type { SiteTariffsTimelineResponse } from './tariff-contract';
 

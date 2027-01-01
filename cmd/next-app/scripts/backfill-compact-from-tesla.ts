@@ -22,8 +22,8 @@ import {pool} from '../src/lib/db';
 import {resolveDatabaseConnection} from '../src/lib/db-ssl';
 import {addDaysInSiteTimezone,parseSiteLocalDateToMidnight} from '../src/lib/date-utils';
 import {Importer} from '../src/lib/importer';
-import {fetchDayForWrite,type FetchedDay} from '../src/lib/prototypes/compact-day-fetch';
-import {CompactHistoryStore} from '../src/lib/prototypes/compact-history-store';
+import {fetchDayForWrite,type FetchedDay} from '../src/lib/energy-history/compact-day-fetch';
+import {CompactHistoryStore} from '../src/lib/energy-history/compact-history-store';
 import {SiteRepo} from '../src/lib/site-repo';
 import {createTeslaClientForSite} from '../src/lib/tesla-client-factory';
 

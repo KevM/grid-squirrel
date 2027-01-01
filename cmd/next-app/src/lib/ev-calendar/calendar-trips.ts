@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Parser } from 'htmlparser2';
 import type { Temporal } from '@js-temporal/polyfill';
-import type { ResolvedCarDrivingSettings } from '../smart-shift-jobs';
+import type { ResolvedCarDrivingSettings } from '@/features/smart-shift/domain/jobs';
 import type { EventInstance } from './ics-recurrence';
 
 // Turns expanded calendar instances into driving trips attributed to EV jobs: drops events that

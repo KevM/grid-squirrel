@@ -4,10 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/lib/data-sync-client';
 import type { DayRecordJson } from '@/lib/day-records';
-import type { SiteLoadProfile } from '@/lib/smart-shift-jobs';
-import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
-import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
-import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
+import { smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
+import { buildSmartShiftPresentation } from '@/features/smart-shift/presentation/build-presentation';
+import type { SmartShiftViewModel } from '../view-model';
 import {
   getSiteStore,
   resetSiteStoresForTests,

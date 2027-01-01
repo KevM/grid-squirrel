@@ -13,7 +13,7 @@ const { energyReads, solarReads, days, unstableCache, readGate } = vi.hoisted(()
 vi.mock('next/cache', () => ({ unstable_cache: unstableCache, revalidateTag: vi.fn() }));
 vi.mock('./db', () => ({ pool: {} }));
 vi.mock('./household-pattern-cache', () => ({ clearHouseholdPatternCacheForSite: vi.fn() }));
-vi.mock('./prototypes/compact-history-store', () => {
+vi.mock('./energy-history/compact-history-store', () => {
   const select = (from: Date, end: Date, changedSince: Date | null, limit: number) =>
     (days as EnergyDay[])
       .filter(d => d.dayStart >= from && d.dayStart < end && (!changedSince || (d.fetchedAt !== null && d.fetchedAt > changedSince)))
@@ -40,7 +40,7 @@ import { readEnergyHistoryDays, readSolarHistoryDays } from './history-day-reads
 import { newHistoryReadStats } from './history-read-stats';
 import { ArchiveReadError } from './history-archive/object-store';
 import { addDaysInSiteTimezone, formatSiteDate, parseSiteLocalDateToMidnight } from './date-utils';
-import type { CompactHistoryStore } from './prototypes/compact-history-store';
+import type { CompactHistoryStore } from './energy-history/compact-history-store';
 
 type EnergyDay = Awaited<ReturnType<CompactHistoryStore['readEnergyDays']>>[number];
 

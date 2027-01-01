@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
-import type { SiteLoadProfile } from '../smart-shift-jobs';
+import type { SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import { AppleMapsError } from './apple-maps-client';
 import { getTransientMapStops, syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
 import {

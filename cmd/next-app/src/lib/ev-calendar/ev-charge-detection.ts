@@ -1,6 +1,6 @@
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { energyToAveragePower } from '../energy-utils';
-import { resolveCarDrivingSettings, snapCarCharge, type SiteLoadProfile } from '../smart-shift-jobs';
+import { resolveCarDrivingSettings, snapCarCharge, type SiteLoadProfile } from '@/features/smart-shift/domain/jobs';
 import type { VehicleCurrentSoc, VehicleSocSnapshot } from './vehicle-soc-repo';
 
 // Detects completed EV-scale home loads from 5-minute EnergyData so v1 can surface a 1-tap

@@ -3,12 +3,12 @@ import { pool, Tariff, EnergyData, TariffSchedule } from './db';
 import { sumTodayRows, type TodayTotals } from './today-totals';
 import { priceBillUsage } from './bill-pricing';
 import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
-import { deriveDayAttribution, type TariffSegment } from './prototypes/day-attribution';
+import { deriveDayAttribution, type TariffSegment } from './energy-history/day-attribution';
 
 import { Schedule } from './schedule';
 import { SiteRepo } from './site-repo';
 import { TariffRepo } from './tariff-repo';
-import {SETTLED_ARCHIVE_DAY_SQL} from './prototypes/compact-history-store';
+import {SETTLED_ARCHIVE_DAY_SQL} from './energy-history/compact-history-store';
 import type {Pool} from 'pg';
 
 export interface LatestEnergySnapshot {timestamp:Date;batterySoc:number|null;batteryPower:number;solarPower:number;gridPower:number;loadPower:number}
