@@ -1,5 +1,5 @@
 import { SUPPORT_EMAIL } from '../../brand';
-import { escapeHtml } from '../escape-html';
+import { escapeHtml } from '../../escape-html';
 
 export interface EmailLayout {
     subject: string;

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import artifact from '@/lib/solar-limits.generated.json';
 import { describe, expect, it } from 'vitest';
 import {
     SolarLayoutValidationError,
@@ -265,4 +268,25 @@ describe('validateSolarSetupUpload', () => {
     const { rejected } = validateSolarSetupUpload({ result: resultUpload({ detectedAt: '2026' }) });
     expect(rejected.result).toBeTruthy();
   });
+});
+
+it('ships current, import-free Core rules within the size budget', () => {
+  expect(createHash('sha256').update(readFileSync(artifact.source)).digest('hex')).toBe(artifact.sha256);
+  const bytes = Buffer.from(artifact.wasm, 'base64');
+  expect(bytes.length).toBeLessThanOrEqual(1200);
+  expect(WebAssembly.Module.imports(new WebAssembly.Module(bytes))).toEqual([]);
+});
+
+it('checks manual layout bounds before any Wasm integer coercion', () => {
+  const face = { panelCount: 10_000, panelWatts: 5000, azimuthDegrees: 360, tiltDegrees: 90 };
+  const system = { label: '🌞'.repeat(40), installYear: 2100, installMonth: 12, inverterAcKw: 500, faces: [face] };
+  expect(validateManualSolarLayout({ systems: [system] }).systems).toEqual([system]);
+  for (const invalid of [{ panelCount: 2 ** 32 + 1 }, { panelCount: 1.5 }, { panelWatts: Infinity },
+    { azimuthDegrees: NaN }, { tiltDegrees: -1 }]) {
+    expect(() => validateManualSolarLayout({ systems: [{ faces: [{ ...face, ...invalid }] }] }))
+      .toThrow(SolarLayoutValidationError);
+  }
+  for (const invalid of [{ label: system.label + 'a' }, { installMonth: 1.5 }, { installYear: 1989 }, { inverterAcKw: 0 }]) {
+    expect(() => validateManualSolarLayout({ systems: [{ ...system, ...invalid }] })).toThrow(SolarLayoutValidationError);
+  }
 });

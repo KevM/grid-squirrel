@@ -4,7 +4,7 @@ import {
     getCachedHouseholdPatternEntry,
     type HouseholdPattern,
 } from './household-pattern-cache';
-import { invalidateClosedDayDerivedCaches } from './history-day-reads';
+import { invalidateClosedDayDerivedCaches } from './energy-history/closed-day-cache';
 
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 

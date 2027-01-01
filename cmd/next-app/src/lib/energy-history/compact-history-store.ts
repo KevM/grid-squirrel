@@ -22,25 +22,10 @@ import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { invalidateCycleRollupCache } from '../cycle-rollup-cache';
-import { invalidateClosedDayDerivedCaches } from '../history-day-reads';
+import { invalidateClosedDayDerivedCaches } from './closed-day-cache';
+import { DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL, MODERN_METADATA_SQL, SETTLED_ARCHIVE_DAY_SQL } from './day-sql';
 
 type ArchiveRecord=EnergyDayRecord;
-/**
- * The archive day of `alias` containing timestamp `ts`. Days start at site-local
- * midnight and last at most 25 hours, so the lower bound on `day_start` keeps the
- * index range to a day or two; without it, a per-row probe scans every earlier
- * day of the site (5.5 s on production for gap-heal's 14-day pre-check).
- */
-export const ARCHIVE_DAY_CONTAINS_SQL=(ts:string,alias='a')=>`${alias}.day_start<=${ts} AND ${alias}.day_start>${ts}-interval '2 days' AND ${ts}<${alias}.day_end`;
-export const SETTLED_ARCHIVE_DAY_SQL=`(a.format_version=2 AND a.metadata_version=3 AND ${checksumHexSql('metadata_checksum','a.')} IS NOT NULL AND a.status IN ('complete','gapped'))`;
-/** The current sample/metadata format, with a verifiable day digest. */
-const MODERN_METADATA_SQL=(alias='')=>`${alias}format_version=2 AND ${alias}metadata_version=3 AND ${checksumHexSql('metadata_checksum',alias)} IS NOT NULL`;
-/**
- * Archive rows that hold samples. An `empty` day record (Tesla answered the day with
- * no samples) has no payload, digest, projection or summaries: readers treat it as
- * "checked, no data" by skipping it.
- */
-export const HAS_SAMPLES_SQL=(alias='')=>`${alias}status IS DISTINCT FROM 'empty'`;
 /**
  * An empty answer is Tesla's final one: requested after the day ended, and older than the gap-heal
  * window counted from the later of the day's end and the owner's last Tesla access restore.
@@ -63,11 +48,6 @@ export interface EnergyHistorySample { timestamp:Date; solarWh:number; loadWh:nu
 export interface EnergyHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:EnergyHistorySample[] }
 /** A stored day's identity without its samples: `revision` and `payloadChecksum` change whenever the samples do. */
 export interface DayVersion { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; revision:string; payloadChecksum:string|null; settledEmpty:boolean }
-/**
- * A row's segment timeline: inline on rows written before `DayAttribution`, otherwise shared by content
- * through `attribution_id` (migration 20261201120542_day_row_footprint). Read it only through this.
- */
-export const DAY_ATTRIBUTION_SQL=(alias='')=>`public.day_attribution_of(${alias}attribution,${alias}attribution_id)`;
 const detailColumns = `site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,${checksumHexSql('checksum')} AS checksum,payload,expected_slots,attribution_complete,${DAY_ATTRIBUTION_SQL()} AS attribution,`+POINTER_COLUMNS_SQL;
 const archiveOf=(a:ResolvedDetail):DayArchive=>({codec:a.codec,axis:a.axis,sha256:a.checksum,data:a.payload,expectedSlots:a.expected_slots});
 type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'|'archive_object'>;

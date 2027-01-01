@@ -7,7 +7,7 @@
  * every code-path can be unit-tested without rendering HTML.
  */
 
-import { RenderContext } from '../trmnl-renderer';
+import type { RenderContext } from './types';
 import { TrmnlComponentConfig, DEFAULT_TRMNL_COMPONENT_CONFIG } from '../trmnl-component-config';
 
 /** TRMNL device viewport height in pixels. */
