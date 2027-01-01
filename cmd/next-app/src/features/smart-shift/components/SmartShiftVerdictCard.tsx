@@ -2,7 +2,7 @@
 
 import { Radio } from '@/components/ui/Radio';
 import { SectionCard } from '@/components/ui/SectionCard';
-import type { BetterJobHint, SmartShiftChoiceID, SmartShiftVerdict } from '@/features/smart-shift/presentation/build-presentation';
+import type { BetterJobHint, SmartShiftChoiceID, SmartShiftVerdict } from '@/features/smart-shift/presentation/presentation-model';
 
 interface SmartShiftVerdictCardProps {
     verdict: SmartShiftVerdict;

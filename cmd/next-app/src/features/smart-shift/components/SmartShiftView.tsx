@@ -8,12 +8,8 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { rememberSmartShiftJob } from '@/features/smart-shift/domain/job-pick';
 import { siteSettingsHref } from '@/lib/site-settings';
 import type { CreateJobInput, UpdateJobInput } from '@/features/load-planning/domain/jobs';
-import {
-    buildSmartShiftPresentation,
-    SMART_SHIFT_COPY,
-    type SmartShiftChoiceID,
-    type SmartShiftScreenPresentation,
-} from '@/features/smart-shift/presentation/build-presentation';
+import { buildSmartShiftPresentation } from '@/features/smart-shift/presentation/build-presentation';
+import { SMART_SHIFT_COPY, type SmartShiftChoiceID, type SmartShiftScreenPresentation } from '@/features/smart-shift/presentation/presentation-model';
 import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import type { SmartShiftViewModel } from '../view-model';
 import { EvCalendarForecastCard } from '@/features/ev-calendar/components/EvCalendarForecastCard';

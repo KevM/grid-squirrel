@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-    buildSmartShiftPresentation,
-    computeSmartShiftBarGeometry,
-    SMART_SHIFT_COPY,
-} from './build-presentation';
+import { buildSmartShiftPresentation } from './build-presentation';
+import { computeSmartShiftBarGeometry } from './bar-geometry';
+import { SMART_SHIFT_COPY } from './presentation-model';
 import type { SmartShiftViewModel } from '../view-model';
 import type { SmartShiftSafetyDTO } from '@/features/load-planning/contracts';
 
@@ -117,6 +115,17 @@ function makeViewModel(safety: SmartShiftSafetyDTO = { kind: 'nowSafe' }): Smart
 }
 
 describe('smart-shift-presentation & voice-and-terms lint', () => {
+    it('uses chronological draws and period rows without reordering the source timeline', () => {
+        const model = makeViewModel();
+        const expected = buildSmartShiftPresentation(model);
+        const timeline = model.timing!.tariffTimeline;
+        const [peak, offPeak] = timeline;
+        const split = model.nowSec + 3600;
+        timeline.splice(0, 2, offPeak, { ...peak, start: split }, { ...peak, end: split });
+        expect(buildSmartShiftPresentation(model)).toEqual(expected);
+        expect(timeline[0]).toBe(offPeak);
+    });
+
     it('builds verdict, choices, slot, ruledOutNote, and torn bar geometry', () => {
         const res = buildSmartShiftPresentation(makeViewModel({ kind: 'nowSafe' }));
         expect(res.kind).toBe('verdict');

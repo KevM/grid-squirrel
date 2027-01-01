@@ -1,315 +1,31 @@
 import { formatSmartShiftCurrency } from '@/features/load-planning/presentation/currency';
-import { formatTouName } from '@/lib/format-utils';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type { SmartShiftViewModel } from '../view-model';
-import type {
-    SmartShiftBalanceLaneDTO,
-    SmartShiftComparisonDTO,
-    SmartShiftEvaluationDTO,
-    SmartShiftLoadTimingDTO,
-    SmartShiftUnavailableReason,
-} from '@/features/load-planning/contracts';
-
-export type SmartShiftChoiceID = 'recommended' | 'now';
-
-export interface SmartShiftChoice {
-    id: SmartShiftChoiceID;
-    label: string;
-    price: string;
-    caption: string;
-}
-
-export type SmartShiftBadge = 'cheapest' | 'priciest';
-
-export interface SmartShiftBarState {
-    runKwh: number;
-    totalPosition: number;
-    runLabel: string | null;
-    total: string;
-    badge?: SmartShiftBadge;
-    badgeLabel?: string;
-    explanation: string;
-}
-
-export interface SmartShiftBar {
-    periodKey: string;
-    name: string;
-    rate: string;
-    buyRate: number;
-    baselinePosition: number;
-    recommended: SmartShiftBarState;
-    now: SmartShiftBarState;
-}
-
-export interface SmartShiftSlot {
-    periodKey: string;
-    extraKwh: number;
-    label: string;
-    accessibilityLabel: string;
-}
-
-export interface SmartShiftPeriodRow {
-    name: string;
-    buy: string;
-    sell: string;
-    balance: string;
-}
-
-export interface SmartShiftCostLine {
-    period: string;
-    detail: string;
-    amount: string;
-}
-
-export interface SmartShiftCostBreakdown {
-    title: string;
-    total: string;
-    lines: SmartShiftCostLine[];
-    notes: string[];
-}
-
-export interface BetterJobHint {
-    id: string;
-    text: string;
-}
-
-export interface SmartShiftVerdict {
-    title: string;
-    subtitle: string;
-    isNow: boolean;
-    claimsSaving: boolean;
-    choices: SmartShiftChoice[];
-    chartTitle: string;
-    chartSubtitle: string;
-    rateBars: SmartShiftBar[];
-    slot: SmartShiftSlot | null;
-    why: string;
-    notes: string[];
-    ruledOutNote: string | null;
-    costBreakdowns: SmartShiftCostBreakdown[];
-    periodRows: SmartShiftPeriodRow[];
-    assumptions: string[];
-    betterJobHint: BetterJobHint | null;
-    projection: 'forecast' | 'history' | 'flat' | null;
-}
-
-export type SmartShiftScreenPresentation =
-    | { kind: 'no-jobs' }
-    | { kind: 'blocked'; message: string }
-    | { kind: 'verdict'; verdict: SmartShiftVerdict };
-
-export const SMART_SHIFT_COPY = {
-    detailsTitle: 'How this is worked out',
-    barHint: 'Tap a bar to see what it means.',
-    noForecastNote: "Solar forecasts aren't available for this home, so banks are shown as they stand now.",
-    noForecastHistoryNote:
-        "Solar forecasts aren't available for this home, so banks follow your last four weeks.",
-    unobservedBalanceNote: "Some rate periods have no bank yet, so they're priced at the full rate.",
-    staleMessage:
-        'Recent energy readings are more than an hour old, so Smart Shift cannot recommend a start time yet.',
-    missingRatePlanMessage: 'Add a Rate Plan so Smart Shift can compare costs.',
-    incompleteBalanceMessage: "Some rate periods or bank data are missing, so costs can't be compared.",
-    billingCycleMessage:
-        "This job would continue beyond the current billing cycle, so its current bank can't be used for the estimate.",
-    tooLongMessage: 'This job is longer than the time Smart Shift can compare right now.',
-    noEnergyMessage: 'This car is already at its target charge, so no energy is needed right now.',
-    cannotCompareMessage: "Smart Shift can't compare start times for this job right now.",
-} as const;
+import type { SmartShiftComparisonDTO, SmartShiftEvaluationDTO } from '@/features/load-planning/contracts';
+import {
+  type SmartShiftChoiceID,
+  type SmartShiftChoice,
+  type SmartShiftCostLine,
+  type SmartShiftCostBreakdown,
+  type BetterJobHint,
+  type SmartShiftScreenPresentation,
+  SMART_SHIFT_COPY,
+} from './presentation-model';
+import {
+  formatShortDate,
+  formatWhen,
+  capitalized,
+  roundedKwh,
+  signedKwh,
+  periodTitle,
+  gerund,
+  resolveActionVerb,
+  getBlockedMessage,
+} from './labels';
+import { type Draw, computeDraws, runKwh, periodRates, buildPeriodRows } from './period-usage';
+import { buildRateBars } from './rate-bars';
 
 const SAFETY_SHORTFALL_KWH = 3;
-
-export function formatSmartShiftRate(rate: number, currencyCode: string, locale = 'en-US'): string {
-    const formatted = new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency: currencyCode,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 4,
-    }).format(rate);
-    return `${formatted}/kWh`;
-}
-
-export function formatShortDate(epochSec: number, timeZone: string, locale = 'en-US'): string {
-    return new Intl.DateTimeFormat(locale, {
-        timeZone,
-        month: 'short',
-        day: 'numeric',
-    }).format(new Date(epochSec * 1000));
-}
-
-function formatClockTime(epochSec: number, timeZone: string, locale = 'en-US'): string {
-    return new Intl.DateTimeFormat(locale, {
-        timeZone,
-        hour: 'numeric',
-        minute: '2-digit',
-    }).format(new Date(epochSec * 1000));
-}
-
-function localDayKey(epochSec: number, timeZone: string): string {
-    return new Intl.DateTimeFormat('en-CA', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-    }).format(new Date(epochSec * 1000));
-}
-
-function formatWhen(targetSec: number, nowSec: number, timeZone: string): string {
-    const clock = formatClockTime(targetSec, timeZone);
-    return localDayKey(targetSec, timeZone) === localDayKey(nowSec, timeZone)
-        ? `at ${clock}`
-        : `tomorrow at ${clock}`;
-}
-
-function capitalized(phrase: string): string {
-    if (!phrase) return phrase;
-    return phrase.charAt(0).toUpperCase() + phrase.slice(1);
-}
-
-export function roundedKwh(kwh: number): number {
-    if (!Number.isFinite(kwh)) return 0;
-    return Math.round(kwh);
-}
-
-export function signedKwh(kwh: number): string {
-    const value = roundedKwh(kwh);
-    if (value > 0) return `+${value}`;
-    if (value < 0) return `\u2212${-value}`;
-    return '0';
-}
-
-export function balanceLabel(kwh: number): string {
-    const value = roundedKwh(kwh);
-    if (value > 0) return `${value} kWh banked`;
-    if (value < 0) return `${-value} kWh owed`;
-    return '0 kWh';
-}
-
-export function endLabel(kwh: number): string {
-    return balanceLabel(kwh);
-}
-
-export function periodTitle(key: string, timing: SmartShiftLoadTimingDTO): string {
-    const raw = timing.tariffTimeline.find(segment => segment.periodKey === key)?.name ?? key;
-    return formatTouName(raw);
-}
-
-export function gerund(verb: string): string {
-    const lower = verb.toLowerCase();
-    const addingIng = (stem: string): string => {
-        const last = stem.charAt(stem.length - 1);
-        const isUpper = last !== '' && last === last.toUpperCase() && last !== last.toLowerCase();
-        return `${stem}${isUpper ? 'ING' : 'ing'}`;
-    };
-    if (
-        lower.endsWith('e') &&
-        !lower.endsWith('ee') &&
-        !lower.endsWith('ye') &&
-        !lower.endsWith('oe') &&
-        lower.length > 2
-    ) {
-        return addingIng(verb.slice(0, -1));
-    }
-    const vowels = new Set(['a', 'e', 'i', 'o', 'u']);
-    if (
-        lower.length === 3 &&
-        !vowels.has(lower[0]) &&
-        vowels.has(lower[1]) &&
-        !vowels.has(lower[2]) &&
-        !'wxy'.includes(lower[2])
-    ) {
-        return addingIng(verb + verb.slice(-1));
-    }
-    return addingIng(verb);
-}
-
-function resolveActionVerb(job: SiteLoadProfile): string {
-    const explicit = job.actionVerb?.trim();
-    if (explicit) return explicit;
-    if (job.kind === 'car') return 'Charge';
-    if (job.kind === 'appliance') {
-        const first = job.name.trim().split(/\s+/)[0] ?? '';
-        if (first.toLowerCase() === 'wash' || first.toLowerCase() === 'dry') {
-            return first;
-        }
-    }
-    return 'Start';
-}
-
-export function getBlockedMessage(
-    reason: SmartShiftUnavailableReason | null | undefined,
-    job: SiteLoadProfile | null,
-    nowSec: number,
-    billingCycleEndSec: number,
-): string | null {
-    if (!reason) return null;
-    switch (reason) {
-        case 'missingTariff':
-            return SMART_SHIFT_COPY.missingRatePlanMessage;
-        case 'incompleteBalance':
-            return SMART_SHIFT_COPY.incompleteBalanceMessage;
-        case 'staleBalance':
-            return SMART_SHIFT_COPY.staleMessage;
-        case 'noEnergyNeeded':
-            return SMART_SHIFT_COPY.noEnergyMessage;
-        case 'noFittingRun':
-            if (job && nowSec + job.durationHours * 3600 > billingCycleEndSec) {
-                return SMART_SHIFT_COPY.billingCycleMessage;
-            }
-            return SMART_SHIFT_COPY.tooLongMessage;
-        case 'invalidInput':
-        case 'incompleteCoverage':
-        case 'incompleteContext':
-            return SMART_SHIFT_COPY.cannotCompareMessage;
-    }
-}
-
-interface Draw {
-    key: string;
-    kwh: number;
-    fromBank: number;
-    bankWithoutRun: number | null;
-}
-
-function hoursByPeriod(startSec: number, endSec: number, timing: SmartShiftLoadTimingDTO): Array<{ key: string; hours: number }> {
-    const result: Array<{ key: string; hours: number }> = [];
-    const sortedSegments = [...timing.tariffTimeline].sort((a, b) => a.start - b.start);
-    for (const segment of sortedSegments) {
-        if (segment.start < endSec && segment.end > startSec) {
-            const overlap = (Math.min(segment.end, endSec) - Math.max(segment.start, startSec)) / 3600;
-            const existing = result.find(item => item.key === segment.periodKey);
-            if (existing) {
-                existing.hours += overlap;
-            } else {
-                result.push({ key: segment.periodKey, hours: overlap });
-            }
-        }
-    }
-    return result;
-}
-
-function computeDraws(
-    startSec: number,
-    endSec: number,
-    job: SiteLoadProfile,
-    timing: SmartShiftLoadTimingDTO,
-    lanes: SmartShiftBalanceLaneDTO[],
-    laneEnd: (lane: SmartShiftBalanceLaneDTO) => number,
-): Draw[] {
-    const hours = (endSec - startSec) / 3600;
-    if (hours <= 0 || job.energyKwh <= 0) return [];
-    const powerKw = job.energyKwh / hours;
-    return hoursByPeriod(startSec, endSec, timing).map(({ key, hours: periodHours }) => {
-        const drawn = powerKw * periodHours;
-        const lane = lanes.find(l => l.periodKey === key);
-        const bank = lane ? laneEnd(lane) + drawn : null;
-        return {
-            key,
-            kwh: drawn,
-            fromBank: bank !== null ? Math.min(drawn, Math.max(bank, 0)) : 0,
-            bankWithoutRun: bank,
-        };
-    });
-}
 
 function computeClaimsSaving(comparison: SmartShiftComparisonDTO, minorUnit: number): boolean {
     const isNow = comparison.recommendedStart <= comparison.horizonStart;
@@ -362,34 +78,6 @@ export function buildBetterJobHint(
     };
 }
 
-export function buildPeriodRows(
-    timing: SmartShiftLoadTimingDTO,
-    currencyCode: string,
-): SmartShiftPeriodRow[] {
-    const order: string[] = [];
-    for (const segment of [...timing.tariffTimeline].sort((a, b) => a.start - b.start)) {
-        if (!order.includes(segment.periodKey)) {
-            order.push(segment.periodKey);
-        }
-    }
-    const ordered = timing.pricingPeriods
-        .map((period, index) => ({ period, index }))
-        .sort((a, b) => {
-            const idxA = order.indexOf(a.period.name);
-            const idxB = order.indexOf(b.period.name);
-            const rankA = idxA === -1 ? order.length + a.index : idxA;
-            const rankB = idxB === -1 ? order.length + b.index : idxB;
-            return rankA - rankB;
-        });
-
-    return ordered.map(({ period }) => ({
-        name: periodTitle(period.name, timing),
-        buy: formatSmartShiftRate(period.buyRate, currencyCode),
-        sell: formatSmartShiftRate(period.sellRate, currencyCode),
-        balance: timing.hasCycleData ? balanceLabel(period.cycleNetExportKwh) : 'No bank yet',
-    }));
-}
-
 export function buildSmartShiftPresentation(
     model: SmartShiftViewModel,
     options?: { jobId?: string },
@@ -430,7 +118,8 @@ export function buildSmartShiftPresentation(
         return { kind: 'blocked', message: SMART_SHIFT_COPY.cannotCompareMessage };
     }
 
-    const timing = model.timing;
+    // Draws and the period table share chronological order. Rate lookup retains source precedence.
+    const timing = { ...model.timing, tariffTimeline: [...model.timing.tariffTimeline].sort((a, b) => a.start - b.start) };
     const { nowSec, billingCycleEndSec, currencyCode, minorUnit } = model;
     const timeZone = model.site.timezone;
     const isNow = comparison.recommendedStart <= comparison.horizonStart;
@@ -440,16 +129,8 @@ export function buildSmartShiftPresentation(
 
     const money = (amount: number) => formatSmartShiftCurrency(amount, currencyCode);
     const nameOf = (key: string) => periodTitle(key, timing);
-    const rateValue = (key: string, sell: boolean): number | null => {
-        const seg = timing.tariffTimeline.find(s => s.periodKey === key);
-        if (seg) return sell ? seg.sellRate : seg.buyRate;
-        const p = timing.pricingPeriods.find(item => item.name === key);
-        return p ? (sell ? p.sellRate : p.buyRate) : null;
-    };
-    const rateText = (key: string, sell: boolean) => {
-        const val = rateValue(key, sell);
-        return val === null ? '—' : formatSmartShiftRate(val, currencyCode);
-    };
+    const rates = periodRates(model.timing, currencyCode);
+    const { rateValue, rateText } = rates;
     const startKwh = (key: string): number | null =>
         comparison.lanes.find(l => l.periodKey === key)?.startKwh ?? null;
 
@@ -489,11 +170,6 @@ export function buildSmartShiftPresentation(
     } else {
         subtitle = `The least risky time, but a cloudy week could still leave ${nameOf(comparison.safety.periodKey)} short`;
     }
-
-    const runKwh = (lane: SmartShiftBalanceLaneDTO, id: SmartShiftChoiceID): number => {
-        const end = id === 'now' ? lane.projectedAfterStartNowKwh : lane.projectedAfterRecommendedKwh;
-        return Math.max(lane.projectedKwh - end, 0);
-    };
 
     const captionFor = (id: SmartShiftChoiceID): string => {
         const shares = comparison.lanes
@@ -594,153 +270,9 @@ export function buildSmartShiftPresentation(
         }
     }
 
-    const costPerKwh = (draw: Draw): number => {
-        if (draw.kwh <= 0) return 0;
-        const sell = rateValue(draw.key, true) ?? 0;
-        const buy = rateValue(draw.key, false) ?? 0;
-        return (draw.fromBank * sell + (draw.kwh - draw.fromBank) * buy) / draw.kwh;
-    };
-
-    const showsGuidance = claimsSaving || (isNow && comparison.safety.kind === 'nowSafe');
-    let checkKey: string | null = null;
-    if (showsGuidance) {
-        const activeDraws = isNow ? nowDraws : laterDraws;
-        const largest = [...activeDraws].sort((a, b) => b.kwh - a.kwh)[0];
-        if (largest) {
-            const isUniqLowestCost = activeDraws.every(
-                d => d.key === largest.key || costPerKwh(d) > costPerKwh(largest) + 0.000_001,
-            );
-            const isUniqLowestBuy = activeDraws.every(
-                d =>
-                    d.key === largest.key ||
-                    (rateValue(d.key, false) ?? 0) > (rateValue(largest.key, false) ?? 0) + 0.000_001,
-            );
-            const hasHigherBuy = timing.pricingPeriods.some(
-                p => p.buyRate > (rateValue(largest.key, false) ?? 0),
-            );
-            if ((isUniqLowestCost || isUniqLowestBuy) && hasHigherBuy) {
-                checkKey = largest.key;
-            }
-        }
-    }
-
-    let warningKey: string | null = null;
-    if (showsGuidance && !isNow && nowDraws.length > 0) {
-        const highest = [...nowDraws].sort((a, b) => costPerKwh(b) - costPerKwh(a))[0];
-        const tieCount = nowDraws.filter(
-            d => Math.abs(costPerKwh(d) - costPerKwh(highest)) < 0.000_001,
-        ).length;
-        const laterTotal = laterDraws.reduce((s, d) => s + d.kwh, 0);
-        if (tieCount === 1 && laterTotal > 0) {
-            const laterAvg = laterDraws.reduce((s, d) => s + costPerKwh(d) * d.kwh, 0) / laterTotal;
-            if (costPerKwh(highest) > laterAvg) {
-                warningKey = highest.key;
-            }
-        }
-    }
-
-    const barExplanation = (
-        lane: SmartShiftBalanceLaneDTO,
-        id: SmartShiftChoiceID,
-        energy: number,
-        totalText: string,
-    ): string => {
-        const period = nameOf(lane.periodKey);
-        if (energy <= 0) return `${period}: ${totalText}. This job adds nothing here.`;
-        const without = endLabel(lane.projectedKwh);
-        const opening = `${period}: ${without} without this job, ${totalText} with it.`;
-        const draws = id === 'now' ? nowDraws : laterDraws;
-        const draw = draws.find(d => d.key === lane.periodKey);
-        if (!draw) return opening;
-        const usesBank = draw.fromBank >= 0.05;
-        const buys = draw.kwh - draw.fromBank >= 0.05;
-        if (usesBank && buys) {
-            return `${opening} It uses the bank, then buys the rest at ${rateText(draw.key, false)}.`;
-        }
-        if (usesBank) {
-            return `${opening} It uses the bank, which costs only the ${rateText(draw.key, true)} credit.`;
-        }
-        return `${opening} It's bought at ${rateText(draw.key, false)}.`;
-    };
-
-    const lowestBuy = timing.pricingPeriods.reduce((min, p) => Math.min(min, p.buyRate), Infinity);
-    const highestBuy = timing.pricingPeriods.reduce((max, p) => Math.max(max, p.buyRate), -Infinity);
-
-    const rateBars: SmartShiftBar[] = comparison.lanes
-        .map((lane, offset) => {
-            const buyRate = rateValue(lane.periodKey, false) ?? 0;
-            const recKwh = runKwh(lane, 'recommended');
-            const nowKwh = runKwh(lane, 'now');
-            const recRounded = roundedKwh(recKwh);
-            const nowRounded = roundedKwh(nowKwh);
-            const recTotal = endLabel(lane.projectedAfterRecommendedKwh);
-            const nowTotal = endLabel(lane.projectedAfterStartNowKwh);
-
-            const bar: SmartShiftBar = {
-                periodKey: lane.periodKey,
-                name: nameOf(lane.periodKey),
-                rate: rateText(lane.periodKey, false),
-                buyRate,
-                baselinePosition: -lane.projectedKwh,
-                recommended: {
-                    runKwh: recKwh,
-                    totalPosition: -lane.projectedAfterRecommendedKwh,
-                    runLabel: recRounded > 0 ? `+${recRounded}` : null,
-                    total: recTotal,
-                    explanation: barExplanation(lane, 'recommended', recRounded, recTotal),
-                },
-                now: {
-                    runKwh: nowKwh,
-                    totalPosition: -lane.projectedAfterStartNowKwh,
-                    runLabel: nowRounded > 0 ? `+${nowRounded}` : null,
-                    total: nowTotal,
-                    explanation: barExplanation(lane, 'now', nowRounded, nowTotal),
-                },
-            };
-
-            if (bar.periodKey === checkKey) {
-                if (isNow) {
-                    bar.now.badge = 'cheapest';
-                    bar.now.badgeLabel = bar.buyRate === lowestBuy ? 'Least expensive' : undefined;
-                } else {
-                    bar.recommended.badge = 'cheapest';
-                    bar.recommended.badgeLabel = bar.buyRate === lowestBuy ? 'Least expensive' : undefined;
-                }
-            }
-            if (bar.periodKey === warningKey) {
-                bar.now.badge = 'priciest';
-                bar.now.badgeLabel = bar.buyRate === highestBuy ? 'Most expensive' : undefined;
-            }
-
-            return { offset, bar };
-        })
-        .sort((a, b) => (a.bar.buyRate === b.bar.buyRate ? a.offset - b.offset : b.bar.buyRate - a.bar.buyRate))
-        .map(item => item.bar);
-
-    let slot: SmartShiftSlot | null = null;
-    if (claimsSaving && !isNow) {
-        const candidates = rateBars.filter(bar => bar.recommended.runKwh - bar.now.runKwh > 0.05);
-        candidates.sort((a, b) => {
-            const gainA = a.recommended.runKwh - a.now.runKwh;
-            const gainB = b.recommended.runKwh - b.now.runKwh;
-            if (Math.abs(gainA - gainB) > 0.000_001) return gainB - gainA;
-            const drawA = laterDraws.find(d => d.key === a.periodKey);
-            const drawB = laterDraws.find(d => d.key === b.periodKey);
-            const costA = drawA ? costPerKwh(drawA) : Infinity;
-            const costB = drawB ? costPerKwh(drawB) : Infinity;
-            return costA - costB;
-        });
-        const best = candidates[0];
-        if (best) {
-            const amount = money(comparison.savings);
-            slot = {
-                periodKey: best.periodKey,
-                extraKwh: best.recommended.runKwh - best.now.runKwh,
-                label: `Save ${amount}`,
-                accessibilityLabel: `Save about ${amount} by starting ${formatWhen(comparison.recommendedStart, nowSec, timeZone)}`,
-            };
-        }
-    }
+    const { rateBars, slot } = buildRateBars({
+        comparison, timing, nowDraws, laterDraws, claimsSaving, nowSec, timeZone, currencyCode, rates,
+    });
 
     const projectionEndDate = formatShortDate(comparison.projectionEnd, timeZone);
     const projectionEndPhrase = comparison.projectionEndsAtRateChange
@@ -834,165 +366,5 @@ export function buildSmartShiftPresentation(
             betterJobHint,
             projection: evaluation.projection ?? null,
         },
-    };
-}
-
-export interface SmartShiftBarGeometryResult {
-    height: number;
-    zeroY: number;
-    pointsPerKwh: number;
-    tornKeys: Set<string>;
-    bars: Record<
-        string,
-        {
-            isTorn: boolean;
-            baseRange: [number, number];
-            stumpRange: [number, number] | null;
-            blockRange: [number, number];
-            slotRange: [number, number] | null;
-            totalLabelY: number;
-            nameTop: number;
-        }
-    >;
-}
-
-const GEOMETRY_CONSTANTS = {
-    minimumSlotHeight: 22,
-    minimumBlockHeight: 3,
-    maximumPointsPerKwh: 8,
-    tearThreshold: 1.5,
-    stumpHeight: 20,
-    cutSlant: 12,
-    cutGap: 6,
-    tornLift: 46,
-    headroom: 42,
-    totalLabelRoom: 20,
-    bottomInset: 2,
-    nameGap: 5,
-} as const;
-
-function barSpan(bar: SmartShiftBar, slot: SmartShiftSlot | null): number {
-    const slotTop = slot?.periodKey === bar.periodKey ? bar.now.runKwh + slot.extraKwh : 0;
-    return Math.max(bar.now.runKwh, bar.recommended.runKwh, slotTop);
-}
-
-export function computeSmartShiftBarGeometry(
-    bars: SmartShiftBar[],
-    slot: SmartShiftSlot | null,
-    plotHeight = 220,
-    activeChoice: SmartShiftChoiceID = 'recommended',
-): SmartShiftBarGeometryResult {
-    const spans = new Map<string, number>();
-    let maxSpan = 0;
-    for (const bar of bars) {
-        const s = barSpan(bar, slot);
-        spans.set(bar.periodKey, s);
-        if (s > maxSpan) maxSpan = s;
-    }
-
-    const tornKeys = new Set<string>();
-    for (const bar of bars) {
-        if (maxSpan > 0 && Math.abs(bar.baselinePosition) > maxSpan * GEOMETRY_CONSTANTS.tearThreshold) {
-            tornKeys.add(bar.periodKey);
-        }
-    }
-
-    const above: Array<{ kwh: number; points: number }> = [{ kwh: 0, points: 0 }];
-    const below: Array<{ kwh: number; points: number }> = [{ kwh: 0, points: 0 }];
-    for (const bar of bars) {
-        const span = spans.get(bar.periodKey) ?? 0;
-        if (!tornKeys.has(bar.periodKey)) {
-            above.push({ kwh: Math.max(0, bar.baselinePosition + span), points: 0 });
-            below.push({ kwh: Math.max(0, -bar.baselinePosition), points: 0 });
-        } else if (bar.baselinePosition > 0) {
-            above.push({ kwh: span, points: GEOMETRY_CONSTANTS.tornLift });
-        } else {
-            below.push({ kwh: span, points: GEOMETRY_CONSTANTS.tornLift });
-        }
-    }
-
-    const available = Math.max(plotHeight - GEOMETRY_CONSTANTS.headroom - GEOMETRY_CONSTANTS.bottomInset, 1);
-    let scale: number = GEOMETRY_CONSTANTS.maximumPointsPerKwh;
-    for (const top of above) {
-        for (const bottom of below) {
-            if (top.kwh + bottom.kwh > 0) {
-                scale = Math.min(scale, Math.max(available - top.points - bottom.points, 1) / (top.kwh + bottom.kwh));
-            }
-        }
-    }
-
-    const upward = Math.max(...above.map(r => r.kwh * scale + r.points));
-    const downward = Math.max(...below.map(r => r.kwh * scale + r.points));
-    const zeroY = GEOMETRY_CONSTANTS.headroom + upward;
-    const height = GEOMETRY_CONSTANTS.headroom + upward + downward + GEOMETRY_CONSTANTS.bottomInset;
-
-    const yFor = (position: number, bar: SmartShiftBar): number => {
-        if (!tornKeys.has(bar.periodKey)) {
-            return zeroY - position * scale;
-        }
-        const baseline = bar.baselinePosition;
-        if (baseline > 0) {
-            return zeroY - GEOMETRY_CONSTANTS.tornLift - (position - baseline) * scale;
-        }
-        const top = baseline + (spans.get(bar.periodKey) ?? 0);
-        return zeroY + GEOMETRY_CONSTANTS.tornLift + (top - position) * scale;
-    };
-
-    const barGeometries: SmartShiftBarGeometryResult['bars'] = {};
-    for (const bar of bars) {
-        const isTorn = tornKeys.has(bar.periodKey);
-        const end = yFor(bar.baselinePosition, bar);
-        const tear = GEOMETRY_CONSTANTS.stumpHeight - GEOMETRY_CONSTANTS.cutSlant + GEOMETRY_CONSTANTS.cutGap;
-        const baseRange: [number, number] = !isTorn
-            ? [Math.min(zeroY, end), Math.max(zeroY, end)]
-            : bar.baselinePosition > 0
-              ? [end, zeroY - tear]
-              : [zeroY + tear, end];
-
-        const stumpRange: [number, number] | null = !isTorn
-            ? null
-            : bar.baselinePosition > 0
-              ? [zeroY - GEOMETRY_CONSTANTS.stumpHeight, zeroY]
-              : [zeroY, zeroY + GEOMETRY_CONSTANTS.stumpHeight];
-
-        const state = activeChoice === 'now' ? bar.now : bar.recommended;
-        const blockBottom = yFor(bar.baselinePosition, bar);
-        const blockTopRaw = yFor(state.totalPosition, bar);
-        const blockTop = state.runKwh > 0 ? Math.min(blockTopRaw, blockBottom - GEOMETRY_CONSTANTS.minimumBlockHeight) : blockBottom;
-        const blockRange: [number, number] = [blockTop, blockBottom];
-
-        let slotRange: [number, number] | null = null;
-        if (slot && slot.periodKey === bar.periodKey) {
-            const slotBottom = yFor(bar.now.totalPosition, bar);
-            const slotTop = Math.min(
-                yFor(bar.now.totalPosition + slot.extraKwh, bar),
-                slotBottom - GEOMETRY_CONSTANTS.minimumSlotHeight,
-            );
-            slotRange = [Math.max(0, slotTop), slotBottom];
-        }
-
-        const showSlot = activeChoice === 'now' && slotRange !== null;
-        const totalLabelY =
-            Math.min(zeroY, blockRange[0], showSlot && slotRange ? slotRange[0] : Infinity) -
-            GEOMETRY_CONSTANTS.totalLabelRoom / 2;
-        const nameTop = Math.max(zeroY, baseRange[1], end) + GEOMETRY_CONSTANTS.nameGap;
-
-        barGeometries[bar.periodKey] = {
-            isTorn,
-            baseRange,
-            stumpRange,
-            blockRange,
-            slotRange,
-            totalLabelY,
-            nameTop,
-        };
-    }
-
-    return {
-        height,
-        zeroY,
-        pointsPerKwh: scale,
-        tornKeys,
-        bars: barGeometries,
     };
 }

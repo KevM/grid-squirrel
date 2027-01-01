@@ -13,6 +13,10 @@ Smart Shift owns the recommendation for when to run one. The [site page](../../a
 | Billing, household patterns and EV planning | [Contracts](../load-planning/contracts.ts) | Import planning types without loading the [Wasm adapter](../load-planning/server/wasm.ts) |
 | Site tab shell | [SmartShiftView](components/SmartShiftView.tsx) | Render the [view model](view-model.ts) and handle client updates |
 
+## Presentation
+
+[The presentation model](presentation/presentation-model.ts) defines what the chart and details panel receive. [Period usage](presentation/period-usage.ts) groups each run by rate period, using the chronological timeline prepared once by the builder. The original timeline determines rate precedence. [Rate bars](presentation/rate-bars.ts) chooses badges and describes both choices. [Geometry](presentation/bar-geometry.ts) positions the bars for the selected choice and available height.
+
 ## Why the loader exists
 
 A recommendation and an EV forecast need the same billing, household pattern, weather and job data. The loader starts each read once and passes both consumers the same promises and timestamp. A failed weather read logs `site.forecast.failed` and supplies the same baseline to both. A failed calendar forecast leaves the recommendation available. Stale calendar sync runs in the background.

@@ -6,7 +6,7 @@ import { subscribeToHistoryChanges } from '@/features/site-state/history-events'
 import { isValidSiteId } from '@/features/site-state/site-live-data-client';
 import { getSiteStore, type SiteStore } from '@/features/site-state/site-store';
 import { useSiteStoreState } from '@/features/site-state/components/use-site-store';
-import type { SmartShiftScreenPresentation } from '@/features/smart-shift/presentation/build-presentation';
+import type { SmartShiftScreenPresentation } from '@/features/smart-shift/presentation/presentation-model';
 import type { SmartShiftViewModel } from '../view-model';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 
