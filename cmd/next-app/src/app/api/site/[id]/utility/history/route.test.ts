@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
   deadline: vi.fn((_ms: number, action: () => Promise<unknown>) => action()),
 }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: mocks.isCrossOriginRequest }));
-vi.mock('@/lib/urdb/estimate-job', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/urdb/estimate-job')>(),
+vi.mock('@/features/rate-plans/server/urdb/estimate-job', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/urdb/estimate-job')>(),
   monthlyUsage: async () => null,
 }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser, verifySiteAccess: mocks.verifySiteAccess }));

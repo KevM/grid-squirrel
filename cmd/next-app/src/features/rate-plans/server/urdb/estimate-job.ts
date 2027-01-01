@@ -1,11 +1,10 @@
-import { pool } from '../db';
-import { IncompleteTariffAttributionError } from '@/features/billing/server/billing-availability';
-import { SiteRepo } from '../site-repo';
-import { withIoDeadline } from '../io-deadline';
-import type { SiteUtilityRow, SiteUtilityStatus, Tariff } from '../db-types';
-import { createEnergyRepo } from '../energy-repo-factory';
-import { checkIoDeadline } from '../io-deadline';
-import { logEvent } from '../observability';
+import { pool } from '@/lib/db';
+import { IncompleteTariffAttributionError } from '@/lib/energy-history/incomplete-tariff-attribution';
+import { SiteRepo } from '@/lib/site-repo';
+import { checkIoDeadline, withIoDeadline } from '@/lib/io-deadline';
+import type { SiteUtilityRow, SiteUtilityStatus, Tariff } from '@/lib/db-types';
+import { createEnergyRepo } from '@/lib/energy-repo-factory';
+import { logEvent } from '@/lib/observability';
 import { enqueueReattributionOnClient } from '@/features/rate-plans/server/tariff-reattribution-queue';
 import {
   actualSellRateForDate,
@@ -20,15 +19,15 @@ import {
 } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import { compileSeasonsToParsedTariff, isProtectedSpan, validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
-import { buildDefaultTariff, parseTariffContent, tariffContentHash, type ParsedTariff } from '../importer/tariff-parser';
-import type { TariffV2 } from '../tesla-client';
+import { buildDefaultTariff, parseTariffContent, tariffContentHash, type ParsedTariff } from '@/lib/importer/tariff-parser';
+import type { TariffV2 } from '@/lib/tesla-client';
 import { layoutTimeline } from '@/features/rate-plans/domain/tariff-estimates';
-import * as client from './client';
-import { isFixedRate, urdbRateToSeasons } from './convert';
-import { anchorStart, newerRevision, pickTeslaMatch, referenceSpans, urdbStartDate, walkSupersedes, type RevisionSpan } from './match';
-import { normalizeUtilityName, resolveUtility } from './utility-lookup';
+import * as client from '@/lib/urdb/client';
+import { isFixedRate, urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
+import { anchorStart, newerRevision, pickTeslaMatch, referenceSpans, urdbStartDate, walkSupersedes, type RevisionSpan } from '@/features/rate-plans/domain/urdb/match';
+import { normalizeUtilityName, resolveUtility } from '@/lib/urdb/utility-lookup';
 import { deriveRatePlanEligibility, US_ELIGIBLE_COUNTRY_LIST } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import type { UrdbRate } from './types';
+import type { UrdbRate } from '@/lib/urdb/types';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 
 export interface UrdbApi { ratesEffectiveOn: typeof client.ratesEffectiveOn; rateByLabel: typeof client.rateByLabel; defaultRates: typeof client.defaultRates; utilityNames: typeof client.utilityNames }

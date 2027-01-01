@@ -1,8 +1,8 @@
 import { after } from 'next/server';
-import { withIoDeadline } from '../io-deadline';
-import { errorFields, flushLogEvents, logEvent } from '../observability';
+import { withIoDeadline } from '@/lib/io-deadline';
+import { errorFields, flushLogEvents, logEvent } from '@/lib/observability';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
-import * as client from './client';
+import * as client from '@/lib/urdb/client';
 import { runUrdbEstimatesForSite } from './estimate-job';
 
 /** Leaves room under the 60-second function limit for the response and log flush. */

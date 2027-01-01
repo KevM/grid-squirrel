@@ -33,7 +33,7 @@ vi.mock('@/features/rate-plans/server/tariff-ai-handoff-service', async importOr
   };
 });
 
-vi.mock('@/lib/urdb/start-estimates', () => ({
+vi.mock('@/features/rate-plans/server/urdb/start-estimates', () => ({
   startPendingEstimates: vi.fn(),
 }));
 

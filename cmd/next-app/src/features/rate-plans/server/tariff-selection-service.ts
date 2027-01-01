@@ -33,17 +33,17 @@ import {
   UtilityChangedError,
 } from './tariff-timeline-repo';
 import * as urdbClient from '@/lib/urdb/client';
-import { isFixedRate, urdbRateToSeasons } from '@/lib/urdb/convert';
+import { isFixedRate, urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
 import {
   followedFixedRevisions,
   monthlyUsage as defaultMonthlyUsage,
   ownerPlanMatchesUtility,
   referenceDesiredSpans,
   type UrdbApi,
-} from '@/lib/urdb/estimate-job';
-import { memoisedApi } from '@/lib/urdb/memoised-api';
-import { expandHistoryPeriod, HistoryPeriodError } from '@/lib/urdb/history-expand';
-import { urdbStartDate } from '@/lib/urdb/match';
+} from '@/features/rate-plans/server/urdb/estimate-job';
+import { memoisedApi } from '@/features/rate-plans/server/urdb/memoised-api';
+import { expandHistoryPeriod, HistoryPeriodError } from '@/features/rate-plans/server/urdb/history-expand';
+import { urdbStartDate } from '@/features/rate-plans/domain/urdb/match';
 import {
   assertUsRatePlanEligibility,
   deriveRatePlanEligibility,

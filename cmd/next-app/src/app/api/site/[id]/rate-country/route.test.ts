@@ -61,7 +61,7 @@ vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOrigina
   };
 });
 
-vi.mock('@/lib/urdb/start-estimates', () => ({ startPendingEstimates: mocks.startPendingEstimates }));
+vi.mock('@/features/rate-plans/server/urdb/start-estimates', () => ({ startPendingEstimates: mocks.startPendingEstimates }));
 
 import { GET, PUT } from './route';
 import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';

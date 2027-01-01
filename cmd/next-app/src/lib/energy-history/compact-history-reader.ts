@@ -1,4 +1,4 @@
-import {IncompleteTariffAttributionError} from '@/features/billing/server/billing-availability';
+import {IncompleteTariffAttributionError} from '@/lib/energy-history/incomplete-tariff-attribution';
 /** Reads measurements and billing projections from versioned energy day records. */
 import type { EnergyData } from '../db-types';
 import { energyMeasurements } from '../energy-buckets';

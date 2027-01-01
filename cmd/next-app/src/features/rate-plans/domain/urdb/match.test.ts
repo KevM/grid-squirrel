@@ -3,10 +3,10 @@ import { anchorStart, buyRateDistance, estimateFreshness, estimateMayBeOutdated,
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { urdbRateToSeasons } from './convert';
-import type { UrdbRate } from './types';
-import type { Tariff } from '../db-types';
-import weEnergiesEffective from './__fixtures__/we-energies-effective-2026-04-28.json';
-import weEnergiesChain from './__fixtures__/we-energies-option-a-chain.json';
+import type { UrdbRate } from '@/lib/urdb/types';
+import type { Tariff } from '@/lib/db-types';
+import weEnergiesEffective from '@/lib/urdb/__fixtures__/we-energies-effective-2026-04-28.json';
+import weEnergiesChain from '@/lib/urdb/__fixtures__/we-energies-option-a-chain.json';
 const rows = Array.from({ length: 12 }, () => Array(24).fill(0) as number[]);
 const rate = (label: string, date: string, supersedes?: string): UrdbRate => ({ label, name: label, utility: 'U', startdate: Date.parse(`${date}T12:00:00Z`) / 1000, supersedes, energyratestructure: [[{ rate: 0.1 }]], energyweekdayschedule: rows, energyweekendschedule: rows });
 describe('URDB revision history', () => {

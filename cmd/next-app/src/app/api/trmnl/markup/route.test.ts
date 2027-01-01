@@ -304,7 +304,7 @@ describe('/api/trmnl/markup', () => {
     });
 
     it('renders live and chart sections while clearly withholding an incompletely priced bill',async()=>{
-        const {IncompleteTariffAttributionError}=await import('@/features/billing/server/billing-availability');
+        const {IncompleteTariffAttributionError}=await import('@/lib/energy-history/incomplete-tariff-attribution');
         mocks.getCycleAggregates.mockRejectedValueOnce(new IncompleteTariffAttributionError());
         const response=await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1&component_config='+encodeURIComponent(JSON.stringify({showEstimatedBill:true,showEnergyChart:true}))));
         expect(response.status).toBe(200);
