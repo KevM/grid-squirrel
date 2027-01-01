@@ -85,7 +85,6 @@ extension PWUsageAppModel {
         let locked = siteStore.accessFile.readLocked()
         guard !userDefaults.bool(forKey: Self.cleanupKey),
               let access = locked ?? siteStore.accessFile.read(),
-              !access.scope.isEmpty, access.scope == scope, access.verifiedAt <= now,
               access.siteIDs == Set(cached.map(\.id)) else {
             if scope != nil || !cached.isEmpty || siteStore.hasSavedFiles
                 || userDefaults.bool(forKey: Self.cleanupKey) {
@@ -93,12 +92,17 @@ extension PWUsageAppModel {
             }
             return false
         }
-        if locked != nil || now >= access.expiresAt {
+        switch OfflineGrantDecision.evaluate(access, scope: scope, now: now, locked: locked != nil) {
+        case .discard:
+            discardHome()
+            return false
+        case .lock:
             lockHome(access)
             return false
+        case .allow:
+            offlineAccess = access
+            return true
         }
-        offlineAccess = access
-        return true
     }
 
     func lockHome(_ access: OfflineAccess) {
@@ -164,14 +168,17 @@ extension PWUsageAppModel {
     func enforceAccess() -> Bool {
         guard !isDemo, let access = offlineAccess ?? expiredAccess else { return false }
         let saved = expiredAccess == nil ? siteStore?.accessFile.read() : siteStore?.accessFile.readLocked()
-        let now = accessNow()
-        guard saved == access, now >= access.verifiedAt,
-              userDefaults.string(forKey: Self.accountScopeDefaultsKey) == access.scope else {
-            discardHome()
-            return true
+        let scope = userDefaults.string(forKey: Self.accountScopeDefaultsKey)
+        let decision = saved == access
+            ? OfflineGrantDecision.evaluate(access, scope: scope, now: accessNow(), locked: expiredAccess != nil)
+            : .discard
+        switch decision {
+        case .discard: discardHome()
+        case .lock:
+            guard expiredAccess == nil else { return false }
+            lockHome(access)
+        case .allow: return false
         }
-        guard expiredAccess == nil, now >= access.expiresAt else { return false }
-        lockHome(access)
         return true
     }
 
