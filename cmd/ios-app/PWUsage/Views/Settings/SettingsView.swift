@@ -79,7 +79,7 @@ struct SettingsView: View {
             }
         }
         .task(id: site.id) { await loadTrmnlDevices() }
-        .task(id: site.id) { await coordinator.refreshSolarAnalysis() }
+        .task(id: site.id) { await coordinator.solarAnalysis.refresh() }
     }
 
     private var integration: SettingsDestination? {
@@ -97,7 +97,7 @@ struct SettingsView: View {
                 NavigationLink(value: SettingsDestination.solarSystem()) {
                     LabeledContent {
                         HStack(spacing: 6) {
-                            if solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding {
+                            if solarHealth?.hasUnreadFinding == true || coordinator.solarAnalysis.hasUnreadFinding {
                                 Circle()
                                     .fill(Color.emphasis)
                                     .frame(width: 8, height: 8)
@@ -203,7 +203,7 @@ struct SettingsView: View {
         SettingsCategories(
             path: $path, integration: integration,
             hasCalendars: coordinator.evCalendar.api != nil,
-            unread: solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding,
+            unread: solarHealth?.hasUnreadFinding == true || coordinator.solarAnalysis.hasUnreadFinding,
             exitDemo: onExitDemo, deviceCount: deviceCount, onSelect: onSelect)
     }
 

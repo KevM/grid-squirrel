@@ -18,7 +18,7 @@ extension DashboardCoordinator {
     }
 
     func restoreCachedReadings() {
-        restoreSolarAnalysis()
+        solarAnalysis.restore(scope: solarScope)
         evCalendar.restorePlan()
         if let meta = siteStore?.metadata(siteID: selectedSiteID) {
             billingDay = meta.billingDay

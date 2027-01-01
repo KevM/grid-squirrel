@@ -62,9 +62,7 @@ final class DashboardCoordinator: ObservableObject {
         api: api as? any EvCalendarAPI, now: now, hasAccess: { [weak self] in self?.canRequestAccountData == true })
     @Published var focusedEvVehicleJobID: String?
     let solar: SolarForecastModel
-    @Published var solarAnalysis: SolarAnalysisState = .pending
-    var solarAnalysisStore = SolarAnalysisStore.shared
-    var solarAnalysisTask: Task<Void, Never>?
+    let solarAnalysis: SolarAnalysisModel
     @Published var savings: SavingsState = .notReady(.noTimeline)
     @Published var savingsTimeline: SiteTariffsTimelineResponse? {
         didSet { if savingsTimeline != oldValue { updateTodayRateBands() } }
@@ -156,7 +154,8 @@ final class DashboardCoordinator: ObservableObject {
         records: any SolarLayoutRecordSource = ServerSolarLayoutRecords.shared,
         solarSetup: ServerSolarLayoutRecords? = .shared,
         ratePlanTimelines: RatePlanTimelineStore = .shared,
-        historySync: SolarHistorySync? = nil
+        historySync: SolarHistorySync? = nil,
+        solarAnalysisStore: SolarAnalysisStore = .shared
     ) {
         selectedSiteID = siteID
         self.api = api
@@ -170,12 +169,17 @@ final class DashboardCoordinator: ObservableObject {
             scope: accountScopeID.map { SolarForecastSiteScope(accountScopeID: $0, siteID: siteID) },
             service: forecastService, history: history, historySync: historySync,
             records: records, solarSetup: solarSetup, now: now)
+        solarAnalysis = SolarAnalysisModel(api: api as? any SolarAnalysisAPI, store: solarAnalysisStore)
         self.history = history
         self.records = records
         self.solarSetup = solarSetup
         self.ratePlanTimelines = ratePlanTimelines
         self.savingsModel = SavingsModel(store: history)
         self.historySync = historySync
+        solarAnalysis.authorizedScope = { [weak self] in
+            guard let self, canRequestAccountData else { return nil }
+            return solarScope
+        }
         solar.onPublication = { [weak self] intervals in
             guard let self else { return }
             self.siteStore?.storeSolarForecast(intervals, for: selectedSiteID)
@@ -232,6 +236,7 @@ final class DashboardCoordinator: ObservableObject {
     /// Call after the app verifies both the session and authorized site access.
     func authenticationRestored() {
         guard !canRequestAccountData || requiresTeslaReconnect else { return }
+        if requiresSignIn { solarAnalysis.restore(scope: solarScope) }
         sessionVerified = true
         requiresSignIn = false
         siteStore?.selectWidgetSite(selectedSiteID)
@@ -246,7 +251,7 @@ final class DashboardCoordinator: ObservableObject {
         holdStaleReadings(at: now())
         startTimer()
         startRaiseRefresh { [self] in await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
-        if usesServerSolarAnalysis { Task { await refreshSolarAnalysis() } }
+        if solarAnalysis.usesServer { Task { await solarAnalysis.refresh() } }
     }
 
     /// Invalidates all in-flight authenticated work before the app state is
@@ -277,7 +282,7 @@ final class DashboardCoordinator: ObservableObject {
         solar.reset(scope: nil, connection: .notConnected)
         historySync?.cancel()
         savingsModel.reset()
-        solarAnalysis = .pending
+        solarAnalysis.restore(scope: nil)
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil

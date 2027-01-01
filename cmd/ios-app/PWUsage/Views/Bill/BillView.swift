@@ -63,7 +63,7 @@ struct BillView: View {
         }
         .homeRefreshable {
             Task { await coordinator.refreshSavings() }
-            async let refreshAnalysis: Void = coordinator.refreshSolarAnalysis()
+            async let refreshAnalysis: Void = coordinator.solarAnalysis.refresh()
             await coordinator.billOutlookRefreshed()
             await refreshAnalysis
         }
@@ -76,7 +76,7 @@ struct BillView: View {
             }
         }
         .task(id: "\(site.id)-\(isSelected)-\(scenePhase)") {
-            if isSelected, scenePhase == .active { await coordinator.keepSolarAnalysisCurrent() }
+            if isSelected, scenePhase == .active { await coordinator.solarAnalysis.keepCurrent() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active && isSelected {
