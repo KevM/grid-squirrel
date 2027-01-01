@@ -100,7 +100,7 @@ export function GlobalHeader() {
     }, [pathname]);
 
     return (
-        <header data-site-chrome className="w-full bg-white dark:bg-slate-900 p-4 md:px-8 shadow-sm relative">
+        <header data-site-chrome className="w-full bg-white dark:bg-slate-900 p-4 max-[23rem]:px-2 md:px-8 shadow-sm relative">
             <a
                 tabIndex={0}
                 href="#main-content"
@@ -109,7 +109,7 @@ export function GlobalHeader() {
                 Skip to Main Content
             </a>
             <div className="max-w-screen-2xl mx-auto">
-                <div className="flex flex-nowrap items-center gap-x-2 md:gap-x-4 justify-between relative">
+                <div className="flex flex-nowrap items-center gap-x-1 min-[23rem]:gap-x-2 md:gap-x-4 justify-between relative">
                     {/* Logo Group - Always First */}
                     <div className="flex items-center gap-6 shrink-0">
                         <Link tabIndex={0} href="/" aria-label={`${BRAND_NAME} home`} className="flex items-center gap-3 group shrink-0">
@@ -133,7 +133,7 @@ export function GlobalHeader() {
 
                     {/* Live Stats Group - Centered in Middle */}
                     {showLiveStats && currentSiteId && (
-                        <div className="flex-1 min-w-0 flex justify-center items-center md:px-4">
+                        <div className="@container/live flex-1 min-w-0 flex justify-center items-center md:px-4">
                             <HeaderLiveStats siteId={currentSiteId} />
                         </div>
                     )}

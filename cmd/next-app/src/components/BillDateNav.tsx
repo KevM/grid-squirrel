@@ -114,14 +114,14 @@ export function BillDateNav({
     const now = new Date();
 
     return (
-        <div className="flex items-center gap-2 relative">
+        <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
             {/* Centered Date Navigation Pill */}
-            <DateNavigator isCustom={isCustomRange}>
+            <DateNavigator isCustom={isCustomRange} className="min-w-0 max-sm:shrink">
                 {!isCustomRange && (
                     <DateNavigatorButton href={`/site/${siteId}/usage?date=${prevDateStr}`} direction="prev" />
                 )}
 
-                <DateNavigatorContent>
+                <DateNavigatorContent className="max-sm:min-w-0">
                     <DateNavigatorLabel
                         // In month view the select over this label is the control.
                         onClick={isCustomRange || showCustomPicker ? togglePicker : undefined}
@@ -163,7 +163,7 @@ export function BillDateNav({
             </DateNavigator>
 
             {/* Separator */}
-            <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-1 shrink-0"></div>
+            <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-1 hidden shrink-0 sm:block"></div>
 
             {/* Action Buttons */}
             <div className='shrink-0 flex items-center'>
