@@ -1,7 +1,9 @@
+import type { CycleAggregateRow, UsageData } from '@/features/billing/domain/usage-types';
+export type { CycleAggregateRow, UsageData } from '@/features/billing/domain/usage-types';
 import { buildBillOutlookHistory, type BillOutlookHistory, type BillOutlookDay } from '@/features/billing/domain/bill-outlook-history';
 import { pool, Tariff, EnergyData, TariffSchedule } from './db';
 import { sumTodayRows, type TodayTotals } from './today-totals';
-import { priceBillUsage } from '@/features/billing/domain/bill-pricing';
+import { aggregateUsageByTOU, buildTariffLookupMaps, type UsageByTOUAggregationInputs } from '@/features/billing/domain/usage-buckets';
 import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
 import { deriveDayAttribution, type TariffSegment } from './energy-history/day-attribution';
 
@@ -12,19 +14,6 @@ import {SETTLED_ARCHIVE_DAY_SQL} from './energy-history/day-sql';
 import type {Pool} from 'pg';
 
 export interface LatestEnergySnapshot {timestamp:Date;batterySoc:number|null;batteryPower:number;solarPower:number;gridPower:number;loadPower:number}
-
-export interface UsageData {
-    start: Date;
-    homeUsage: number;
-    gridUsage: number;
-    solarProduction: number;
-    batteryChange: number;
-    tariff: Tariff;
-    touName?: string;
-    cost?: number;
-    buyRate?: number;
-    sellRate?: number;
-}
 
 /**
  * Per-site-local-day coverage summary of the 5-minute `EnergyData` rows that
@@ -47,26 +36,6 @@ export interface DailyCoverageStat {
     open?: boolean;
     /** Set by compact reads: when a v2 day record was fetched from Tesla. */
     fetchedAt?: Date;
-}
-
-export interface CycleAggregateRow {
-    day: Date;
-    tariff_id: number;
-    tariff_schedule_id: number | null;
-    load_power: number;
-    solar_power: number;
-    grid_power: number;
-    battery_power: number;
-}
-
-export interface UsageByTOUAggregationInputs {
-    siteId: string;
-    start: Date;
-    priorAggregates: CycleAggregateRow[];
-    todayRaw: EnergyData[];
-    schedule: Schedule;
-    tariffMap: Map<number, Tariff>;
-    scheduleMap: Map<number, TariffSchedule>;
 }
 
 type BillingContext = Pick<UsageByTOUAggregationInputs, 'siteId' | 'schedule' | 'tariffMap' | 'scheduleMap'> & {
@@ -173,7 +142,7 @@ FROM w`,
             tariffRepo.getTariffsForSite(siteId),
             tariffRepo.getSchedulesForSite(siteId),
         ]);
-        const { tariffMap, scheduleMap } = EnergyRepo.buildTariffLookupMaps(site.tariffs, allVersions, allSchedules);
+        const { tariffMap, scheduleMap } = buildTariffLookupMaps(site.tariffs, allVersions, allSchedules);
         const schedule = new Schedule(site.tariffs, site.timezone);
 
         return {siteId,timezone:site.timezone,schedule,tariffMap,scheduleMap};
@@ -229,7 +198,7 @@ FROM w`,
         );
         if (!todayRows) {
             const projected = await this.readBillingThroughToday(context, start, todayStart, end, false);
-            if (projected) return EnergyRepo.aggregateUsageByTOU({
+            if (projected) return aggregateUsageByTOU({
                 ...context, start, priorAggregates: projected.snapshot.aggregates, todayRaw: [],
             });
         }
@@ -240,7 +209,7 @@ FROM w`,
             todayRows ?? this.getRawEnergyData(siteId, splitPoint, end)
         ]);
 
-        return EnergyRepo.aggregateUsageByTOU({
+        return aggregateUsageByTOU({
             ...context,start,priorAggregates,todayRaw
         });
     }
@@ -259,7 +228,7 @@ FROM w`,
                 : Promise.resolve({ aggregates: [], coverage: [] }),
             split < stop ? this.getRawEnergyData(siteId, split, stop) : Promise.resolve([]),
         ]);
-        const usage = EnergyRepo.aggregateUsageByTOU({ ...context, start, priorAggregates: prior.aggregates, todayRaw: raw });
+        const usage = aggregateUsageByTOU({ ...context, start, priorAggregates: prior.aggregates, todayRaw: raw });
         const last = Math.max(...prior.coverage.flatMap(day => day.last ? [+day.last] : []), ...raw.map(row => +row.timestamp));
         const outlook = buildBillOutlook({
             ...context,
@@ -272,157 +241,6 @@ FROM w`,
             lastTimestampMs: last,
         });
         return { usage, outlook };
-    }
-
-    /**
-     * Build the tariff/schedule name-resolution maps from already-fetched
-     * version lists. All versions matter: historical EnergyData rows keep an
-     * older version's tariff_id and would otherwise resolve to 'Unknown'.
-     */
-    static buildTariffLookupMaps(
-        siteTariffs: Tariff[],
-        allVersions: Tariff[],
-        allSchedules: TariffSchedule[]
-    ): { tariffMap: Map<number, Tariff>; scheduleMap: Map<number, TariffSchedule> } {
-        const tariffMap = new Map<number, Tariff>();
-        allVersions.forEach(t => tariffMap.set(t.id, t));
-        siteTariffs.forEach(t => tariffMap.set(t.id, t));
-
-        const scheduleMap = new Map<number, TariffSchedule>();
-        siteTariffs.forEach(t => {
-            t.seasons?.forEach(season => {
-                season.schedules?.forEach(s => scheduleMap.set(s.id, s));
-            });
-        });
-        allSchedules.forEach(s => scheduleMap.set(s.id, s));
-
-        return { tariffMap, scheduleMap };
-    }
-
-    /**
-     * Pure aggregation core of getUsageByTOU: groups cycle aggregates and
-     * today's raw rows by (tariff, TOU period, rates), then nets costs across
-     * rate buckets within each tariff/TOU name for the requested bill window.
-     * Exposed so callers that already fetched the inputs (the TRMNL markup
-     * route) can aggregate without re-running the same queries.
-     */
-    static aggregateUsageByTOU(inputs: UsageByTOUAggregationInputs): UsageData[] {
-        const { siteId, start, priorAggregates, todayRaw, schedule, tariffMap, scheduleMap } = inputs;
-        const aggregation = new Map<string, UsageData>();
-
-        // Pass 1: Prior day aggregates (use tariff_schedule_id for TOU lookup)
-        for (const row of priorAggregates) {
-            let touName = 'Unknown';
-            let buyRate = 0;
-            let sellRate = 0;
-
-            if (row.tariff_schedule_id != null) {
-                const sched = scheduleMap.get(row.tariff_schedule_id);
-                if (sched) {
-                    touName = sched.name || 'Standard';
-                    const season = tariffMap.get(row.tariff_id)?.seasons?.find(s => s.id === sched.season_id);
-                    buyRate = sched.buy_rate ?? season?.buy_rate ?? 0;
-                    sellRate = sched.sell_rate ?? season?.sell_rate ?? 0;
-                }
-            } else {
-                const midpoint = new Date(row.day.getTime() + 12 * 60 * 60 * 1000);
-                const tp = schedule.getTariffPeriod(midpoint);
-                if (tp) {
-                    touName = tp.schedule.name || 'Standard';
-                    buyRate = tp.schedule.buy_rate ?? tp.season.buy_rate ?? 0;
-                    sellRate = tp.schedule.sell_rate ?? tp.season.sell_rate ?? 0;
-                }
-            }
-
-            const tariff = tariffMap.get(row.tariff_id) || {
-                id: row.tariff_id,
-                site_id: siteId,
-                name: 'Unknown',
-                updated: new Date()
-            };
-            const tariffName = tariff.name || 'Unknown';
-            const key = JSON.stringify([tariffName, touName, buyRate, sellRate]);
-
-            let data = aggregation.get(key);
-            if (!data) {
-                data = {
-                    start: start,
-                    homeUsage: 0,
-                    gridUsage: 0,
-                    solarProduction: 0,
-                    batteryChange: 0,
-                    tariff: tariff,
-                    touName: touName,
-                    cost: 0,
-                    buyRate: buyRate,
-                    sellRate: sellRate
-                };
-                aggregation.set(key, data);
-            }
-
-            data.homeUsage += row.load_power;
-            data.gridUsage += row.grid_power;
-            data.solarProduction += row.solar_power;
-            data.batteryChange += row.battery_power;
-        }
-
-        // Pass 2: Today's raw rows (use Schedule.getTariffPeriod for TOU lookup)
-        for (const row of todayRaw) {
-            const ts = row.timestamp;
-            const tp = schedule.getTariffPeriod(ts);
-
-            let touName = 'Unknown';
-            let tariffName = 'Unknown';
-            let buyRate = 0;
-            let sellRate = 0;
-            let currentTariff: Tariff | undefined;
-
-            if (tp) {
-                touName = tp.schedule.name || 'Standard';
-                tariffName = tp.tariff.name || 'Unknown';
-                buyRate = tp.schedule.buy_rate ?? tp.season.buy_rate ?? 0;
-                sellRate = tp.schedule.sell_rate ?? tp.season.sell_rate ?? 0;
-                currentTariff = tp.tariff;
-            } else {
-                const t = tariffMap.get(row.tariff_id) || {
-                    id: row.tariff_id,
-                    site_id: siteId,
-                    name: 'Unknown',
-                    updated: new Date()
-                };
-                tariffName = t.name || 'Unknown';
-                currentTariff = t;
-            }
-
-            const key = JSON.stringify([tariffName, touName, buyRate, sellRate]);
-
-            let data = aggregation.get(key);
-            if (!data) {
-                data = {
-                    start: start,
-                    homeUsage: 0,
-                    gridUsage: 0,
-                    solarProduction: 0,
-                    batteryChange: 0,
-                    tariff: currentTariff,
-                    touName: touName,
-                    cost: 0,
-                    buyRate: buyRate,
-                    sellRate: sellRate
-                };
-                aggregation.set(key, data);
-            }
-
-            data.homeUsage += row.load_power;
-            data.gridUsage += row.grid_power;
-            data.solarProduction += row.solar_power;
-            data.batteryChange += row.battery_power;
-        }
-
-        // The billing balance spans seasonal and version rate changes.
-        priceBillUsage(Array.from(aggregation.values()));
-
-        return Array.from(aggregation.values());
     }
 
     /**
@@ -452,9 +270,9 @@ FROM w`,
                 :this.getRawEnergyData(siteId,rawStart,end)]);
         // Net the cycle and today independently; a cycle credit cannot price today's usage.
         return {
-            cycle:EnergyRepo.aggregateUsageByTOU({...context,start:cycleStart,priorAggregates:cycleAggregates,
+            cycle:aggregateUsageByTOU({...context,start:cycleStart,priorAggregates:cycleAggregates,
                 todayRaw:raw.filter(r=>r.timestamp>=cycleSplit && r.timestamp<end)}),
-            today:EnergyRepo.aggregateUsageByTOU({...context,start:todayStart,priorAggregates:todayAggregates,
+            today:aggregateUsageByTOU({...context,start:todayStart,priorAggregates:todayAggregates,
                 todayRaw:raw.filter(r=>r.timestamp>=todaySplit && r.timestamp<end)})
         };
     }
@@ -527,7 +345,7 @@ export function buildBillOutlook(inputs: BuildBillOutlookInputs): BillOutlookHis
         const expected = Math.round((+through - +day) / 300_000);
         const count = day < split ? coverage?.count ?? 0 : new Set(rows.map(row => +row.timestamp)).size;
         const daySchedule = scheduleForDay ? scheduleForDay(day) : schedule;
-        const totals = EnergyRepo.aggregateUsageByTOU({
+        const totals = aggregateUsageByTOU({
             siteId, start, priorAggregates: aggregates, todayRaw: rows,
             schedule: daySchedule, tariffMap, scheduleMap,
         });

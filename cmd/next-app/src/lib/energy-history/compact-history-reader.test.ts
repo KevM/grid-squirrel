@@ -1,3 +1,4 @@
+import { aggregateUsageByTOU } from '@/features/billing/domain/usage-buckets';
 import { describe, expect, it, vi } from 'vitest';
 import type { EnergyData } from '../db-types';
 import { EnergyRepo } from '../energy-repo';
@@ -92,7 +93,7 @@ it('preserves web/mobile billing, TRMNL series and analysis when billing dates c
         const samples = [...historic, ...next].filter(r => r.timestamp >= from && r.timestamp < until);
         const reference = samples.map(r => ({ ...r, day: r.timestamp < end ? start : end }));
         const summaries = await repo.getCycleAggregates(site.id, from, until);
-        const web = (priorAggregates: typeof summaries) => EnergyRepo.aggregateUsageByTOU({ siteId: site.id, start: from,
+        const web = (priorAggregates: typeof summaries) => aggregateUsageByTOU({ siteId: site.id, start: from,
             priorAggregates, todayRaw: [], schedule, tariffMap: new Map(tariffs.map(t => [t.id, t])), scheduleMap: new Map(schedules.map(s => [s.id, s])) });
         expect(web(summaries)).toEqual(web(reference));
         expect(aggregateUsage(site, summaries, [], schedule, tariffs, schedules)).toEqual(aggregateUsage(site, reference, [], schedule, tariffs, schedules));

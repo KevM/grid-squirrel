@@ -1,3 +1,4 @@
+import { aggregateUsageByTOU } from '@/features/billing/domain/usage-buckets';
 import { describe, expect, it } from 'vitest';
 import { brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
@@ -106,7 +107,6 @@ describe('compact energy format v2 (samples only)', () => {
 });
 
 it('preserves web and TRMNL cycle billing across historical rate/version changes', async () => {
-    const { EnergyRepo } = await import('../energy-repo');
     const { aggregateUsage } = await import('@/features/trmnl/domain/tou-aggregation');
     const { Schedule } = await import('../schedule');
     const tariffs = [1, 3].map(id => ({ id, site_id: 'site', name: 'Utility', updated: start }));
@@ -123,7 +123,7 @@ it('preserves web and TRMNL cycle billing across historical rate/version changes
         {timelineRevision:'fixture',segments:[{offset:0,tariffId:rows[0].tariff_id,scheduleId:rows[0].tariff_schedule_id}]},from,until);
     const summaries = [...rollupDay(roundTrip(first,start,end),start),
         ...rollupDay(roundTrip(second,end,new Date(+end+86400000)),end)];
-    const web = (priorAggregates: typeof reference | typeof summaries) => EnergyRepo.aggregateUsageByTOU({ siteId: site.id, start, priorAggregates, todayRaw: [], schedule,
+    const web = (priorAggregates: typeof reference | typeof summaries) => aggregateUsageByTOU({ siteId: site.id, start, priorAggregates, todayRaw: [], schedule,
         tariffMap: new Map(tariffs.map(t => [t.id, t])), scheduleMap: new Map(schedules.map(s => [s.id, s])) });
     expect(web(summaries)).toEqual(web(reference));
     expect(web(summaries).reduce((sum, r) => sum + (r.cost ?? 0), 0)).toBeCloseTo(-0.36912, 8);
