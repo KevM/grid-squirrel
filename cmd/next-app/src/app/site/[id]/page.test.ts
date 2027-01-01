@@ -408,6 +408,9 @@ describe('site page tabs', () => {
     it('the Settings overview skips section-specific reads', async () => {
         const { panelName, panelProps } = await render('settings');
         expect(panelName).toBe('LazySettingsView');
+        expect(panelProps).toMatchObject({ site: { id: 's1', timezone: 'UTC' } });
+        expect(panelProps).not.toHaveProperty('site.tariffs');
+        expect(panelProps).not.toHaveProperty('site.installed');
         expect(panelProps).toMatchObject({ section: null });
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings', settingsSection: null });
         expect(memberEmailsMock).not.toHaveBeenCalled();

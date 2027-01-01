@@ -260,7 +260,13 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     } else if (activeTab === 'settings') {
         tabContent = (
             <LazySettingsView
-                site={site}
+                site={{
+                    id: site.id,
+                    timezone: site.timezone,
+                    timezone_display_mode: site.timezone_display_mode,
+                    sankey_renderer: site.sankey_renderer,
+                    billing_start_day: site.billing_start_day,
+                }}
                 showTesla={accountsSignInEnabled()}
                 section={settingsSection}
                 date={queryDate}

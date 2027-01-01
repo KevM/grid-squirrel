@@ -82,6 +82,10 @@ export function createRatePlanClient(siteId: string, fetchImpl: FetchLike = defa
       return call(fetchImpl, `${base}/tariffs`, undefined, "Couldn't load your rate plans.");
     },
 
+    async retryReattribution(): Promise<ClientResult<SiteTariffsTimelineResponse>> {
+      return call(fetchImpl, `${base}/tariffs/reattribute`, jsonPost({}), "Couldn't retry the rate plan update.");
+    },
+
     async previewSelection(request: TariffSelectionRequest): Promise<ClientResult<TariffSelectionPreviewResponse>> {
       return call(fetchImpl, `${base}/tariffs/selection/preview`, jsonPost(request), "Couldn't prepare the review.");
     },

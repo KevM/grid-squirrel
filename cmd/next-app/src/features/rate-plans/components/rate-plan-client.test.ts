@@ -106,3 +106,12 @@ describe('rate plan client', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ fingerprint: 'fp-1' });
   });
 });
+
+it('retries attribution for the encoded site and reports the server refusal', async () => {
+  const send = fetchReturning(409, { error: 'Already running' });
+  const result = await createRatePlanClient('home/1', send).retryReattribution();
+  expect(send).toHaveBeenCalledWith('/api/site/home%2F1/tariffs/reattribute', {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  });
+  expect(result).toEqual({ ok: false, status: 409, message: 'Already running' });
+});
