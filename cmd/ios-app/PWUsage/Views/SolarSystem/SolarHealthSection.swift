@@ -68,7 +68,7 @@ struct SolarHealthSection: View {
         }
         ForEach(presentation.directionRows, id: \.azimuth) { direction in
             LabeledContent(
-                SolarSystemDetailsRows.direction(direction.azimuth),
+                SolarSystemFormatting.direction(direction.azimuth),
                 value: direction.value)
         }
         if let prompt = presentation.panelCheckPrompt {

@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Solar System scene clocks")
@@ -122,8 +122,8 @@ struct SolarSystemSceneClocksTests {
     }
 
     @Test func theSceneTightensAroundAFoundHouse() {
-        #expect(frame(SolarSystemSceneClocks(), isFound: false).sceneHeight == SolarSystemVisual.sceneHeight)
-        #expect(frame(SolarSystemSceneClocks(), isFound: true).sceneHeight == SolarSystemVisual.foundSceneHeight)
+        #expect(frame(SolarSystemSceneClocks(), isFound: false).sceneHeight == SceneFrame.loadingHeight)
+        #expect(frame(SolarSystemSceneClocks(), isFound: true).sceneHeight == SceneFrame.foundSceneHeight)
     }
 
     @Test func theCompassLettersStayInsideAtEveryDragAngle() {

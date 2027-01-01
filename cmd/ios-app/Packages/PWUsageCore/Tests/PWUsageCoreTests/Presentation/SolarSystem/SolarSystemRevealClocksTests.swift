@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// The replay of a found system for someone who wasn't watching when it was found.
@@ -156,7 +156,7 @@ struct SolarSystemRevealClocksTests {
     @Test func theSceneWaitsOverheadWithTheStripUntilTheBuild() {
         let frame = frame(revealing(), at: now.addingTimeInterval(3))
         #expect(frame.stripPresence == 1)
-        #expect(frame.sceneHeight == SolarSystemVisual.sceneHeight)
+        #expect(frame.sceneHeight == SceneFrame.loadingHeight)
         #expect(frame.build == 0)
         #expect(frame.wedgeCenter == 202)
     }
@@ -187,6 +187,6 @@ struct SolarSystemRevealClocksTests {
         #expect(settled.stripPresence == 0)
         #expect(settled.landedClear == 0)
         #expect(settled.camera == swayed)
-        #expect(settled.sceneHeight == SolarSystemVisual.foundSceneHeight)
+        #expect(settled.sceneHeight == SceneFrame.foundSceneHeight)
     }
 }
