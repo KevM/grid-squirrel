@@ -1,10 +1,10 @@
 import type { Pool } from 'pg';
-import { pool } from '../db';
-import { formatSiteDate } from '../date-utils';
-import { HistoryOnboardingRepo } from '../history-onboarding-repo';
-import { errorFields, logEvent } from '../observability';
+import { pool } from '@/lib/db';
+import { formatSiteDate } from '@/lib/date-utils';
+import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import { errorFields, logEvent } from '@/lib/observability';
 import { readHistoryAccess } from './history-access';
-import type { HistoryAccess } from './history-access-contract';
+import type { HistoryAccess } from '../contracts/history-access-contract';
 
 /**
  * Counts the site-local day of `now` once. Returns that day when it was counted, null when it was

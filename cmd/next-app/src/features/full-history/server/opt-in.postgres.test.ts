@@ -5,10 +5,10 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { isFullHistoryEnabled, optInFullHistory } from './opt-in';
 
 const logs = vi.hoisted(() => ({ logEvent: vi.fn() }));
-vi.mock('../observability', async importOriginal => ({ ...(await importOriginal<object>()), logEvent: logs.logEvent }));
+vi.mock('@/lib/observability', async importOriginal => ({ ...(await importOriginal<object>()), logEvent: logs.logEvent }));
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
-const migrationDir = new URL('../../../db-migrations/', import.meta.url);
+const migrationDir = new URL('../../../../db-migrations/', import.meta.url);
 const now = new Date('2026-12-01T18:00:00Z'); // 12:00 on 2026-12-01 in America/Chicago
 
 describe.skipIf(!socket)('optInFullHistory on private local PostgreSQL', { timeout: 60000 }, () => {

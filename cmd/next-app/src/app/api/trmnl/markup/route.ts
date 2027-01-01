@@ -1,4 +1,4 @@
-import { countActivityDay } from '@/lib/full-history/site-activity';
+import { countActivityDay } from '@/features/full-history/server/site-activity';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';

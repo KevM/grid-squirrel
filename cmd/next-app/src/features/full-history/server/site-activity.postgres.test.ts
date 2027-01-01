@@ -8,7 +8,7 @@ import { countActivityDay, recordSiteActivity, touchSiteActivity } from './site-
 // The shared app pool (src/lib/db) is pointed at the private test database, so touchSiteActivity's
 // scan start (HistoryOnboardingRepo, which uses that pool) writes to the same schema.
 const holder = vi.hoisted(() => ({ pool: undefined as Pool | undefined }));
-vi.mock('../db', () => ({
+vi.mock('@/lib/db', () => ({
   pool: new Proxy({}, {
     get(_target, prop) {
       const target = holder.pool!;
@@ -19,7 +19,7 @@ vi.mock('../db', () => ({
 }));
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
-const migrationDir = new URL('../../../db-migrations/', import.meta.url);
+const migrationDir = new URL('../../../../db-migrations/', import.meta.url);
 const now = new Date('2026-12-01T18:00:00Z'); // 12:00 on 2026-12-01 in America/Chicago
 
 describe.skipIf(!socket)('site activity on private local PostgreSQL', { timeout: 60000 }, () => {

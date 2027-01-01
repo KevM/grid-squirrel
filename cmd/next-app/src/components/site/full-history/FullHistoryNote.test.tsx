@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 import { FullHistoryNote } from './FullHistoryNote';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => undefined }) }));

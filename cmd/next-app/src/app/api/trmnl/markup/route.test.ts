@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => {
     };
 });
 
-vi.mock('@/lib/full-history/site-activity', () => ({ countActivityDay: mocks.countActivity }));
+vi.mock('@/features/full-history/server/site-activity', () => ({ countActivityDay: mocks.countActivity }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('next/server', async (importOriginal) => {
     const actual = await importOriginal<typeof import('next/server')>();

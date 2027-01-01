@@ -705,7 +705,7 @@ percent done (`progress`), and once the walk finishes shows a one-time notice (`
 `POST /api/site/[id]/history/opt-in` opts an `available` site
 into its full history (sets `history_opted_in_at` once, logs `site.history.opted-in`) and returns the
 new state; any other state, or a retry, changes nothing. See
-[`src/lib/full-history/README.md`](src/lib/full-history/README.md) and the
+[`src/features/full-history/README.md`](src/features/full-history/README.md) and the
 [design](../../docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md).
 
 The site dashboard shows a full-history card below the solar setup banner: the offer when `available`
@@ -713,7 +713,7 @@ The site dashboard shows a full-history card below the solar setup banner: the o
 `loading`, and nothing when `locked` or `covered`. Where the stored history runs out, one quiet line says
 what is missing or becomes the Load action: the History day picker at the oldest stored day, the Savings
 and Payback panels when coverage starts after the install date, and the Full History site settings entry
-(which also gives the reason). The words live in `src/lib/full-history/full-history-copy.ts`; the components
+(which also gives the reason). The words live in `src/features/full-history/presentation/full-history-copy.ts`; the components
 are in `src/components/site/full-history/`.
 
 ## Integration Tokens

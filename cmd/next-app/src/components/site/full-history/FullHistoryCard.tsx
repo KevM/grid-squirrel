@@ -3,8 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/Button';
-import { fullHistoryCopy, fullHistoryDoneText } from '@/lib/full-history/full-history-copy';
-import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import { fullHistoryCopy, fullHistoryDoneText } from '@/features/full-history/presentation/full-history-copy';
+import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 import { FullHistoryLine, LoadHistoryButton, fetchFullHistoryAccess } from './FullHistoryNote';
 
 /** How often a visible loading card re-reads the access state. */

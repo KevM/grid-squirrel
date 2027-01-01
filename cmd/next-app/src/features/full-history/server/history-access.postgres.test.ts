@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { readHistoryAccess } from './history-access';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
-const migrationDir = new URL('../../../db-migrations/', import.meta.url);
+const migrationDir = new URL('../../../../db-migrations/', import.meta.url);
 const now = new Date('2026-12-01T18:00:00Z'); // 12:00 on 2026-12-01 in America/Chicago
 
 describe.skipIf(!socket)('readHistoryAccess on private local PostgreSQL', { timeout: 60000 }, () => {

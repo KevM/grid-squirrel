@@ -19,7 +19,7 @@ Start with the behavior you want to change. A feature owns the rules, data acces
 | TRMNL screens, charts and preview markup | [TRMNL](trmnl/README.md) |
 | History chart and past-day fills | [History](history/README.md) |
 | Day records, sample encoding and tariff attribution | [Energy history](../lib/energy-history/README.md) |
-| History access, opt-in and activity | [Full history](../lib/full-history/README.md) |
+| History access, opt-in and activity | [Full history](full-history/README.md) |
 | Archive objects, backfill and rollups | [History archive](../lib/history-archive/README.md) |
 | Sign-in challenges and account lifecycle | [Accounts](../lib/accounts/README.md) |
 | Shared interactive controls and styling | [UI](../components/ui) and the [style guide](../app/styleguide/page.tsx) |

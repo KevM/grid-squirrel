@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { fullHistoryCopy, type FullHistoryAction } from '@/lib/full-history/full-history-copy';
-import type { HistoryAccess, HistoryAccessBody } from '@/lib/full-history/history-access-contract';
+import { fullHistoryCopy, type FullHistoryAction } from '@/features/full-history/presentation/full-history-copy';
+import type { HistoryAccess, HistoryAccessBody } from '@/features/full-history/contracts/history-access-contract';
 import { siteSettingsHref } from '@/lib/site-settings';
 
 /** POSTs the opt-in for a site. True when the server accepted it. */

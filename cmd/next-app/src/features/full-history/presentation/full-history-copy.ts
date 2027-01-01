@@ -1,4 +1,4 @@
-import type { HistoryAccess } from './history-access-contract';
+import type { HistoryAccess } from '../contracts/history-access-contract';
 
 /** What a place that shows the full history does next: load it, reconnect Tesla, or add the rate plan. */
 export type FullHistoryAction = 'load' | 'reconnect' | 'rate_plan';

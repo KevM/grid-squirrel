@@ -7,7 +7,7 @@ This is the production day-record store. A day is keyed by site and site-local m
 - [Day SQL](day-sql.ts) defines the shared sample, metadata and attribution expressions. [Closed-day cache](closed-day-cache.ts) owns tags and invalidation after writes. Callers can use both without loading the store.
 - [CompactHistoryStore](compact-history-store.ts) persists records and summaries and resolves archived payloads. [CompactHistoryReader](compact-history-reader.ts) projects measurements and billing data. Start with the [repository factory](../energy-repo-factory.ts) for ordinary energy reads.
 
-[History archive](../history-archive/README.md) owns object storage and backfill. [Full history](../full-history/README.md) owns access and opt-in. See the [day-record design](../../../../../DesignDecisions.md#day-rows-shared-timelines-no-projection-once-archived) before changing persistence.
+[History archive](../history-archive/README.md) owns object storage and backfill. [Full history](../../features/full-history/README.md) owns access and opt-in. See the [day-record design](../../../../../DesignDecisions.md#day-rows-shared-timelines-no-projection-once-archived) before changing persistence.
 
 Run `npm run test:compact -- src/lib/energy-history` from the web app for the module tests with isolated PostgreSQL.
 
