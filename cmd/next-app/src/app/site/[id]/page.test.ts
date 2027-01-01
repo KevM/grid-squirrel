@@ -223,6 +223,17 @@ describe('site page tabs', () => {
         expect(logEventMock).toHaveBeenCalledWith('warn', 'site.returning-setup.failed', { action: 'load' });
     });
 
+    it('shares one viewer lookup between returning setup and billing settings', async () => {
+        loadMock.mockResolvedValueOnce(readyResult('settings'));
+        await SitePage({
+            params: Promise.resolve({ id: 'setup-new' }),
+            searchParams: Promise.resolve({ view: 'settings', section: 'billing' }),
+        });
+        expect(returningMock).toHaveBeenCalledWith('setup-new', 'u1');
+        expect(timelineMock).toHaveBeenCalledWith('setup-new', 'u1');
+        expect(currentUserMock).toHaveBeenCalledTimes(1);
+    });
+
     it('a default visit warms Wasm and renders the bill with no Settings or Smart Shift reads', async () => {
         const { tabs, panelName } = await render();
         expect(warmWasmMock).toHaveBeenCalledTimes(1);

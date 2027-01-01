@@ -1,16 +1,13 @@
 import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPanels';
 import type { Metadata } from 'next';
-import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
-import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
 import { HomeAdminRequestCard } from '@/features/dashboard/components/HomeAdminRequestCard';
-import { readHomeAdminRequest } from '@/lib/home-admin-request';
-import { getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
-import { loadSettingsSection } from '@/features/settings/server/load-settings-section';
-import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';
+import { loadDashboardContext, showReturningSetup } from '@/features/dashboard/server/load-dashboard-context';
+import { observePage, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
 import { cookies } from 'next/headers';
@@ -35,8 +32,6 @@ import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/features/smart-shift/domain/job-pick';
 import { LAST_SITE_TAB_COOKIE, parseSiteTab, type SiteTabId } from '@/features/dashboard/domain/site-tabs';
 import { historyEarliestDate } from '@/features/history/domain/history-days-urls';
-import { touchSiteActivity } from '@/features/full-history/server/site-activity';
-import type { HistoryAccess } from '@/features/full-history/contracts/history-access-contract';
 import { FullHistoryCard } from '@/features/full-history/components/FullHistoryCard';
 import { FullHistoryNote } from '@/features/full-history/components/FullHistoryNote';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
@@ -60,27 +55,6 @@ function scheduleBackground(fn: () => Promise<void>) {
         after(fn);
     } catch {
         // Outside Next.js request lifecycle (e.g. unit tests).
-    }
-}
-
-async function loadHomeAdminRequest(siteId: string) {
-    const session = await getCurrentSession();
-    if (!session) return null;
-    return readHomeAdminRequest(siteId, session).catch(() => {
-        logEvent('error', 'home.admin.request.failed', { action: 'load' });
-        return null;
-    });
-}
-
-async function showReturningSetup(repo: SiteRepo, siteId: string): Promise<boolean> {
-    // Only new, isolated setups need this account-specific read.
-    if (!siteId.startsWith('setup-')) return false;
-    try {
-        const viewer = await getCurrentUser();
-        return viewer ? await repo.isReturningSetup(siteId, viewer.id) : false;
-    } catch {
-        logEvent('warn', 'site.returning-setup.failed', { action: 'load' });
-        return false;
     }
 }
 
@@ -183,30 +157,16 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         );
     }
 
+    // Share a lazy lookup across setup, section reads and optional forecast planning.
+    let member: Promise<string | undefined> | undefined;
+    const getMemberId = () => member ??= getCurrentUser().then(user => user?.id);
+
     if (result.status === 'needs-setup') {
-        return <SiteSetup siteId={id} returning={await showReturningSetup(siteRepo, id)} />;
+        return <SiteSetup siteId={id} returning={await showReturningSetup(siteRepo, id, getMemberId)} />;
     }
 
-    // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
-    // Counting is best effort: a failure is logged and the dashboard still renders. Run it in parallel with connection and section reads.
-    const [historyAccess, connection, settings, homeAdminRequest, returningSetup] = await Promise.all([
-        (async (): Promise<HistoryAccess | null> => {
-            try {
-                return await touchSiteActivity(id);
-            } catch (error) {
-                logEvent('warn', 'site.activity.failed', { siteId: id, ...errorFields(error) });
-                return null;
-            }
-        })(),
-        getSiteConnectionTokens(id).catch(() => {
-            // Access and stored readings have already been checked independently.
-            logEvent('warn', 'site.connection.lookup.failed', { siteId: id });
-            return undefined;
-        }),
-        loadSettingsSection(id, settingsSection, async () => (await getCurrentUser())?.id),
-        loadHomeAdminRequest(id),
-        showReturningSetup(siteRepo, id),
-    ]);
+    const { historyAccess, connection, settings, homeAdminRequest, returningSetup } =
+        await loadDashboardContext(id, siteRepo, settingsSection, getMemberId);
 
     const {
         site,
@@ -227,8 +187,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         refDate
     } = result;
 
-    const savedOnly = !connection?.refresh_token || connection.is_active === false
-        || connection.is_active === null || requiresTeslaReconnect(connection);
+    const savedOnly = connection !== 'connected';
     const installedDate = historyEarliestDate(site.installed, site.timezone, site.fresh_history_start);
 
     let tabContent: ReactNode;
@@ -267,7 +226,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     } else if (activeTab === 'smart-shift') {
         const { smartShiftModel, smartShiftPresentation, evForecast } = await loadSmartShiftTab(site, {
             jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
-            memberId: getCurrentUser().then(user => user?.id),
+            memberId: getMemberId(),
             scheduleBackground,
         });
         tabContent = (
@@ -281,7 +240,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     } else {
         const { pricedUsage, outlookModel, plannedEvForecast } = await loadBillTab(result, {
             billPricing,
-            getMemberId: async () => (await getCurrentUser())?.id,
+            getMemberId,
             scheduleBackground,
         });
         tabContent = (
@@ -320,7 +279,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 description={<span className="hidden sm:inline">Estimated bill, energy history, Smart Shift, and settings.</span>}
                 className="mb-4"
             />
-            {connection === undefined ? <Alert className="mb-4">
+            {connection === 'unknown' ? <Alert className="mb-4">
                 <AlertTitle>We couldn’t check the Tesla connection.</AlertTitle>
                 <AlertDescription>You can still browse saved readings. Refresh the page to try again.</AlertDescription>
             </Alert> : savedOnly ? <Alert className="mb-4">
