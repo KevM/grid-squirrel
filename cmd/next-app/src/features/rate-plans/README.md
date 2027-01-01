@@ -14,6 +14,14 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 - AI-assisted imports use `server/tariff-ai-handoff-service.ts`. Both initial review and the locked commit use the same preview builder in `server/tariff-ai-preview.ts`. Pass spans into that builder so it never needs to start its own transaction.
 - `server/tariff-reattribution.ts` applies queued changes to history. Run `npm run test:hold:postgres` for the timeline and selection audit database tests.
 
+## Reviewing a change
+
+[Request validation](domain/selection-request.ts) checks the candidate and requires explicit dates.
+[Season comparison](domain/season-comparison.ts) aligns before and after prices on the same
+[366-day calendar](domain/season-calendar.ts) used by validation and Tesla sync. [Rate precision](domain/rate-precision.ts)
+keeps review and export rounding consistent. The [preview](server/tariff-selection.ts) resolves affected
+intervals and passes the reviewed inputs to the [review hash](server/review-hash.ts).
+
 ## Tesla sync
 
 Use `server/tesla-tariff-sync-service.ts` for preview and commit. The repository records attempts. The importer passes fresh site information to `server/settle-tesla-sync.ts`, which compares each outstanding attempt against its original payload.

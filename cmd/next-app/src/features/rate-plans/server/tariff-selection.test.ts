@@ -1,3 +1,5 @@
+import { compareTariffSeasons } from '../domain/season-comparison';
+import { validateSelectionDates, validateTariffSelectionCommit, validateTariffSelectionRequest } from '../domain/selection-request';
 import { describe, expect, it } from 'vitest';
 import type {
   TariffApproximationNote,
@@ -7,12 +9,8 @@ import type {
 } from '@/features/rate-plans/contracts/tariff-contract';
 import {
   buildTariffSelectionPreview,
-  compareTariffSeasons,
   followsUtilityPlan,
   supersedesFollowedLabel,
-  validateSelectionDates,
-  validateTariffSelectionCommit,
-  validateTariffSelectionRequest,
   type ExistingTimelineSpanInput,
 } from './tariff-selection';
 import { REATTRIBUTION_HISTORY_START } from '../domain/tariff-timeline';

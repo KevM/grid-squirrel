@@ -6,7 +6,7 @@ import type { PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
 import { Importer } from '@/lib/importer';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
-import { canonicalizeValue } from './tariff-selection';
+import { canonicalizeValue } from './review-hash';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import {
   type ActiveActualPlan,

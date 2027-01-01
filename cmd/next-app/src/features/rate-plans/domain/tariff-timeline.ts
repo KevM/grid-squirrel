@@ -1,3 +1,4 @@
+import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
 import { addCalendarDays } from '@/lib/calendar-day';
 import type { Tariff, TariffSchedule, TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
 import type { ParsedSchedule, ParsedSeason, ParsedTariff } from '@/lib/importer/tariff-parser';
@@ -9,15 +10,6 @@ export const REATTRIBUTION_HISTORY_START = '2015-01-01';
 
 export const MAX_EFFECTIVE_PERIODS_PER_SITE = 50;
 const VALID_TOU_NAMES = new Set<TariffPeriodName>(['ON_PEAK', 'PARTIAL_PEAK', 'OFF_PEAK', 'SUPER_OFF_PEAK']);
-const MONTH_MAX_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
-function dayOfYear366(month: number, day: number): number {
-  let offset = 0;
-  for (let i = 0; i < month - 1; i++) {
-    offset += MONTH_MAX_DAYS[i];
-  }
-  return offset + day - 1;
-}
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface TariffPlanWriteInput {
