@@ -1,18 +1,16 @@
+import { issueTokenPair } from './issue-token-pair';
 import { mappedHomeGuard } from '../home-membership-access';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '../db';
 import {
-    ACCESS_TOKEN_PREFIX,
-    ACCESS_TOKEN_TTL_SECONDS,
     AUTH_CODE_TTL_SECONDS,
     GRANT_MAX_TTL_SECONDS,
     REFRESH_TOKEN_PREFIX,
-    REFRESH_TOKEN_TTL_SECONDS,
     type OAuthScope,
 } from './types';
 import { verifyPkceS256 } from './validation';
-import { sha256Buffer, generateOpaqueToken, revokeGrantAndTokens, membershipLost } from './grant-storage';
+import { recordGrantUse, sha256Buffer, generateOpaqueToken, revokeGrantAndTokens, membershipLost } from './grant-storage';
 
 export interface CreateAuthCodeInput {
     clientId: string;
@@ -66,33 +64,6 @@ interface GrantRow {
     max_expires_at: Date;
     revoked_at: Date | null;
     session_version: number;
-}
-
-async function issueTokenPair(
-    client: PoolClient,
-    grantId: string,
-    maxExpiresAt: Date,
-): Promise<{ accessToken: string; refreshToken: string }> {
-    const accessToken = generateOpaqueToken(ACCESS_TOKEN_PREFIX);
-    const refreshToken = generateOpaqueToken(REFRESH_TOKEN_PREFIX);
-    const nowMs = Date.now();
-    const accessExpiresAt = new Date(nowMs + ACCESS_TOKEN_TTL_SECONDS * 1000);
-    const refreshExpiresAt = new Date(
-        Math.min(nowMs + REFRESH_TOKEN_TTL_SECONDS * 1000, maxExpiresAt.getTime()),
-    );
-
-    await client.query(
-        `INSERT INTO "OAuthToken" (token_hash, grant_id, kind, expires_at)
-         VALUES ($1, $2, 'access', $3)`,
-        [sha256Buffer(accessToken), grantId, accessExpiresAt],
-    );
-    await client.query(
-        `INSERT INTO "OAuthToken" (token_hash, grant_id, kind, expires_at)
-         VALUES ($1, $2, 'refresh', $3)`,
-        [sha256Buffer(refreshToken), grantId, refreshExpiresAt],
-    );
-
-    return { accessToken, refreshToken };
 }
 
 export async function createAuthCode(
@@ -211,7 +182,9 @@ export async function exchangeAuthCode(input: {
             [grantId, row.site_ids],
         );
 
-        const { accessToken, refreshToken } = await issueTokenPair(client, grantId, maxExpiresAt);
+        const result = await issueTokenPair(client, {
+            id: grantId, client_id: row.client_id, scopes: row.scopes, max_expires_at: maxExpiresAt,
+        });
 
         await client.query(
             `UPDATE "OAuthAuthCode" SET grant_id = $1 WHERE code_hash = $2`,
@@ -223,15 +196,7 @@ export async function exchangeAuthCode(input: {
         );
 
         await client.query('COMMIT');
-        return {
-            ok: true,
-            accessToken,
-            refreshToken,
-            expiresIn: ACCESS_TOKEN_TTL_SECONDS,
-            scope: row.scopes.join(' '),
-            grantId,
-            clientId: row.client_id,
-        };
+        return result;
     } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         if (membershipLost(err)) return { ok: false, error: 'invalid_grant', errorDescription: 'Home membership changed' };
@@ -312,24 +277,11 @@ export async function rotateRefreshToken(input: {
             return { ok: false, error: 'invalid_grant', errorDescription: 'The user signed out everywhere; connect the app again' };
         }
 
-        const { accessToken, refreshToken } = await issueTokenPair(client, grant.id, grant.max_expires_at);
-        await client.query(
-            `UPDATE "OAuthGrant"
-             SET last_used_at = now()
-             WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '15 minutes')`,
-            [grant.id],
-        );
+        const result = await issueTokenPair(client, grant);
+        await recordGrantUse(client, grant.id);
 
         await client.query('COMMIT');
-        return {
-            ok: true,
-            accessToken,
-            refreshToken,
-            expiresIn: ACCESS_TOKEN_TTL_SECONDS,
-            scope: grant.scopes.join(' '),
-            grantId: grant.id,
-            clientId: grant.client_id,
-        };
+        return result;
     } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;
