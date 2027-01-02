@@ -1,13 +1,13 @@
-import { after, NextRequest } from 'next/server';
+import { type NextRequest } from 'next/server';
 import { withIoDeadline } from '@/lib/io-deadline';
-import { errorFields, flushLogEvents, observeRoute } from '@/lib/observability';
+import { errorFields, observeRoute } from '@/lib/observability';
 import { json, readRatePlanWrite } from '@/app/api/site/[id]/rate-plan-request';
 import {
   commitAiRatePlanHandoff,
   TariffAiHandoffConflictError,
 } from '@/features/rate-plans/server/tariff-ai-handoff-service';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
+import { scheduleReattribution } from '@/app/api/site/[id]/tariffs/after-reattribution';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
@@ -25,15 +25,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         commitAiRatePlanHandoff(siteId, user.id, body)
       );
       if (!committed.unchanged && committed.reattributionRange !== null) {
-        after(async () => {
-          try {
-            await withIoDeadline(10_000, () =>
-              runSiteReattribution({ siteId, trigger: 'after', maxTimeMs: REATTRIBUTION_AFTER_MAX_TIME_MS })
-            );
-          } finally {
-            flushLogEvents();
-          }
-        });
+        scheduleReattribution(siteId);
       }
       startPendingEstimates(siteId, committed.timeline);
       return jsonWithETag(committed, 200);

@@ -1,7 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
+import { type NextRequest } from 'next/server';
+import { authorizeSiteWrite, json } from '@/app/api/site/[id]/site-write';
+import { errorFields, observeRoute } from '@/lib/observability';
 import { parseSystemCostsInput } from '@/lib/system-costs';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
@@ -9,20 +8,11 @@ import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/s
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
-
 export function PUT(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/system-costs', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
+    const access = await authorizeSiteWrite(req, context, 'required');
+    if (access.response) return access.response;
+    const { siteId, user } = access;
     try {
       const input = parseSystemCostsInput(await req.json().catch(() => null));
       const timeline = await new TariffTimelineRepo().saveSystemCosts(siteId, user.id, input);

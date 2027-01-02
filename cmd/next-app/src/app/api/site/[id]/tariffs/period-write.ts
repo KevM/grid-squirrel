@@ -1,15 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { type NextRequest } from 'next/server';
+import { authorizeSiteWrite, json } from '@/app/api/site/[id]/site-write';
 import { scheduleReattribution } from './after-reattribution';
-import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
+import { errorFields, observeRoute } from '@/lib/observability';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { TariffValidationError, type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
-
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 
 function parsePeriodId(raw: string): number | null {
   const id = Number(raw);
@@ -25,15 +21,9 @@ export function writePeriod(req: NextRequest, kind: 'actual' | 'reference', cont
   const reference = kind === 'reference';
   const path = reference ? '/api/site/[id]/tariffs/reference' : '/api/site/[id]/tariffs';
   return observeRoute(action === 'save' ? path : path + '/[periodId]', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
+    const access = await authorizeSiteWrite(req, context, 'required');
+    if (access.response) return access.response;
+    const { siteId, user } = access;
     const periodId = action === 'save' ? null : parsePeriodId((await context.params).periodId);
     if (action !== 'save' && periodId === null) {
       return json({ error: 'Invalid rate plan period id' }, 400);

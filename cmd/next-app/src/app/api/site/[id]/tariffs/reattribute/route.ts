@@ -1,33 +1,23 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { type NextRequest } from 'next/server';
+import { authorizeSiteWrite, json } from '@/app/api/site/[id]/site-write';
 import { pool } from '@/lib/db';
 import { scheduleReattribution } from '../after-reattribution';
-import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
+import { errorFields, observeRoute } from '@/lib/observability';
 import {
   enqueueTariffReattribution,
 } from '@/features/rate-plans/server/tariff-reattribution';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { TariffValidationError, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
+import { REATTRIBUTION_HISTORY_START, TariffValidationError, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
-
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/tariffs/reattribute', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
+    const access = await authorizeSiteWrite(req, context, 'required');
+    if (access.response) return access.response;
+    const { siteId, user } = access;
     try {
       let body: { fromDate?: string; toDate?: string | null } = {};
       try {
@@ -51,7 +41,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
           'SELECT from_date::text, to_date::text FROM "SiteTariffReattribution" WHERE site_id = $1',
           [siteId]
         );
-        fromDate = existingRes.rows[0]?.from_date ?? '2015-01-01';
+        fromDate = existingRes.rows[0]?.from_date ?? REATTRIBUTION_HISTORY_START;
         toDate = existingRes.rows[0]?.to_date ?? null;
       }
 

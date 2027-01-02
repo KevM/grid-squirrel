@@ -1,11 +1,11 @@
-import { after, NextRequest } from 'next/server';
+import { type NextRequest } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { IoDeadlineError, withIoDeadline } from '@/lib/io-deadline';
-import { errorFields, flushLogEvents, observeRoute, setLogContext } from '@/lib/observability';
+import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
 import { validateSiteRateCountryInput } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { json, readRatePlanWrite } from '@/app/api/site/[id]/rate-plan-request';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
+import { scheduleReattribution } from '@/app/api/site/[id]/tariffs/after-reattribution';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
@@ -50,19 +50,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
         new TariffTimelineRepo().setSiteRateCountry(siteId, user.id, validated)
       );
       if (result.reattributionRange !== null) {
-        after(async () => {
-          try {
-            await withIoDeadline(10_000, () =>
-              runSiteReattribution({
-                siteId,
-                trigger: 'after',
-                maxTimeMs: REATTRIBUTION_AFTER_MAX_TIME_MS,
-              })
-            );
-          } finally {
-            flushLogEvents();
-          }
-        });
+        scheduleReattribution(siteId);
       }
       startPendingEstimates(siteId, result.timeline);
       return jsonWithETag(result.timeline, 200);
