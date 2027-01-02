@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { BatteryHoldActivityRepo } from './battery-hold-activity-repo';
+import * as activityStore from './battery-hold-activity-repo';
 
 const { query, shared } = vi.hoisted(() => ({ query: vi.fn(), shared: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: { query } }));
@@ -8,7 +8,7 @@ vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: shared }))
 it.each([true, false])('requires current access at registration and delivery with sharing %s', async enabled => {
     shared.mockReturnValue(enabled);
     query.mockReset().mockResolvedValue({ rows: [] });
-    const repo = new BatteryHoldActivityRepo();
+    const repo = activityStore;
     expect(await repo.userCanAccessSite('operator', 'home')).toBe(false);
     await repo.claimForDelivery({ owner: 'worker', environments: ['sandbox'], limit: 1 });
     expect(query).toHaveBeenCalledTimes(2);

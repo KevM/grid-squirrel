@@ -21,13 +21,11 @@ vi.mock('@/features/battery-saver/server/battery-hold-activity-repo', async (imp
   const actual = await importOriginal<typeof import('@/features/battery-saver/server/battery-hold-activity-repo')>();
   return {
     ...actual,
-    BatteryHoldActivityRepo: class {
-      userCanAccessSite = mocks.userCanAccessSite;
-      getHoldForSite = mocks.getHoldForSite;
-      register = mocks.register;
-      syncDesired = mocks.syncDesired;
-      remove = mocks.remove;
-    },
+    userCanAccessSite: mocks.userCanAccessSite,
+    getHoldForSite: mocks.getHoldForSite,
+    register: mocks.register,
+    syncDesired: mocks.syncDesired,
+    remove: mocks.remove,
   };
 });
 

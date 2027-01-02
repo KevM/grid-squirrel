@@ -8,9 +8,8 @@ vi.mock('@/lib/db', () => ({ pool: {
   connect: () => local.database.connect(),
 } }));
 import { BatteryHoldRepo } from './battery-hold-repo';
-import {
-  BatteryHoldActivityRepo, MAX_LIVE_REGISTRATIONS_PER_HOLD, allowedApnsEnvironments, reconcileBatteryHoldActivities, type ActivityRegistration,
-} from './battery-hold-activity-repo';
+import * as activityStore from './battery-hold-activity-repo';
+import { MAX_LIVE_REGISTRATIONS_PER_HOLD, allowedApnsEnvironments, reconcileBatteryHoldActivities, type ActivityRegistration } from './battery-hold-activity-repo';
 import { restoreBattery } from './battery-hold-service';
 import { monitorBatteryHolds } from './battery-hold-monitor-service';
 import type { TeslaClient } from '@/lib/tesla-client';
@@ -23,7 +22,7 @@ const monitoring = (checked_at: string): BatteryHoldMonitoring => ({
 });
 
 describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
-  let repo: BatteryHoldActivityRepo;
+  let repo: typeof activityStore;
   let holdRepo: BatteryHoldRepo;
   let holdId: number;
 
@@ -47,7 +46,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
 
   beforeAll(async () => {
     local.database = await createDeliveryTestDatabase('battery_hold_activity_test');
-    repo = new BatteryHoldActivityRepo();
+    repo = activityStore;
     holdRepo = new BatteryHoldRepo();
   });
 
@@ -173,7 +172,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
 
     it('sees a replacement committed while registration waits for the site lock', async () => {
       const blocker = await local.database.connect();
-      let pending: ReturnType<BatteryHoldActivityRepo['register']> | undefined;
+      let pending: ReturnType<typeof activityStore['register']> | undefined;
       try {
         expect(await repo.getHoldForSite(holdId, 's1')).toMatchObject({ latest: true, status: 'active' });
         await blocker.query('BEGIN');
@@ -197,7 +196,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
     it('hold creation waits until an already-running registration commits', async () => {
       await holdRepo.markRestored(holdId, 'manual');
       const blocker = await local.database.connect();
-      let pending: ReturnType<BatteryHoldActivityRepo['register']> | undefined;
+      let pending: ReturnType<typeof activityStore['register']> | undefined;
       let replacement: ReturnType<BatteryHoldRepo['createHold']> | undefined;
       try {
         await blocker.query('BEGIN');
