@@ -6,6 +6,8 @@ The support page lists the support email address and what to include when report
 
 Grid Squirrel helps Powerwall owners track energy use and solar production, estimate bills and plan around time-of-use rates.
 
+[PostgreSQL transactions](src/lib/pg-transaction.ts) handle commit, rollback and connection release for ordinary writes. Keep site locks and dependent writes inside the callback. Invalidate process caches after it returns. Precision-sensitive reads use the separate full-precision transaction opener.
+
 [Today refresh](src/lib/today-refresh.ts) gates history imports on sample availability. [Live status refresh](src/lib/live-status-refresh.ts) owns power cache fallback and cross-instance claims. Both use [refresh state](src/lib/refresh-state.ts) for per-site throttles and failure classification.
 
 [Fleet transport](src/lib/tesla-fleet-transport.ts) owns per-request retry budgets and credential refresh. [Fleet responses](src/lib/tesla-fleet-response.ts) classify errors and regional redirects. [Rate limiting](src/lib/tesla-rate-limit.ts) distinguishes short in-process waits from deadlines passed to scheduled work.

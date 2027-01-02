@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
-import { tryRollback } from '@/lib/pg-transaction';
+import { withTransaction } from '@/lib/pg-transaction';
 import { encryptSecret, tokenFingerprint } from '@/lib/token-crypto';
 
 export const installationTokenContext = (column: string) => `TrmnlInstallation:${column}`;
@@ -10,20 +10,10 @@ const pluginLock = (id: number) => `trmnl:plugin:${id}`;
 
 // Read after acquiring the lock so a waiting transaction sees the winner's commit.
 async function withSetupLock<T>(key: string, run: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await pool.connect();
-    let discard = false;
-    try {
-        await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    return withTransaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
-        const result = await run(client);
-        await client.query('COMMIT');
-        return result;
-    } catch (error) {
-        discard = !(await tryRollback(client));
-        throw error;
-    } finally {
-        client.release(discard);
-    }
+        return run(client);
+    }, 'BEGIN ISOLATION LEVEL READ COMMITTED');
 }
 
 export class TrmnlPluginConflictError extends Error {

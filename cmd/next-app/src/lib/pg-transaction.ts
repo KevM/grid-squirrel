@@ -1,4 +1,4 @@
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 /**
  * Supabase's postgresql.conf sets extra_float_digits=0, so text-format float8 reads
@@ -21,5 +21,26 @@ export async function tryRollback(client: Pick<PoolClient, 'query'>): Promise<bo
         return true;
     } catch {
         return false;
+    }
+}
+
+/** For ordinary writes. Precision-sensitive reads use beginTransaction instead. */
+export async function withTransaction<T>(
+    pool: Pick<Pool, 'connect'>,
+    work: (client: PoolClient) => Promise<T>,
+    begin: 'BEGIN' | 'BEGIN ISOLATION LEVEL READ COMMITTED' = 'BEGIN',
+): Promise<T> {
+    const client = await pool.connect();
+    let discard = false;
+    try {
+        await client.query(begin);
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        discard = !await tryRollback(client);
+        throw error;
+    } finally {
+        client.release(discard);
     }
 }

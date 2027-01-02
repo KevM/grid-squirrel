@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import { tryRollback } from '@/lib/pg-transaction';
+import { withTransaction } from '@/lib/pg-transaction';
 
 /** Hold the layout lock until all dependent cache changes have committed. */
 export async function writeLayout<T>(
@@ -7,10 +7,7 @@ export async function writeLayout<T>(
   siteId: string,
   write: (client: PoolClient) => Promise<{ value: T; invalidate: boolean; locationChanged?: boolean }>,
 ): Promise<T> {
-  const client = await db.connect();
-  let discard = false;
-  try {
-    await client.query('BEGIN');
+  return withTransaction(db, async client => {
     const { value, invalidate, locationChanged } = await write(client);
     if (invalidate) {
       if (locationChanged) {
@@ -22,12 +19,6 @@ export async function writeLayout<T>(
       }
       await client.query('DELETE FROM "SolarForecastCache" WHERE site_id = $1', [siteId]);
     }
-    await client.query('COMMIT');
     return value;
-  } catch (error) {
-    discard = !await tryRollback(client);
-    throw error;
-  } finally {
-    client.release(discard);
-  }
+  });
 }

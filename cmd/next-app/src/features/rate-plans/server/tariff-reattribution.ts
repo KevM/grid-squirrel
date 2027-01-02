@@ -1,3 +1,4 @@
+import { withTransaction } from '@/lib/pg-transaction';
 import { formatDateCol, visibleReattributionStatus } from './reattribution-status';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
@@ -18,7 +19,6 @@ import { REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff
 import {
   enqueueReattributionOnClient,
   logReattributionEnqueued,
-  type EnqueuedReattribution,
   type EnqueueReattributionParams,
 } from './tariff-reattribution-queue';
 import { resolveTariffsForDates } from './tariff-date-reads';
@@ -53,18 +53,7 @@ export async function getSiteReattributionStatus(siteId: string): Promise<Reattr
 }
 
 export async function enqueueTariffReattribution(params: EnqueueReattributionParams): Promise<ReattributionStatusDTO> {
-  const client = await pool.connect();
-  let queued: EnqueuedReattribution;
-  try {
-    await client.query('BEGIN');
-    queued = await enqueueReattributionOnClient(client, params);
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  const queued = await withTransaction(pool, client => enqueueReattributionOnClient(client, params));
   logReattributionEnqueued(params, queued);
   return queued.dto;
 }

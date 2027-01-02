@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
-import { tryRollback } from '@/lib/pg-transaction';
+import { withTransaction } from '@/lib/pg-transaction';
 import { SiteRepo } from '@/lib/site-repo';
 import { TariffNotFoundError } from './tariff-not-found';
 import type { ApplyTariffSelectionResult } from './apply-selection';
@@ -23,12 +23,8 @@ export async function commitSelection<T extends Change>(
   scope: 'actual' | 'reference' | 'mixed',
   apply: (client: PoolClient, site: LockedSite) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
-  let discard = false;
-  let result: T;
   let logQueued: (() => void) | undefined;
-  try {
-    await client.query('BEGIN');
+  const result = await withTransaction(pool, async client => {
     const siteRes = await client.query<LockedSite>(
       `SELECT id, timezone,
               COALESCE(json -> 'tariff_content_v2' ->> 'currency', json ->> 'currency', 'USD') AS currency,
@@ -38,7 +34,7 @@ export async function commitSelection<T extends Change>(
     );
     const site = siteRes.rows[0];
     if (!site) throw new TariffNotFoundError('Site not found');
-    result = await apply(client, site);
+    const result = await apply(client, site);
     if (scope !== 'reference' && result.reattributionRange) {
       const params: EnqueueReattributionParams = {
         siteId, ...result.reattributionRange, requestedByUserId: userId, trigger: 'update',
@@ -46,13 +42,8 @@ export async function commitSelection<T extends Change>(
       const queued = await enqueueReattributionOnClient(client, params);
       logQueued = () => logReattributionEnqueued(params, queued);
     }
-    await client.query('COMMIT');
-  } catch (error) {
-    discard = !await tryRollback(client);
-    throw error;
-  } finally {
-    client.release(discard);
-  }
+    return result;
+  });
   if (!result.unchanged) new SiteRepo().invalidateCache(siteId);
   logQueued?.();
   return result;
