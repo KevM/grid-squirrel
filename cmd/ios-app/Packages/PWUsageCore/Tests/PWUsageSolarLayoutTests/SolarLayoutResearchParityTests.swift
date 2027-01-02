@@ -1,10 +1,10 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarLayout
 import Testing
 
 /// Local-only parity run for the detector against the Python reference's research sites.
 /// Research data never enters the repo: point PWUSAGE_SOLAR_PARITY_DIR at a folder outside it,
-/// passed through xcodebuild as TEST_RUNNER_PWUSAGE_SOLAR_PARITY_DIR=/abs/path ./run-tests.sh ….
+/// then run ./run-core-tests.sh --filter SolarLayoutResearchParityTests.
 /// The folder holds site-*.csv (timestamp,solar_wh; UTC interval start, Wh per 5 minutes) and
 /// inputs.json (see cmd/next-app/scripts/solar-layout-reference/README.md). Each site writes
 /// <site>.swift.json beside its CSV. Without the variable the test is disabled.

@@ -3,7 +3,7 @@
 #else
     import Foundation
 #endif
-#if DEBUG
+#if DEBUG && canImport(OSLog)
     import OSLog
 
     private let classifyLogger = Logger(subsystem: "fm.rodeo.pwusage", category: "solar-layout")
@@ -159,7 +159,7 @@ public enum SolarLayoutDetector {
         forecastLayout(result, detectedAt: detectedAt, manual: nil)
     }
 
-    static func forecastLayout(
+    package static func forecastLayout(
         _ result: DetectedSolarLayout?, detectedAt: Date?, manual: SolarLayout?
     ) -> SolarLayout? {
         let confidence = result?.confidence.flatMap(SolarLayoutConfidence.init(rawValue:))
@@ -296,7 +296,7 @@ public enum SolarLayoutDetector {
         samples: [(timestamp: Date, solarWh: Double)], latitude: Double, longitude: Double,
         siteTimeZone: SiteTimeZone, checkCancellation: () throws -> Void
     ) throws -> SolarDayClassification {
-        #if DEBUG
+        #if DEBUG && canImport(OSLog)
             let started = ContinuousClock.now
             let signpost = classifySignposter.beginInterval("classifyDays")
             defer {

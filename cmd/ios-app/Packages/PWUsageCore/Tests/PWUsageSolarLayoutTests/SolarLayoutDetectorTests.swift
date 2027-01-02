@@ -1,9 +1,9 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarLayout
 import Testing
 
 /// Full detections on the fixtures small enough for the full suite (about two minutes in Debug).
-/// `run-tests.sh --quick` skips this suite; the year fixtures run in `SolarLayoutDetectorYearParityTests`.
+/// The year fixtures run in `SolarLayoutDetectorYearParityTests`.
 @Suite("Solar layout detector fixture parity")
 struct SolarLayoutDetectorFixtureParityTests {
     @Test(arguments: SolarLayoutDetectorTests.fixtureNames)
@@ -203,10 +203,7 @@ struct SolarLayoutDetectorTests {
     }
 }
 
-/// Year-sized fixtures: unoptimized detection takes minutes, so this suite runs only when
-/// PWUSAGE_SOLAR_SLOW_PARITY=1 reaches the test process. xcodebuild forwards only TEST_RUNNER_-prefixed
-/// variables, so run: TEST_RUNNER_PWUSAGE_SOLAR_SLOW_PARITY=1 PWUSAGE_TEST_TIMEOUT_SECONDS=1800
-/// ./run-tests.sh PWUsageTests/SolarLayoutDetectorYearParityTests
+/// Run the year fixtures with `./run-core-tests.sh --full` or PWUSAGE_SOLAR_SLOW_PARITY=1.
 @Suite(
     "Solar layout detector year parity (opt-in)",
     .enabled(if: ProcessInfo.processInfo.environment["PWUSAGE_SOLAR_SLOW_PARITY"] == "1"))

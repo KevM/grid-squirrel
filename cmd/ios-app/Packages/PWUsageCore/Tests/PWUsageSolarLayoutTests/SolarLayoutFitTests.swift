@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarLayout
 import Testing
 
 @Suite("Solar layout fit parity")

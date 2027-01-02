@@ -5,7 +5,7 @@ import { CURRENT_SOLAR_DETECTOR_VERSION } from './detected-layout';
 
 const DETECTOR_SWIFT = path.resolve(
   process.cwd(),
-  '../ios-app/Packages/PWUsageCore/Sources/PWUsageCore/SolarLayout/SolarLayoutDetector.swift',
+  '../ios-app/Packages/PWUsageCore/Sources/PWUsageSolarLayout/SolarLayoutDetector.swift',
 );
 
 describe('CURRENT_SOLAR_DETECTOR_VERSION', () => {

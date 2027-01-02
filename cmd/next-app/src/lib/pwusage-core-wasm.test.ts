@@ -45,7 +45,7 @@ function loadSolarLayoutFixture(name: string): {
 } {
     const path = resolve(
         process.cwd(),
-        '../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/SolarLayout',
+        '../ios-app/Packages/PWUsageCore/Tests/PWUsageSolarLayoutTests/Fixtures/SolarLayout',
         name,
     );
     const fixture = JSON.parse(readFileSync(path, 'utf8')) as SolarLayoutFixture;

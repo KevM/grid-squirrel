@@ -2,13 +2,14 @@
 # Tiny freestanding Core exports for synchronous edits and tight loops. No WASI or network.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-core=../ios-app/Packages/PWUsageCore/Sources/PWUsageCore
+sources=../ios-app/Packages/PWUsageCore/Sources
+core=$sources/PWUsageCore
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 compile() {
     local source="$core/$1.swift" output="src/lib/$2.generated.json"
     swiftc -target wasm32-unknown-none-wasm -enable-experimental-feature Embedded \
-        -wmo -Osize -parse-as-library -c "$source" -o "$temp/rules.o"
+        -package-name PWUsageCore -wmo -Osize -parse-as-library -c "$source" -o "$temp/rules.o"
     shift 2
     wasm-ld --no-entry --strip-all "${@/#/--export=}" "$temp/rules.o" -o "$temp/rules.wasm"
     node - "$source" "$temp/rules.wasm" "$output" <<'JS'
@@ -23,7 +24,7 @@ JS
 compile LoadTiming/MarginalPricing marginal-cost neutralKwh basis rate
 compile LoadTiming/JobRules job-rules snap target power display canonical tagLimit tagLength tagCharacter
 compile LoadTiming/ChargeWindowRules charge-window-rules __heap_base price preferred project
-compile SolarLayout/SolarLayoutRules solar-limits systems faces labelLength month year inverter panels watts azimuth tilt source prefers defaultAzimuth defaultTilt capacity addingInverter
+core="$sources/PWUsageSolarLayout" compile SolarLayoutRules solar-limits systems faces labelLength month year inverter panels watts azimuth tilt source prefers defaultAzimuth defaultTilt capacity addingInverter
 compile BillPricing/BillingAnchor billing-anchor-rules anchorDay monthOffset
 compile BillPricing/RateScheduleRules rate-schedule-rules slot duration split nextPeriod requestMinute adding fullDay rate
 compile SharedModels/DayEnergyAccumulator day-totals __heap_base accumulate

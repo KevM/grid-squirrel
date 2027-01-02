@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarLayout
 
 /// Plane-of-array model output for one fixture.
 struct SolarLayoutPOA: Decodable {

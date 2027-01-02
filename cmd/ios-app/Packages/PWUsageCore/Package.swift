@@ -1,21 +1,31 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// Linux runs the portable tests without compiling the Apple-only app targets.
+let portableTargets: [Target] = [
+    .target(name: "PWUsageSolarLayout", exclude: ["README.md"]),
+    .testTarget(
+        name: "PWUsageSolarLayoutTests",
+        dependencies: ["PWUsageSolarLayout"],
+        resources: [.copy("Fixtures")]
+    )
+]
+
 let package = Package(
     name: "PWUsageCore",
     platforms: [
         .iOS(.v18),
         .macOS(.v15)
     ],
-    products: [
-        .library(
-            name: "PWUsageCore",
-            targets: ["PWUsageCore"]
-        )
-    ],
-    targets: [
+    targets: portableTargets
+)
+
+#if !os(Linux)
+    package.products.append(.library(name: "PWUsageCore", targets: ["PWUsageCore"]))
+    package.targets += [
         .target(
             name: "PWUsageCore",
+            dependencies: ["PWUsageSolarLayout"],
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [
                 "Accounts/README.md",
@@ -45,4 +55,4 @@ let package = Package(
             ]
         )
     ]
-)
+#endif

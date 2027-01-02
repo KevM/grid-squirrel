@@ -1,10 +1,9 @@
 # SolarLayout
 
-Solar layout detection: sun position, clear-day selection, plane fitting and shading, readiness,
-the site's layout record, and the history onboarding
-checkpoint rules (`SiteHistoryCheckpoints`). The app no longer runs detection or onboarding: the web
-app compiles these files into its Wasm bridge (`cmd/next-app/scripts/build-pwusage-core-wasm.sh`)
-and the server runs them, so they stay here.
+The layout record, server mapping, cache and history onboarding checkpoints live here.
+[PWUsageSolarLayout](../../PWUsageSolarLayout/README.md) owns the detector, shared models and
+layout rules. PWUsageCore re-exports it for the app and widget. The web build compiles the
+detector and checkpoints into its Wasm bridge.
 
 `ServerSolarSystem.swift` holds the wire types for the server's solar setup body
 (`ServerSolarSystem`), decoded with `MobileContractDecoder.make()`.
@@ -33,6 +32,6 @@ The app uses `PWUsagePresentation/SolarSystem` for scene geometry, reveal timing
 manual panel summaries and health score formatting. Its tests run in
 `Tests/PWUsageCoreTests/Presentation/SolarSystem`. SwiftUI drawing and demo integration stay in the app suite.
 
-**Tests:** `Tests/PWUsageCoreTests/SolarLayout/`, with fixtures in `Fixtures/SolarLayout/` (year
-fixtures are opt-in with `run-core-tests.sh --full`). Shared fixture:
-`Support/ManualSolarLayoutFixtures.swift`.
+Integration tests live in `Tests/PWUsageCoreTests/SolarLayout/` and share
+`Support/ManualSolarLayoutFixtures.swift`. The detector tests and year fixtures live in
+`Tests/PWUsageSolarLayoutTests/`.
