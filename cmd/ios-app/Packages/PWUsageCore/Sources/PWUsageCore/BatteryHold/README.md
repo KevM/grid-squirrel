@@ -9,9 +9,10 @@ Restore carries the ID confirmed by the user as `expectedHoldId` so a replacemen
 **App side**
 
 - [Battery Saver presentation](../../PWUsagePresentation/BatteryHold/) owns command transitions,
-  setup choices, reserve freshness and labels. Its `Activity/` folder contains the payload,
-  gauge geometry and display rules shared with the widget.
-- `PWUsage/State/BatteryHold/` owns command execution and activity lifecycle.
+  status polling, sheet refresh, setup choices, reserve freshness and labels.
+  Its `Activity/` folder contains the payload, gauge geometry and display rules shared with the widget.
+- `PWUsage/State/BatteryHold/` connects the app to ActivityKit. The dashboard supplies
+  the selected home, permissions and scene changes to the presentation model.
 - `PWUsage/Views/BatteryHold/` renders the sheet. `Shared/BatteryHold/` connects ActivityKit,
   access storage and widget views.
 

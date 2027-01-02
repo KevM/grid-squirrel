@@ -12,22 +12,16 @@ struct BatteryHoldSheet: View {
     @Environment(BatteryHoldActivityCoordinator.self) private var liveActivities: BatteryHoldActivityCoordinator?
 
     @State private var rowWidth: CGFloat = 0
-    @State private var showingRefreshNotice = false
     @State private var expanded = false
-    @State private var showingDetails = false
-    @State private var reserveChoice = 100
-    @State private var duration: BatterySaverDuration = .automatic
-    @State private var reserve = SetupReserveCache()
-    @State private var lookupID = UUID()
+    @State private var sheet = BatterySaverSheetModel()
 
     private var screen: BatterySaverScreen {
-        BatterySaverScreen(state: coordinator.batteryHold, site: site.id, selected: coordinator.selectedSiteID,
-                           generation: coordinator.siteGeneration, authorized: coordinator.canRequestAccountData,
-                           reconnect: coordinator.requiresTeslaReconnect)
+        coordinator.batteryHoldModel.screen(for: site.id)
     }
 
-    private var showingSetup: Bool { screen.showingSetup }
-    private var lookup: BatterySaverScreen.Lookup? { screen.lookup(active: scenePhase == .active, id: lookupID) }
+    private var lookup: BatterySaverScreen.Lookup? {
+        screen.lookup(active: scenePhase == .active, id: sheet.lookupID)
+    }
 
     private var preferredSize: PresentationDetent {
         guard let height = screen.height(accessibility: dynamicTypeSize.isAccessibilitySize,
@@ -47,33 +41,32 @@ struct BatteryHoldSheet: View {
                 Form {
                     // Evaluate freshness when the rows read the snapshot, not at the previous tick.
                     let now = Date.now
+                    let status = screen.status(at: now)
                     if let response = coordinator.batteryHold.response {
                         if let notice = response.notice {
                             BatteryHoldNoticeSection(
                                 notice: notice, canDismiss: canControl(at: now),
                                 onDismiss: dismissNotice)
                         }
-                        if coordinator.batteryHold.awaitingInterruptedCommand {
+                        if status == .interrupted {
                             Section {
                                 ProgressView("Waiting for Battery Saver to respond…")
                             }
-                        } else if !BatteryHoldPresentation.showsProgress(coordinator.batteryHold),
-                                  !coordinator.batteryHold.isSubmitting,
-                                  !coordinator.batteryHold.statusIsCurrent(at: now) {
+                        } else if status == .lastConfirmed {
                             Section {
                                 Label("Showing last confirmed status", systemImage: "clock.badge.exclamationmark")
                                     .foregroundStyle(.secondary)
                                 Text("Current status is needed before changing Battery Saver. Try again to update it.")
                             }
                         }
-                        if response.hold != nil || BatteryHoldPresentation.showsSetup(coordinator.batteryHold) {
+                        if screen.showsContent {
                             saverContent(response, at: now)
                         }
-                    } else if !coordinator.batteryHold.isRefreshing {
+                    } else if status == .unavailable {
                         ContentUnavailableView("Battery Saver Unavailable", systemImage: "battery.0percent",
                                                description: Text("Refresh to load the current Battery Saver status."))
                     }
-                    if BatteryHoldPresentation.showsProgress(coordinator.batteryHold) {
+                    if screen.showsProgress {
                         Section {
                             ProgressView("Loading Battery Saver…")
                         }
@@ -107,12 +100,12 @@ struct BatteryHoldSheet: View {
                 }
                 if coordinator.batteryHold.response?.hold != nil {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Battery Saver Details", systemImage: "info.circle") { showingDetails = true }
+                        Button("Battery Saver Details", systemImage: "info.circle") { sheet.showingDetails = true }
                             .labelStyle(.iconOnly)
                     }
                 }
             }
-            .navigationDestination(isPresented: $showingDetails) {
+            .navigationDestination(isPresented: $sheet.showingDetails) {
                 if let hold = coordinator.batteryHold.response?.hold {
                     TimelineView(.periodic(from: .now, by: 30)) { _ in
                         let now = Date.now
@@ -123,22 +116,21 @@ struct BatteryHoldSheet: View {
                 }
             }
             .refreshable {
-                let wasShowingSetup = showingSetup
-                await refreshData(verify: verifyHomeRefresh)
-                if wasShowingSetup && showingSetup { lookupID = UUID() }
+                await refreshData(verify: verifyHomeRefresh, renewReserve: true)
             }
         }
-        .alert("Battery Saver was checking its status", isPresented: $showingRefreshNotice) {
+        .alert("Battery Saver was checking its status", isPresented: $sheet.showingRefreshNotice) {
             Button("OK", role: .cancel) { }
         } message: {
             Text("No change was sent. Try again when the status check finishes.")
         }
-        .task(id: lookup) { [lookup] in await refreshReserve(lookup) }
+        .task(id: lookup) { [lookup] in
+            await sheet.pollReserve(lookup, model: coordinator.batteryHoldModel,
+                                    site: site.id, active: { scenePhase == .active })
+        }
         .task(id: scenePhase) { await refreshWhileActive() }
         .onChange(of: coordinator.batteryHold.response?.hold?.id) { _, _ in
-            duration = .automatic
-            reserveChoice = 100
-            showingDetails = false
+            sheet.holdChanged()
         }
         .onChange(of: coordinator.selectedSiteID) { _, _ in dismiss() }
         .presentationDetents([preferredSize, .large], selection: selectedSize)
@@ -171,17 +163,15 @@ struct BatteryHoldSheet: View {
     private func saverContent(_ response: BatteryHoldResponse, at now: Date) -> some View {
         let charge = coordinator.batteryHoldCharge(at: now)
         let progressTitle = BatteryHoldPresentation.progressTitle(for: coordinator.batteryHold.pendingCommand)
-        let preview = charge.flatMap {
-            BatteryHoldSetupPreview(charge: $0, requiresChoice: coordinator.batteryHold.requiresReserveChoice,
-                                    selection: reserveChoice)
-        }
+        let preview = screen.preview(charge: charge, selection: sheet.reserveChoice)
         let arrangement = BatterySaverArrangement(width: rowWidth, textSize: dynamicTypeSize)
         return arrangement.layout {
             VStack(alignment: .leading, spacing: 12) {
                 siteHeader(active: response.hold != nil && coordinator.batteryHold.statusIsCurrent(at: now))
                 BatteryHoldReserveSummary(
                     charge: charge, target: response.hold?.targetReserve ?? preview?.target,
-                    reserve: response.hold.map { .original($0.originalReserve) } ?? .setup(reserveStatus(at: now)),
+                    reserve: response.hold.map { .original($0.originalReserve) }
+                        ?? .setup(screen.reserveStatus(sheet.reserve, at: now)),
                     elevatedUsageKW: response.hold == nil ? elevatedUsageKW(at: now) : nil,
                     chargeHistory: chargeHistory(charge), now: now
                 )
@@ -209,7 +199,7 @@ struct BatteryHoldSheet: View {
                         stateOfCharge: charge?.percent,
                         hasTariff: hasTariff, at: now
                     ),
-                    onStart: start, duration: $duration, reserve: $reserveChoice
+                    onStart: start, duration: $sheet.duration, reserve: $sheet.reserveChoice
                 )
             }
         }
@@ -223,27 +213,6 @@ struct BatteryHoldSheet: View {
 
     private func chargeHistory(_ charge: BatteryHoldCharge?) -> PowerSparkline? {
         screen.chargeHistory(charge, day: coordinator.todayFlowDay, earlier: coordinator.todayFlowDayIsFromEarlierDay)
-    }
-
-    private func reserveStatus(at date: Date) -> SetupReserveCache.Status {
-        guard screen.canReadReserve else { return .unavailable }
-        return reserve.status(site: site.id, generation: coordinator.siteGeneration, at: date,
-                              statusCurrent: coordinator.batteryHold.statusIsCurrent(at: date))
-    }
-
-    private func refreshReserve(_ request: BatterySaverScreen.Lookup?) async {
-        guard let request else {
-            if !showingSetup || !coordinator.canRequestAccountData || coordinator.requiresTeslaReconnect {
-                reserve = SetupReserveCache()
-            }
-            return
-        }
-        while !Task.isCancelled, lookup == request {
-            let result = await coordinator.batteryHoldModel.readSetupReserve(siteID: site.id)
-            guard !Task.isCancelled, lookup == request else { return }
-            reserve.record(result, generation: request.generation)
-            do { try await Task.sleep(for: .seconds(90)) } catch { return }
-        }
     }
 
     private func needsRetry(at now: Date) -> Bool {
@@ -276,15 +245,8 @@ struct BatteryHoldSheet: View {
     }
 
     private func send(_ command: BatteryHoldCommand) {
-        guard coordinator.selectedSiteID == site.id else { return }
-        guard !coordinator.batteryHold.isRefreshing else {
-            showingRefreshNotice = true
-            return
-        }
-        let target = screen.target
-        Task {
-            guard screen.accepts(target) else { return }
-            await coordinator.batteryHoldModel.send(command) { showingRefreshNotice = true }
+        Task { [screen] in
+            await sheet.send(command, tapped: screen, model: coordinator.batteryHoldModel)
         }
     }
 
@@ -296,12 +258,12 @@ struct BatteryHoldSheet: View {
 
     private func refresh() { Task { await refreshData(verify: verifyHomeRefresh) } }
 
-    func refreshData(verify: HomeRefreshCheck?) async {
-        if let verify, !(await verify()) { return }
-        guard coordinator.selectedSiteID == site.id else { return }
-        await coordinator.refreshAll(trigger: .userGesture)
-        guard coordinator.selectedSiteID == site.id, !Task.isCancelled else { return }
-        await coordinator.batteryHoldModel.refresh()
+    func refreshData(verify: HomeRefreshCheck?, renewReserve: Bool = false) async {
+        await sheet.refresh(
+            model: coordinator.batteryHoldModel, site: site.id,
+            verify: { await verify?() ?? true },
+            refreshHome: { await coordinator.refreshAll(trigger: .userGesture) },
+            renewReserve: renewReserve)
     }
 
     private func refreshWhileActive() async {

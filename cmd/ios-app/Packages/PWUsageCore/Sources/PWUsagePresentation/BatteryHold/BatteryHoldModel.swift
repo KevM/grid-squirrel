@@ -32,6 +32,12 @@ final class BatteryHoldModel {
         self.session = session
     }
 
+    func screen(for site: String) -> BatterySaverScreen {
+        BatterySaverScreen(state: state, site: site, selected: session?.selectedSiteID,
+                           generation: session?.siteGeneration ?? 0, authorized: session?.canRequestAccountData == true,
+                           reconnect: session?.requiresTeslaReconnect == true)
+    }
+
     func reset() {
         state = BatteryHoldState()
     }
