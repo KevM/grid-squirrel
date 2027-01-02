@@ -37,15 +37,9 @@ vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   runSiteReattribution: vi.fn(),
 }));
 
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
-  return {
-    ...actual,
-    TariffTimelineRepo: class {
-      createReferencePeriod = createReferencePeriodMock;
-    },
-  };
-});
+vi.mock('@/features/rate-plans/server/period-commands', () => ({
+  createPeriod: createReferencePeriodMock,
+}));
 
 import { POST } from './route';
 import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
@@ -91,7 +85,7 @@ describe('POST /api/site/[id]/tariffs/reference', () => {
 
     const res = await POST(req, { params: Promise.resolve({ id: 'site-1' }) });
     expect(res.status).toBe(201);
-    expect(createReferencePeriodMock).toHaveBeenCalledWith('site-1', 'u1', expect.objectContaining({ name: 'Standard Fixed' }));
+    expect(createReferencePeriodMock).toHaveBeenCalledWith('reference', 'site-1', 'u1', expect.objectContaining({ name: 'Standard Fixed' }));
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 

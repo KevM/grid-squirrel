@@ -71,15 +71,18 @@ vi.mock('@/lib/db', () => ({
   pool: { query: poolQueryMock, connect: poolConnectMock },
 }));
 
+vi.mock('@/features/rate-plans/server/period-commands', () => ({
+  createPeriod: createManualPeriodMock,
+  updatePeriod: updatePeriodMock,
+  deletePeriod: deleteManualPeriodMock,
+}));
+
 vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
   return {
     ...actual,
     TariffTimelineRepo: class {
       getTimeline = getTimelineMock;
-      createManualPeriod = createManualPeriodMock;
-      updatePeriod = updatePeriodMock;
-      deleteManualPeriod = deleteManualPeriodMock;
     },
   };
 });
@@ -145,14 +148,8 @@ describe('tariff timeline API routes', () => {
     isCrossOriginMock.mockReturnValue(false);
     getTimelineMock.mockResolvedValue(timelineStub);
     createManualPeriodMock.mockResolvedValue(timelineStub);
-    updatePeriodMock.mockResolvedValue({
-      timeline: timelineStub,
-      affectedRange: { fromDate: '2026-01-01', toDate: '2026-06-30' },
-    });
-    deleteManualPeriodMock.mockResolvedValue({
-      timeline: timelineStub,
-      removedRange: { fromDate: '2026-01-01', toDate: '2026-06-30' },
-    });
+    updatePeriodMock.mockResolvedValue(timelineStub);
+    deleteManualPeriodMock.mockResolvedValue(timelineStub);
     enqueueMock.mockResolvedValue(reattributionStub);
     runSiteMock.mockResolvedValue({ outcome: 'idle', processedDays: 10, updatedDays: 10 });
     poolQueryMock.mockResolvedValue({ rows: [] });
@@ -436,8 +433,7 @@ describe('tariff timeline API routes', () => {
   });
 
   it('enforces selection protection across legacy POST /tariffs, PATCH /tariffs/[id], and DELETE /tariffs/[id]', async () => {
-    const actualMod = await vi.importActual<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>('@/features/rate-plans/server/tariff-timeline-repo');
-    const actualRepo = new actualMod.TariffTimelineRepo();
+    const actualRepo = await vi.importActual<typeof import('@/features/rate-plans/server/period-commands')>('@/features/rate-plans/server/period-commands');
     const queries: string[] = [];
     let existingPeriods: Array<{
       id: number;
@@ -563,14 +559,14 @@ describe('tariff timeline API routes', () => {
       return { rows: [] };
     });
 
-    createManualPeriodMock.mockImplementation((...args: Parameters<typeof actualRepo.createManualPeriod>) =>
-      actualRepo.createManualPeriod(...args)
+    createManualPeriodMock.mockImplementation((...args: Parameters<typeof actualRepo.createPeriod>) =>
+      actualRepo.createPeriod(...args)
     );
     updatePeriodMock.mockImplementation((...args: Parameters<typeof actualRepo.updatePeriod>) =>
       actualRepo.updatePeriod(...args)
     );
-    deleteManualPeriodMock.mockImplementation((...args: Parameters<typeof actualRepo.deleteManualPeriod>) =>
-      actualRepo.deleteManualPeriod(...args)
+    deleteManualPeriodMock.mockImplementation((...args: Parameters<typeof actualRepo.deletePeriod>) =>
+      actualRepo.deletePeriod(...args)
     );
 
     // 1. Overlapping an owner-selected public plan via legacy POST /tariffs MUST be refused (400).

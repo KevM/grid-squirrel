@@ -15,14 +15,11 @@ import { type ExistingTimelineSpanInput } from './tariff-selection';
 import type { SiteRateCountryDTO, SiteTariffsTimelineResponse, TariffSelectionRequest } from '@/features/rate-plans/contracts/tariff-contract';
 import { PublicPlansIneligibleError, UtilityChangedError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { TariffNotFoundError } from './tariff-not-found';
 import { loadScopeSelectionSpans } from './selection-spans';
 import { applyTariffSelectionOnClient, type ApplyTariffSelectionResult, type ApplyTariffSelectionInput } from './apply-selection';
 import { type FixedComparisonWrite } from './fixed-comparisons';
 
-import { createManualPeriod, updatePeriod, deleteManualPeriod } from './actual-period-edits';
-import { createReferencePeriod, updateReferencePeriod, deleteReferencePeriod } from './reference-period-edits';
 
 import { loadTimeline } from './load-timeline';
 import { loadSelectionAuditHistory, type SelectionAuditRecord } from './selection-audit';
@@ -152,68 +149,6 @@ export class TariffTimelineRepo {
 
   async getTimeline(siteId: string, viewerUserId: string | null): Promise<SiteTariffsTimelineResponse> {
     return loadTimeline(siteId, viewerUserId);
-  }
-
-  async createManualPeriod(
-    siteId: string,
-    userId: string,
-    input: TariffPlanWriteInput
-  ): Promise<SiteTariffsTimelineResponse> {
-    await createManualPeriod(siteId, userId, input);
-    return this.getTimeline(siteId, userId);
-  }
-
-  async updatePeriod(
-    siteId: string,
-    periodId: number,
-    userId: string,
-    patch: Partial<TariffPlanWriteInput>
-  ): Promise<{
-    timeline: SiteTariffsTimelineResponse;
-    affectedRange: { fromDate: string; toDate: string | null };
-  }> {
-    const affectedRange = await updatePeriod(siteId, periodId, userId, patch);
-    return { timeline: await this.getTimeline(siteId, userId), affectedRange };
-  }
-
-  async deleteManualPeriod(
-    siteId: string,
-    periodId: number,
-    userId: string
-  ): Promise<{
-    timeline: SiteTariffsTimelineResponse;
-    removedRange: { fromDate: string; toDate: string | null };
-  }> {
-    const removedRange = await deleteManualPeriod(siteId, periodId, userId);
-    return { timeline: await this.getTimeline(siteId, userId), removedRange };
-  }
-
-  async createReferencePeriod(
-    siteId: string,
-    userId: string,
-    input: TariffPlanWriteInput
-  ): Promise<SiteTariffsTimelineResponse> {
-    await createReferencePeriod(siteId, userId, input);
-    return this.getTimeline(siteId, userId);
-  }
-
-  async updateReferencePeriod(
-    siteId: string,
-    userId: string,
-    periodId: number,
-    patch: Partial<TariffPlanWriteInput>
-  ): Promise<SiteTariffsTimelineResponse> {
-    await updateReferencePeriod(siteId, userId, periodId, patch);
-    return this.getTimeline(siteId, userId);
-  }
-
-  async deleteReferencePeriod(
-    siteId: string,
-    periodId: number,
-    viewerUserId: string | null = null
-  ): Promise<SiteTariffsTimelineResponse> {
-    await deleteReferencePeriod(siteId, periodId, viewerUserId);
-    return this.getTimeline(siteId, viewerUserId);
   }
 
   async applySelection(

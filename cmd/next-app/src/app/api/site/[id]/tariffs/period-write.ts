@@ -3,8 +3,9 @@ import { authorizeSiteWrite, json } from '@/app/api/site/[id]/site-write';
 import { scheduleReattribution } from './after-reattribution';
 import { errorFields, observeRoute } from '@/lib/observability';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { TariffValidationError, type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
+import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-not-found';
+import { createPeriod, updatePeriod, deletePeriod } from '@/features/rate-plans/server/period-commands';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
 function parsePeriodId(raw: string): number | null {
@@ -29,23 +30,11 @@ export function writePeriod(req: NextRequest, kind: 'actual' | 'reference', cont
       return json({ error: 'Invalid rate plan period id' }, 400);
     }
     try {
-      const repo = new TariffTimelineRepo();
-      let timeline;
-      if (periodId === null) {
-        const body: TariffPlanWriteInput = await req.json();
-        timeline = reference
-          ? await repo.createReferencePeriod(siteId, user.id, body)
-          : await repo.createManualPeriod(siteId, user.id, body);
-      } else if (action === 'update') {
-        const body: Partial<TariffPlanWriteInput> = await req.json();
-        timeline = reference
-          ? await repo.updateReferencePeriod(siteId, user.id, periodId, body)
-          : (await repo.updatePeriod(siteId, periodId, user.id, body)).timeline;
-      } else {
-        timeline = reference
-          ? await repo.deleteReferencePeriod(siteId, periodId, user.id)
-          : (await repo.deleteManualPeriod(siteId, periodId, user.id)).timeline;
-      }
+      const timeline = periodId === null
+        ? await createPeriod(kind, siteId, user.id, await req.json())
+        : action === 'update'
+          ? await updatePeriod(kind, siteId, user.id, periodId, await req.json())
+          : await deletePeriod(kind, siteId, periodId, user.id);
       if (!reference) {
         scheduleReattribution(siteId);
         startPendingEstimates(siteId, timeline);

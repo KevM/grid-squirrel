@@ -1,3 +1,4 @@
+import * as periods from './period-commands';
 import { resolveTariffForDate, resolveTariffsForDates } from './tariff-date-reads';
 import { loadHistoryWindowInput } from '@/features/rate-plans/server/urdb/history-window';
 import { priceBillUsage } from '@/features/billing/domain/bill-pricing';
@@ -126,7 +127,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     });
 
     const repo = new TariffTimelineRepo();
-    await repo.createManualPeriod('s1', 'u2', {
+    await periods.createPeriod('actual', 's1', 'u2', {
       name: 'Exact 2026',
       effectiveFrom: '2026-01-01',
       effectiveTo: null,
@@ -156,7 +157,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     onTestFinished(() => { vi.unstubAllEnvs(); });
     expect(await repo.getTimeline('s1', 'u1')).toEqual(timeline);
     const manualPeriodId = active!.periodId;
-    await repo.deleteManualPeriod('s1', manualPeriodId, 'u1');
+    await periods.deletePeriod('actual', 's1', manualPeriodId, 'u1');
     const afterDelete = await repo.getTimeline('s1', 'u1');
     expect(afterDelete.periods.find(p => p.isCurrentToday)?.source).toBe('tesla');
     const manualTariffStillExists = await local.database.query(`SELECT id FROM "Tariff" WHERE site_id = 's1' AND name = 'Exact 2026'`);
@@ -165,7 +166,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
   it('replays the selection provenance and site rate country migrations without changing data', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s-replay', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
     const repo = new TariffTimelineRepo();
-    await repo.createManualPeriod('s-replay', 'u1', {
+    await periods.createPeriod('actual', 's-replay', 'u1', {
       name: 'Replay Plan',
       effectiveFrom: '2025-01-01',
       effectiveTo: null,
@@ -200,21 +201,20 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         weekendPeriods: [{ touName: 'OFF_PEAK' as const, fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 }],
       }],
     });
-    await repo.createManualPeriod('s-gap', 'u1', input('Ended long ago'));
+    await periods.createPeriod('actual', 's-gap', 'u1', input('Ended long ago'));
     const timeline = await repo.getTimeline('s-gap', 'u1');
     expect(timeline.periods.filter(p => p.isCurrentToday).map(p => p.name)).toEqual(['Ended long ago']);
   });
 
   it('resolves many dates with one period read and one batched hydrate, matching the single-date resolver', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s-batch', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    const repo = new TariffTimelineRepo();
     const flat = (buyRate: number) => [{ touName: 'OFF_PEAK' as const, fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate, sellRate: 0.03 }];
     const plan = (name: string, effectiveFrom: string, effectiveTo: string | null, rate: number) => ({
       name, effectiveFrom, effectiveTo,
       seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12, weekdayPeriods: flat(rate), weekendPeriods: flat(rate) }],
     });
-    await repo.createManualPeriod('s-batch', 'u1', plan('Plan 2024', '2024-01-01', '2024-12-31', 0.1));
-    await repo.createManualPeriod('s-batch', 'u1', plan('Plan 2026', '2026-01-01', null, 0.2));
+    await periods.createPeriod('actual', 's-batch', 'u1', plan('Plan 2024', '2024-01-01', '2024-12-31', 0.1));
+    await periods.createPeriod('actual', 's-batch', 'u1', plan('Plan 2026', '2026-01-01', null, 0.2));
     const dates = ['2023-06-01', '2024-06-01', '2025-06-01', '2026-06-01'];
 
     const client = await local.database.connect();
@@ -260,9 +260,8 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
 
   it('resolves the tariff in effect today from dates, even when is_current is stale', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s-roll', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    const repo = new TariffTimelineRepo();
     const period = [{ touName: 'OFF_PEAK' as const, fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 }];
-    await repo.createManualPeriod('s-roll', 'u1', {
+    await periods.createPeriod('actual', 's-roll', 'u1', {
       name: 'Covers today', effectiveFrom: '2020-01-01', effectiveTo: null,
       seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12, weekdayPeriods: period, weekendPeriods: period }],
     });
@@ -291,8 +290,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
        VALUES ('s2', $1, '2025-12-01', '2025-12-31', 'tesla'), ('s2', $1, '2026-02-01', '2026-03-31', 'tesla')`,
       [teslaTariffId]
     );
-    const repo = new TariffTimelineRepo();
-    const created = await repo.createManualPeriod('s2', 'u1', {
+    const created = await periods.createPeriod('actual', 's2', 'u1', {
       name: 'January only',
       effectiveFrom: '2026-01-01',
       effectiveTo: '2026-01-31',
@@ -304,7 +302,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     });
     const periodId = created.periods.find(p => p.name === 'January only')!.periodId;
 
-    await repo.updatePeriod('s2', periodId, 'u1', { effectiveFrom: '2026-04-01', effectiveTo: '2026-04-30' });
+    await periods.updatePeriod('actual', 's2', 'u1', periodId, { effectiveFrom: '2026-04-01', effectiveTo: '2026-04-30' });
 
     const { rows } = await local.database.query<{ source: string; effective_from: string; effective_to: string | null }>(
       `SELECT source, effective_from::text, effective_to::text FROM "TariffEffectivePeriod"
@@ -327,7 +325,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     const repo = new TariffTimelineRepo();
     const tesla = (await repo.getTimeline('s3', 'u1')).periods.find(p => p.source === 'tesla')!;
     const to = '2099-12-31';
-    await repo.updatePeriod('s3', tesla.periodId, 'u1', { effectiveTo: to });
+    await periods.updatePeriod('actual', 's3', 'u1', tesla.periodId, { effectiveTo: to });
     const { rows } = await local.database.query<{ effective_to: string | null }>(
       `SELECT effective_to::text FROM "TariffEffectivePeriod" WHERE site_id = 's3'`
     );
@@ -357,7 +355,6 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
   });
   it('requires rate plan names to be unique per site', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s5', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    const repo = new TariffTimelineRepo();
     const input = (name: string, from: string, to: string | null) => ({
       name,
       effectiveFrom: from,
@@ -368,23 +365,22 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         weekendPeriods: [{ touName: 'OFF_PEAK' as const, fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 }],
       }],
     });
-    const first = await repo.createManualPeriod('s5', 'u1', input('Home Plan', '2024-01-01', '2024-12-31'));
-    await expect(repo.createManualPeriod('s5', 'u1', input('  home plan ', '2025-01-01', null)))
+    const first = await periods.createPeriod('actual', 's5', 'u1', input('Home Plan', '2024-01-01', '2024-12-31'));
+    await expect(periods.createPeriod('actual', 's5', 'u1', input('  home plan ', '2025-01-01', null)))
       .rejects.toThrow(/already exists/);
 
     // Editing a plan's own dates or rates keeps its name without tripping the check.
     const id = first.periods.find(p => p.name === 'Home Plan')!.periodId;
-    const { timeline } = await repo.updatePeriod('s5', id, 'u1', { effectiveTo: '2024-11-30' });
+    const timeline = await periods.updatePeriod('actual', 's5', 'u1', id, { effectiveTo: '2024-11-30' });
     const currentId = timeline.periods.find(p => p.name === 'Home Plan')!.periodId;
 
     // Renaming onto another plan's name is refused.
-    await repo.createManualPeriod('s5', 'u1', input('Other Plan', '2025-01-01', null));
-    await expect(repo.updatePeriod('s5', currentId, 'u1', { name: 'OTHER PLAN' })).rejects.toThrow(/already exists/);
+    await periods.createPeriod('actual', 's5', 'u1', input('Other Plan', '2025-01-01', null));
+    await expect(periods.updatePeriod('actual', 's5', 'u1', currentId, { name: 'OTHER PLAN' })).rejects.toThrow(/already exists/);
   });
   it('clears the current flag when the last effective period is deleted', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s6', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    const repo = new TariffTimelineRepo();
-    const created = await repo.createManualPeriod('s6', 'u1', {
+    const created = await periods.createPeriod('actual', 's6', 'u1', {
       name: 'Only Plan', effectiveFrom: '2024-01-01', effectiveTo: null,
       seasons: [{
         name: 'All Year', fromMonth: 1, toMonth: 12,
@@ -394,7 +390,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     });
     const before = await local.database.query(`SELECT 1 FROM "Tariff" WHERE site_id = 's6' AND is_current`);
     expect(before.rowCount).toBe(1);
-    await repo.deleteManualPeriod('s6', created.periods[0]!.periodId, 'u1');
+    await periods.deletePeriod('actual', 's6', created.periods[0]!.periodId, 'u1');
     const after = await local.database.query(`SELECT 1 FROM "Tariff" WHERE site_id = 's6' AND is_current`);
     expect(after.rowCount).toBe(0);
     // Each mutation queued its re-attribution job in the same transaction.
@@ -451,7 +447,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     expect(timeline.periods.every(p => p.name === 'Tesla ToU')).toBe(true);
 
     // Creating/updating/deleting a reference period leaves the site's current Tesla plan current.
-    const created = await repo.createReferencePeriod('s7', 'u1', {
+    const created = await periods.createPeriod('reference', 's7', 'u1', {
       name: 'Owner Fixed',
       effectiveFrom: '2025-01-01',
       effectiveTo: null,
@@ -462,9 +458,9 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       }],
     });
     const refId = created.referencePeriods.find(p => p.name === 'Owner Fixed')!.periodId;
-    const updatedReference = await repo.updateReferencePeriod('s7', 'u1', refId, { name: 'Owner Fixed v2' });
+    const updatedReference = await periods.updatePeriod('reference', 's7', 'u1', refId, { name: 'Owner Fixed v2' });
     const updatedRefId = updatedReference.referencePeriods.find(p => p.name === 'Owner Fixed v2')!.periodId;
-    const afterDelete = await repo.deleteReferencePeriod('s7', updatedRefId, 'u1');
+    const afterDelete = await periods.deletePeriod('reference', 's7', updatedRefId, 'u1');
     expect(afterDelete.referencePeriods.some(p => p.periodId === updatedRefId)).toBe(false);
 
     const currentRows = await local.database.query<{ id: number }>(
@@ -548,7 +544,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     );
 
     const repo = new TariffTimelineRepo();
-    const manual = await repo.createManualPeriod('s-estimate-mutation', 'u1', {
+    const manual = await periods.createPeriod('actual', 's-estimate-mutation', 'u1', {
       name: 'Owner Plan', effectiveFrom: '2025-01-01', effectiveTo: '2025-01-31',
       seasons: [{
         name: 'All Year', fromMonth: 1, toMonth: 12,
@@ -567,7 +563,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     ]);
 
     const manualId = manual.periods.find(period => period.name === 'Owner Plan')!.periodId;
-    await repo.deleteManualPeriod('s-estimate-mutation', manualId, 'u1');
+    await periods.deletePeriod('actual', 's-estimate-mutation', manualId, 'u1');
     const afterDelete = await local.database.query<{ source: string; effective_from: string; effective_to: string | null }>(
       `SELECT source, effective_from::text, effective_to::text FROM "TariffEffectivePeriod"
        WHERE site_id = 's-estimate-mutation' ORDER BY effective_from`
@@ -577,7 +573,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     ]);
 
     const estimate = (await repo.getTimeline('s-estimate-mutation', 'u1')).periods[0]!;
-    await repo.updatePeriod('s-estimate-mutation', estimate.periodId, 'u1', { name: 'Ownerized Estimate' });
+    await periods.updatePeriod('actual', 's-estimate-mutation', 'u1', estimate.periodId, { name: 'Ownerized Estimate' });
     const afterEdit = await local.database.query<{ source: string; name: string }>(
       `SELECT p.source, t.name FROM "TariffEffectivePeriod" p JOIN "Tariff" t ON t.id = p.tariff_id
        WHERE p.site_id = 's-estimate-mutation'`
@@ -716,7 +712,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       defaultRates: async () => {
         if (!manualWritten) {
           manualWritten = true;
-          await new TariffTimelineRepo().createManualPeriod('s-owner-edit-during-fetch', 'u1', {
+          await periods.createPeriod('actual', 's-owner-edit-during-fetch', 'u1', {
             name: 'Edited During URDB', effectiveFrom: '2025-06-01', effectiveTo: null,
             seasons: [{
               name: 'All Year', fromMonth: 1, toMonth: 12,
@@ -825,7 +821,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     const api = chainApi([flatRate('picked', '2025-01-01', 0.2)]);
     const now = new Date('2026-11-16T12:00:00Z');
     await runUrdbEstimatesForSite(siteId, api, now);
-    await new TariffTimelineRepo().createManualPeriod(siteId, 'u1', {
+    await periods.createPeriod('actual', siteId, 'u1', {
       name: 'March Bill', effectiveFrom: '2025-03-01', effectiveTo: '2025-03-31',
       seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12,
         weekdayPeriods: [{ touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.25, sellRate: 0.03 }],
@@ -967,17 +963,16 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     }
     const repo = new TariffTimelineRepo();
     const [first, second] = (await repo.getTimeline(siteId, 'u1')).periods.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-    await repo.updatePeriod(siteId, first!.periodId, 'u1', { effectiveTo: '2023-12-31' });
-    await repo.updatePeriod(siteId, second!.periodId, 'u1', { effectiveFrom: '2024-01-01' });
+    await periods.updatePeriod('actual', siteId, 'u1', first!.periodId, { effectiveTo: '2023-12-31' });
+    await periods.updatePeriod('actual', siteId, 'u1', second!.periodId, { effectiveFrom: '2024-01-01' });
     return (await repo.getTimeline(siteId, 'u1')).periods.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)).map(period => [period.source, period.name]);
   };
 
   it('gives a converted estimate a distinct name when an earlier revision of the same plan was already converted', async () => {
     const siteId = 's-convert-chain';
     const names = await convertEstimateChain(siteId, 'Residential Rg 1');
-    const repo = new TariffTimelineRepo();
     expect(names).toEqual([['manual', 'Residential Rg 1'], ['manual', 'Residential Rg 1 (2024)']]);
-    await expect(repo.createManualPeriod(siteId, 'u1', {
+    await expect(periods.createPeriod('actual', siteId, 'u1', {
       name: 'residential rg 1', effectiveFrom: '2022-01-01', effectiveTo: '2022-12-31',
       seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12,
         weekdayPeriods: [{ touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 }],
@@ -1140,7 +1135,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'US', 'owner')`, [siteId]);
     await local.database.query(`INSERT INTO "SiteUtility"(site_id, urdb_utility, choice, status, next_check_at) VALUES ($1, 'Wisconsin Electric Power Co', 'auto', 'needs_plan', now() + interval '7 days')`, [siteId]);
 
-    const timeline = await new TariffTimelineRepo().createManualPeriod(siteId, 'u1', {
+    const timeline = await periods.createPeriod('actual', siteId, 'u1', {
       name: 'Owner Plan', effectiveFrom: '2024-01-01', effectiveTo: '2024-12-31',
       seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12,
         weekdayPeriods: [{ touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 }],
@@ -1194,8 +1189,8 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         weekdayPeriods: [{ touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 }],
         weekendPeriods: [{ touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 }] }],
     });
-    await repo.createManualPeriod(siteId, 'u1', flat('Plain'));
-    const timeline = await repo.createManualPeriod(siteId, 'u1', flat('From History'));
+    await periods.createPeriod('actual', siteId, 'u1', flat('Plain'));
+    const timeline = await periods.createPeriod('actual', siteId, 'u1', flat('From History'));
     const historyTariff = timeline.periods.find(period => period.name === 'From History')!.tariffId;
     await local.database.query(`INSERT INTO "TariffUrdbSource"(tariff_id, site_id, role, urdb_label, start_date, start_source) VALUES ($1, $2, 'owner_history', 'label-x', '2024-01-01', 'urdb')`, [historyTariff, siteId]);
 
@@ -1308,7 +1303,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-skips-manual';
       await oakridgeSite(siteId);
       const repo = new TariffTimelineRepo();
-      await repo.createManualPeriod(siteId, 'u1', { name: 'Owner Spring', effectiveFrom: '2024-03-01', effectiveTo: '2024-06-30', seasons: seasons(0.11) });
+      await periods.createPeriod('actual', siteId, 'u1', { name: 'Owner Spring', effectiveFrom: '2024-03-01', effectiveTo: '2024-06-30', seasons: seasons(0.11) });
 
       await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2023-01-01', '2024-12-31', 'Residential Rg 1')], null);
 
@@ -1447,10 +1442,10 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const period = saved.periods.find(row => row.name === 'Residential Rg 1')!;
       expect(period.updatedBy).toEqual({ email: 'owner@example.com', isCurrentUser: true });
 
-      const { timeline } = await repo.updatePeriod(siteId, period.periodId, 'u1', { effectiveTo: '2024-11-30' });
+      const timeline = await periods.updatePeriod('actual', siteId, 'u1', period.periodId, { effectiveTo: '2024-11-30' });
       const edited = timeline.periods.find(row => row.name === 'Residential Rg 1')!;
       expect(edited.effectiveTo).toBe('2024-11-30');
-      await repo.deleteManualPeriod(siteId, edited.periodId, 'u1');
+      await periods.deletePeriod('actual', siteId, edited.periodId, 'u1');
 
       expect((await spans(siteId)).map(row => [row.source, row.effective_from, row.effective_to])).toEqual([['tesla', '2023-11-14', null]]);
     });
@@ -1719,13 +1714,13 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
             weekdayPeriods: season.weekdayPeriods.map(window => ({ ...window, sellRate })),
             weekendPeriods: season.weekendPeriods.map(window => ({ ...window, sellRate })),
           }));
-          await repo.createManualPeriod(siteId, 'u1', {
+          await periods.createPeriod('actual', siteId, 'u1', {
             name: 'Actual Early 2024', effectiveFrom: '2024-01-01', effectiveTo: '2024-06-30', seasons: manualSeasons(0.03),
           });
-          await repo.createManualPeriod(siteId, 'u1', {
+          await periods.createPeriod('actual', siteId, 'u1', {
             name: 'Actual Late 2024', effectiveFrom: '2024-07-01', effectiveTo: '2024-12-31', seasons: manualSeasons(0.05),
           });
-          await repo.createManualPeriod(siteId, 'u1', {
+          await periods.createPeriod('actual', siteId, 'u1', {
             name: 'Actual 2025', effectiveFrom: '2025-01-01', effectiveTo: null, seasons: manualSeasons(0.08),
           });
           const defaultsApi = { ...api, defaultRates: async () => [rates[0]] };
@@ -2096,14 +2091,13 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility) VALUES ($1, 'u1', 'America/Chicago', '{}', 'Wisconsin Electric Power Co')`, [siteId]);
       await local.database.query(`INSERT INTO "SiteUtility"(site_id, urdb_utility, choice, status) VALUES ($1, 'Wisconsin Electric Power Co', 'owner', 'ready')`, [siteId]);
 
-      const repo = new TariffTimelineRepo();
-      await repo.createManualPeriod(siteId, 'u1', {
+      await periods.createPeriod('actual', siteId, 'u1', {
         name: 'Pre-backfill Manual',
         effectiveFrom: '2025-01-01',
         effectiveTo: '2025-12-31',
         seasons: seasonsInput(0.19),
       });
-      await repo.createReferencePeriod(siteId, 'u1', {
+      await periods.createPeriod('reference', siteId, 'u1', {
         name: 'Pre-backfill Reference',
         effectiveFrom: '2025-01-01',
         effectiveTo: null,
@@ -2595,7 +2589,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       ).rejects.toThrow(TariffSelectionConflictError);
 
       // 6. Legacy PATCH date-only edit on owner-selected public plan preserves source='estimated' and urdbLabel.
-      const { timeline: afterDatePatch } = await repo.updatePeriod(siteId, keptPublicAfterHistory!.periodId, 'u1', {
+      const afterDatePatch = await periods.updatePeriod('actual', siteId, 'u1', keptPublicAfterHistory!.periodId, {
         effectiveTo: '2025-08-31',
       });
       const patchedPublic = afterDatePatch.periods.find(p => p.effectiveFrom === '2025-03-01');
@@ -2630,7 +2624,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         { now: fixedNow, repo, urdb, monthlyUsage: async () => 600 }
       );
       const refPeriodId = refCommit.timeline.referencePeriods![0].periodId;
-      const afterRefDatePatch = await repo.updateReferencePeriod(siteId, 'u1', refPeriodId, {
+      const afterRefDatePatch = await periods.updatePeriod('reference', siteId, 'u1', refPeriodId, {
         effectiveTo: '2025-12-31',
       });
       expect(afterRefDatePatch.referencePeriods?.[0]).toMatchObject({
@@ -2900,7 +2894,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
 
       // Seed manual history, owner_history source, automatic estimated actual+reference coverage, and an explicit owner public selection overriding Tesla.
       const repo = new TariffTimelineRepo();
-      await repo.createManualPeriod(siteId, 'u1', {
+      await periods.createPeriod('actual', siteId, 'u1', {
         name: 'Manual History 2024',
         effectiveFrom: '2024-01-01',
         effectiveTo: '2024-12-31',
