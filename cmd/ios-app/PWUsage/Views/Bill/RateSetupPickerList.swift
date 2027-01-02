@@ -16,7 +16,7 @@ struct RateSetupPickerList<Outcome, Content: View>: View {
             }
             content()
         }
-        .allowsHitTesting(!submission.isSaving && !submission.isDone)
+        .allowsHitTesting(submission.canSubmit)
         .interactiveDismissDisabled(submission.isSaving)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

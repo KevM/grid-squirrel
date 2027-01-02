@@ -35,7 +35,7 @@ final class UtilityPlanPickerModel {
     }
 
     func load() async {
-        guard !submission.isSaving, !submission.isDone else { return }
+        guard submission.canSubmit else { return }
         loadGeneration += 1
         let generation = loadGeneration
         state = .loading

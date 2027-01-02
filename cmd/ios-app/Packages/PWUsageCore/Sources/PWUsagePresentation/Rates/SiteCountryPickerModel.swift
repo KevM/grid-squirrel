@@ -18,6 +18,7 @@ final class SiteCountryPickerModel {
     var query = ""
 
     @ObservationIgnored private lazy var catalog = SiteCountryCatalog(locale: locale)
+    var visibleSuggestions: [SiteCountryOption] { query.isEmpty ? suggestions : [] }
     var countries: [SiteCountryOption] { catalog.matching(query) }
     var outcome: Outcome? { submission.outcome }
 

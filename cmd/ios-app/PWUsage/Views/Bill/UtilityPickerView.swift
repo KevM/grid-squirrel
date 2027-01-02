@@ -34,7 +34,7 @@ struct UtilityPickerView: View {
         Section {
             resultRows
         } header: {
-            if case .results = model.searchState {
+            if model.showsResultsHeader {
                 Text("Utilities")
             }
         } footer: {
@@ -59,10 +59,7 @@ struct UtilityPickerView: View {
 
     @ViewBuilder
     private var resultRows: some View {
-        switch model.searchState {
-        case .idle:
-            EmptyView()
-        case .results(let names):
+        if case .results(let names) = model.searchState {
             ForEach(names, id: \.self) { name in
                 RateSetupChoiceRow(
                     id: name, choice: model.submission.choice,
@@ -70,12 +67,8 @@ struct UtilityPickerView: View {
                     label: { Text(name) }
                 )
             }
-        case .empty(let query):
-            Text("No utilities match “\(query)”.")
-                .foregroundStyle(.secondary)
-        case .failed:
-            Text(UtilityPickerModel.searchFailureMessage)
-                .foregroundStyle(.secondary)
+        } else if let message = model.searchMessage {
+            Text(message).foregroundStyle(.secondary)
         }
     }
 }

@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 /// Stands in for the utility search and mutation calls. A query can be answered at once, or held
@@ -57,7 +57,8 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         let model = stub.model()
         model.search.query = " a "
-        try await staysTrue { stub.searched.isEmpty && model.searchState == .idle }
+        await model.search.task?.value
+        #expect(stub.searched.isEmpty && model.searchState == .idle)
     }
 
     @Test("A query of two or more characters shows the debounced results")
@@ -114,10 +115,12 @@ struct UtilityPickerModelTests {
         let model = stub.model()
         model.search.query = "ab"
         try await eventually { stub.searched == ["ab"] }
+        let previous = model.search.task
         model.search.query = "abc"
         try await eventually { model.searchState == .results(["Newer"]) }
         stub.pending["ab"]?.resume(returning: ["Older"])
-        try await staysTrue { model.searchState == .results(["Newer"]) }
+        await previous?.value
+        #expect(model.searchState == .results(["Newer"]))
     }
 
     @Test("Clearing the query below two characters clears the results at once")
@@ -137,9 +140,11 @@ struct UtilityPickerModelTests {
         let model = stub.model()
         model.search.query = "ab"
         try await eventually { stub.searched == ["ab"] }
+        let previous = model.search.task
         model.search.query = "a"
         stub.pending["ab"]?.resume(returning: ["Late"])
-        try await staysTrue { model.searchState == .idle }
+        await previous?.value
+        #expect(model.searchState == .idle)
     }
 
     @Test("A query with no matches says so with the query in curly quotes")
@@ -149,6 +154,8 @@ struct UtilityPickerModelTests {
         let model = stub.model()
         model.search.query = "zzz"
         try await eventually { model.searchState == .empty(query: "zzz") }
+        #expect(model.searchMessage == "No utilities match “zzz”.")
+        #expect(!model.showsResultsHeader)
     }
 
     @Test("A failed search is reported, not shown as an empty list")
@@ -159,6 +166,7 @@ struct UtilityPickerModelTests {
         try await eventually { stub.searched == ["pac"] }
         stub.pending["pac"]?.resume(throwing: StubFailure())
         try await eventually { model.searchState == .failed }
+        #expect(model.searchMessage == UtilityPickerModel.searchFailureMessage)
     }
 
     @Test("Cancelling the search drops an in-flight answer")
@@ -167,9 +175,11 @@ struct UtilityPickerModelTests {
         let model = stub.model()
         model.search.query = "pac"
         try await eventually { stub.searched == ["pac"] }
+        let previous = model.search.task
         model.search.cancel()
         stub.pending["pac"]?.resume(returning: ["Pacific Gas & Electric"])
-        try await staysTrue { model.searchState == .idle }
+        await previous?.value
+        #expect(model.searchState == .idle)
     }
 
     @Test("Choosing a utility saves it and marks the picker done")
@@ -221,9 +231,9 @@ struct UtilityPickerModelTests {
         try await eventually { confirmation != nil }
         defer { confirmation?.resume() }
         stub.pending["pac"]?.resume(returning: ["Pacific Power"])
-        try await staysTrue {
-            model.submission.choice == .saved("Park Electric") && model.searchState == .results(["Park Electric"])
-        }
+        await model.search.task?.value
+        #expect(model.submission.choice == .saved("Park Electric"))
+        #expect(model.searchState == .results(["Park Electric"]))
         confirmation?.resume()
         confirmation = nil
         await save.value
@@ -246,7 +256,8 @@ struct UtilityPickerModelTests {
         try await eventually { stub.saveGate != nil }
         defer { stub.saveGate?.resume() }
         stub.pending["pac"]?.resume(returning: ["Pacific Power"])
-        try await staysTrue { model.searchState == .results(["Park Electric"]) }
+        await model.search.task?.value
+        #expect(model.searchState == .results(["Park Electric"]))
         stub.saveGate?.resume()
         stub.saveGate = nil
         await save.value

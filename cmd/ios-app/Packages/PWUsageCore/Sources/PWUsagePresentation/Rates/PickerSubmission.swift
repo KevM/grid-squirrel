@@ -38,6 +38,8 @@ final class PickerSubmission<Outcome> {
         }
     }
 
+    var canSubmit: Bool { !isSaving && !isDone }
+
     var outcome: Outcome? {
         if case .finished(_, let result) = phase { return result }
         return nil
@@ -57,7 +59,7 @@ final class PickerSubmission<Outcome> {
         id: String?, failureMessage: String? = nil,
         save: @MainActor () async throws -> Outcome
     ) async {
-        guard !isSaving, !isDone else { return }
+        guard canSubmit else { return }
         phase = .saving(id)
         do {
             let result = try await save()

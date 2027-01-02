@@ -22,7 +22,7 @@ final class UtilitySearchModel {
         }
     }
 
-    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private(set) var task: Task<Void, Never>?
     private let debounce: Duration
     private let search: @MainActor (String) async throws -> [String]
 

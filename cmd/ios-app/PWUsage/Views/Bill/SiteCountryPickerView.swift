@@ -11,9 +11,9 @@ struct SiteCountryPickerView: View {
     var body: some View {
         NavigationStack {
             RateSetupPickerList(submission: model.submission) {
-                if !model.suggestions.isEmpty, model.query.isEmpty {
+                if !model.visibleSuggestions.isEmpty {
                     Section("Near Your Home") {
-                        rows(model.suggestions)
+                        rows(model.visibleSuggestions)
                     }
                 }
                 Section {
