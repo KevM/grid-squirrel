@@ -2,40 +2,22 @@ import { withTransaction } from '@/lib/pg-transaction';
 import { formatDateCol, visibleReattributionStatus } from './reattribution-status';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
-import type { SiteTariffReattributionRow, Tariff } from '@/lib/db-types';
+import type { SiteTariffReattributionRow } from '@/lib/db-types';
 import { errorFields, flushLogEvents, logEvent } from '@/lib/observability';
 import { CompactHistoryStore } from '@/lib/energy-history/compact-history-store';
-import { DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from '@/lib/energy-history/day-sql';
-import {
-  deriveDayAttribution,
-  isAttributionComplete,
-  segmentsEqual,
-  type DayAttribution,
-} from '@/lib/energy-history/day-attribution';
-import { Schedule } from '@/lib/schedule';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
-import { siteLocalDateString } from '@/lib/calendar-day';
 import { REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   enqueueReattributionOnClient,
   logReattributionEnqueued,
   type EnqueueReattributionParams,
 } from './tariff-reattribution-queue';
-import { resolveTariffsForDates } from './tariff-date-reads';
+import { scanReattributionChunk } from './reattribution-scan';
 
 export const REATTRIBUTION_CHUNK_DAYS = 15;
 export const REATTRIBUTION_MAX_TIME_MS = 35_000;
 export const REATTRIBUTION_AFTER_MAX_TIME_MS = 6_000;
 export const REATTRIBUTION_MAX_ATTEMPTS = 5;
-
-interface ArchiveMetadataScanRow {
-  day_start: Date;
-  day_end: Date;
-  format_version: number;
-  metadata_version: number;
-  attribution_complete: boolean;
-  attribution: DayAttribution | null;
-}
 
 function sanitizedErrorToken(error: unknown): string {
   const fields = errorFields(error);
@@ -111,21 +93,10 @@ export async function runSiteReattribution(params: {
 
     while (maxTimeMs - (clock() - startedAt) > 0) {
       const scanStart = clock();
-      const scanRes = await pool.query<ArchiveMetadataScanRow>(
-        `SELECT day_start, day_end, format_version, metadata_version, attribution_complete, ${DAY_ATTRIBUTION_SQL()} AS attribution
-         FROM "EnergyDayArchive"
-         WHERE site_id = $1
-           AND ${HAS_SAMPLES_SQL()}
-           AND (day_start AT TIME ZONE $2)::date >= $3::date
-           AND ($4::date IS NULL OR (day_start AT TIME ZONE $2)::date <= $4::date)
-           AND ($5::timestamptz IS NULL OR day_start < $5::timestamptz)
-         ORDER BY day_start DESC
-         LIMIT $6`,
-        [params.siteId, timezone, fromDate, toDate, cursorDayStart, chunkDays]
-      );
-      const scannedRows = scanRes.rows;
-
-      if (scannedRows.length === 0) {
+      const scan = await scanReattributionChunk({
+        siteId: params.siteId, timezone, fromDate, toDate, cursorDayStart, chunkDays,
+      });
+      if (!scan) {
         const finalizeRes = await pool.query(
           `UPDATE "SiteTariffReattribution"
            SET status = 'idle', cursor_day_start = NULL, updated_at = now()
@@ -141,38 +112,12 @@ export async function runSiteReattribution(params: {
         break;
       }
 
-      const candidates: Array<{ dayStart: Date; dayEnd: Date; tariffs: Tariff[] }> = [];
-      // Each archive row is a different day: resolve the chunk's dates together, not one by one.
-      const localDates = scannedRows.map(row => siteLocalDateString(new Date(row.day_start), timezone));
-      const tariffsByDate = await resolveTariffsForDates(pool, params.siteId, [...new Set(localDates)]);
-
-      for (const [index, row] of scannedRows.entries()) {
-        const dayStart = new Date(row.day_start);
-        const dayEnd = new Date(row.day_end);
-        const tariffs = tariffsByDate.get(localDates[index]) ?? [];
-        if (tariffs.length === 0) continue;
-
-        const nextAttribution = deriveDayAttribution(
-          new Schedule(tariffs, timezone),
-          Number(tariffs[0].id),
-          dayStart,
-          dayEnd
-        );
-        const expectedComplete = isAttributionComplete(nextAttribution);
-        const matches = row.format_version === 2
-          && row.metadata_version === 3
-          && segmentsEqual(row.attribution?.segments, nextAttribution.segments)
-          && row.attribution_complete === expectedComplete;
-        if (!matches) {
-          candidates.push({ dayStart, dayEnd, tariffs });
-        }
-      }
+      const { candidates, scannedDays, oldestInChunk } = scan;
       const scanMs = Math.max(0, clock() - scanStart);
-      const skippedDays = scannedRows.length - candidates.length;
+      const skippedDays = scannedDays - candidates.length;
 
-      const oldestInChunk = new Date(scannedRows[scannedRows.length - 1].day_start);
-      const nextProcessed = processedDays + scannedRows.length;
-      const doneThisChunk = scannedRows.length < chunkDays;
+      const nextProcessed = processedDays + scannedDays;
+      const doneThisChunk = scannedDays < chunkDays;
       const remainingAfterScan = maxTimeMs - (clock() - startedAt);
       const willStopOnBudget = !doneThisChunk && remainingAfterScan <= 0;
       const nextStatus = doneThisChunk ? 'idle' : (willStopOnBudget ? 'pending' : 'running');
@@ -216,7 +161,7 @@ export async function runSiteReattribution(params: {
           [params.siteId, expectedGeneration]
         );
         logEvent('info', 'tariff.reattribution.chunk', {
-          chunkDays: scannedRows.length,
+          chunkDays: scannedDays,
           skippedDays,
           rewrittenDays: 0,
           scanMs,
@@ -243,7 +188,7 @@ export async function runSiteReattribution(params: {
       const remainingMs = Math.max(0, maxTimeMs - (clock() - startedAt));
       const stoppedReason = doneThisChunk ? undefined : (remainingMs <= 0 ? 'time-budget' : undefined);
       logEvent('info', 'tariff.reattribution.chunk', {
-        chunkDays: scannedRows.length,
+        chunkDays: scannedDays,
         skippedDays,
         rewrittenDays: chunkRes.rewrittenDays,
         scanMs,
