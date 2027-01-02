@@ -3,10 +3,9 @@ import type { PoolClient } from 'pg';
 import type { TariffSelectionScope } from '@/lib/db-types';
 import { type ExistingTimelineSpanInput } from './tariff-selection';
 import type { TariffRestorationOriginalRef, TariffReviewPlanSnapshot } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays } from '@/lib/calendar-day';
 import { buildSnapshotFromRow, type PeriodQueryRow } from './period-row';
 import { hydrateTariffs } from './tariff-graph';
-import { clipPeriod } from '../domain/period-dates';
+import { containsPeriod, reviewPeriods, spansOverlap } from '../domain/period-dates';
 
 export async function loadScopePeriodRows(
   queryable: Pick<PoolClient, 'query'>,
@@ -81,45 +80,18 @@ function partitionPeriodSpanWithOriginals(
   plan: TariffReviewPlanSnapshot,
   origCandidates: ScopeSelectionOriginalEntry[]
 ): ExistingTimelineSpanInput[] {
-  const overlapping = origCandidates.flatMap(original => {
-    const range = clipPeriod(original, effectiveFrom, effectiveTo);
-    return range ? [{ ...range, ref: original.ref }] : [];
-  });
-  if (overlapping.length === 0) {
-    return [{ effectiveFrom, effectiveTo, plan }];
-  }
+  const overlapping = origCandidates.filter(original =>
+    spansOverlap(original.effectiveFrom, original.effectiveTo, effectiveFrom, effectiveTo));
+  if (!overlapping.length) return [{ effectiveFrom, effectiveTo, plan }];
 
-  const starts = new Set<string>([effectiveFrom]);
-  for (const clipped of overlapping) {
-    starts.add(clipped.effectiveFrom);
-    if (clipped.effectiveTo !== null && (effectiveTo === null || clipped.effectiveTo < effectiveTo)) {
-      starts.add(addCalendarDays(clipped.effectiveTo, 1));
-    }
-  }
-
-  const sortedStarts = [...starts].sort((a, b) => a.localeCompare(b));
-  const out: ExistingTimelineSpanInput[] = [];
-  for (let i = 0; i < sortedStarts.length; i++) {
-    const segFrom = sortedStarts[i];
-    const segTo = i + 1 < sortedStarts.length ? addCalendarDays(sortedStarts[i + 1], -1) : effectiveTo;
-    if (segTo !== null && segFrom > segTo) continue;
-    const matchingOrig = overlapping.find(
-      o => o.effectiveFrom <= segFrom && (o.effectiveTo === null || o.effectiveTo >= segFrom)
-    );
-    out.push({
-      effectiveFrom: segFrom,
-      effectiveTo: segTo,
+  return reviewPeriods({ effectiveFrom, effectiveTo }, overlapping).map(segment => {
+    const original = overlapping.find(candidate => containsPeriod(candidate, segment));
+    return {
+      ...segment,
       plan,
-      preservedTeslaOriginal: matchingOrig
-        ? {
-            ...matchingOrig.ref,
-            effectiveFrom: segFrom,
-            effectiveTo: segTo,
-          }
-        : null,
-    });
-  }
-  return out;
+      preservedTeslaOriginal: original ? { ...original.ref, ...segment } : null,
+    };
+  });
 }
 
 export async function loadScopeSelectionSpans(

@@ -79,3 +79,18 @@ export function reviewPeriods(range: Period, spans: readonly Period[]): Period[]
     effectiveTo: index + 1 < dates.length ? addCalendarDays(dates[index + 1], -1) : range.effectiveTo,
   }));
 }
+
+export function containsPeriod(range: Period, span: Period): boolean {
+  return span.effectiveFrom >= range.effectiveFrom && cmpEnd(span.effectiveTo, range.effectiveTo) <= 0;
+}
+
+/** Check the entire supplied set. Callers decide whether to include overlapping or contained rows. */
+export function coversPeriodExactly(range: Period, spans: readonly Period[]): boolean {
+  const sorted = [...spans].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  if (sorted[0]?.effectiveFrom !== range.effectiveFrom || sorted.at(-1)?.effectiveTo !== range.effectiveTo) return false;
+  return sorted.every((span, index) => {
+    if (index === 0) return true;
+    const previousEnd = sorted[index - 1].effectiveTo;
+    return previousEnd !== null && addCalendarDays(previousEnd, 1) === span.effectiveFrom;
+  });
+}

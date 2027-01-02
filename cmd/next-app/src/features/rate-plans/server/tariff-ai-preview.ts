@@ -1,4 +1,4 @@
-import { remainingPeriods } from '../domain/period-dates';
+import { containsPeriod, coversPeriodExactly, remainingPeriods } from '../domain/period-dates';
 import { createHash } from 'crypto';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { type RatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
@@ -13,7 +13,6 @@ import {
   buildTariffSelectionPreview,
   type ExistingTimelineSpanInput,
 } from './tariff-selection';
-import { addCalendarDays } from '@/lib/calendar-day';
 import {
   compileSeasonsToParsedTariff,
   MAX_PLAN_NAME_LENGTH,
@@ -64,10 +63,7 @@ function disambiguateBatchPlanName(
 
     return existingSpans.some(span => {
       if (span.plan.source === 'estimated' && span.plan.choiceKind !== 'owner') return false;
-      const fullyReplaced =
-        span.effectiveFrom >= effectiveFrom &&
-        (effectiveTo === null || (span.effectiveTo !== null && span.effectiveTo <= effectiveTo));
-      if (fullyReplaced) return false;
+      if (containsPeriod({ effectiveFrom, effectiveTo }, span)) return false;
       return span.plan.name.trim().toLowerCase() === lower && span.plan.contentHash !== contentHash;
     });
   };
@@ -112,27 +108,11 @@ function matchesContiguousSpans(
   rawPeriod: TariffPlanWriteInput,
   rawHash: string
 ): boolean {
-  const sorted = [...spans].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-  const candidates = sorted.filter(s => {
-    if (s.effectiveFrom < rawPeriod.effectiveFrom) return false;
-    if (rawPeriod.effectiveTo !== null && (s.effectiveTo === null || s.effectiveTo > rawPeriod.effectiveTo)) {
-      return false;
-    }
-    return true;
-  });
-  if (candidates.length === 0) return false;
-  if (candidates[0].effectiveFrom !== rawPeriod.effectiveFrom) return false;
-  if (candidates[candidates.length - 1].effectiveTo !== rawPeriod.effectiveTo) return false;
+  const candidates = spans.filter(span => containsPeriod(rawPeriod, span));
+  if (!coversPeriodExactly(rawPeriod, candidates)) return false;
 
   const targetName = rawPeriod.name.trim().toLowerCase();
-  for (let i = 0; i < candidates.length; i++) {
-    const span = candidates[i];
-    if (i > 0) {
-      const prevEnd = candidates[i - 1].effectiveTo;
-      if (prevEnd === null || addCalendarDays(prevEnd, 1) !== span.effectiveFrom) {
-        return false;
-      }
-    }
+  for (const span of candidates) {
     if (span.plan.name.trim().toLowerCase() !== targetName) return false;
     if (span.plan.approximationNotes.some(n => n.kind === 'day_specific_schedule')) return false;
     const normalizedExistingHash = tariffContentHash(

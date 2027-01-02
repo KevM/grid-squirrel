@@ -7,11 +7,10 @@ import {
   type RestorationTargetSpanInput,
 } from './tariff-selection';
 import type { TariffReviewPlanSnapshot, TariffSelectionCommit } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays } from '@/lib/calendar-day';
 import { type ExistingSpan } from '@/features/rate-plans/domain/tariff-timeline';
 import { parseApproximationNotes } from './period-row';
 import { loadExistingSpans } from './tariff-period-store';
-import { spansOverlap } from '../domain/period-dates';
+import { coversPeriodExactly, spansOverlap } from '../domain/period-dates';
 import { type ApplyTariffSelectionResult } from './apply-selection';
 
 async function hasNewerTimelineActivityOnClient(
@@ -91,42 +90,12 @@ function coalesceContiguousSelectionSpans(
   effectiveTo: string | null,
   expectedSource: TariffSource
 ): { selectionId: number; tariffId: number } | null {
-  if (spans.length === 0) return null;
-  const sorted = [...spans].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-  const first = sorted[0];
-  if (
-    first.selectionId === null ||
-    first.selectionId === undefined ||
-    first.source !== expectedSource ||
-    first.choiceKind !== 'owner' ||
-    first.effectiveFrom !== effectiveFrom
-  ) {
-    return null;
-  }
-  const selectionId = first.selectionId;
-  const tariffId = first.tariffId;
-
-  for (let i = 0; i < sorted.length; i++) {
-    const cur = sorted[i];
-    if (
-      cur.selectionId !== selectionId ||
-      cur.tariffId !== tariffId ||
-      cur.source !== expectedSource ||
-      cur.choiceKind !== 'owner'
-    ) {
-      return null;
-    }
-    if (i > 0) {
-      const prev = sorted[i - 1];
-      if (prev.effectiveTo === null || addCalendarDays(prev.effectiveTo, 1) !== cur.effectiveFrom) {
-        return null;
-      }
-    }
-  }
-
-  if (sorted[sorted.length - 1].effectiveTo !== effectiveTo) {
-    return null;
-  }
+  if (!coversPeriodExactly({ effectiveFrom, effectiveTo }, spans)) return null;
+  const { selectionId, tariffId } = spans[0];
+  if (selectionId == null || !spans.every(span =>
+    span.selectionId === selectionId && span.tariffId === tariffId
+    && span.source === expectedSource && span.choiceKind === 'owner'
+  )) return null;
   return { selectionId, tariffId };
 }
 
