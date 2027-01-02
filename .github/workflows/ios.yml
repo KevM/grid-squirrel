@@ -36,6 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      mac_scope: ${{ steps.paths.outputs.mac_scope }}
       scope: ${{ steps.paths.outputs.scope }}
       portable_only: ${{ steps.paths.outputs.portable_only }}
       core_mode: ${{ steps.paths.outputs.core_mode }}
@@ -50,15 +51,23 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
+          ./cmd/ios-app/test-mac-test-scope.sh
           ./cmd/ios-app/test-portable-test-scope.sh
+          mac_scope=both
           # Only a verified PR merge can opt out of macOS. Main, manual and unknown diffs run everything.
           if [[ "$EVENT_NAME" == pull_request && -n "$PR_HEAD" ]] &&
              [[ "$(git rev-parse --verify HEAD^2)" == "$PR_HEAD" ]] &&
              git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"; then
             ./cmd/ios-app/portable-test-scope.sh < "$RUNNER_TEMP/paths" > "$RUNNER_TEMP/plan"
+            if grep -qx 'portable_only=true' "$RUNNER_TEMP/plan"; then
+              mac_scope=none
+            else
+              mac_scope=$(./cmd/ios-app/mac-test-scope.sh < "$RUNNER_TEMP/paths")
+            fi
           else
             printf 'scope=all\nportable_only=false\ncore_mode=full\n' > "$RUNNER_TEMP/plan"
           fi
+          echo "mac_scope=$mac_scope" >> "$RUNNER_TEMP/plan"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan" >> "$GITHUB_STEP_SUMMARY"
 
   portable-tests:
@@ -81,7 +90,7 @@ jobs:
   core-tests:
     name: Run Core Package Tests (macOS)
     needs: plan
-    if: needs.plan.outputs.portable_only != 'true'
+    if: needs.plan.outputs.portable_only != 'true' && needs.plan.outputs.mac_scope != 'simulator'
     runs-on: macos-15
     timeout-minutes: 30
 
@@ -126,34 +135,13 @@ jobs:
           trap 'echo "Core $mode · build and tests ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
           ./run-core-tests.sh "$mode"
 
-      # Keep lint and script checks off the simulator runner. They compete with
-      # cold boot and delay the start of build-for-testing by several minutes.
-      - name: Install lint tools
-        run: |
-          missing=()
-          for tool in swiftformat swiftlint; do
-            command -v "$tool" &> /dev/null || missing+=("$tool")
-          done
-          if ((${#missing[@]} > 0)); then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
-          fi
-
-      - name: Lint (SwiftFormat + SwiftLint)
-        working-directory: .
-        run: ./cmd/ios-app/lint.sh
-
-      - name: Test runner checks
-        run: |
-          ./test-run-core-tests.sh
-          ./test-run-tests.sh
-
-      - name: Test release origin checks
-        run: ruby ./release-origin-test.rb
+      - name: Lint and check runners and release origin
+        run: ./ci-mac-checks.sh
 
   test:
     name: Run iOS Tests
     needs: plan
-    if: needs.plan.outputs.portable_only != 'true'
+    if: needs.plan.outputs.portable_only != 'true' && needs.plan.outputs.mac_scope != 'core'
     # GitHub-hosted only. A self-hosted runner would execute fork PR code on a
     # personal machine once the repository is public.
     runs-on: macos-15
@@ -226,6 +214,11 @@ jobs:
         with:
           path: /tmp/pwusage-derived-data
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+      # Keep lint off the simulator's build and cold boot path.
+      - name: Lint and check runners and release origin
+        if: needs.plan.outputs.mac_scope == 'simulator'
+        run: ./ci-mac-checks.sh
 
       - name: Upload Test Artifacts
         if: failure()
