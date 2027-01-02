@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { shouldStepOnboardingOnLoad } from '../domain/onboarding-state';
 import { startOnboardingPoll, type SolarSystemResponse } from './onboarding-poller';
 import { siteSettingsHref } from '@/lib/site-settings';
 import {
@@ -55,14 +56,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
     };
   }, [siteId]);
 
-  const onboardingStatus = data?.onboarding?.status ?? null;
-  const shouldStep =
-    onboardingStatus === 'active' ||
-    onboardingStatus === 'running' ||
-    (data !== null &&
-      data.onboarding === null &&
-      data.presentation.hasLocation &&
-      !data.presentation.hasManualLayout);
+  const shouldStep = data !== null && shouldStepOnboardingOnLoad(data.onboarding, data.presentation, 'settings');
 
   // Drive foreground /step progress directly while this settings page is open and onboarding is active.
   useEffect(() => {
