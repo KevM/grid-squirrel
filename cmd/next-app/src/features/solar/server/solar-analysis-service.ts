@@ -1,19 +1,12 @@
-import { readInputs, analysisHistoryCoverage } from './analysis-inputs';
-import { readSolarHealthCache } from './solar-analysis-repo';
+import { readInputs } from './analysis-inputs';
+import { evaluateAnalysis } from './analysis-phases';
 import { RefreshBudget } from './analysis-budget';
-import { completedMonths, evaluateSolarHealthIncremental } from './solar-analysis-health';
-import { pool } from '@/lib/db';
-import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
-import { objectStoreFromEnv } from '@/lib/history-archive/config';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, logEvent } from '@/lib/observability';
 import type { SolarAnalysisSnapshot } from '../contracts/solar-analysis-contract';
-import { AnalysisYearLoader, readMonthDigests, yearLoadStatsFields } from './solar-analysis-history';
 import {
-    claimSolarAnalysis, finishSolarAnalysis, hasSolarHealthMonth, readSolarAnalysisSavingsCycles, recordSolarHealthMonths, type SolarAnalysisClaim,
+    claimSolarAnalysis, finishSolarAnalysis, hasSolarHealthMonth, recordSolarHealthMonths, type SolarAnalysisClaim,
 } from './solar-analysis-repo';
-import { evaluateSavingsIncremental, type SavingsCycleCache } from './solar-analysis-savings';
-import { refreshSolarAnalysisWeather, weatherLocation } from './solar-analysis-weather';
 
 const RECHECK_SECONDS = 3600;
 const RETRY_SECONDS = 900;
@@ -23,125 +16,18 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
     const siteId = claim.site_id;
     const started = performance.now();
     const budget = new RefreshBudget(started);
-    const { history, layout, timeline, revision } = await readInputs(siteId, now);
+    const inputs = await readInputs(siteId, now);
+    const { revision } = inputs;
     if (claim.revision === revision) {
         await finishSolarAnalysis(claim, RECHECK_SECONDS);
         return;
     }
 
-    const timeZone = timeline.timezone;
-    const end = addDaysInSiteTimezone(getSiteMidnight(now, timeZone), 1, timeZone);
-    // Keys come from row metadata read before any day, so a day changing mid-run can only make a key
-    // stale (priced again later), never attach older numbers to a newer key.
-    const digestStart = performance.now();
-    const digests = history.first ? await readMonthDigests(pool, siteId, timeZone, history.first, end) : new Map<string, string>();
-    const digestMs = performance.now() - digestStart;
-    const loader = new AnalysisYearLoader({
-        pool, siteId, timeZone, from: history.first ?? end, end, now, objects: history.first ? objectStoreFromEnv() : null,
-    });
-    const first = history.first;
-    const last = history.last;
-    const result: SolarAnalysisSnapshot = {
-        computedAt: now.toISOString(),
-        historyFrom: first ? formatSiteDate(first, timeZone) : null,
-        historyThrough: last ? formatSiteDate(last, timeZone) : null,
-        historyCoverage: analysisHistoryCoverage(history.backfill_outcome),
-        weatherFrom: null, weatherThrough: null, weatherComplete: null,
-        currency: timeline.currency,
-        solarHealth: null, solarHealthUnavailable: null,
-        savings: null, savingsUnavailable: null,
-    };
-    let weather: Awaited<ReturnType<typeof readSolarHealthCache>>['weather'] | undefined;
-    let weatherComplete = true;
-    let weatherRequests = 0;
-    let weatherMs = 0;
-    let healthMs = 0;
-    let healthFinishMs = 0;
-    let computedYears = 0;
-    let cachedYears = 0;
-    let totalYears = 0;
-    let healthYears: Awaited<ReturnType<typeof readSolarHealthCache>>['health_years'] | undefined;
-    let healthComplete = true;
-
-    if (!first || !last) result.solarHealthUnavailable = 'no_history';
-    else if (layout?.latitude == null || layout.longitude == null) result.solarHealthUnavailable = 'no_location';
-    else if (!layout.manualLayout && !layout.result?.planes.length) result.solarHealthUnavailable = 'no_layout';
-    else {
-        const cache = await readSolarHealthCache(siteId);
-        const weatherStart = performance.now();
-        const through = formatSiteDate(addDaysInSiteTimezone(now, -7, timeZone), timeZone);
-        const archive = await refreshSolarAnalysisWeather(
-            weatherLocation(layout.latitude, layout.longitude, timeZone),
-            formatSiteDate(first, timeZone), through, cache.weather,
-        );
-        weatherMs = performance.now() - weatherStart;
-        weather = archive.weather;
-        weatherComplete = archive.complete;
-        weatherRequests = archive.requests;
-        result.weatherFrom = weather?.from ?? null;
-        result.weatherThrough = weather?.through ?? null;
-        result.weatherComplete = archive.complete;
-
-        const healthStart = performance.now();
-        const monthStart = parseSiteLocalDateToMidnight(`${formatSiteDate(now, timeZone).slice(0, 7)}-01`, timeZone);
-        const health = await evaluateSolarHealthIncremental({
-            digests: completedMonths(digests, monthStart, timeZone), loader, layout, timeZone, now: monthStart, weather,
-            existingCache: cache.health_years, budget: budget.phase(),
-        });
-        healthMs = performance.now() - healthStart;
-        computedYears = health.computedYears;
-        cachedYears = health.cachedYears;
-        totalYears = health.totalYears;
-        healthYears = health.healthYears;
-        healthComplete = health.complete;
-        if (health.complete) {
-            healthFinishMs = health.finishMs ?? 0;
-            result.solarHealth = health.solarHealth;
-            result.solarHealthUnavailable = health.unavailable;
-        }
-    }
-
-    let savingsMs = 0;
-    let savingsFinishMs = 0;
-    let savingsComplete = true;
-    let savingsCycles: SavingsCycleCache | null | undefined;
-    let savingsCyclesComputed = 0;
-    let savingsCyclesCached = 0;
-    let savingsCyclesTotal = 0;
-    if (!first) result.savingsUnavailable = 'no_history';
-    else if (timeline.reattribution && timeline.reattribution.status !== 'idle') result.savingsUnavailable = 'repricing';
-    else if (!timeline.periods.length) result.savingsUnavailable = 'no_rate_plan';
-    else if (!timeline.referencePeriods.length) result.savingsUnavailable = 'no_fixed_comparison_plan';
-    else if (!healthComplete) savingsComplete = false;
-    else {
-        const savingsStart = performance.now();
-        const trend = result.solarHealth?.trend;
-        const savings = await evaluateSavingsIncremental({
-            timeline, billingDay: history.billing_start_day || 1, now, first, digests,
-            loadDays: (from, to) => loader.days(from, to),
-            cache: await readSolarAnalysisSavingsCycles(siteId), budget: budget.phase(),
-            measuredAgingPercentPerYear: trend?.agingConfidence ? trend.agingPercentPerYear : undefined,
-        });
-        savingsMs = performance.now() - savingsStart;
-        savingsCycles = savings.cache;
-        savingsCyclesComputed = savings.computed;
-        savingsCyclesCached = savings.cached;
-        savingsCyclesTotal = savings.total;
-        savingsComplete = savings.complete;
-        if (savings.complete) {
-            savingsFinishMs = savings.finishMs;
-            result.savings = savings.savings;
-        }
-    }
-
-    const fields = () => ({
-        siteId, durationMs: performance.now() - started, digestMs, ...yearLoadStatsFields(loader.stats),
-        weatherMs, healthMs, healthFinishMs, savingsMs, savingsFinishMs, archiveDays: history.days, weatherRequests,
-        computedYears, cachedYears, totalYears, savingsCyclesComputed, savingsCyclesCached, savingsCyclesTotal,
-    });
-    if (!healthComplete || !savingsComplete) {
+    const { result, stats, caches } = await evaluateAnalysis(siteId, inputs, now, budget);
+    const fields = () => ({ siteId, durationMs: performance.now() - started, ...stats });
+    if (!result) {
         // Never publish part of a refresh: keep the work done so far and resume shortly.
-        const saved = await finishSolarAnalysis(claim, CHECKPOINT_RETRY_SECONDS, { weather, healthYears, savingsCycles });
+        const saved = await finishSolarAnalysis(claim, CHECKPOINT_RETRY_SECONDS, caches);
         logEvent('info', 'solar-analysis.checkpoint', { ...fields(), saved });
         return;
     }
@@ -150,17 +36,18 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
     // from replacing a snapshot after another worker has claimed the site. The caches are still kept:
     // their keys describe the rows that were read.
     if ((await readInputs(siteId, now)).revision !== revision) {
-        await finishSolarAnalysis(claim, 60, { weather, healthYears, savingsCycles });
+        await finishSolarAnalysis(claim, 60, caches);
         return;
     }
+    const weatherComplete = result.weatherComplete !== false;
     const saved = await finishSolarAnalysis(claim, weatherComplete ? RECHECK_SECONDS : RETRY_SECONDS, {
         revision: weatherComplete ? revision : `weather-pending:${revision}`,
-        result, weather, healthYears, savingsCycles,
+        result, ...caches,
     });
     logEvent('info', 'solar-analysis.refresh', {
         ...fields(), saved, resultBytes: Buffer.byteLength(JSON.stringify(result)),
     });
-    if (saved && result.solarHealth) await recordHealthMonths(siteId, result.solarHealth, computedYears > 0);
+    if (saved && result.solarHealth) await recordHealthMonths(siteId, result.solarHealth, stats.computedYears > 0);
 }
 
 /**
