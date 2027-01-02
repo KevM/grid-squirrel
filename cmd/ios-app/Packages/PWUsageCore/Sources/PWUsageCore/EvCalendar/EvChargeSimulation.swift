@@ -79,13 +79,17 @@ public struct EvChargePreview: Decodable, Sendable {
         options = try values.decode([OptionalOption].self, forKey: .options).compactMap(\.value)
     }
 
+    package init(fixture: EvTimeline, alternatives: [(EvChargeEdit, EvTimeline)], blocked: [EvChargeOption] = []) {
+        blockedReason = nil
+        timeline = fixture
+        options = alternatives.map {
+            EvChargeOption(edit: $0.0, timeline: $0.1, partial: false, reason: nil)
+        } + blocked
+    }
+
     #if DEBUG
         public init(sample: EvTimeline, alternatives: [(EvChargeEdit, EvTimeline)], blocked: [EvChargeOption] = []) {
-            blockedReason = nil
-            timeline = sample
-            options = alternatives.map {
-                EvChargeOption(edit: $0.0, timeline: $0.1, partial: false, reason: nil)
-            } + blocked
+            self.init(fixture: sample, alternatives: alternatives, blocked: blocked)
         }
     #endif
 }
