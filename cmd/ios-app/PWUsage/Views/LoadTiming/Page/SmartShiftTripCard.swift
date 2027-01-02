@@ -95,13 +95,6 @@ struct TripEventSummary: View {
         }
     }
 
-    static func leaveBy(start: Date, departure: Date?, chained: Bool, travelTime: TimeInterval?) -> Date? {
-        let drive = chained ? travelTime : departure.map { start.timeIntervalSince($0) }
-        guard let drive, drive.isFinite, drive > 0 else { return nil }
-        let seconds = start.timeIntervalSince1970 - drive - 5 * 60
-        return Date(timeIntervalSince1970: floor(seconds / 60) * 60)
-    }
-
     private var localCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
@@ -110,8 +103,9 @@ struct TripEventSummary: View {
 
     @ViewBuilder private func eventTimes(_ start: Date) -> some View {
         let event = Text(start, style: .time).foregroundStyle(.secondary)
-        if let leave = Self.leaveBy(start: start, departure: point.flatMap { EvTimeline.instant($0.startAt) },
-                                    chained: trip.chainedFromPrevious, travelTime: travelTime) {
+        if let leave = TripCardPresentation.leaveBy(
+            start: start, departure: point.flatMap { EvTimeline.instant($0.startAt) },
+            chained: trip.chainedFromPrevious, travelTime: travelTime) {
             let calendar = localCalendar
             let style = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
             let format = calendar.isDate(start, inSameDayAs: leave) ? style : style.weekday(.abbreviated)
@@ -211,7 +205,7 @@ struct SmartShiftTripCard: View {
                 .gaugeMark(point.key, (preview ?? point).afterPct)
                 .contextMenu { actions }
                 .simultaneousGesture(DragGesture(minimumDistance: 26).onEnded { value in
-                    if Self.isSwipe(value.translation) { actionsVisible = value.translation.width < 0 }
+                    if TripCardPresentation.isSwipe(value.translation) { actionsVisible = value.translation.width < 0 }
                 })
             if actionsVisible {
                 VStack(alignment: .leading, spacing: 8) { actions }
@@ -245,10 +239,6 @@ struct SmartShiftTripCard: View {
             Text("Trips at \(trip.displayTitle) will be left out of your plan. "
                 + "You can bring the place back in EV Calendars.")
         }
-    }
-
-    static func isSwipe(_ translation: CGSize) -> Bool {
-        abs(translation.width) > max(36, 2 * abs(translation.height))
     }
 
     private func exclude() {

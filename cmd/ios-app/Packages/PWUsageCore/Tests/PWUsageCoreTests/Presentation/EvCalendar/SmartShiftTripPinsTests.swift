@@ -1,5 +1,5 @@
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -18,8 +18,8 @@ struct SmartShiftTripPinsTests {
 
     private func layers(
         _ stops: [EvTransientMapStop], focus: Set<String>? = nil, pick: String? = nil
-    ) -> SmartShiftTripPins.Layers {
-        SmartShiftTripPins.Layers(stops: stops, home: Self.home, focus: focus, pick: pick)
+    ) -> TripPinLayers {
+        TripPinLayers(stops: stops, home: Self.home, focus: focus, pick: pick)
     }
 
     @Test("With nothing in focus every trip is a pin")

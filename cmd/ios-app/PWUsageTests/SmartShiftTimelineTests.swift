@@ -38,12 +38,6 @@ struct SmartShiftTimelineTests {
         #expect(SmartShiftGauge.position(25, width: 70) == 20)
         #expect(SmartShiftGauge.position(120, width: 70) == 65)
     }
-
-    @MainActor @Test func swipeLeavesScrollingAlone() {
-        #expect(SmartShiftTripCard.isSwipe(.init(width: -75, height: 9)))
-        #expect(!SmartShiftTripCard.isSwipe(.init(width: -40, height: 70)))
-        #expect(!SmartShiftTripCard.isSwipe(.init(width: 20, height: 5)))
-    }
 }
 
 @MainActor
@@ -57,20 +51,6 @@ struct TimelineTripChainTests {
     private func stop(_ id: Int, latitude: Double) -> EvTransientMapStop {
         .init(eventUidHash: String(id), vehicleJobId: "car", date: "2026-12-31", title: String(id),
               latitude: latitude, longitude: -87.71)
-    }
-
-    @MainActor @Test func leaveByUsesOnlyTheCurrentDriveAndRoundsEarlier() {
-        let start = Date(timeIntervalSince1970: 3600)
-        func leave(_ seconds: Double, linked: Bool, travel: Double? = nil) -> TimeInterval? {
-            TripEventSummary.leaveBy(start: start, departure: start.addingTimeInterval(-seconds),
-                                     chained: linked, travelTime: travel)?.timeIntervalSince1970
-        }
-        #expect(leave(600, linked: false) == 2700)
-        #expect(leave(601, linked: false) == 2640)
-        #expect(leave(0, linked: false) == nil)
-        #expect(leave(7200, linked: false) == -3900)
-        #expect(leave(7200, linked: true) == nil)
-        #expect(leave(7200, linked: true, travel: 900) == 2400)
     }
 
     @Test func eitherCardShowsTheSameOuting() throws {
@@ -117,17 +97,6 @@ struct TimelineTripChainTests {
         #expect(abs(fitted.center.latitude - bend.latitude) < fitted.span.latitudeDelta / 2)
         let samePlace = chain.pins(in: ends + [stop(2, latitude: 43.750)])
         #expect(TimelineTripChain.legs(samePlace).count == 1)
-    }
-
-    @Test func nearbyStopsSpreadOutFromTheirAddresses() {
-        let anchors = [CGPoint(x: 110, y: 100), CGPoint(x: 125, y: 90)]
-        let size = CGSize(width: 260, height: 190)
-        let layout = StopPinLayout(anchors: anchors, widths: [32, 32], size: size)
-        #expect(layout.centers[0].x < anchors[0].x)
-        #expect(layout.centers[1].x > anchors[1].x)
-        #expect(layout.centers[1].x - layout.centers[0].x > 36)
-        let far = [CGPoint(x: 60, y: 90), CGPoint(x: 190, y: 90)]
-        #expect(StopPinLayout(anchors: far, widths: [32, 32], size: size).centers == far)
     }
 
     @Test func proximityAloneNeverCreatesALink() throws {
