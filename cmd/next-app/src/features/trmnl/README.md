@@ -8,7 +8,7 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 
 [Device projection](server/trmnl-devices.ts) filters by installer and supplies the same [device contract](contracts/devices.ts) to web settings and the devices API. Client components only need the current screen, connection date and identifiers. Keep pending rows, credentials and provider JSON on the server.
 
-[Authentication](../../../../../Authentication.md#workflow-2-trmnl-install-and-configuration) covers setup and callback verification. The [repository](server/trmnl-installation-repo.ts) owns atomic installation claims. Preserve the [loose pending flow](../../../../../DesignDecisions.md#3-loose-pending-trmnl-installation-flow) across webhook retries.
+[Authentication](../../../../../Authentication.md#workflow-2-trmnl-install-and-configuration) covers setup and callback verification. The [repository](server/trmnl-installation-repo.ts) delegates setup, atomic claims and webhook metadata to [installation setup](server/installation-setup.ts). Keep plugin reservations and the display ownership check there so every linking path applies the same rules. Preserve the [loose pending flow](../../../../../DesignDecisions.md#3-loose-pending-trmnl-installation-flow) across webhook retries.
 
 ## Charts
 

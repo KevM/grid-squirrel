@@ -1,3 +1,4 @@
+import { hasUsableLocation } from './onboarding-state';
 import { Temporal } from '@js-temporal/polyfill';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 
@@ -6,13 +7,6 @@ export const RECENT_DAYS = 14;
 export const INITIAL_CHECKPOINT_DAYS = 90;
 const MAX_DAYS_BACK = 365;
 const COARSE_CHECKPOINTS = [60, 90, 180, MAX_DAYS_BACK] as const;
-
-export function hasUsableLocation(layout: SiteSolarLayoutRow | null): layout is SiteSolarLayoutRow & {
-  latitude: number;
-  longitude: number;
-} {
-  return layout !== null && layout.latitude !== null && layout.longitude !== null;
-}
 
 export function hasHighConfidenceLayout(layout: SiteSolarLayoutRow | null): boolean {
   return layout?.result?.status === 'detected' && layout.result.confidence === 'high';

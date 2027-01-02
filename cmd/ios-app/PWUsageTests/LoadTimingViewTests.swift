@@ -218,17 +218,17 @@ struct LoadTimingViewTests {
 
     @Test("A forecast comparison that can't run falls back to the forecast-free one and says why")
     func forecastFailureFallsBackToFlat() throws {
-        let now = SmartShiftPresentationTests.now
-        let timing = SmartShiftPresentationTests.timing()
-        let intervals = [SolarForecastInterval(periodStart: SmartShiftPresentationTests.at(0),
-                                               periodEnd: SmartShiftPresentationTests.at(48), powerKw: 0)]
+        let now = SmartShiftJobFixtures.now
+        let timing = SmartShiftJobFixtures.timing()
+        let intervals = [SolarForecastInterval(periodStart: SmartShiftJobFixtures.at(0),
+                                               periodEnd: SmartShiftJobFixtures.at(48), powerKw: 0)]
         let slots = stride(from: 0, to: 1440, by: 30).map {
             LoadTimingForecastEstimator.PlanningSlot(localMinute: $0, homeKw: 0, batteryNetChargeKw: 0)
         }
         let context = LoadTimingForecastEstimator.PlanningContext(timeZone: "UTC", slots: slots, asOf: now)
         func evaluate(_ forecast: ForecastAvailability, sourceAge: TimeInterval?) -> SmartShiftEvaluation {
             SmartShiftPresentation.evaluate(
-                profile: SmartShiftPresentationTests.car,
+                profile: SmartShiftJobFixtures.car,
                 inputs: .init(now: now, timing: timing, forecast: forecast,
                               intervals: forecast == .ready ? intervals : nil,
                               context: forecast == .ready ? context : nil,
@@ -263,15 +263,15 @@ struct LoadTimingViewTests {
 
     @Test("One pass's evaluator prices every Job exactly as evaluating each alone")
     func passEvaluatorMatchesPerJobEvaluation() {
-        let now = SmartShiftPresentationTests.now
-        let timing = SmartShiftPresentationTests.timing()
-        let intervals = [SolarForecastInterval(periodStart: SmartShiftPresentationTests.at(0),
-                                               periodEnd: SmartShiftPresentationTests.at(48), powerKw: 2)]
+        let now = SmartShiftJobFixtures.now
+        let timing = SmartShiftJobFixtures.timing()
+        let intervals = [SolarForecastInterval(periodStart: SmartShiftJobFixtures.at(0),
+                                               periodEnd: SmartShiftJobFixtures.at(48), powerKw: 2)]
         let slots = stride(from: 0, to: 1440, by: 30).map {
             LoadTimingForecastEstimator.PlanningSlot(localMinute: $0, homeKw: 0.5, batteryNetChargeKw: 0)
         }
         let context = LoadTimingForecastEstimator.PlanningContext(timeZone: "UTC", slots: slots, asOf: now)
-        let jobs = [SmartShiftPresentationTests.car, SmartShiftPresentationTests.pump,
+        let jobs = [SmartShiftJobFixtures.car, SmartShiftJobFixtures.pump,
                     LoadProfile(id: "kettle", name: "Boil the kettle", kind: .appliance,
                                 energyKwh: 0.2, durationHours: 0.1, carSettings: nil)]
         for (forecast, sourceAge) in [(ForecastAvailability.ready, 0.0), (.ready, 40.0 * 60), (.none, 0)] {

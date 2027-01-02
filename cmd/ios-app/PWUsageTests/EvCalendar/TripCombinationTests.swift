@@ -11,7 +11,7 @@ struct TripCombinationTests {
         func fetchTimeline(siteID _: String, jobID _: String) async throws -> EvTimeline { wire }
     }
 
-    private let now = SmartShiftAnswerTests.now
+    private let now = SmartShiftPlanFixtures.now
 
     private func trip(_ id: Int, usage: Double, linked: Bool = false, refreshed: Bool = false) -> EvTripForecast {
         let hour = id == 1 ? 13 : 19

@@ -1,3 +1,4 @@
+import { groupDrivingBlocks } from './trip-timing';
 import { drivingAdjustments } from './driving-temperature';
 import { projectTimeline, type TimelineTrace } from './timeline-projection';
 import { Temporal } from '@js-temporal/polyfill';
@@ -119,6 +120,16 @@ function makeTrip(id: number, date: string, hour: number, wallKwh: number): Trip
         skipReason: null,
     };
 }
+
+it.each([[300, false, 1], [301, false, 2], [301, true, 1]] as const)(
+    'groups trips with a %i second gap and chained=%s into %i blocks',
+    (gap, chainedFromPrevious, count) => {
+        const first = makeTrip(1, '2026-12-08', 9, 2);
+        const second = makeTrip(2, first.date, 11, 3);
+        const departAt = new Date(Date.parse(first.endAt) + gap * 1000).toISOString();
+        expect(groupDrivingBlocks([first, { ...second, departAt, chainedFromPrevious }])).toHaveLength(count);
+    },
+);
 
 describe('planVehicleCharges', () => {
     it('plans two charges across a heavy driving week and computes savings vs right-before-trip', () => {

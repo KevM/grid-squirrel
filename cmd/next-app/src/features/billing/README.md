@@ -10,6 +10,7 @@ Billing owns cycle dates, energy pricing, current bill reads and shared usage co
 | How are day summaries and raw readings combined? | [Usage buckets](domain/usage-buckets.ts) resolves stored schedule IDs, falls back to midday for untagged days and prices each rate bucket. |
 | How are imports and exports priced? | [Canonical pricing](domain/bill-pricing.ts) updates the supplied usage rows. [History](domain/bill-outlook-history.ts) prices cumulative windows independently. |
 | What does a mobile or planning caller read? | [Current billing](server/current-billing-service.ts) coordinates site, energy and tariff reads. [Revision checks](server/mobile-bill-revision.ts) support unchanged responses. The [mobile API contract](../../lib/mobile-dashboard-contract.ts) stays shared. |
+| Where do MCP setup notices come from? | [Billing setup](domain/billing-setup.ts) uses the same site configuration for [home listings](../../lib/mcp/tools.ts) and [bill tools](../../lib/mcp/billing-tools.ts). |
 | What happens if rate attribution is incomplete? | [Availability](server/billing-availability.ts) handles missing attribution separately from other errors. Live readings can still show today's usage. |
 | What loads on the Bill tab? | [Tab loader](../estimated-bill/server/load-bill-tab.ts) uses the usage already loaded by the site service. [Preview pricing](server/bill-pricing-wasm.ts) follows the [experiment rules](../../../README.md#bill-summary-wasm-preview-experiment). |
 | What can the browser import? | [View types](contracts.ts), [presentation helpers](../estimated-bill/presentation/bill-outlook-presentation.ts), [chart data](../estimated-bill/presentation/outlook-lanes.ts) and [components](components). The chart remains lazy-loaded. |
@@ -30,7 +31,7 @@ Run `npm test -- --run src/features/billing src/features/estimated-bill 'src/app
 
 [Site billing](server/load-site-billing.ts) resolves the selected cycle after site authorization and recovery. All tabs use its date window. Only Estimated Bill reads the revision, usage and active tariff. Keep the revision before usage so an intervening write still triggers a refresh.
 
-After the site page checks the history revision, [EnergyRepo](../../lib/energy-repo.ts) reads history alongside historical tariff names and schedules. Pricing waits for both.
+After the site page checks the history revision, [usage history](server/usage-history.ts) reads history alongside historical tariff names and schedules. It splits stored days from current samples at site midnight and prices each window independently. The [outlook builder](domain/build-bill-outlook.ts) converts coverage and usage into daily points for production and pricing fixtures.
 
 Smart Shift shares [current billing](server/current-billing-service.ts) with the EV forecast. Planning reads cycle usage alongside the forward rate schedule. Conditional mobile reads still validate revisions first. Both usage and outlook load historical tariff names alongside their history reads.
 

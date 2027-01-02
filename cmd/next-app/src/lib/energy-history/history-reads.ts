@@ -1,5 +1,6 @@
+import type { CycleAggregateRow } from '@/features/billing/domain/usage-types';
 import type { Pool, PoolClient } from 'pg';
-import type { LatestEnergySnapshot,CycleAggregateRow,DailyCoverageStat } from '../energy-repo';
+import type { LatestEnergySnapshot, DailyCoverageStat } from './history-reader';
 import type {EnergyDayRecord} from './compact-day-record';
 import { decodeDayFlows, decodeDaySolar, type DayArchive, type DayRollup, type EnergySample } from './compact-energy';
 import { verifyLatestMetadata, type LatestMetadata, type LatestSample } from './compact-latest-metadata';

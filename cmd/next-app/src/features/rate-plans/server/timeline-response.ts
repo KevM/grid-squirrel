@@ -1,3 +1,4 @@
+import { projectTariffSchedule } from '../domain/tariff-schedules';
 import type {
   ExportRateProvenance,
   RateCountrySource,
@@ -22,7 +23,7 @@ import type {
 } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TeslaSyncAttempt } from './tesla-tariff-sync-repo';
 import { deriveRatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { decompileTariffToSeasons, isProtectedSpan, tariffHasDaySpecificSchedules } from '@/features/rate-plans/domain/tariff-timeline';
+import { isProtectedSpan } from '@/features/rate-plans/domain/tariff-timeline';
 import { teslaPlansMatch } from '../domain/tesla-plan';
 import { pickActivePeriodForDate } from '../domain/effective-period';
 
@@ -128,11 +129,11 @@ function resolveVerifiedSummary(
 function mapPeriodRowToDTO(
   r: PeriodQueryRow,
   viewerUserId: string | null,
-  tariffMap: Map<number, Tariff>
+  scheduleFor: (id: number) => ReturnType<typeof projectTariffSchedule> | undefined
 ): TariffPeriodDTO {
   const effectiveFrom = r.effective_from.slice(0, 10);
   const effectiveTo = r.effective_to ? r.effective_to.slice(0, 10) : null;
-  const tariff = tariffMap.get(Number(r.tariff_id));
+  const schedule = scheduleFor(Number(r.tariff_id));
   const hasProvenance =
     r.selection_id !== undefined ||
     r.choice_kind !== undefined ||
@@ -163,7 +164,7 @@ function mapPeriodRowToDTO(
           isCurrentUser: viewerUserId !== null && r.updated_by_user_id === viewerUserId,
         }
       : null,
-    seasons: tariff ? decompileTariffToSeasons(tariff) : [],
+    seasons: schedule?.seasons ?? [],
     ...(hasProvenance
       ? {
           selectionId: r.selection_id ?? null,
@@ -222,9 +223,21 @@ export function buildSiteTariffsTimelineResponse(
     rateCountryUpdatedAt = null,
   } = input;
 
-  const periods: TariffPeriodDTO[] = periodRows.map(r => mapPeriodRowToDTO(r, viewerUserId, tariffMap));
+  // A tariff can appear in several periods and again in the Tesla comparison.
+  const schedules = new Map<number, ReturnType<typeof projectTariffSchedule>>();
+  function scheduleFor(id: number) {
+    const cached = schedules.get(id);
+    if (cached) return cached;
+    const tariff = tariffMap.get(id);
+    if (!tariff) return undefined;
+    const projected = projectTariffSchedule(tariff);
+    schedules.set(id, projected);
+    return projected;
+  }
+
+  const periods: TariffPeriodDTO[] = periodRows.map(r => mapPeriodRowToDTO(r, viewerUserId, scheduleFor));
   const referencePeriods: TariffPeriodDTO[] = referencePeriodRows
-    .map(r => mapPeriodRowToDTO(r, viewerUserId, tariffMap))
+    .map(r => mapPeriodRowToDTO(r, viewerUserId, scheduleFor))
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.periodId - b.periodId);
 
   const activeToday = pickActivePeriodForDate(periods, today);
@@ -247,13 +260,13 @@ export function buildSiteTariffsTimelineResponse(
   });
   // Compare plan content, not hashes: a Tesla import and the same rates stored by PWUsage can carry
   // different hashes. Fall back to the hash only when either tariff is not loaded.
-  const activeManualTariff = activeManualRow ? tariffMap.get(Number(activeManualRow.tariff_id)) : undefined;
-  const latestTeslaTariff = latestTesla ? tariffMap.get(Number(latestTesla.id)) : undefined;
+  const activeManualTariff = activeManualRow ? scheduleFor(Number(activeManualRow.tariff_id)) : undefined;
+  const latestTeslaTariff = latestTesla ? scheduleFor(Number(latestTesla.id)) : undefined;
   const differsFromActiveManual = Boolean(
     activeManualRow && latestTesla && (
       activeManualTariff && latestTeslaTariff
-        ? !teslaPlansMatch(decompileTariffToSeasons(activeManualTariff), decompileTariffToSeasons(latestTeslaTariff), {
-          eitherDaySpecific: tariffHasDaySpecificSchedules(activeManualTariff) || tariffHasDaySpecificSchedules(latestTeslaTariff),
+        ? !teslaPlansMatch(activeManualTariff.seasons, latestTeslaTariff.seasons, {
+          eitherDaySpecific: activeManualTariff.daySpecific || latestTeslaTariff.daySpecific,
         })
         : latestTesla.content_hash !== activeManualRow.content_hash
     )
@@ -379,6 +392,7 @@ export function buildSnapshotFromRow(
   viewerUserId: string | null,
   defaultUtilityName: string | null
 ): TariffReviewPlanSnapshot {
+  const schedule = tariff ? projectTariffSchedule(tariff) : undefined;
   const effectiveFrom = row.effective_from.slice(0, 10);
   const effectiveTo = row.effective_to ? row.effective_to.slice(0, 10) : null;
   const choiceKind: TariffSelectionChoiceKind = row.choice_kind
@@ -399,10 +413,10 @@ export function buildSnapshotFromRow(
     contentHash: row.content_hash ?? tariff?.content_hash ?? null,
     exportRateProvenance,
     holidaysUseWeekendSchedule: row.holidays_use_weekend ?? true,
-    seasons: tariff ? decompileTariffToSeasons(tariff) : [],
+    seasons: schedule?.seasons ?? [],
     approximationNotes: [
       ...parseApproximationNotes(row.approximation_notes),
-      ...(tariff && tariffHasDaySpecificSchedules(tariff) ? [daySpecificScheduleNote(row.name || tariff.name || 'This plan')] : []),
+      ...(tariff && schedule?.daySpecific ? [daySpecificScheduleNote(row.name || tariff.name || 'This plan')] : []),
     ],
     verification: resolveVerifiedSummary(row, effectiveFrom, effectiveTo, viewerUserId),
   };

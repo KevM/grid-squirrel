@@ -1,0 +1,148 @@
+import Foundation
+import PWUsageCore
+@testable import PWUsagePresentation
+import Testing
+
+extension SmartShiftPresentationTests {
+    @Test func estimateFollowsTheSelectedChoiceAndOnlyCreditsForecastsItUsed() {
+        let result = Estimator.Result(comparison: Self.comparison(), unavailableReason: nil)
+        let screen = SmartShiftPresentation.ScreenInputs(
+            timing: Self.timing(), now: Self.now, billingCycleEnd: Self.at(48), currencyCode: "USD", timeZone: "UTC")
+        func details(_ forecast: ForecastAvailability, picked: SmartShiftChoiceID?) -> SmartShiftEstimateDetails {
+            .make(job: Self.car, evaluation: .init(result: result, forecast: forecast), screen: screen,
+                  picked: picked, forecast: (Self.now, Self.at(1)))
+        }
+        let recommended = details(.ready, picked: nil)
+        let immediate = details(.none, picked: .now)
+        #expect(recommended.breakdowns.count == 2)
+        #expect(immediate.breakdowns == Array(recommended.breakdowns.reversed()))
+        #expect(recommended.forecastFetchedAt == Self.now)
+        #expect(recommended.contextAsOf == Self.at(1))
+        #expect(immediate.forecastFetchedAt == nil)
+        #expect(immediate.contextAsOf == nil)
+    }
+
+    /// Raw server keys, listed out of tariff order on purpose.
+    static func rawKeyTiming(hasCycleData: Bool = true) -> LoadTiming {
+        let spans = [
+            RateSpan(0, 7, "OFF_PEAK", 0.20, 0.26), RateSpan(7, 16, "ON_PEAK", 0.38, 0.10),
+            RateSpan(16, 21, "PARTIAL_PEAK", 0.30, 0.12), RateSpan(21, 31, "OFF_PEAK", 0.20, 0.26)
+        ]
+        let segments = spans.map {
+            LoadTimingTariffSegment(start: at($0.start), end: at($0.end), periodKey: $0.key, name: $0.key,
+                                    buyRate: $0.buy, sellRate: $0.sell)
+        }
+        let periods = [("PARTIAL_PEAK", 0.0, 0.30, 0.12), ("ON_PEAK", -6.0, 0.38, 0.10),
+                       ("OFF_PEAK", 18.0, 0.20, 0.26)].map {
+            LoadTimingPeriod(name: $0.0, marginalCost: nil, basis: "cycle-net-export", cycleNetExportKwh: $0.1,
+                             isActive: false, nextStartPhrase: nil, buyRate: $0.2, sellRate: $0.3)
+        }
+        return LoadTiming(hasTariff: true, hasCycleData: hasCycleData, activeIsCheapest: false, periods: periods,
+                          pricingPeriods: periods, tariffTimeline: segments, nextCheaper: nil, nextCheaperPhrase: nil,
+                          nextStartPhraseByKey: [:])
+    }
+
+    @Test func periodRowsListEveryPricingPeriod() {
+        let rows = SmartShiftPresentation.periodRows(timing: Self.rawKeyTiming(), currencyCode: "USD")
+        #expect(rows.map(\.name) == ["Off-Peak", "On-Peak", "Partial-Peak"])
+        #expect(rows.map(\.balance) == ["18 kWh banked", "6 kWh owed", "0 kWh"])
+        #expect(rows[0].buy == DashboardPresentation.loadRate(0.20, code: "USD"))
+        #expect(rows[0].sell == DashboardPresentation.loadRate(0.26, code: "USD"))
+        let noCycle = SmartShiftPresentation.periodRows(timing: Self.rawKeyTiming(hasCycleData: false),
+                                                        currencyCode: "USD")
+        #expect(noCycle.allSatisfy { $0.balance == "No bank yet" })
+    }
+
+    @Test func rawPeriodKeysReadAsTitles() throws {
+        let lanes = [SmartShiftJobFixtures.lane("ON_PEAK", start: -6, later: -6, startNow: -20),
+                     SmartShiftJobFixtures.lane("OFF_PEAK", start: 18, later: 4, startNow: 18)]
+        let screen = SmartShiftPresentation.make(
+            profile: Self.pump, result: .init(comparison: Self.comparison(lanes: lanes), unavailableReason: nil),
+            forecast: .ready, refreshUnavailable: false,
+            inputs: .init(timing: Self.rawKeyTiming(), now: Self.now, billingCycleEnd: Self.at(480),
+                          currencyCode: "USD", timeZone: "UTC"))
+        let verdict = try Self.verdict(screen)
+        #expect(Set(verdict.rateBars.map(\.name)) == Set(["On-Peak", "Off-Peak"]))
+        #expect(verdict.why.hasPrefix("Starting now runs during On-Peak,"))
+    }
+
+    static func oakridgeSunday() -> OakridgeSunday { SmartShiftFixtures.oakridgeSunday() }
+
+    @Test func costBreakdownShowsTheArithmeticForBothStarts() throws {
+        let oakridge = Self.oakridgeSunday()
+        let breakdowns = SmartShiftPresentation.costBreakdowns(.init(
+            comparison: oakridge.comparison, profile: oakridge.car, timing: oakridge.timing, now: oakridge.now,
+            billingCycleEnd: Self.at(480), currencyCode: "USD", timeZone: "UTC"))
+        #expect(breakdowns.count == 2)
+        let later = try #require(breakdowns.first)
+        #expect(Self.normalized(later.title) == "Charge tomorrow at 4:30 PM")
+        #expect(later.total == Self.money(3.38))
+        #expect(later.lines == [
+            CostLine(period: "On-Peak", detail: "31.5 kWh from your bank × \(Self.rate(0.04)) credit",
+                     amount: Self.money(1.26)),
+            CostLine(period: "Off-Peak", detail: "21.2 kWh bought × \(Self.rate(0.10))",
+                     amount: Self.money(2.12))
+        ])
+        // This fixture's projection ends at the chart edge, not the bill date.
+        #expect(later.notes
+            == ["On-Peak bank is +5 now, projecting +33 by \(Self.shortDate(Self.horizonEnd)), +2 after this charge."])
+        let startNow = try #require(breakdowns.last)
+        #expect(startNow.title == "Charge now")
+        #expect(startNow.total == Self.money(5.27))
+        #expect(startNow.lines
+            == [CostLine(period: "Off-Peak", detail: "52.7 kWh bought × \(Self.rate(0.10))",
+                         amount: Self.money(5.27))])
+        #expect(startNow.notes.isEmpty)
+    }
+
+    @Test func costBreakdownSplitsAPartlyBankedPeriod() throws {
+        // Off-Peak ends at -2 after the 14 kWh run: 12 kWh came from the bank, 2 were bought.
+        let partLanes = [SmartShiftJobFixtures.lane("Peak", start: -6, later: -6, startNow: -20),
+                         SmartShiftJobFixtures.lane("Off-Peak", start: 12, later: -2, startNow: 12)]
+        let breakdowns = SmartShiftPresentation.costBreakdowns(.init(
+            comparison: Self.comparison(lanes: partLanes), profile: Self.pump,
+            timing: Self.timing(), now: Self.now, billingCycleEnd: Self.at(480),
+            currencyCode: "USD", timeZone: "UTC"))
+        #expect(try #require(breakdowns.first).lines == [
+            CostLine(period: "Off-Peak", detail: "12.0 kWh from your bank × \(Self.rate(0.26)) credit",
+                     amount: Self.money(3.12)),
+            CostLine(period: "Off-Peak", detail: "2.0 kWh bought × \(Self.rate(0.20))", amount: Self.money(0.40))
+        ])
+    }
+
+    @Test func costBreakdownWhenNowIsCheapestHasOneBlock() throws {
+        let nowLanes = [SmartShiftJobFixtures.lane("Peak", start: -6, later: -20, startNow: -20)]
+        let comparison = Self.comparison(costNow: 5.32, recommendedCost: 5.32,
+                                         savings: 0, recommendedStart: Self.now, lanes: nowLanes)
+        let breakdowns = SmartShiftPresentation.costBreakdowns(.init(
+            comparison: comparison, profile: Self.pump, timing: Self.timing(),
+            now: Self.now, billingCycleEnd: Self.at(480),
+            currencyCode: "USD", timeZone: "UTC"))
+        #expect(breakdowns.map(\.title) == ["Start now"])
+    }
+
+    @Test func whyLineWhenNowIsCheapestUsesTheBillDateBank() throws {
+        // Off-Peak is empty now but projected to refill to +50 by the bill date, so the
+        // 40 kWh run is priced from the bank; the why line must say so, not "full rate".
+        let refilling = [Estimator.BalanceLane(periodKey: "Off-Peak", startKwh: 0,
+                                               recommended: [.init(date: Self.at(18), kwh: 0),
+                                                             .init(date: Self.horizonEnd, kwh: -40)],
+                                               startNow: [.init(date: Self.at(18), kwh: 0),
+                                                          .init(date: Self.horizonEnd, kwh: -40)],
+                                               projectedKwh: 50, projectedAfterRecommendedKwh: 10,
+                                               projectedAfterStartNowKwh: 10)]
+        let comparison = Estimator.Comparison(
+            costNow: 1.04, recommendedStart: Self.at(18), recommendedEnd: Self.at(22.4),
+            recommendedCost: 1.04, savings: 0,
+            bestAlternativeSavings: 0, estimatedSolarContribution: 0, horizonStart: Self.at(18),
+            horizonEnd: Self.horizonEnd,
+            evaluatedStarts: [Self.at(18)], assumptions: [], hasUnobservedBalance: false, lanes: refilling,
+            periodSwitches: [])
+        let screen = SmartShiftPresentation.make(
+            profile: Self.car, result: .init(comparison: comparison, unavailableReason: nil),
+            forecast: .ready, refreshUnavailable: false,
+            inputs: .init(timing: Self.timing(), now: Self.at(18), billingCycleEnd: Self.at(480),
+                          currencyCode: "USD", timeZone: "UTC"))
+        #expect(try Self.verdict(screen).why == "It's Off-Peak, and your Off-Peak bank covers all of this run.")
+    }
+}

@@ -18,8 +18,8 @@ struct EvTimelineModelTests {
     }
 
     private let model = EvTimelineModel()
-    private let now = SmartShiftAnswerTests.now
-    private let plan = SmartShiftAnswerTests.plan(status: "covered")
+    private let now = SmartShiftPlanFixtures.now
+    private let plan = SmartShiftPlanFixtures.plan(status: "covered")
     private var api: Stub {
         Stub(.demo(plan: plan, trips: [], efficiency: 0.9, zone: .gmt, now: now))
     }
@@ -27,7 +27,7 @@ struct EvTimelineModelTests {
     private func request(_ generation: Int = 1, location: Int = 0,
                          status: String = "covered") -> EvTimelineModel.Request {
         .init(site: "home", account: "me", generation: generation, location: location, forecast: "v1",
-              zone: TimeZone.gmt.identifier, plan: SmartShiftAnswerTests.plan(status: status), trips: [])
+              zone: TimeZone.gmt.identifier, plan: SmartShiftPlanFixtures.plan(status: status), trips: [])
     }
 
     private func editor() -> EvTripsModel {

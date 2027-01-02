@@ -46,3 +46,36 @@ export function clipPeriod(
   const effectiveTo = minEnd(period.effectiveTo, to);
   return effectiveTo !== null && effectiveFrom > effectiveTo ? null : { effectiveFrom, effectiveTo };
 }
+
+type Period = { effectiveFrom: string; effectiveTo: string | null };
+
+/** null leaves the row intact. An empty array means the replacement consumes it entirely. */
+export function remainingPeriods(span: Period, replacement: Period): Period[] | null {
+  const { effectiveFrom, effectiveTo } = replacement;
+  if (!spansOverlap(span.effectiveFrom, span.effectiveTo, effectiveFrom, effectiveTo)) return null;
+  const remaining: Period[] = [];
+  if (span.effectiveFrom < effectiveFrom) {
+    remaining.push({ effectiveFrom: span.effectiveFrom, effectiveTo: addCalendarDays(effectiveFrom, -1) });
+  }
+  if (effectiveTo !== null && cmpEnd(span.effectiveTo, effectiveTo) > 0) {
+    remaining.push({ effectiveFrom: addCalendarDays(effectiveTo, 1), effectiveTo: span.effectiveTo });
+  }
+  return remaining;
+}
+
+/** Cut a review wherever the original, candidate or restoration plan changes. */
+export function reviewPeriods(range: Period, spans: readonly Period[]): Period[] {
+  const starts = new Set([range.effectiveFrom]);
+  for (const span of spans) {
+    const clipped = clipPeriod(span, range.effectiveFrom, range.effectiveTo);
+    if (!clipped) continue;
+    starts.add(clipped.effectiveFrom);
+    if (clipped.effectiveTo !== null && clipped.effectiveTo !== range.effectiveTo) {
+      starts.add(addCalendarDays(clipped.effectiveTo, 1));
+    }
+  }
+  return [...starts].sort().map((effectiveFrom, index, dates) => ({
+    effectiveFrom,
+    effectiveTo: index + 1 < dates.length ? addCalendarDays(dates[index + 1], -1) : range.effectiveTo,
+  }));
+}
