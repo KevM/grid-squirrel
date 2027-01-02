@@ -213,6 +213,8 @@ stage=home-admin-recovery
 query -d readiness -f scripts/test-home-admin-recovery.sql
 stage=home-admin-request
 query -d readiness -f scripts/test-home-admin-request.sql
+stage=home-invitation
+query -d readiness -f scripts/test-home-invitation.sql
 stage=legacy-cutoff
 query -c 'CREATE DATABASE cutoff TEMPLATE postgres'
 query -d cutoff <<'SQL'

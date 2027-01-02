@@ -436,6 +436,23 @@ Run `bash scripts/test-site-membership.sh` and `npm run test:hold:postgres` for
 disposable database checks. See [session authorization](../../Authentication.md#home-read-permissions)
 for the access boundary.
 
+### Home invitations
+
+The database supports invitations. No route issues links or sends mail yet.
+Keep Home reads enabled before exposing this flow. Only a current Home Admin
+with a verified email can issue or revoke a link. Pass the active session’s
+account ID and version to each operation. Use bound parameters and never log
+the email, secret, or invitation URL.
+
+- `issue_home_invitation` returns a cancellation ID and a one-time secret.
+  Deliver the secret only to the requested address. Links expire after seven days.
+- `revoke_home_invitation` takes the cancellation ID scoped to the Home.
+- `accept_home_invitation` requires the matching verified email. Call it only
+  after an explicit confirmation. It creates an explicit member without a Tesla
+  mapping. Existing memberships and removal records require separate decisions.
+
+Run `bash scripts/test-dev-migrations.sh` for the isolated invitation checks.
+
 ### Inventory before changing Home ownership
 
 Use [the read-only report](scripts/home-dev-ownership-inventory.sql) only on an
