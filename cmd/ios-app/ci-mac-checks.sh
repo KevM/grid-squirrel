@@ -12,6 +12,7 @@ if (("${#missing[@]}" > 0)); then
 fi
 
 ./lint.sh
+./test-architecture-lint.sh
 ./test-run-core-tests.sh
 ./test-run-tests.sh
 ruby ./release-origin-test.rb
