@@ -11,7 +11,7 @@ import {
   type ExistingSpan,
   type SpanMutationPlan,
 } from '@/features/rate-plans/domain/tariff-timeline';
-import { parseApproximationNotes } from './timeline-response';
+import { parseApproximationNotes } from './period-row';
 import { countProtectedResultingSpans } from './tariff-period-store';
 import { bumpSiteTimelineRevisionOnClient } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';

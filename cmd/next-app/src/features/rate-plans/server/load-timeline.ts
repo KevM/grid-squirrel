@@ -1,3 +1,4 @@
+import type { PeriodQueryRow } from './period-row';
 import { estimateFreshness } from '@/features/rate-plans/domain/urdb/match';
 import { pool } from '@/lib/db';
 import type { RateCountrySource, SiteTariffReattributionRow } from '@/lib/db-types';
@@ -7,7 +8,7 @@ import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contract
 import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 import { deriveRatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { buildSiteTariffsTimelineResponse, parseSiteBattery, type PeriodQueryRow, type LatestTeslaTariffSummary } from './timeline-response';
+import { buildSiteTariffsTimelineResponse, parseSiteBattery, type LatestTeslaTariffSummary } from './timeline-response';
 import { hydrateTariffs } from './tariff-graph';
 import { TariffNotFoundError } from './tariff-not-found';
 import { loadScopePeriodRows } from './selection-spans';

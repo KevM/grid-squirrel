@@ -14,7 +14,7 @@ import type { SiteRateCountryDTO, SiteTariffsTimelineResponse, TariffSeasonInput
 import { deriveRatePlanEligibility, PublicPlansIneligibleError, UtilityChangedError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
-import { toIsoOrNull } from './timeline-response';
+import { toIsoOrNull } from './period-row';
 import { hydrateTariffs } from './tariff-graph';
 import { TariffNotFoundError } from './tariff-not-found';
 import { loadScopePeriodRows, loadScopeSelectionSpans } from './selection-spans';

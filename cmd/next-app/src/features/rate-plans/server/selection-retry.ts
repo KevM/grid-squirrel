@@ -9,7 +9,7 @@ import {
 import type { TariffReviewPlanSnapshot, TariffSelectionCommit } from '@/features/rate-plans/contracts/tariff-contract';
 import { addCalendarDays } from '@/lib/calendar-day';
 import { type ExistingSpan } from '@/features/rate-plans/domain/tariff-timeline';
-import { parseApproximationNotes } from './timeline-response';
+import { parseApproximationNotes } from './period-row';
 import { loadExistingSpans } from './tariff-period-store';
 import { spansOverlap } from '../domain/period-dates';
 import { type ApplyTariffSelectionResult } from './apply-selection';
