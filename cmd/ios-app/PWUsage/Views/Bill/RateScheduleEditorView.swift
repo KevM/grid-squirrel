@@ -89,14 +89,10 @@ struct RateScheduleEditorView: View {
     private var editorColumns: some View {
         if let season = currentSeason {
             let isWeekday = selectedGroup == .weekdays
-            let isMirroredWeekend = !isWeekday && season.sameScheduleAsWeekdays
-            let windows = isWeekday || season.sameScheduleAsWeekdays
-                ? season.weekdayWindows
-                : season.weekendWindows
+            let track = RateScheduleTrack(season: season, group: selectedGroup)
             HStack(alignment: .top, spacing: 14) {
                 SchedulePeriodListColumn(
-                    windows: windows,
-                    isEditable: !isMirroredWeekend,
+                    track: track,
                     onChangeType: { index, name in updatePeriodType(at: index, to: name, isWeekday: isWeekday) },
                     onStepBoundary: { index, slot in
                         moveBoundary(afterIndex: index, toSlot: slot, isWeekday: isWeekday)
@@ -105,8 +101,7 @@ struct RateScheduleEditorView: View {
                     onAdd: { addPeriod(isWeekday: isWeekday) }
                 )
                 TimelineTrackSlider(
-                    windows: windows,
-                    isInteractive: !isMirroredWeekend,
+                    track: track,
                     onMoveBoundary: { index, slot in
                         moveBoundary(afterIndex: index, toSlot: slot, isWeekday: isWeekday)
                     }
@@ -165,8 +160,7 @@ struct RateScheduleEditorView: View {
 }
 
 private struct SchedulePeriodListColumn: View {
-    let windows: [DayPeriodDraft]
-    let isEditable: Bool
+    let track: RateScheduleTrack
     let onChangeType: (Int, TariffPeriodName) -> Void
     let onStepBoundary: (Int, Int) -> Void
     let onRemove: (Int) -> Void
@@ -174,15 +168,15 @@ private struct SchedulePeriodListColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !isEditable {
+            if !track.isEditable {
                 Text("Weekends mirror your weekday schedule. Toggle above to customize.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
+            ForEach(Array(track.windows.enumerated()), id: \.element.id) { index, window in
                 periodRowCard(index: index, window: window)
             }
-            if isEditable && windows.contains(where: { $0.slotDuration >= 2 }) {
+            if track.canAdd {
                 Button(action: onAdd) {
                     Label("Add Rate Period", systemImage: "plus.circle")
                         .font(.subheadline.weight(.medium))
@@ -198,7 +192,7 @@ private struct SchedulePeriodListColumn: View {
         CardContainer(padding: 12, cornerRadius: 12, spacing: 8) {
             HStack {
                 Circle().fill(window.touName.tintColor).frame(width: 9, height: 9)
-                if isEditable {
+                if track.isEditable {
                     Picker("Rate Period", selection: periodTypeBinding(index: index, current: window.touName)) {
                         ForEach(TariffPeriodName.allCases, id: \.self) { name in
                             Text(name.displayName).tag(name)
@@ -210,7 +204,7 @@ private struct SchedulePeriodListColumn: View {
                     Text(window.touName.displayName).font(.subheadline.weight(.semibold))
                 }
                 Spacer()
-                if isEditable && windows.count > 1 {
+                if track.canRemove {
                     Button { onRemove(index) } label: {
                         Image(systemName: "trash").font(.caption).foregroundStyle(.red)
                     }
@@ -221,7 +215,7 @@ private struct SchedulePeriodListColumn: View {
             Text(window.formattedTimeRange)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-            if isEditable && (index < windows.count - 1 || windows.count == 1) {
+            if track.canMove(index) {
                 HStack(spacing: 8) {
                     Text("End time").font(.caption2).foregroundStyle(.secondary)
                     Spacer()
@@ -231,7 +225,7 @@ private struct SchedulePeriodListColumn: View {
                     Button("+30m") { onStepBoundary(index, window.endSlot + 1) }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
-                        .disabled(windows.count == 1)
+                        .disabled(track.windows.count == 1)
                 }
             }
         }
@@ -246,8 +240,7 @@ private struct SchedulePeriodListColumn: View {
 }
 
 private struct TimelineTrackSlider: View {
-    let windows: [DayPeriodDraft]
-    let isInteractive: Bool
+    let track: RateScheduleTrack
     let onMoveBoundary: (Int, Int) -> Void
 
     private static let trackHeight: CGFloat = 336
@@ -259,7 +252,7 @@ private struct TimelineTrackSlider: View {
             ZStack(alignment: .top) {
                 VStack(spacing: 0) {
                     ForEach(0 ..< 48, id: \.self) { slot in
-                        Rectangle().fill(slotPeriod(slot)?.tintColor ?? .secondary)
+                        Rectangle().fill(track.period(at: slot)?.tintColor ?? .secondary)
                             .frame(height: Self.trackHeight / 48)
                     }
                 }
@@ -268,9 +261,9 @@ private struct TimelineTrackSlider: View {
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.85))
                     .offset(y: Self.trackHeight / 2 - 6)
-                if isInteractive {
-                    ForEach(Array(windows.indices), id: \.self) { index in
-                        if index < windows.count - 1 || windows.count == 1 {
+                if track.isEditable {
+                    ForEach(Array(track.windows.indices), id: \.self) { index in
+                        if track.canMove(index) {
                             trackHandle(afterIndex: index)
                         }
                     }
@@ -291,7 +284,7 @@ private struct TimelineTrackSlider: View {
 
     @ViewBuilder
     private func trackHandle(afterIndex index: Int) -> some View {
-        let boundarySlot = windows[index].endSlot == 48 ? 0 : windows[index].endSlot
+        let boundarySlot = track.boundarySlot(after: index)
         let yPosition = CGFloat(boundarySlot) / 48.0 * Self.trackHeight - 10
         Capsule()
             .fill(Color.primary.opacity(0.88))
@@ -303,24 +296,9 @@ private struct TimelineTrackSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.trackSpace))
                     .onChanged { value in
-                        let ratio = max(0, min(1, value.location.y / Self.trackHeight))
-                        let slot = Int((ratio * 48.0).rounded())
-                        let clamped = max(1, min(47, slot))
-                        onMoveBoundary(index, clamped)
+                        onMoveBoundary(index, RateScheduleTrack.slot(at: value.location.y / Self.trackHeight))
                     }
             )
             .accessibilityLabel("Adjust time near \(RatePlanTimelineFormatting.slotTimeLabel(boundarySlot))")
-    }
-
-    private func slotPeriod(_ slot: Int) -> TariffPeriodName? {
-        for window in windows {
-            if window.isAllDay { return window.touName }
-            if window.startSlot < window.endSlot {
-                if slot >= window.startSlot && slot < window.endSlot { return window.touName }
-            } else if slot >= window.startSlot || slot < window.endSlot {
-                return window.touName
-            }
-        }
-        return nil
     }
 }
