@@ -1,43 +1,29 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import { IoDeadlineError, withIoDeadline } from '@/lib/io-deadline';
-import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
-import {
-  assertSiteContextUsEligible,
-  PublicPlansIneligibleError,
-  publicPlansIneligiblePayload,
-} from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { isCrossOriginRequest } from '@/lib/request-security';
+import { json, utilityError, readRatePlanWrite, eligibleUtilitySite } from './utility-request';
+import { NextRequest } from 'next/server';
+import { withIoDeadline } from '@/lib/io-deadline';
+import { errorFields, observeRoute } from '@/lib/observability';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
-import { UrdbUnavailableError, utilityNames } from '@/lib/urdb/client';
+import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { utilityNames } from '@/lib/urdb/client';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';
 // The background estimate can run for up to 40 seconds after the response.
 export const maxDuration = 60;
-const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 
 export function PUT(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/utility', async () => {
-    if (isCrossOriginRequest(req)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+    const access = await readRatePlanWrite(req, context);
+    if (access.response) return access.response;
+    const { siteId, user, body } = access;
     try {
-      let body: unknown;
-      try { body = await req.json(); } catch { return json({ error: 'Invalid request body.' }, 400); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid request body.' }, 400);
       const input = body as Record<string, unknown>;
       const repo = new TariffTimelineRepo();
       let choice: { name: string } | { skipped: true };
       if (Object.keys(input).length === 1 && input.skipped === true) choice = { skipped: true };
       else if (Object.keys(input).length === 1 && typeof input.name === 'string' && input.name.length > 0) {
-        const site = await repo.getSiteUtilityContext(siteId);
-        if (!site) throw new TariffNotFoundError('Site not found');
-        assertSiteContextUsEligible(site);
+        await eligibleUtilitySite(repo, siteId);
         const names = await withIoDeadline(30_000, () => utilityNames());
         if (!names.includes(input.name)) return json({ error: 'Choose a valid utility.' }, 400);
         choice = { name: input.name };
@@ -46,10 +32,8 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
       startPendingEstimates(siteId, timeline);
       return jsonWithETag(timeline);
     } catch (error) {
-      if (error instanceof UrdbUnavailableError || error instanceof IoDeadlineError) return json({ error: 'Utility rates are unavailable right now.' }, 503);
-      if (error instanceof PublicPlansIneligibleError) return json(publicPlansIneligiblePayload(error), 409);
-      if (error instanceof TariffValidationError) return json({ error: error.message }, 400);
-      if (error instanceof TariffNotFoundError) return json({ error: error.message }, 404);
+      const response = utilityError(error, 'plan');
+      if (response) return response;
       return json({ error: 'Could not save utility.', ...errorFields(error) }, 500);
     }
   })(req);
