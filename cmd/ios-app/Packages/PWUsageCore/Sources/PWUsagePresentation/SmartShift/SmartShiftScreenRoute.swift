@@ -1,4 +1,5 @@
 import Foundation
+import PWUsageCore
 
 /// Which page the Smart Shift screen shows. The loading page is only for what is still coming: with no bill and
 /// none on its way (the bill is unavailable) the screen says so instead. Every wait, for the jobs, the bill or the
@@ -22,5 +23,32 @@ enum SmartShiftScreenRoute: Equatable {
         case .waiting: return .loading
         case .missing: return billUnavailable ? .noResponse : .loading
         }
+    }
+}
+
+/// Decide whether to consult a saved timeline before resolving the page. The app still checks
+/// the snapshot's scope and age before reporting a match.
+struct SmartShiftPageTransition {
+    let waiting: Bool
+    let content: SmartShiftPageContent?
+    let jobs: JobsLoadState
+    let hasTimeline: Bool
+    let canRequest: Bool
+    let isSelected: Bool
+    let awaitingLocation: Bool
+
+    var refreshing: Bool { waiting || content == .loading || jobs == .loading }
+
+    var canRetain: Bool {
+        canRequest && isSelected && !awaitingLocation && (!hasTimeline || refreshing)
+    }
+
+    func route(hasJob: Bool, hasSnapshot: Bool, editing: Bool, hasAnswer: Bool,
+               billUnavailable: Bool) -> SmartShiftScreenRoute {
+        SmartShiftScreenRoute.resolve(
+            jobsUnavailable: SmartShiftJobsNotice.from(jobs) == .unavailable,
+            jobsLoading: jobs == .loading && !hasSnapshot, hasJob: hasJob,
+            pass: content.map { _ in hasAnswer ? .answered : .waiting } ?? .missing,
+            billUnavailable: billUnavailable, timelinePending: waiting && !editing)
     }
 }

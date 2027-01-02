@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// What the page shows (loading, answer or blocked), which details it opens, and the sheet bookkeeping.
@@ -14,7 +14,7 @@ struct SmartShiftPageContentTests {
     static func priced(
         _ job: LoadProfile = Menu.car, state: EvForecastState, blocked: Bool = false, staleBalance: Bool = false
     ) -> SmartShiftPricedJob {
-        var pricing = Menu.pricing(state: state, blocked: blocked ? [job.id] : [])
+        var pricing = SmartShiftJobFixtures.pricing(state: state, blocked: blocked ? [job.id] : [])
         if staleBalance {
             pricing = SmartShiftJobPricing(
                 evaluate: { _ in SmartShiftEvaluation(

@@ -8,6 +8,7 @@
 - [Trmnl](Packages/PWUsageCore/Sources/PWUsagePresentation/Trmnl/) — Portable settings and editor
   state, including preview caching and save ordering. The app supplies `MobileTrmnlAPI` implementations
   and [platform views](PWUsage/Views/Trmnl/).
+- [Smart Shift](Packages/PWUsageCore/Sources/PWUsagePresentation/SmartShift/) — `SmartShiftPass` prices the jobs once and defers unused estimates until diagnostics open. `SmartShiftPageTransition` decides when a saved timeline can be considered. The [screen](PWUsage/Views/LoadTiming/) checks scope and age, owns refresh tasks and renders the result.
 - `Views/<Feature>/` — Feature screens, sheets, and feature-specific views.
 - `Views/Shared/` — Cross-feature primitives (`CardContainer`, `SectionTheme`, `View+PortableModifiers`, `Clipboard`, `AvailabilityBanner`, `EmptyCard`, `LoadingCard`, `EmptyStateScreen`).
 - `State/<Feature>/` — Feature coordinators/stores/actors.
