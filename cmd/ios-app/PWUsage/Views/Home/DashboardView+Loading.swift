@@ -46,7 +46,7 @@ extension DashboardView {
     var todayPlaceholder: some View {
         // Nonzero nets, so the grid and battery tiles keep their direction line.
         adaptiveGrid(TodayEnergyPresentation.tiles(homeKwh: 21.6, solarKwh: 15.2, gridNetKwh: 9.8,
-                                                   batteryNetKwh: -3.4))
+                                                   batteryNetKwh: -3.4).map(MetricTile.init(energy:)))
     }
 
     var billPlaceholder: some View {
