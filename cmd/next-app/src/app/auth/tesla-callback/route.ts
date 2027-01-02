@@ -12,7 +12,7 @@ import { isSecureRequest } from '@/lib/request-security';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import * as historyOnboarding from '@/lib/history-onboarding';
 import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppSecret } from '@/lib/tesla-apps';
 import { TeslaAuthService } from '@/lib/tesla-auth-service';
 import { isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
@@ -379,7 +379,7 @@ async function handleGET(request: NextRequest) {
         }
         const refusal = await signInRefusal(result.userId);
         if (refusal) return refusal();
-        await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
+        await historyOnboarding.resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {
             return finishMobileLogin({
                 result, mobileAttemptId, mobileChallenge, mobileState, mobileConnect, sessionUserId,

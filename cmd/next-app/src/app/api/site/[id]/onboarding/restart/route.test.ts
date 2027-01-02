@@ -12,12 +12,10 @@ vi.mock('@/lib/site-repo', () => ({
     async getSite() { return { id: 'home', timezone: 'UTC', user_id: 'owner', token_owner_id: 'connection' }; }
   },
 }));
-vi.mock('@/lib/history-onboarding-repo', () => ({
-  HistoryOnboardingRepo: class {
-    restart = mocks.restart;
-    getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
-    getStoredHistorySummary = mocks.getStoredHistorySummary;
-  },
+vi.mock('@/lib/history-onboarding', () => ({
+  restart: mocks.restart,
+  getUserHistoryRetryAfter: mocks.getUserHistoryRetryAfter,
+  getStoredHistorySummary: mocks.getStoredHistorySummary,
 }));
 vi.mock('@/features/solar/server/solar-layout-repo', () => ({
   SolarLayoutRepo: class { async getBySiteId() { return null; } },

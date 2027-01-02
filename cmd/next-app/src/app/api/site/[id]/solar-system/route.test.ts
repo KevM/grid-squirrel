@@ -24,12 +24,10 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.site; } })
 vi.mock('@/features/solar/server/solar-layout-repo', () => ({
   SolarLayoutRepo: class { getBySiteId = mocks.layout; acknowledgeReveal = mocks.ack; },
 }));
-vi.mock('@/lib/history-onboarding-repo', () => ({
-  HistoryOnboardingRepo: class {
-    getBySiteId = mocks.onboarding;
-    getUserHistoryRetryAfter = mocks.retryAfter;
-    getStoredHistorySummary = mocks.stored;
-  },
+vi.mock('@/lib/history-onboarding', () => ({
+  getBySiteId: mocks.onboarding,
+  getUserHistoryRetryAfter: mocks.retryAfter,
+  getStoredHistorySummary: mocks.stored,
 }));
 
 import { GET } from './route';

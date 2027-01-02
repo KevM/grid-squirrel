@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { pool } from '@/lib/db';
 import { formatSiteDate } from '@/lib/date-utils';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import * as historyOnboarding from '@/lib/history-onboarding';
 import { errorFields, logEvent } from '@/lib/observability';
 import { readHistoryAccess } from './history-access';
 import type { HistoryAccess } from '../contracts/history-access-contract';
@@ -42,7 +42,7 @@ export async function recordSiteActivity(db: Pick<Pool, 'query'>, siteId: string
 export async function countActivityDay(siteId: string, now: Date, knownTimezone?: string | null): Promise<void> {
   try {
     const countedDay = await countSiteDay(pool, siteId, now, knownTimezone);
-    if (countedDay !== null) await new HistoryOnboardingRepo().ensureActive(siteId, countedDay);
+    if (countedDay !== null) await historyOnboarding.ensureActive(siteId, countedDay);
   } catch (error) {
     logEvent('warn', 'site.activity.failed', { siteId, ...errorFields(error) });
   }

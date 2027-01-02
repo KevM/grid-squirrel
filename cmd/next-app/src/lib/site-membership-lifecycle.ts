@@ -3,7 +3,7 @@ import { pool } from './db';
 import { retainedMembersSql } from './home-membership-access';
 import { LISTED_HOLD_REPLACEMENT, LISTED_PAUSED_HARDWARE, PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { sweepAfterDeletion } from './history-archive/post-delete-sweep';
-import { HistoryOnboardingRepo } from './history-onboarding-repo';
+import * as historyOnboarding from './history-onboarding';
 import { accountFingerprint, logEvent } from './observability';
 import { expiredMembership } from './site-membership-expiry';
 import { siteMembershipEnabled } from './site-membership-flag';
@@ -70,7 +70,7 @@ export class SiteMembershipLifecycle {
             this.invalidateCache(moved.site_id);
             logEvent('info', 'site.connection.moved', { siteId: moved.site_id,
                 previousAccountId: accountId(moved.previous_user_id), accountId: accountId(moved.user_id) });
-            await new HistoryOnboardingRepo().resumePausedForSite(moved.site_id).catch(() => 0);
+            await historyOnboarding.resumePausedForSite(moved.site_id).catch(() => 0);
         }
         return rows;
     }

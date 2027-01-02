@@ -11,7 +11,7 @@ vi.mock('./db', () => ({
   },
 }));
 
-import { HistoryOnboardingRepo } from './history-onboarding-repo';
+import * as historyOnboarding from './history-onboarding';
 import { CURRENT_SOLAR_DETECTOR_VERSION } from '@/features/solar/domain/detected-layout';
 import type { SolarSetupUpload } from '@/features/solar/domain/setup-upload';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
@@ -69,7 +69,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
   });
 
   it('shares lease exclusion and expiry between interactive and scheduled workers', async () => {
-    const repo = new HistoryOnboardingRepo();
+    const repo = historyOnboarding;
     await repo.ensureActive('s1', '2026-11-28');
     expect(await repo.claimLease('s1', 'interactive', 60)).toMatchObject({ lockId: 'interactive' });
     expect(await repo.claimNextDue('cron', 60, 1)).toEqual([]);
@@ -80,7 +80,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
   });
 
   it.each(['site', 'user'])('resumes a paused %s without losing its checked range', async scope => {
-    const repo = new HistoryOnboardingRepo();
+    const repo = historyOnboarding;
     await repo.ensureActive('s1', '2026-11-28');
     await repo.claimLease('s1', 'worker', 60);
     await repo.pauseForAuth('s1', 'worker', 'reconnect_tesla');
@@ -171,7 +171,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
       async finishReason => {
         await insertFinished(finishReason);
 
-        expect(await new HistoryOnboardingRepo().reactivateForLocationChange('s1', { layoutCleared: true })).toBe(true);
+        expect(await historyOnboarding.reactivateForLocationChange('s1', { layoutCleared: true })).toBe(true);
 
         const row = await read();
         expect(row).toMatchObject({
@@ -197,7 +197,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     it('leaves a finished layout untouched when the layout was not cleared', async () => {
       await insertFinished('layout_found');
 
-      expect(await new HistoryOnboardingRepo().reactivateForLocationChange('s1', { layoutCleared: false })).toBe(false);
+      expect(await historyOnboarding.reactivateForLocationChange('s1', { layoutCleared: false })).toBe(false);
 
       expect(await read()).toMatchObject({ status: 'finished', finish_reason: 'layout_found', sorted_checked_days: 180 });
     });
@@ -214,7 +214,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
            '2026-06-01', 'CCPP', now(), 2, '2026-11-28T21:00:00Z', 'retrying'
          )`,
       );
-      const repo = new HistoryOnboardingRepo();
+      const repo = historyOnboarding;
 
       expect(await repo.reactivateForLocationChange('s1', { layoutCleared: false })).toBe(false);
       expect(await read()).toMatchObject({ sorted_checked_days: 180 });
@@ -241,7 +241,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     it('still reactivates a location_needed row when the layout was not cleared', async () => {
       await insertFinished('location_needed');
 
-      expect(await new HistoryOnboardingRepo().reactivateForLocationChange('s1', { layoutCleared: false })).toBe(true);
+      expect(await historyOnboarding.reactivateForLocationChange('s1', { layoutCleared: false })).toBe(true);
 
       expect(await read()).toMatchObject({ status: 'active', finish_reason: null });
     });

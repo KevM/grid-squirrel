@@ -1,7 +1,7 @@
 import { authorizeSiteWrite, json } from '../../site-write';
 import { type NextRequest } from 'next/server';
 import { formatSiteDate } from '@/lib/date-utils';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import * as historyOnboarding from '@/lib/history-onboarding';
 import { observeRoute } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { loadSolarSystemBody } from '@/features/solar/server/solar-system-body';
@@ -20,7 +20,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
     }
 
     const siteToday = formatSiteDate(new Date(), site.timezone);
-    const onboarding = new HistoryOnboardingRepo().restart(siteId, siteToday);
+    const onboarding = historyOnboarding.restart(siteId, siteToday);
     return json(await loadSolarSystemBody(site, { onboarding }));
   })(req);
 }

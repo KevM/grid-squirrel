@@ -20,11 +20,9 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.getSite; }
 vi.mock('@/features/solar/server/history-onboarding-service', () => ({
   runOnboardingStepForSite: mocks.runOnboardingStepForSite,
 }));
-vi.mock('@/lib/history-onboarding-repo', () => ({
-  HistoryOnboardingRepo: class {
-    getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
-    getStoredHistorySummary = mocks.getStoredHistorySummary;
-  },
+vi.mock('@/lib/history-onboarding', () => ({
+  getUserHistoryRetryAfter: mocks.getUserHistoryRetryAfter,
+  getStoredHistorySummary: mocks.getStoredHistorySummary,
 }));
 
 import { POST } from './route';

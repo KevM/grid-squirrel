@@ -35,14 +35,12 @@ vi.mock('@/features/solar/server/solar-layout-repo', async (importOriginal) => {
     },
   };
 });
-vi.mock('@/lib/history-onboarding-repo', () => ({
-  HistoryOnboardingRepo: class {
-    getBySiteId = mocks.getBySiteId;
-    ensureActive = mocks.ensureActive;
-    reactivateForLocationChange = mocks.reactivateForLocationChange;
-    getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
-    getStoredHistorySummary = mocks.getStoredHistorySummary;
-  },
+vi.mock('@/lib/history-onboarding', () => ({
+  getBySiteId: mocks.getBySiteId,
+  ensureActive: mocks.ensureActive,
+  reactivateForLocationChange: mocks.reactivateForLocationChange,
+  getUserHistoryRetryAfter: mocks.getUserHistoryRetryAfter,
+  getStoredHistorySummary: mocks.getStoredHistorySummary,
 }));
 
 import { POST } from './route';

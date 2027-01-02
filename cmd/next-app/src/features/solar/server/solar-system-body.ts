@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { SiteWithTariffs } from '@/lib/db-types';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import * as historyOnboarding from '@/lib/history-onboarding';
 import type {
   SiteHistoryOnboardingRow,
   StoredHistorySummary,
@@ -37,14 +37,13 @@ export async function readSolarSystemRows(
   site: SolarSystemSite,
   known: KnownSolarSystemParts = {},
 ): Promise<SolarSystemRows> {
-  const onboardingRepo = new HistoryOnboardingRepo();
   const [onboarding, solarLayout, userRetryAfter, storedHistory] = await Promise.all([
-    known.onboarding !== undefined ? known.onboarding : onboardingRepo.getBySiteId(site.id),
+    known.onboarding !== undefined ? known.onboarding : historyOnboarding.getBySiteId(site.id),
     known.solarLayout !== undefined ? known.solarLayout : new SolarLayoutRepo().getBySiteId(site.id),
     known.userRetryAfter !== undefined
       ? known.userRetryAfter
-      : onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
-    onboardingRepo.getStoredHistorySummary(site.id, site.timezone),
+      : historyOnboarding.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
+    historyOnboarding.getStoredHistorySummary(site.id, site.timezone),
   ]);
   return { onboarding, solarLayout, userRetryAfter, storedHistory };
 }
