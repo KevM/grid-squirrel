@@ -3,7 +3,7 @@ import { userSitesPredicate } from '@/lib/site-repo';
 import { recordErasure, transferTombstones } from '@/lib/history-archive/erasure';
 import { memberLabel, type MemberIdentity } from '@/lib/member-identity';
 import { isSafeDeletionSelection } from '@/features/account-deletion/contracts/deletion';
-import { RESERVE_CHECK_SUPERSEDED } from '@/features/battery-saver/server/battery-hold-repo';
+import { RESERVE_CHECK_SUPERSEDED } from '@/features/battery-saver/server/reserve-checks';
 import { pool } from '@/lib/db';
 
 import { ActiveBatterySaverError, lockBatterySaverSites, OTHER_USABLE_MEMBER_EXISTS } from '@/features/battery-saver/server/battery-saver-guard';

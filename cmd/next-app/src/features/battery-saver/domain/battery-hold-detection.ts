@@ -1,3 +1,4 @@
+import type { RestoreReason } from './restore-policy';
 import type { BatteryHold } from '@/lib/db-types';
 
 export interface PowerSample {
@@ -7,7 +8,7 @@ export interface PowerSample {
 
 export interface RestoreDecision {
   restore: true;
-  reason: 'load_ended' | 'no_load_detected' | 'safety_timeout' | 'timer_elapsed';
+  reason: Exclude<RestoreReason, 'manual'>;
 }
 
 // A detected event whose start is within this window of the park counts as "the load".

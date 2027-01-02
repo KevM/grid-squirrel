@@ -3,7 +3,7 @@ import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion
 
 const db = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn(), release: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: { connect: db.connect, query: db.query } }));
-vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({ RESERVE_CHECK_SUPERSEDED: 'false' }));
+vi.mock('@/features/battery-saver/server/reserve-checks', () => ({ RESERVE_CHECK_SUPERSEDED: 'false' }));
 
 describe('account deletion transaction', () => {
     beforeEach(() => {
