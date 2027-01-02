@@ -1,4 +1,4 @@
-@testable import PWUsageCore
+import PWUsageBilling
 import Testing
 
 @Suite("Bill pricing")

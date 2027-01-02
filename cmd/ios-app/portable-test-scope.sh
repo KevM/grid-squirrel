@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Read the entire PR from git diff --no-renames --name-only -z, including both sides of moves.
 set -euo pipefail
+all=false
+billing=false
 layout=false
 health=false
 forecast=false
@@ -9,11 +11,13 @@ core=cmd/ios-app/Packages/PWUsageCore
 while IFS= read -r -d '' path; do
     case "$path" in
         .github/workflows/ios.yml|cmd/ios-app/*portable-test-scope.sh|"$core"/Package.*)
-            layout=true
-            health=true
-            forecast=true
+            all=true
             portable_only=false ;;
-        "$core"/Sources/PWUsageCalendar/*|"$core"/Sources/PWUsageSolarLayout/*)
+        "$core"/Sources/PWUsageCalendar/*)
+            all=true ;;
+        "$core"/Sources/PWUsageBilling/*|"$core"/Tests/PWUsageBillingTests/*)
+            billing=true ;;
+        "$core"/Sources/PWUsageSolarLayout/*)
             layout=true
             health=true
             forecast=true ;;
@@ -35,9 +39,14 @@ suites=()
 if $layout; then suites+=(layout); fi
 if $health; then suites+=(health); fi
 if $forecast; then suites+=(forecast); fi
-case ${#suites[@]} in
-    0) scope=none; portable_only=false ;;
-    3) scope=all ;;
-    *) IFS=,; scope="${suites[*]}" ;;
-esac
+if $billing; then suites+=(billing); fi
+if $all; then
+    scope=all
+elif ((${#suites[@]} == 0)); then
+    scope=none
+    portable_only=false
+else
+    IFS=,
+    scope="${suites[*]}"
+fi
 printf 'scope=%s\nportable_only=%s\n' "$scope" "$portable_only"

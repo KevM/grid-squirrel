@@ -9,23 +9,23 @@ domain folder under `Sources/PWUsageCore/` has a README that says what it owns a
 lives. A new domain folder gets one too, listed in the target's `exclude` in `Package.swift` so
 SwiftPM does not warn about it.
 
-## Solar tests on Linux and Apple
+## Portable tests on Linux and Apple
 
 [Forecast](Sources/PWUsageSolarForecast/README.md) and [Health](Sources/PWUsageSolarHealth/README.md)
 each depend on [Layout](Sources/PWUsageSolarLayout/README.md), which depends on
-[Calendar](Sources/PWUsageCalendar/). Core re-exports the portable models to the app and widget.
+[Calendar](Sources/PWUsageCalendar/). [Billing](Sources/PWUsageBilling/README.md) also depends on Calendar. Core re-exports the portable models to the app and widget.
 Apple builds keep networking, CryptoKit caches and integration tests.
 
 On ready PRs [portable-test-scope.sh](../../portable-test-scope.sh) selects Linux suites before pulling Swift.
-Forecast and Health changes run their own suites. Layout or calendar source changes run all three.
-Test and fixture changes run their owning suite. Package or workflow changes run all three.
+Forecast, Health and Billing changes run their own suites. Layout sources trigger all three solar suites. Calendar sources trigger every suite.
+Test and fixture changes run their owning suite. Package or workflow changes run all suites.
 Unrelated changes skip the Linux build. A nonempty PR confined to these portable sources,
 tests and fixtures skips both Mac jobs, including their lint and integration steps. Mixed PRs,
 shared Apple test support, package settings and unknown paths retain both Mac jobs. Update the selector and [its tests](../../test-portable-test-scope.sh)
-when changing dependencies. Main and manual runs exercise all three suites on Linux and macOS.
+when changing dependencies. Main and manual runs exercise all suites on Linux and macOS.
 
 Run `PWUSAGE_SOLAR_SLOW_PARITY=1 swift test -c release` here on Linux. Set
-`PWUSAGE_SOLAR_SCOPE` to a comma-separated subset of `layout,health,forecast` for a narrower run.
+`PWUSAGE_PORTABLE_SCOPE` to a comma-separated subset of `layout,health,forecast,billing` for a narrower run.
 
 ## Energy history on macOS
 

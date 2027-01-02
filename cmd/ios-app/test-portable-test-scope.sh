@@ -16,7 +16,7 @@ check all false .github/workflows/ios.yml
 check all false cmd/ios-app/portable-test-scope.sh
 check all false "$core/Package.swift"
 check all true "$core/Sources/PWUsageCalendar/SiteCalendar.swift"
-check all true "$core/Sources/PWUsageSolarLayout/LayoutFit.swift"
+check layout,health,forecast true "$core/Sources/PWUsageSolarLayout/LayoutFit.swift"
 check layout true "$core/Tests/PWUsageSolarLayoutTests/Fixtures/day.json"
 check health true "$core/Sources/PWUsageSolarHealth/SolarHealthPass.swift"
 check health false "$core/Tests/SolarHealthTestSupport/SyntheticSolarSite.swift"
@@ -27,7 +27,7 @@ check forecast true "$core/Tests/PWUsageSolarForecastTests/SolarForecastTests.sw
 check none false "$core/Sources/PWUsageCore/SolarForecast/SolarForecastService.swift"
 check health,forecast true "$core/Sources/PWUsageSolarForecast/OpenMeteoArrayModel.swift" "$core/Sources/PWUsageSolarHealth/Fit.swift"
 check layout,forecast true "$core/Tests/PWUsageSolarLayoutTests/Test.swift" "$core/Sources/PWUsageSolarForecast/Fit.swift"
-check all true "$core/Tests/PWUsageSolarLayoutTests/Test.swift" "$core/Tests/PWUsageSolarHealthTests/Test.swift" "$core/Tests/PWUsageSolarForecastTests/Test.swift"
+check layout,health,forecast true "$core/Tests/PWUsageSolarLayoutTests/Test.swift" "$core/Tests/PWUsageSolarHealthTests/Test.swift" "$core/Tests/PWUsageSolarForecastTests/Test.swift"
 check none false
 check all false "$core/Sources/PWUsageCalendar/SiteCalendar.swift" cmd/ios-app/project.yml
 check health false cmd/ios-app/PWUsage/App.swift "$core/Sources/PWUsageSolarHealth/Fit.swift"
@@ -36,3 +36,7 @@ check layout false "$core/Tests/PWUsageSolarLayoutTests/Fixture.swift" .swiftlin
 check forecast false "$core/Sources/PWUsageSolarForecast/Calc.swift" "$core/Sources/NewDomain/A.swift"
 check forecast true "$core/Sources/PWUsageSolarForecast/"$'a b\nc.swift'
 check none false "$core/Sources/PWUsageSolarForecastExtra/Calc.swift"
+check billing true "$core/Sources/PWUsageBilling/BillingCycle.swift"
+check billing true "$core/Tests/PWUsageBillingTests/BillPricingTests.swift"
+check forecast,billing true "$core/Sources/PWUsageBilling/BillingCycle.swift" "$core/Tests/PWUsageSolarForecastTests/X.swift"
+check billing false "$core/Sources/PWUsageBilling/BillPricing.swift" "$core/Sources/PWUsageCore/BillPricing/BillPricing+Timeline.swift"

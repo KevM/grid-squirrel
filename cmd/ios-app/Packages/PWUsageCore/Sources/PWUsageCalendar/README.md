@@ -9,5 +9,5 @@ Apple and Linux use Foundation time zones. The web Wasm bridge supplies time zon
 own the solar calculations that consume these dates.
 
 On macOS, run `../../run-core-tests.sh --debug --filter 'SiteTimeZoneTests|RatePlanDraftTests|BillOutlookTests'`
-from the package root. The [portable solar suites](../../README.md#solar-tests-on-linux-and-apple)
+from the package root. The [portable suites](../../README.md#portable-tests-on-linux-and-apple)
 also exercise calendar behavior on Linux.
