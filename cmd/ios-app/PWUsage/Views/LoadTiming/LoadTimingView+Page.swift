@@ -178,14 +178,10 @@ extension LoadTimingView {
 
     var tripsTimeZone: String { evCalendar.displayedForecast?.timeZone ?? timeZone }
 
-    static func offersRetry(hasCalendars: Bool?) -> Bool {
-        hasCalendars != false
-    }
-
     @ViewBuilder
     func missingOutlook(request: EvTimelineModel.Request? = nil) -> some View {
         let forecast = evCalendar.displayedForecast
-        if Self.offersRetry(hasCalendars: forecast?.hasCalendars) {
+        if SmartShiftTimelineState.offersRetry(hasCalendars: forecast?.hasCalendars) {
             LoadTimingCard {
                 Text("Battery outlook unavailable").font(.headline)
                 Button("Retry") {

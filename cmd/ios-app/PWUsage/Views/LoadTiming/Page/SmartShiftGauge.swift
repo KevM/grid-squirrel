@@ -23,35 +23,10 @@ extension View {
 }
 
 struct SmartShiftGauge: View {
-    enum Tone {
-        case low, near, normal
-
-        func color(in scheme: ColorScheme) -> Color {
-            switch self {
-            case .low: .red
-            case .near: .orange
-            case .normal:
-                if scheme == .dark {
-                    Color(red: 0.33, green: 0.80, blue: 0.43)
-                } else {
-                    Color(red: 0.12, green: 0.59, blue: 0.26)
-                }
-            }
-        }
-    }
-
     @Environment(\.colorScheme) private var scheme
     let marks: [GaugeAnchor]
     let floor: Double
     let selected: String?
-
-    static func tone(_ level: Double, floor: Double) -> Tone {
-        level < floor ? .low : level <= floor + 5 ? .near : .normal
-    }
-
-    static func position(_ level: Double, width: CGFloat) -> CGFloat {
-        5 + max(0, width - 10) * min(100, max(0, level)) / 100
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -63,9 +38,9 @@ struct SmartShiftGauge: View {
                         continue
                     }
                     let bounds = proxy[mark.bounds]
-                    let point = CGPoint(x: Self.position(level, width: size.width),
+                    let point = CGPoint(x: TimelineGauge.position(level, width: size.width),
                                         y: mark.tail ? bounds.maxY : bounds.midY)
-                    let color = Self.tone(level, floor: floor).color(in: scheme)
+                    let color = TimelineGauge.tone(level, floor: floor).color(in: scheme)
                     if let previous {
                         draw(from: previous, to: (point, color), in: &context)
                     } else if mark.key == "now" {
@@ -119,5 +94,20 @@ struct SmartShiftGauge: View {
         var edge = context
         edge.opacity = 0.65
         edge.stroke(line, with: tint, lineWidth: 1)
+    }
+}
+
+extension TimelineGauge.Tone {
+    func color(in scheme: ColorScheme) -> Color {
+        switch self {
+        case .low: .red
+        case .near: .orange
+        case .normal:
+            if scheme == .dark {
+                Color(red: 0.33, green: 0.80, blue: 0.43)
+            } else {
+                Color(red: 0.12, green: 0.59, blue: 0.26)
+            }
+        }
     }
 }
