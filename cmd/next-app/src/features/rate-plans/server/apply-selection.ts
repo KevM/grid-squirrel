@@ -9,20 +9,18 @@ import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import type { TariffApproximationNote, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import {
   compileSeasonsToParsedTariff,
-  computeSpanMutations,
-  MAX_EFFECTIVE_PERIODS_PER_SITE,
   TariffValidationError,
   validateEffectiveDates,
   validateTariffPlanInput,
   type ExistingSpan,
 } from '@/features/rate-plans/domain/tariff-timeline';
+import { applyOwnerPeriod, exactOwnerPeriod, matchesBillVerification } from './selection-period';
 import { insertTariffGraph } from './tariff-graph';
-import { loadExistingSpans, applySpanMutationPlan, countProtectedResultingSpans } from './tariff-period-store';
+import { loadExistingSpans } from './tariff-period-store';
 import { applyEstimatesOnClient } from './tariff-estimate-store';
 import {
   stampSelectionTimelineRevisionOnClient,
   insertTariffSelectionOnClient,
-  insertSelectionVerificationOnClient,
 } from './tariff-selection-store';
 import { maxEnd, minDate } from '../domain/period-dates';
 import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient, loadRestorationTargets } from './tariff-restoration';
@@ -115,7 +113,12 @@ export async function applyTariffSelectionOnClient(
   let existing = await loadExistingSpans(client, siteId, scope);
   const selectionIds: number[] = [];
   const createdSelectionIds: number[] = [];
-  let createdSelectionCount = 0;
+  const context = { siteId, scope, userId, verifiedAgainstBill };
+  const recordCreated = (id: number | null) => {
+    if (id === null) return;
+    selectionIds.push(id);
+    createdSelectionIds.push(id);
+  };
   const touchedTariffIds: number[] = [];
   let createdNewTariffVersion = false;
   let reattributionFrom: string | null = null;
@@ -154,25 +157,15 @@ export async function applyTariffSelectionOnClient(
       }
       touchedTariffIds.push(tariffId);
 
-      const exactExisting = existing.find(
-        s => s.effectiveFrom === target.effectiveFrom && s.effectiveTo === target.effectiveTo
-          && s.tariffId === tariffId && s.source === 'tesla' && s.choiceKind === 'owner'
-      );
-      if (exactExisting && exactExisting.selectionId != null) {
-        const verRes = await client.query<{ verified_by_user_id: string | null }>(
-          `SELECT verified_by_user_id FROM "TariffSelectionVerification"
-           WHERE selection_id = $1 AND tariff_id = $2 AND tariff_content_hash = $3
-             AND effective_from = $4::date AND effective_to IS NOT DISTINCT FROM $5::date`,
-          [exactExisting.selectionId, tariffId, hash, target.effectiveFrom, target.effectiveTo]
-        );
-        const curVer = verRes.rows[0];
-        const verificationMatches = verifiedAgainstBill
-          ? Boolean(curVer && curVer.verified_by_user_id === userId)
-          : !curVer;
-        if (verificationMatches) {
-          selectionIds.push(exactExisting.selectionId);
-          continue;
-        }
+      const period = {
+        tariffId, tariffContentHash: hash, source: 'tesla' as const,
+        effectiveFrom: target.effectiveFrom, effectiveTo: target.effectiveTo,
+      };
+      const exactExisting = exactOwnerPeriod(existing, period);
+      if (exactExisting?.selectionId != null
+        && await matchesBillVerification(client, period, exactExisting.selectionId, userId, verifiedAgainstBill)) {
+        selectionIds.push(exactExisting.selectionId);
+        continue;
       }
 
       const selectionId = await insertTariffSelectionOnClient(client, {
@@ -190,44 +183,10 @@ export async function applyTariffSelectionOnClient(
         restoredFromSelectionId: candidate.originalSelectionId,
         reviewHash: reviewHash ?? null,
       });
-      if (selectionId !== null) {
-        selectionIds.push(selectionId);
-        createdSelectionIds.push(selectionId);
-        createdSelectionCount += 1;
-      }
-      if (verifiedAgainstBill && selectionId !== null) {
-        await insertSelectionVerificationOnClient(client, {
-          selectionId,
-          siteId,
-          scope,
-          tariffId,
-          tariffContentHash: hash,
-          effectiveFrom: target.effectiveFrom,
-          effectiveTo: target.effectiveTo,
-          verifiedByUserId: userId,
-        });
-      }
-
-      if (exactExisting && selectionId !== null) {
-        await client.query(
-          `UPDATE "TariffEffectivePeriod" SET selection_id = $3, updated_by_user_id = $4 WHERE site_id = $1 AND id = $2`,
-          [siteId, exactExisting.id, selectionId, userId]
-        );
-        existing = await loadExistingSpans(client, siteId, scope);
-      } else {
-        const plan = computeSpanMutations(existing, {
-          tariffId,
-          source: 'tesla',
-          effectiveFrom: target.effectiveFrom,
-          effectiveTo: target.effectiveTo,
-          updatedByUserId: userId,
-          ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-        });
-        if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
-          throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
-        }
-        await applySpanMutationPlan(client, siteId, plan, scope);
-        existing = await loadExistingSpans(client, siteId, scope);
+      recordCreated(selectionId);
+      const change = await applyOwnerPeriod(client, context, existing, period, exactExisting, selectionId);
+      existing = await loadExistingSpans(client, siteId, scope);
+      if (change === 'layout') {
         anyTimelineChange = true;
         trackReattribution(target.effectiveFrom, target.effectiveTo);
       }
@@ -295,10 +254,8 @@ export async function applyTariffSelectionOnClient(
     }
     touchedTariffIds.push(tariffId);
 
-    const exactExisting = existing.find(
-      s => s.effectiveFrom === effectiveFrom && s.effectiveTo === effectiveTo
-        && s.tariffId === tariffId && s.source === targetSource && s.choiceKind === 'owner'
-    );
+    const period = { tariffId, tariffContentHash: newHash, source: targetSource, effectiveFrom, effectiveTo };
+    const exactExisting = exactOwnerPeriod(existing, period);
     if (exactExisting && exactExisting.selectionId != null) {
       const selRes = await client.query<{
         urdb_label: string | null;
@@ -311,14 +268,10 @@ export async function applyTariffSelectionOnClient(
          FROM "TariffSelection" WHERE id = $1`,
         [exactExisting.selectionId]
       );
-      const verRes = await client.query<{ verified_by_user_id: string | null }>(
-        `SELECT verified_by_user_id FROM "TariffSelectionVerification"
-         WHERE selection_id = $1 AND tariff_id = $2 AND tariff_content_hash = $3
-           AND effective_from = $4::date AND effective_to IS NOT DISTINCT FROM $5::date`,
-        [exactExisting.selectionId, tariffId, newHash, effectiveFrom, effectiveTo]
+      const verificationMatches = await matchesBillVerification(
+        client, period, exactExisting.selectionId, userId, verifiedAgainstBill,
       );
       const curSel = selRes.rows[0];
-      const curVer = verRes.rows[0];
       const expectedExport = candidate.kind === 'public' ? candidate.exportRateProvenance : 'manual';
       const expectedUrdb = candidate.kind === 'public' ? candidate.urdbLabel : null;
       const expectedUtility = candidate.kind === 'public' ? candidate.utilityName : null;
@@ -333,9 +286,6 @@ export async function applyTariffSelectionOnClient(
         curSel.export_rate_provenance === expectedExport &&
         curSel.holidays_use_weekend === expectedHol
       );
-      const verificationMatches = verifiedAgainstBill
-        ? Boolean(curVer && curVer.verified_by_user_id === userId)
-        : !curVer;
       if (metadataMatches && verificationMatches) {
         return {
           selectionIds: [exactExisting.selectionId],
@@ -369,46 +319,10 @@ export async function applyTariffSelectionOnClient(
       selectedContentHash: newHash,
       reviewHash: reviewHash ?? null,
     });
-    if (selectionId !== null) {
-      selectionIds.push(selectionId);
-      createdSelectionIds.push(selectionId);
-      createdSelectionCount += 1;
-    }
+    recordCreated(selectionId);
     await storeSelectionOriginalsOnClient(client, siteId, scope, selectionId, replacedOriginals);
 
-    if (verifiedAgainstBill && selectionId !== null) {
-      await insertSelectionVerificationOnClient(client, {
-        selectionId,
-        siteId,
-        scope,
-        tariffId,
-        tariffContentHash: newHash,
-        effectiveFrom,
-        effectiveTo,
-        verifiedByUserId: userId,
-      });
-    }
-
-    if (exactExisting && selectionId !== null) {
-      // Only verification or selection provenance changed on an identical span; update selection_id in place.
-      const table = scope === 'actual' ? '"TariffEffectivePeriod"' : '"TariffReferencePeriod"';
-      await client.query(
-        `UPDATE ${table} SET selection_id = $3, updated_by_user_id = $4 WHERE site_id = $1 AND id = $2`,
-        [siteId, exactExisting.id, selectionId, userId]
-      );
-    } else {
-      const plan = computeSpanMutations(existing, {
-        tariffId,
-        source: targetSource,
-        effectiveFrom,
-        effectiveTo,
-        updatedByUserId: userId,
-        ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-      });
-      if (countProtectedResultingSpans(existing, plan) > MAX_EFFECTIVE_PERIODS_PER_SITE) {
-        throw new TariffValidationError(`Cannot exceed ${MAX_EFFECTIVE_PERIODS_PER_SITE} effective periods per site`);
-      }
-      await applySpanMutationPlan(client, siteId, plan, scope);
+    if (await applyOwnerPeriod(client, context, existing, period, exactExisting, selectionId) === 'layout') {
       anyTimelineChange = true;
       trackReattribution(effectiveFrom, effectiveTo);
     }
@@ -432,7 +346,7 @@ export async function applyTariffSelectionOnClient(
     }
   }
 
-  const unchanged = !anyTimelineChange && createdSelectionCount === 0;
+  const unchanged = !anyTimelineChange && createdSelectionIds.length === 0;
   if (!unchanged) {
     if (referenceBatch) {
       referenceBatch.selectionIds.push(...createdSelectionIds);
