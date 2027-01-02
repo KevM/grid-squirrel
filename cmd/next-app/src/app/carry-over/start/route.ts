@@ -7,7 +7,7 @@ import {
 } from '@/lib/accounts/carry-over';
 import { hashCarryoverSecret, newCarryoverSecret } from '@/lib/accounts/session-carryover-repo';
 import {
-    canonicalAppOrigin, CARRY_OVER_ISSUE_PATH, CARRY_OVER_START_PATH, isLegacyHostRequest, legacyAppOrigin,
+    domainMoveForRequest, CARRY_OVER_ISSUE_PATH, CARRY_OVER_START_PATH,
 } from '@/lib/domain-move';
 import { observeRoute } from '@/lib/observability';
 import { isSecureRequest } from '@/lib/request-security';
@@ -20,11 +20,11 @@ export const dynamic = 'force-dynamic';
  */
 async function handleGET(request: NextRequest): Promise<NextResponse> {
     const next = carryoverNext(request.nextUrl.searchParams.get('next'));
-    const canonical = canonicalAppOrigin();
-    const legacy = legacyAppOrigin();
-    if (!canonical || !legacy) return carryoverRedirect(new URL(next, request.url));
+    const move = domainMoveForRequest(request);
+    if (!move) return carryoverRedirect(new URL(next, request.url));
+    const { canonical, legacy } = move;
 
-    if (isLegacyHostRequest(request)) {
+    if (move.onLegacyHost) {
         return carryoverRedirect(new URL(`${CARRY_OVER_START_PATH}?next=${encodeURIComponent(next)}`, canonical));
     }
     if (isSpeculativeCarryover(request)) return carryoverRedirect(new URL(next, canonical));

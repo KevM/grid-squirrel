@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 const root = new URL('../../cmd/next-app/src/lib/', import.meta.url);
 const modules = new Set([
-    "ios-app-version", "accounts/provider-connect", "domain-move", 'safe-path', 'tesla-login-attempt', 'tesla-apps',
+    "ios-app-version", "accounts/provider-connect", "domain-move", 'app-origin', 'safe-path', 'tesla-login-attempt', 'tesla-apps',
     'accounts/accounts-flag', 'accounts/account-email-origin', 'accounts/webauthn-config',
     'oauth/validation', 'oauth/types', 'own-hosts', 'url-utils', 'mcp/server-url',
 ].map(name => new URL(name + '.ts', root).href));

@@ -3,7 +3,7 @@ import { getCurrentSession } from '@/lib/auth-checks';
 import { verifySiteToken } from '@/lib/auth-jwt';
 import { carryoverNext, carryoverRedirect, isSpeculativeCarryover, logCarryoverError } from '@/lib/accounts/carry-over';
 import { createCarryover } from '@/lib/accounts/session-carryover-repo';
-import { canonicalAppOrigin, CARRY_OVER_FINISH_PATH, isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
+import { domainMoveForRequest, CARRY_OVER_FINISH_PATH } from '@/lib/domain-move';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
 import { isSecureRequest } from '@/lib/request-security';
 
@@ -17,11 +17,12 @@ const NONCE_HASH = /^[a-f0-9]{64}$/;
  */
 async function handleGET(request: NextRequest): Promise<NextResponse> {
     const next = carryoverNext(request.nextUrl.searchParams.get('next'));
-    const canonical = canonicalAppOrigin();
-    if (!canonical || !legacyAppOrigin()) return carryoverRedirect(new URL(next, request.url));
+    const move = domainMoveForRequest(request);
+    if (!move) return carryoverRedirect(new URL(next, request.url));
+    const { canonical } = move;
 
     const nonce = request.nextUrl.searchParams.get('nonce') ?? '';
-    if (!isLegacyHostRequest(request) || !NONCE_HASH.test(nonce) || isSpeculativeCarryover(request)) {
+    if (!move.onLegacyHost || !NONCE_HASH.test(nonce) || isSpeculativeCarryover(request)) {
         return carryoverRedirect(new URL(next, canonical));
     }
 

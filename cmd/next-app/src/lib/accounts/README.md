@@ -48,7 +48,7 @@ Server-side account management and sign-in. The sign-in flow and its rules are i
   else `/`) and `carryoverRedirect` (a redirect with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`).
   The routes are `src/app/carry-over/{start,issue,finish}`; the flow is in `Authentication.md` "Domain move and carry-over".
 
-- `account-email-origin.ts` requires an HTTPS `NEXT_PUBLIC_APP_URL` for deployed account links.
+- `account-email-origin.ts` shares [origin validation](../app-origin.ts) with domain moves and requires an HTTPS `NEXT_PUBLIC_APP_URL` for deployed account links.
   Local development can use the request origin.
 - `sign-in-email.ts`: builds the sign-in or confirmation email (subject, plain text with the code
   sentence first and the `@<host> #<code>` autofill line last, and matching HTML) and the notice sent to
