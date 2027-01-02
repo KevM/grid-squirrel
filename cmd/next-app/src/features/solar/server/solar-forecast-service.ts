@@ -14,6 +14,8 @@ import { aggregateSolarActuals } from './solar-actuals';
 import { SolarForecastRepo } from './solar-forecast-repo';
 import { computeOpenMeteoForecastWasm, correctSolarForecastWasm } from './solar-forecast-wasm';
 import { SolarLayoutRepo } from './solar-layout-repo';
+import { demandCutoff } from './forecast-demand';
+import { REFRESH_LEASE_SECONDS } from './forecast-lease';
 
 export { computeForecastConfiguration, OPEN_METEO_MODEL_VERSION, type SolarForecastConfiguration } from './forecast-configuration';
 export { hourlyTemperatureC } from './forecast-correction';
@@ -67,7 +69,7 @@ async function touchDemandIfDue(
   lastDemand: Date | null,
   now: Date,
 ): Promise<void> {
-  const needsDemandTouch = !lastDemand || now.getTime() - lastDemand.getTime() >= 3_600_000;
+  const needsDemandTouch = !lastDemand || lastDemand < demandCutoff(now);
   if (!needsDemandTouch || typeof deps.forecastRepo.touchForecastDemand !== 'function') return;
   await deps.forecastRepo.touchForecastDemand(siteId, now).catch((error) => {
     logEvent('warn', 'solar-forecast.demand-touch-failed', {
@@ -170,7 +172,7 @@ export async function refreshSolarForecastForSite(
 
   const runPromise = (async (): Promise<SolarForecastResult> => {
     const owner = randomUUID();
-    const leased = await deps.forecastRepo.acquireRefreshLease(site.id, owner, 30, now);
+    const leased = await deps.forecastRepo.acquireRefreshLease(site.id, owner, REFRESH_LEASE_SECONDS, now);
     if (!leased) {
       const { end: endOfTomorrow } = openMeteoForecastWindow(now, site.timezone);
       const cached = await deps.forecastRepo.getCache(site.id);
