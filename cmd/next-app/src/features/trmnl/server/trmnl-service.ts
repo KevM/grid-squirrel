@@ -31,37 +31,15 @@ export class TrmnlService {
     }
 
     async getInstallationByUuid(uuid: string, options: { includeTokens?: boolean } = {}): Promise<TrmnlInstallation | undefined> {
-        const installation = await this.dbRepo.findByUuid(uuid);
-
-        if (installation && !options.includeTokens) {
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            const { access_token: _at, refresh_token: _rt, ...safe } = installation;
-            return safe as TrmnlInstallation;
-        }
-
-        return installation;
+        return this.dbRepo.findByUuid(uuid, options);
     }
 
     async getInstallationBySiteId(siteId: string, options: { includeTokens?: boolean } = {}): Promise<TrmnlInstallation | undefined> {
-        const installation = await this.dbRepo.findBySiteId(siteId);
-
-        if (installation && !options.includeTokens) {
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            const { access_token: _at, refresh_token: _rt, ...safe } = installation;
-            return safe as TrmnlInstallation;
-        }
-
-        return installation;
+        return this.dbRepo.findBySiteId(siteId, options);
     }
 
     async getInstallationsBySiteId(siteId: string, options: { includeTokens?: boolean } = {}): Promise<TrmnlInstallation[]> {
-        const installations = await this.dbRepo.findAllBySiteId(siteId);
-        if (options.includeTokens) return installations;
-        return installations.map(installation => {
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            const { access_token: _at, refresh_token: _rt, ...safe } = installation;
-            return safe as TrmnlInstallation;
-        });
+        return this.dbRepo.findAllBySiteId(siteId, options);
     }
 
     async deleteInstallation(uuid: string, token: string) {

@@ -16,10 +16,7 @@ struct EvTripsList: View {
 
     private var days: [EvTripDay] {
         guard let browsing else { return model.days }
-        return browsing.week.dates.compactMap { date in
-            let trips = browsing.week.listTrips.filter { $0.date == date }
-            return trips.isEmpty ? nil : EvTripDay(date: date, groups: EvTripGroup.group(trips))
-        }
+        return EvTripDay.group(browsing.week.listTrips, dates: browsing.week.dates)
     }
 
     @Environment(\.verifyHomeRefresh) var verifyHomeRefresh

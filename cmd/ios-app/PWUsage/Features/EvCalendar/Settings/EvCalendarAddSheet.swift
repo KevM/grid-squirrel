@@ -6,7 +6,7 @@ struct EvCalendarAddSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: EvCalendarSettingsModel
 
-    @State private var checker = CalendarLinkChecker()
+    @State private var checker = CalendarLinkChecker(fetcher: URLSessionCalendarFeedFetcher())
     @State private var link = ""
     @State private var fields = EvCalendarFields()
     private var isSaving: Bool { model.addProgress != nil }
@@ -14,8 +14,7 @@ struct EvCalendarAddSheet: View {
     @State private var helpPath: [CalendarHelpRoute] = []
 
     private var canAdd: Bool {
-        if case .valid = checker.state { return !isSaving }
-        return false
+        checker.canAdd(link, isSaving: isSaving)
     }
 
     var body: some View {

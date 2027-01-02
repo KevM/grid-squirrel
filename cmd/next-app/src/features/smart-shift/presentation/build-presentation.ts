@@ -13,17 +13,14 @@ import {
   formatShortDate,
   formatWhen,
   capitalized,
-  roundedKwh,
-  signedKwh,
   gerund,
   resolveActionVerb,
   getBlockedMessage,
 } from './labels';
 import { buildCostBreakdowns } from './cost-breakdown';
-import { type Draw, computeDraws, runKwh, periodIndex } from './period-usage';
+import { summarizeDraws, computeDraws, runKwh, periodIndex } from './period-usage';
 import { buildRateBars } from './rate-bars';
-
-const SAFETY_SHORTFALL_KWH = 3;
+import { explainRecommendation, SAFETY_SHORTFALL_KWH } from './recommendation-explanation';
 
 function computeClaimsSaving(comparison: SmartShiftComparisonDTO, minorUnit: number): boolean {
     const isNow = comparison.recommendedStart <= comparison.horizonStart;
@@ -125,15 +122,9 @@ export function buildSmartShiftPresentation(
 
     const money = (amount: number) => formatSmartShiftCurrency(amount, currencyCode);
     const rates = periodIndex(model.timing, comparison.lanes, currencyCode);
-    const { timing, lanes, nameOf, rateText } = rates;
-    const startKwh = (key: string) => lanes.get(key)?.startKwh ?? null;
+    const { timing, lanes, nameOf } = rates;
     const projectionEndDate = formatShortDate(comparison.projectionEnd, timeZone);
     const recommendedWhen = isNow ? 'now' : formatWhen(comparison.recommendedStart, nowSec, timeZone);
-
-    const bankPhrase = (key: string): string => {
-        const kwh = startKwh(key) ?? 0;
-        return roundedKwh(kwh) > 0 ? `have ${roundedKwh(kwh)} kWh banked` : 'have no bank';
-    };
 
     const runDuration = comparison.recommendedEnd - comparison.recommendedStart;
     const nowDraws = computeDraws(
@@ -199,75 +190,14 @@ export function buildSmartShiftPresentation(
               nowChoice,
           ];
 
-    const nowClause = (draw: Draw, crossesPeriods: boolean): string => {
-        const period = nameOf(draw.key);
-        if (draw.fromBank >= draw.kwh / 2) {
-            return `Starting now uses your ${period} bank, giving up ${rateText(draw.key, true)} in credit.`;
-        }
-        const bought = draw.fromBank > 0.05 ? 'most of it is bought' : "it's bought";
-        return `Starting now runs ${crossesPeriods ? 'into' : 'during'} ${period}, where you ${bankPhrase(draw.key)}, so ${bought} at ${rateText(draw.key, false)}.`;
-    };
-
-    const laterClause = (draw: Draw, total: number, timeStr: string): string => {
-        const period = nameOf(draw.key);
-        const mostly = total > 0 && draw.kwh / total < 0.95 ? 'mostly ' : '';
-        if (draw.fromBank < draw.kwh / 2) {
-            return `${capitalized(timeStr)} it's ${mostly}bought at the ${period} rate of ${rateText(draw.key, false)}.`;
-        }
-        const projected =
-            draw.fromBank > Math.max(startKwh(draw.key) ?? 0, 0) + 0.5 && draw.bankWithoutRun !== null
-                ? `, projected at ${signedKwh(draw.bankWithoutRun)} kWh by ${projectionEndDate}`
-                : '';
-        return `${capitalized(timeStr)} it ${mostly}uses your ${period} bank${projected}, giving up ${rateText(draw.key, true)} in credit.`;
-    };
-
-    let why = '';
-    if (isNow) {
-        const activeSeg = timing.tariffTimeline.find(s => s.start <= nowSec && nowSec < s.end);
-        if (activeSeg) {
-            const period = nameOf(activeSeg.periodKey);
-            const total = nowDraws.reduce((sum, d) => sum + d.kwh, 0);
-            const covered = nowDraws.reduce((sum, d) => sum + d.fromBank, 0);
-            if (roundedKwh(covered) <= 0) {
-                why = `It's ${period}; this run is bought at the full rate.`;
-            } else {
-                const share = total <= 0 || covered >= total - 0.05 ? 'all' : covered / total >= 0.5 ? 'most' : 'some';
-                const banks = nowDraws.length > 1 ? 'your banks cover' : `your ${period} bank covers`;
-                why = `It's ${period}, and ${banks} ${share} of this run.`;
-            }
-        }
-    } else {
-        const timeStr = recommendedWhen;
-        if (comparison.safety.kind === 'nowUnsafe') {
-            const warning = `Starting now would draw on your ${nameOf(comparison.safety.periodKey)} bank, which a cloudy week could leave more than ${SAFETY_SHORTFALL_KWH} kWh short by ${formatShortDate(comparison.safetyEnd, timeZone)}.`;
-            const laterMain = [...laterDraws].sort((a, b) => b.kwh - a.kwh)[0];
-            why = laterMain
-                ? `${warning} ${laterClause(laterMain, laterDraws.reduce((s, d) => s + d.kwh, 0), timeStr)}`
-                : warning;
-        } else {
-            const nowMain = [...nowDraws].sort((a, b) => b.kwh - a.kwh)[0];
-            const laterMain = [...laterDraws].sort((a, b) => b.kwh - a.kwh)[0];
-            if (nowMain && laterMain && nowMain.key !== laterMain.key) {
-                why = `${nowClause(nowMain, nowDraws.length > 1)} ${laterClause(laterMain, laterDraws.reduce((s, d) => s + d.kwh, 0), timeStr)}`;
-            } else if (nowMain && laterMain) {
-                const laterKwhMap = new Map(laterDraws.map(d => [d.key, d.kwh]));
-                const heavier = nowDraws
-                    .map(d => ({ key: d.key, extra: d.kwh - (laterKwhMap.get(d.key) ?? 0) }))
-                    .filter(d => d.extra > 0.000_001)
-                    .sort((a, b) => b.extra - a.extra)[0];
-                if (heavier) {
-                    why = `Starting now puts more of it in ${nameOf(heavier.key)}, where you ${bankPhrase(heavier.key)}. Run ${timeStr} so less of it lands there.`;
-                } else {
-                    why = `Starting ${timeStr} costs less than starting now.`;
-                }
-            } else {
-                why = `Starting ${timeStr} costs less than starting now.`;
-            }
-        }
-    }
+    const now = summarizeDraws(nowDraws);
+    const later = summarizeDraws(laterDraws);
+    const why = explainRecommendation({
+        comparison, rates, now, later, isNow, nowSec, timeZone, projectionEndDate, recommendedWhen,
+    });
 
     const { rateBars, slot } = buildRateBars({
-        comparison, nowDraws, laterDraws, claimsSaving, recommendedWhen, currencyCode, rates,
+        comparison, now, later, claimsSaving, recommendedWhen, currencyCode, rates,
     });
 
     const costBreakdowns = buildCostBreakdowns({

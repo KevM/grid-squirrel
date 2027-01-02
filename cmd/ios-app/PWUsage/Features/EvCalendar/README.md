@@ -7,11 +7,16 @@ across a home switch must check the session generation as well as the home ID be
 | Folder | Responsibility |
 | --- | --- |
 | Forecast | Live and saved charging plans, shared requests, expiry, cooldown and protected storage |
-| Trips | Verified trip cache, All Trips editor, undo, routes and presentation |
-| Map | In-memory stops, shared map requests and destination weather |
+| Trips | All Trips UI, MapKit routes and timeline impact for undo |
+| Map | Map views and destination weather |
 | Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
-| Settings | Calendar links, providers, subscriptions, ignored places and sync status |
+| Settings | Feed transport, subscription edits, ignored places and settings views |
 | Timeline | Loading the car timeline and simulating alternative charging sessions |
+
+[Calendar presentation](../../../Packages/PWUsageCore/Sources/PWUsagePresentation/EvCalendar/)
+owns the link check state machine, provider guidance, draft fields, sync summaries and row content.
+The Add sheet injects the app’s ephemeral URL session fetcher. Native tests inject a fake feed and
+exercise validation and out-of-order responses without networking or a simulator.
 
 The model extensions coordinate these parts. A calendar sync includes both the forecast and its trips.
 A failed session check keeps offline readings while cancelling network work. A changed location hides
@@ -23,10 +28,10 @@ confirmed edits. Map coordinates stay in memory. Never log them or put them in a
 The map reuses stops for 30 minutes, refreshes early for added trips, and backs off for five minutes
 after a failure unless explicitly refreshed.
 
-Trip grouping, detail labels and site-local date formatting live in
+Trip editing, undo, caches, map selection, grouping and site-local date formatting live in
 [PWUsagePresentation/EvCalendar](../../../Packages/PWUsageCore/Sources/PWUsagePresentation/EvCalendar/).
 The timeline and Smart Shift share the same date rules. Test these helpers in the native package.
-Keep editor actions and swipe gestures in the app.
+The app adds MapKit routing and connects gestures to the editor.
 
 ## Related code
 

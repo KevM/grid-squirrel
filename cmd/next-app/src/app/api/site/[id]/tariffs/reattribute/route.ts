@@ -1,13 +1,11 @@
-import { after, NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { pool } from '@/lib/db';
-import { withIoDeadline } from '@/lib/io-deadline';
-import { errorFields, flushLogEvents, observeRoute, setLogContext } from '@/lib/observability';
+import { scheduleReattribution } from '../after-reattribution';
+import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import {
   enqueueTariffReattribution,
-  REATTRIBUTION_AFTER_MAX_TIME_MS,
-  runSiteReattribution,
 } from '@/features/rate-plans/server/tariff-reattribution';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { siteLocalDateString } from '@/lib/calendar-day';
@@ -64,15 +62,8 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         requestedByUserId: user.id,
         trigger: 'retry',
       });
-      after(async () => {
-        try {
-          await withIoDeadline(10_000, () =>
-            runSiteReattribution({ siteId, trigger: 'after', maxTimeMs: REATTRIBUTION_AFTER_MAX_TIME_MS })
-          );
-        } finally {
-          flushLogEvents();
-        }
-      });
+      scheduleReattribution(siteId);
+
       const timeline = await new TariffTimelineRepo().getTimeline(siteId, user.id);
       return jsonWithETag({ ...timeline, reattribution });
     } catch (error) {

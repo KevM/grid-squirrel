@@ -1,6 +1,10 @@
+import * as starts from './start-claims';
+import { startClaimKeySql } from './start-claim-key';
 import { pool } from '@/lib/db';
 import type { BatteryHoldMonitoring } from '@/features/battery-saver/domain/battery-hold-monitoring';
-import { BatteryHold } from '@/lib/db';
+import type { BatteryHold } from '@/lib/db';
+
+export { START_LEASE_MS } from './start-claims';
 
 function mapRow(row: {
   started_by_user_id?: string | null;
@@ -34,12 +38,6 @@ function mapRow(row: {
     cancelled_observed_reserve: row.cancelled_observed_reserve === null || row.cancelled_observed_reserve === undefined ? null : Number(row.cancelled_observed_reserve),
   };
 }
-
-/** How long a start owns its hardware claim before another request may take it. */
-export const START_LEASE_MS = 90 * 1000;
-
-// No row means no permission to start. Never cache across requests or live reads.
-const startsAllowedSql = 'EXISTS (SELECT 1 FROM "BatterySaverControl" WHERE NOT starts_paused)';
 
 interface RestoreHealth {
   expired: number;
@@ -122,9 +120,8 @@ export class BatteryHoldRepo {
     return rows[0];
   }
 
-  async startsAllowed(): Promise<boolean> {
-    const { rows } = await pool.query<{ allowed: boolean }>(`SELECT ${startsAllowedSql} AS allowed`);
-    return rows[0]?.allowed === true;
+  startsAllowed() {
+    return starts.startsAllowed();
   }
 
   async getRestoreCandidates(holdId: number, preferredUserId?: string): Promise<string[]> {
@@ -153,73 +150,28 @@ export class BatteryHoldRepo {
     await pool.query(`UPDATE "SiteMember" SET commands_denied_at = NULL
       WHERE site_id = $1 AND user_id = $2`, [siteId, userId]);
   }
-  async getStartClaimKey(siteId: string): Promise<string> {
-    const { rows } = await pool.query<{ claim_key: string }>(`
-      SELECT COALESCE(tesla_hardware_id, 'site:' || id) AS claim_key
-      FROM "Site" WHERE id = $1
-    `, [siteId]);
-    if (!rows[0]) throw new Error('Site not found');
-    return rows[0].claim_key;
+
+  getStartClaimKey(siteId: string) {
+    return starts.getStartClaimKey(siteId);
   }
 
-  async claimStart(key: string, owner: string): Promise<boolean> {
-    // Share-lock the claimed site(s) in the same statement as the insert. Account deletion locks
-    // those rows FOR UPDATE before it checks for claims, so a claim is either committed before
-    // that check (and blocks the deletion) or waits until the deletion has committed.
-    const result = await pool.query(`
-      WITH site_locks AS (
-        SELECT id FROM "Site" WHERE COALESCE(tesla_hardware_id, 'site:' || id) = $1 ORDER BY id FOR SHARE
-      )
-      INSERT INTO "BatteryHoldStartClaim" (claim_key, owner, expires_at)
-      SELECT $1, $2::uuid, clock_timestamp() + $3::int * interval '1 millisecond'
-      FROM (SELECT count(*) AS n FROM site_locks) AS locked
-      WHERE locked.n > 0 -- discovery may have replaced the fallback key before we acquired the lock
-      ON CONFLICT (claim_key) DO UPDATE
-      SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
-      WHERE "BatteryHoldStartClaim".expires_at <= clock_timestamp()
-    `, [key, owner, START_LEASE_MS]);
-    return result.rowCount === 1;
+  claimStart(key: string, owner: string) {
+    return starts.claimStart(key, owner);
   }
 
-  /** Authorize dispatch and renew the live lease in the same statement. */
-  async renewStart(key: string, owner: string): Promise<boolean> {
-    const result = await pool.query(`
-      UPDATE "BatteryHoldStartClaim"
-      SET expires_at = clock_timestamp() + $3::int * interval '1 millisecond'
-      WHERE claim_key = $1 AND owner = $2::uuid AND expires_at > clock_timestamp()
-        AND ${startsAllowedSql}
-        -- A different member's home can learn this hardware key during Tesla reads.
-        AND NOT EXISTS (
-          SELECT 1 FROM "BatteryHold" h JOIN "Site" s ON s.id = h.site_id
-          WHERE h.status = 'active' AND COALESCE(s.tesla_hardware_id, 'site:' || s.id) = $1
-        )
-        -- A suspended home and a listed replacement can have different claim keys
-        -- until both hardware IDs are known. Never start over an unresolved hold.
-        AND NOT EXISTS (
-          SELECT 1 FROM "Site" candidate
-          JOIN "SiteMember" listed ON listed.site_id = candidate.id
-          JOIN "SiteMember" previous ON previous.user_id = listed.user_id
-            AND previous.site_id <> candidate.id AND previous.access_suspended_at IS NOT NULL
-          JOIN "Site" original ON original.id = previous.site_id
-          JOIN "BatteryHold" h ON h.site_id = original.id AND h.status = 'active'
-          WHERE COALESCE(candidate.tesla_hardware_id, 'site:' || candidate.id) = $1
-            AND (NOT COALESCE(original.tesla_hardware_id ~ '[^[:space:]]', false)
-              OR NOT COALESCE(candidate.tesla_hardware_id ~ '[^[:space:]]', false))
-        )
-    `, [key, owner, START_LEASE_MS]);
-    return result.rowCount === 1;
+  renewStart(key: string, owner: string) {
+    return starts.renewStart(key, owner);
   }
 
-  async releaseStart(key: string, owner: string): Promise<void> {
-    await pool.query(`DELETE FROM "BatteryHoldStartClaim"
-      WHERE claim_key = $1 AND owner = $2::uuid`, [key, owner]);
+  releaseStart(key: string, owner: string) {
+    return starts.releaseStart(key, owner);
   }
 
   async getActiveHoldForClaim(key: string): Promise<BatteryHold | null> {
     const { rows } = await pool.query(`
       SELECT h.* FROM "BatteryHold" h
       JOIN "Site" s ON s.id = h.site_id
-      WHERE COALESCE(s.tesla_hardware_id, 'site:' || s.id) = $1
+      WHERE ${startClaimKeySql('s')} = $1
         AND h.status = 'active'
       ORDER BY h.created_at DESC LIMIT 1
     `, [key]);
@@ -230,7 +182,7 @@ export class BatteryHoldRepo {
     const { rows } = await pool.query(`
       SELECT h.* FROM "BatteryHold" h
       JOIN "Site" s ON s.id = h.site_id
-      WHERE COALESCE(s.tesla_hardware_id, 'site:' || s.id) = $1
+      WHERE ${startClaimKeySql('s')} = $1
         AND h.status = 'restored' AND h.restored_at IS NOT NULL
       ORDER BY h.restored_at DESC, h.id DESC LIMIT 1
     `, [key]);

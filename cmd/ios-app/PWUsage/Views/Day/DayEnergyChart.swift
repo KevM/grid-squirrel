@@ -75,44 +75,12 @@ struct DayEnergyChart: View {
         }
     }
 
-    var activeFilter: DayChartFilter { filter.wrappedValue }
-    var fullXDomain: ClosedRange<Date> { model.dayStart ... model.axisEnd }
-    var activeXDomain: ClosedRange<Date> { compact ? fullXDomain : (visibleRange ?? fullXDomain) }
-    var isZoomed: Bool { visibleRange != nil }
-    var spanHours: Double { activeXDomain.upperBound.timeIntervalSince(activeXDomain.lowerBound) / 3600 }
-
-    var series: [DayChartSeries] {
-        compact ? DayChartSeries.allCases : DayChartSeries.allCases.filter { activeFilter.visibleSeries.contains($0) }
-    }
-
-    var showCoveredArea: Bool {
-        compact || (activeFilter.visibleSeries.contains(.solar) && activeFilter.visibleSeries.contains(.usage))
-    }
-
-    var showForecastLine: Bool { compact || activeFilter.showsSolarForecast }
-    private var hasSocDisclosure: Bool { !compact && !isDashboard && !model.isFuture && model.hasBatterySoc }
-    private var showPowerChart: Bool { compact || !hasSocDisclosure || isPowerExpanded.wrappedValue }
-    var showSocChart: Bool { hasSocDisclosure && isSocExpanded.wrappedValue }
-
-    var selection: DayChartSelection? {
-        guard !compact, let selectedTime else { return nil }
-        return model.selection(at: selectedTime)
-    }
-
-    private var socDisplayPercent: String? {
-        if let selected = selection?.batterySoc {
-            return "\(Int(selected.rounded()))%"
-        }
-        if let latest = model.points.last(where: { $0.batterySoc != nil })?.batterySoc {
-            return "\(Int(latest.rounded()))%"
-        }
-        return nil
-    }
-
-    /// Full chart scales to whichever series are toggled on; preview matches all series.
-    var yDomain: ClosedRange<Double> {
-        if compact { return model.yDomain }
-        return model.yDomain(for: activeFilter.visibleSeries, includeForecast: activeFilter.showsSolarForecast)
+    var display: DayChartDisplay {
+        DayChartDisplay(
+            model: model, compact: compact, isDashboard: isDashboard, activeFilter: filter.wrappedValue,
+            selectedTime: selectedTime, visibleRange: visibleRange,
+            expanded: .init(power: isPowerExpanded.wrappedValue, soc: isSocExpanded.wrappedValue)
+        )
     }
 
     func runs(of value: (DayChartPoint) -> Double?) -> [EnumeratedSequence<[[DayChartSample]]>.Element] {
@@ -138,48 +106,41 @@ struct DayEnergyChart: View {
             drag = DayChartDrag()
         }
         .accessibilityElement(children: compact ? .ignore : .contain)
-        .accessibilityLabel(accessibilitySummary)
-    }
-
-    private var accessibilitySummary: String {
-        guard let expected = model.expectedTotals else {
-            return DayEnergyPresentation.accessibilitySummary(totals: model.totals, dayLabel: dayLabel)
-        }
-        return DayEnergyPresentation.accessibilitySummary(expected: expected, weekday: dayLabel)
+        .accessibilityLabel(display.accessibilitySummary(dayLabel: dayLabel))
     }
 
     @ViewBuilder private var chartSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if hasSocDisclosure {
-                disclosureRow(title: "Energy", detail: "kW", expanded: showPowerChart) {
-                    togglePowerExpanded()
+            if display.hasSocDisclosure {
+                disclosureRow(title: "Energy", detail: "kW", expanded: display.showPowerChart) {
+                    toggle(.power)
                 }
             }
-            if showPowerChart {
+            if display.showPowerChart {
                 powerPlotFrame
                     .transition(.opacity)
             }
-            if hasSocDisclosure {
+            if display.hasSocDisclosure {
                 Divider()
-                    .padding(.top, showPowerChart ? 8 : 2)
+                    .padding(.top, display.showPowerChart ? 8 : 2)
                 disclosureRow(
                     title: "Battery",
-                    detail: socDisplayPercent,
+                    detail: display.socDisplayPercent,
                     detailColor: TodayEnergyMetric.battery.tint,
-                    expanded: showSocChart
+                    expanded: display.showSocChart
                 ) {
-                    toggleSocExpanded()
+                    toggle(.soc)
                 }
-                if showSocChart {
+                if display.showSocChart {
                     DayBatterySocChart(
                         model: model,
-                        xDomain: activeXDomain,
+                        xDomain: display.activeXDomain,
                         timeZone: timeZone,
                         calendar: calendar,
-                        selection: selection,
+                        selection: display.selection,
                         yAxisLabelWidth: Self.yAxisLabelWidth,
                         height: socHeight,
-                        fillsHeight: fillsHeight && !showPowerChart,
+                        fillsHeight: fillsHeight && !display.showPowerChart,
                         overlay: chartInteractionOverlay
                     )
                     .transition(.opacity)
@@ -199,21 +160,11 @@ struct DayEnergyChart: View {
         }
     }
 
-    private func togglePowerExpanded() {
+    private func toggle(_ chart: DayChartDisplay.Chart) {
+        let next = display.expanded.toggling(chart)
         withAnimation(.snappy(duration: 0.24)) {
-            if isPowerExpanded.wrappedValue, !isSocExpanded.wrappedValue {
-                isSocExpanded.wrappedValue = true
-            }
-            isPowerExpanded.wrappedValue.toggle()
-        }
-    }
-
-    private func toggleSocExpanded() {
-        withAnimation(.snappy(duration: 0.24)) {
-            if isSocExpanded.wrappedValue, !isPowerExpanded.wrappedValue {
-                isPowerExpanded.wrappedValue = true
-            }
-            isSocExpanded.wrappedValue.toggle()
+            isPowerExpanded.wrappedValue = next.power
+            isSocExpanded.wrappedValue = next.soc
         }
     }
 
@@ -254,26 +205,26 @@ struct DayEnergyChart: View {
     private var headerBar: some View {
         ZStack(alignment: .leading) {
             Color.clear
-            if let selection {
+            if let selection = display.selection {
                 readout(DayEnergyPresentation.readout(
                     selection: selection,
                     timeZone: timeZone,
-                    visibleSeries: activeFilter.visibleSeries,
-                    includeForecast: activeFilter.showsSolarForecast
+                    visibleSeries: display.activeFilter.visibleSeries,
+                    includeForecast: display.activeFilter.showsSolarForecast
                 ))
-            } else if isZoomed {
+            } else if display.isZoomed {
                 zoomedHeader
             } else if isDashboard {
                 HStack(spacing: 20) {
                     ForEach(DayChartSeries.allCases, id: \.self) { item in
-                        let visible = activeFilter.visibleSeries.contains(item)
+                        let visible = display.activeFilter.visibleSeries.contains(item)
                         Button {
                             filter.wrappedValue.toggle(item, keepingOneVisible: true)
                         } label: {
                             Label(item.rawValue, systemImage: visible ? "circle.fill" : "circle")
                                 .foregroundStyle(item.color)
                         }
-                        .disabled(visible && activeFilter.visibleSeries.count == 1)
+                        .disabled(visible && display.activeFilter.visibleSeries.count == 1)
                         .accessibilityValue(visible ? "Visible" : "Hidden")
                     }
                     Text("Power (kW)").foregroundStyle(.secondary)
@@ -285,8 +236,7 @@ struct DayEnergyChart: View {
     }
 
     private var zoomedHeader: some View {
-        let style = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone)
-        let rangeText = "\(activeXDomain.lowerBound.formatted(style)) – \(activeXDomain.upperBound.formatted(style))"
+        let rangeText = DayEnergyScreen.zoomLabel(display.activeXDomain, timeZone: timeZone) ?? ""
         return HStack(spacing: 8) {
             Text(rangeText)
                 .font(.caption.weight(.medium).monospacedDigit())

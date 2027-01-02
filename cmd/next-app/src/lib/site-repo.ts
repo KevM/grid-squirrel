@@ -1,32 +1,17 @@
+import * as history from './history-maintenance';
+export type { GapHealSite, SiteHistoryOverview } from './history-maintenance';
 import { invalidateSiteConfig, readSiteConfigs } from './site-config/cache';
 import type { SiteQueryOptions } from './site-config/store';
 export type { SiteQueryOptions } from './site-config/store';
 import { billingColumnSql } from './utility-service-billing';
 import { PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { pool, Site, SiteWithTariffs } from './db';
-import { latestStoredSampleSql } from './latest-stored-sample-sql';
 import { UPSERT_SITE_SQL } from './site-upsert-sql';
 import { homeReadMode, readableMembersSql } from './home-membership-access';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { SiteMembershipLifecycle } from './site-membership-lifecycle';
-import { siteAuthLostSql, siteAuthRestoredSql, siteConnectionUserSql } from './site-outage-sql';
-
 interface SiteIdRow {
     id: string;
-}
-
-export interface SiteHistoryOverview {
-    id: string;
-    name: string;
-    timezone: string;
-    installed: Date;
-    owner_email: string | null;
-    history_backfill_from: Date | null;
-    history_migrated_at: Date | null;
-    archived_days: number;
-    first_archived_day: Date | null;
-    last_archived_day: Date | null;
-    last_energy_at: Date | null;
 }
 
 function siteColumns(includeJson = false): string {
@@ -46,9 +31,6 @@ export function userSitesPredicate(): string {
         : 'user_id = $1';
     return `${membership} AND id NOT IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1 AND access_suspended_at IS NOT NULL) AND id NOT IN (${PAUSED_SITE_IDS})`;
 }
-
-/** A site gap-heal checks, with its owner's last auth outage window. */
-export type GapHealSite = { fresh_history_start?: Date | null; id: string; timezone: string; installed: Date; auth_lost_at: Date | null; auth_restored_at: Date | null };
 
 export class SiteRepo {
     private readonly membership = new SiteMembershipLifecycle(id => this.invalidateCache(id));
@@ -186,40 +168,6 @@ export class SiteRepo {
         return rows.map((r) => r.id);
     }
 
-    /**
-     * Sites in recent use or whose last auth outage ended recently, whose owner
-     * can still call Tesla (active, has a
-     * refresh token, not revoked), least recently imported first so a
-     * time-bounded gap heal round-robins across runs. "In use" means a live
-     * status refresh since `activeSinceMs`: only demand paths set it (web,
-     * mobile, TRMNL markup, active battery holds), never the heal itself.
-     * A restore since `restoredSinceMs` also qualifies an idle site, provided
-     * the last recorded outage ended and the account is currently active.
-     */
-    async getSitesForGapHeal(activeSinceMs: number, restoredSinceMs: number): Promise<GapHealSite[]> {
-        const lost = siteAuthLostSql();
-        const restored = siteAuthRestoredSql();
-        const { rows } = await pool.query<GapHealSite>(`
-            SELECT s.id, s.timezone, s.installed, s.fresh_history_start, ${lost} AS auth_lost_at, ${restored} AS auth_restored_at
-            FROM "Site" s
-            LEFT JOIN "User" u ON u.id = ${siteConnectionUserSql()}
-            WHERE u.is_active = true
-              AND u.refresh_token IS NOT NULL
-              AND u.auth_status IS DISTINCT FROM 'revoked'
-              AND (u.tesla_refresh_state = 'ready'
-                   -- An expired lease is a dead worker: healing reaches the
-                   -- refresh path that recovers it.
-                   OR (u.tesla_refresh_state = 'in_flight' AND u.refresh_lock_expires <= $3))
-              AND (s.last_live_refresh_at >= $1
-                   OR (u.auth_status = 'active'
-                       AND ${lost} IS NOT NULL
-                       AND ${restored} > ${lost}
-                       AND ${restored} >= to_timestamp($2::double precision / 1000)))
-            ORDER BY s.last_import_at ASC NULLS FIRST, s.id
-        `, [activeSinceMs, restoredSinceMs, Date.now()]);
-        return rows;
-    }
-
     async getSites(options?: SiteQueryOptions): Promise<Site[]> {
         const columns = siteColumns(options?.includeJson);
         const { rows } = await pool.query(`SELECT ${columns} FROM "Site"`);
@@ -301,62 +249,26 @@ export class SiteRepo {
     }
 
 
-    /**
-     * First site-local day worth backfilling from Tesla. `installed` is the
-     * hardware install; the days before utility provisioning never have data.
-     * Kept out of siteColumns: only history backfill reads it.
-     */
-    async getHistoryBackfillFrom(siteId: string): Promise<Date | null> {
-        const { rows } = await pool.query<{ history_backfill_from: Date | null }>(
-            'SELECT history_backfill_from FROM "Site" WHERE id = $1',
-            [siteId]
-        );
-        return rows[0]?.history_backfill_from ?? null;
+    // History maintenance queries share the same boundaries as scheduled backfill.
+    getSitesForGapHeal(activeSinceMs: number, restoredSinceMs: number) {
+        return history.getSitesForGapHeal(pool, activeSinceMs, restoredSinceMs);
     }
 
-    async setHistoryBackfillFrom(siteId: string, from: Date): Promise<void> {
-        await pool.query(`
-            UPDATE "Site"
-            SET history_backfill_from = $2
-            WHERE id = $1 AND (history_backfill_from IS NULL OR history_backfill_from < $2)
-        `, [siteId, from]);
+    getHistoryBackfillFrom(siteId: string) {
+        return history.getHistoryBackfillFrom(pool, siteId);
     }
 
-    /** Stamped by scripts/migrate-site-history.ts after a complete --apply run. */
-    async setHistoryMigratedAt(siteId: string, at: Date): Promise<void> {
-        await pool.query('UPDATE "Site" SET history_migrated_at = $2 WHERE id = $1', [siteId, at]);
+    setHistoryBackfillFrom(siteId: string, from: Date) {
+        return history.setHistoryBackfillFrom(pool, siteId, from);
     }
 
-    /**
-     * Admin view of each site's history migration: owner, migration marker,
-     * compact-archive coverage and latest energy sample. Ordered as the
-     * migration's work queue: unmigrated sites with data in the last 7 days
-     * first, then unmigrated sites gone quiet, then migrated sites; oldest
-     * install first within each group. The archive aggregate reads only the
-     * (site_id, day_start) primary key, never the archive payloads; the latest
-     * sample (raw rows or day records) is two index lookups per site.
-     */
-    async getHistoryOverview(): Promise<SiteHistoryOverview[]> {
-        const { rows } = await pool.query<SiteHistoryOverview>(`
-            SELECT s.id, s.name, s.timezone, s.installed, COALESCE(u.email, u.tesla_email) AS owner_email,
-                s.history_backfill_from, s.history_migrated_at,
-                COALESCE(a.archived_days, 0)::int AS archived_days,
-                a.first_archived_day, a.last_archived_day, e.last_energy_at
-            FROM "Site" s
-            LEFT JOIN "User" u ON u.id = s.tesla_connection_user_id
-            LEFT JOIN (
-                SELECT site_id, count(*) AS archived_days,
-                    min(day_start) AS first_archived_day, max(day_start) AS last_archived_day
-                FROM "EnergyDayArchive" WHERE status IS DISTINCT FROM 'empty' GROUP BY site_id
-            ) a ON a.site_id = s.id
-            LEFT JOIN LATERAL (SELECT ${latestStoredSampleSql('s.id')} AS last_energy_at) e ON true
-            ORDER BY s.history_migrated_at IS NOT NULL,
-                (e.last_energy_at >= now() - interval '7 days') IS NOT TRUE,
-                s.installed ASC, s.id
-        `);
-        return rows;
+    setHistoryMigratedAt(siteId: string, at: Date) {
+        return history.setHistoryMigratedAt(pool, siteId, at);
     }
 
+    getHistoryOverview() {
+        return history.getHistoryOverview(pool);
+    }
     // Utility
     invalidateCache(siteId: string) {
         invalidateSiteConfig(siteId);

@@ -18,10 +18,8 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-vi.mock('./tariff-timeline-repo', () => ({
-  TariffTimelineRepo: class {
-    resolveTariffsForDates = mocks.resolveTariffsForDatesMock;
-  },
+vi.mock('./tariff-date-reads', () => ({
+  resolveTariffsForDates: mocks.resolveTariffsForDatesMock,
 }));
 
 vi.mock('@/lib/energy-history/compact-history-store', async (importOriginal) => {

@@ -25,7 +25,7 @@ extension DayEnergyChart {
                     }
                     .onEnded { _ in selectedTime = nil } : nil)
                 .onTapGesture(count: 2) {
-                    if isZoomed { visibleRange = nil }
+                    if display.isZoomed { visibleRange = nil }
                 }
         }
     }
@@ -48,7 +48,8 @@ extension DayEnergyChart {
         geometry: GeometryProxy
     ) {
         let horizontal = value.translation.width
-        drag.update(horizontal: horizontal, vertical: value.translation.height, at: value.time, zoomed: isZoomed)
+        drag.update(horizontal: horizontal, vertical: value.translation.height,
+                    at: value.time, zoomed: display.isZoomed)
         switch drag.mode {
         case .swipingDay:
             selectedTime = nil
@@ -65,11 +66,11 @@ extension DayEnergyChart {
     private func panVisibleRange(horizontal: CGFloat, proxy: ChartProxy, geometry: GeometryProxy) {
         let plotWidth = proxy.plotFrame.map { geometry[$0].width } ?? geometry.size.width
         guard plotWidth > 0 else { return }
-        let base = panBaseRange ?? activeXDomain
+        let base = panBaseRange ?? display.activeXDomain
         if panBaseRange == nil { panBaseRange = base }
         selectedTime = nil
         let fractionDelta = -Double(horizontal / plotWidth)
-        visibleRange = DayChartZoom.pannedRange(from: base, bounds: fullXDomain, fractionDelta: fractionDelta)
+        visibleRange = DayChartZoom.pannedRange(from: base, bounds: display.fullXDomain, fractionDelta: fractionDelta)
     }
 
     private func handleDragEnded(
@@ -87,7 +88,7 @@ extension DayEnergyChart {
         case .panning:
             break
         case .undecided:
-            if isZoomed {
+            if display.isZoomed {
                 selectedTime = selectedTime == nil
                     ? date(at: value.location, proxy: proxy, geometry: geometry)
                     : nil
@@ -98,14 +99,14 @@ extension DayEnergyChart {
     var magnifyGesture: some Gesture {
         MagnifyGesture()
             .onChanged { value in
-                let base = pinchBaseRange ?? activeXDomain
+                let base = pinchBaseRange ?? display.activeXDomain
                 if pinchBaseRange == nil { pinchBaseRange = base }
                 selectedTime = nil
                 drag = DayChartDrag()
                 panBaseRange = nil
                 visibleRange = DayChartZoom.zoomedRange(
                     from: base,
-                    bounds: fullXDomain,
+                    bounds: display.fullXDomain,
                     magnification: value.magnification,
                     anchorFraction: Double(value.startAnchor.x)
                 )

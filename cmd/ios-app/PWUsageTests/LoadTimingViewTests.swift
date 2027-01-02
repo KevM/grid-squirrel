@@ -194,9 +194,9 @@ struct LoadTimingViewTests {
                              picks: JobPickStore(userDefaults: defaults))
         }
         SiteJobsCache(userDefaults: defaults).save(DemoAPI.starterJobs(), siteID: "s1", at: Date())
-        #expect(LoadTimingView.shownJobID(store: store()) == "car")
+        #expect(SmartShiftJobMenu.shownJobID(store: store()) == "car")
         try store().selectProfile(id: "dryer")
-        #expect(LoadTimingView.shownJobID(store: store()) == "dryer")
+        #expect(SmartShiftJobMenu.shownJobID(store: store()) == "dryer")
     }
 
     @Test("When the picked job is deleted elsewhere the page moves to the first job, never blank")
@@ -210,10 +210,10 @@ struct LoadTimingViewTests {
                                      picks: JobPickStore(userDefaults: defaults))
         await store.refresh()
         try store.selectProfile(id: "washer")
-        #expect(LoadTimingView.shownJobID(store: store) == "washer")
+        #expect(SmartShiftJobMenu.shownJobID(store: store) == "washer")
         _ = try await api.send(.delete(id: "washer"), siteID: "s1")
         await store.refresh()
-        #expect(LoadTimingView.shownJobID(store: store) == "car")
+        #expect(SmartShiftJobMenu.shownJobID(store: store) == "car")
     }
 
     @Test("A forecast comparison that can't run falls back to the forecast-free one and says why")

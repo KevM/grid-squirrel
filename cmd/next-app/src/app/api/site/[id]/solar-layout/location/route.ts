@@ -1,46 +1,27 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { authorizeSiteWrite, json, readWriteBody } from '../../site-write';
+import { solarResponse } from '../response';
+import { type NextRequest } from 'next/server';
 import { formatSiteDate } from '@/lib/date-utils';
 import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
-import { observeRoute, setLogContext } from '@/lib/observability';
+import { observeRoute } from '@/lib/observability';
 import { validateSiteRateCountryInput } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import { SolarLayoutValidationError, validateCoordinates, validateLocationSource } from '@/features/solar/domain/layout-validation';
-import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/features/solar/server/solar-system-body';
+import { loadSolarSystemBody } from '@/features/solar/server/solar-system-body';
 import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0', ...headers } });
-
-const jsonBody = (body: SolarSystemBody) => json(body, 200, { ETag: solarSystemEtag(body) });
-
 export function PUT(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-layout/location', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
+    const access = await authorizeSiteWrite(req, context, 'required');
+    if (access.response) return access.response;
+    const { siteId, user } = access;
 
-    const contentType = req.headers.get('content-type')?.toLowerCase() ?? '';
-    if (!contentType.includes('application/json')) {
-      return json({ error: 'Content-Type must be application/json' }, 415);
-    }
-
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return json({ error: 'Invalid request body.' }, 400);
-    }
+    const parsed = await readWriteBody(req, 'require-json');
+    if (parsed.response) return parsed.response;
+    const { body } = parsed;
 
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return json({ error: 'Invalid location payload.' }, 400);
@@ -76,7 +57,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
       }
       const body = await loadSolarSystemBody(site, { solarLayout, onboarding });
 
-      return jsonBody(body);
+      return solarResponse(body);
     } catch (error) {
       if (error instanceof SolarLayoutValidationError) {
         return json({ error: error.message }, 400);
@@ -88,14 +69,9 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
 
 export function DELETE(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-layout/location', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    if (!(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
+    const access = await authorizeSiteWrite(req, context);
+    if (access.response) return access.response;
+    const { siteId } = access;
 
     const site = await new SiteRepo().getSite(siteId);
     if (!site) {
@@ -103,6 +79,6 @@ export function DELETE(req: NextRequest, context: { params: Promise<{ id: string
     }
 
     const solarLayout = await new SolarLayoutRepo().clearLocation(siteId);
-    return jsonBody(await loadSolarSystemBody(site, { solarLayout }));
+    return solarResponse(await loadSolarSystemBody(site, { solarLayout }));
   })(req);
 }

@@ -1,5 +1,10 @@
 import Foundation
 import PWUsageCore
+#if SWIFT_PACKAGE
+    @testable import PWUsagePresentation
+#else
+    @testable import PWUsage
+#endif
 
 /// Jobs and tariff inputs shared by the native presentation and app integration suites.
 enum SmartShiftJobFixtures {
@@ -48,6 +53,23 @@ enum SmartShiftJobFixtures {
     /// 14 kWh over 5.9 h, matching the fixture lanes' draws.
     static let pump = LoadProfile(id: UUID().uuidString, name: "Pool pump", kind: .custom, energyKwh: 14,
                                   durationHours: 5.9, carSettings: nil)
+
+    static func pricing(
+        state: EvForecastState = .unsupported, refreshUnavailable: Bool = false,
+        forecast: ForecastAvailability = .ready, blocked: Set<String> = [], now: Date = SmartShiftJobFixtures.now
+    ) -> SmartShiftJobPricing {
+        SmartShiftJobPricing(
+            evaluate: { job in
+                let result = blocked.contains(job.id)
+                    ? Estimator.Result(comparison: nil, unavailableReason: .staleBalance)
+                    : Estimator.Result(comparison: SmartShiftPlanFixtures.comparison(start: at(40.5)),
+                                       unavailableReason: nil)
+                return SmartShiftEvaluation(result: result, forecast: forecast)
+            },
+            screen: .init(timing: timing(), now: Self.now, billingCycleEnd: at(24 * 20),
+                          currencyCode: "USD", timeZone: "UTC"),
+            refreshUnavailable: refreshUnavailable, forecastState: state, now: now)
+    }
 }
 
 /// One tariff span in a fixture's day, in hours from `at(0)`.

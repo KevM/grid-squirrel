@@ -12,7 +12,9 @@ and the WebAuthn JSON for passkeys. Foundation only; no networking, UI or platfo
 - `AuthorizedHomes` resolves the displayed and saved home and reconciles membership notices.
 - `WebAuthnJSON` decodes the server's passkey options and encodes the responses the server verifies.
 
-**App side:** the networking client (`AccountsAPI`, implemented by `PWUsageAPI`) and `PresentationAnchor` live in the app, not here; the sign-in UI comes later.
+[Accounts presentation](../../PWUsagePresentation/Accounts/) owns the sign-in and settings models,
+their API protocols and display rules. The app implements the protocols with `PWUsageAPI`,
+`SystemPasskeyAuthorizer` and `PasskeyPreference`.
 
 **Tests:** `Tests/PWUsageCoreTests/Accounts/`. Passkey option fixtures are in
 `Tests/PWUsageCoreTests/Fixtures/Accounts/`, generated from `@simplewebauthn/server` with the server's

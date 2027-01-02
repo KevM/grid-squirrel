@@ -5,7 +5,7 @@ import { toPlanningContextDTO } from '@/features/load-planning/domain/household-
 import { loadHouseholdPatternForSite } from '@/features/load-planning/server/household-pattern-service';
 import { SiteRepo } from '@/lib/site-repo';
 import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
-import type { SmartShiftLoadTimingDTO } from '@/features/load-planning/contracts';
+import { plannerTiming } from '@/features/load-planning/domain/planner-timing';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { planVehicleCharges } from './charge-planner';
 import { drivingAdjustments } from './driving-temperature';
@@ -47,29 +47,7 @@ export function planningRates(
         ? Math.floor(Date.parse(summary.currentBill.cycleEnd) / 1000)
         : Math.floor(now.getTime() / 1000) + 14 * 86_400;
 
-    let timing: SmartShiftLoadTimingDTO | null = null;
-    if (summary?.loadTiming) {
-        timing = {
-            hasTariff: summary.loadTiming.hasTariff,
-            hasCycleData: summary.loadTiming.hasCycleData,
-            activeIsCheapest: summary.loadTiming.activeIsCheapest,
-            periods: summary.loadTiming.periods,
-            pricingPeriods: summary.loadTiming.pricingPeriods,
-            tariffTimeline: (summary.loadTiming.tariffTimeline ?? []).map(segment => ({
-                start: Math.floor(Date.parse(segment.start) / 1000),
-                end: Math.floor(Date.parse(segment.end) / 1000),
-                periodKey: segment.periodKey,
-                tariffName: segment.tariffName,
-                name: segment.name,
-                buyRate: segment.buyRate,
-                sellRate: segment.sellRate,
-            })),
-            nextCheaper: summary.loadTiming.nextCheaper ?? null,
-            nextCheaperPhrase: summary.loadTiming.nextCheaperPhrase ?? null,
-            nextStartPhraseByKey: summary.loadTiming.nextStartPhraseByKey ?? {},
-        };
-    }
-
+    const timing = summary?.loadTiming ? plannerTiming(summary.loadTiming) : null;
     const planningContext = toPlanningContextDTO(patternEntry, timeZone);
     const forecast = usableForPlanning(forecastResult, now) ? forecastResult : null;
     const intervals = forecast?.intervals ?? null;

@@ -3,7 +3,8 @@ import type { Pool } from 'pg';
 import { formatSiteDate } from '../date-utils';
 import { withIoDeadline } from '../io-deadline';
 import { DAY_GAP_HEAL_DAYS } from '../energy-history/day-attribution';
-import { ArchiveBusyError, type CompactHistoryStore, type MonthArchiveDay } from '../energy-history/compact-history-store';
+import type { CompactHistoryStore } from '../energy-history/compact-history-store';
+import { ArchiveBusyError, type MonthArchiveDay } from '../energy-history/archive-lifecycle';
 import { checksumHexSql } from './checksum-columns';
 import { monthKey, newRevisionSuffix, packArchiveObject, type PackedEntry } from './archive-object';
 import { ObjectExistsError, type ArchiveObjectStore } from './object-store';
@@ -105,7 +106,7 @@ export async function putVerifyAttach(
   let key = days.some(d => d.pointer?.object === plainKey && d.pointer.bucket === objects.bucket)
     ? revisionKey(newRevisionSuffix())
     : plainKey;
-  await store.withLiveArchiveSite(siteId, days, objects.bucket, plainKey, async queued => {
+  await store.archive.withLiveArchiveSite(siteId, days, objects.bucket, plainKey, async queued => {
     // A sweep may already be deleting the old plain key, even if storage reports it absent.
     if (queued && key === plainKey) key = revisionKey(newRevisionSuffix());
     try {
@@ -130,7 +131,7 @@ export async function putVerifyAttach(
       throw new Error(`Archive verification failed for ${key}: checksum mismatch at ${probe.offset}`);
     }
     await deps.beforeAttach?.();
-    result = await store.attachArchivePointers(
+    result = await store.archive.attachArchivePointers(
       siteId,
       days.map((d, i) => ({
         dayStart: d.dayStart,
@@ -153,5 +154,5 @@ const CLEANUP_DEADLINE_MS = 2_000;
 
 // Only the sweep may delete an unreferenced object, under its tombstone lock.
 async function discardObject(deps: ArchiveMonthDeps, siteId: string, key: string): Promise<void> {
-  await deps.store.tombstoneObject(deps.objects.bucket, key, siteId);
+  await deps.store.archive.tombstoneObject(deps.objects.bucket, key, siteId);
 }

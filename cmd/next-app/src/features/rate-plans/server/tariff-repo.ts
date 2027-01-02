@@ -1,3 +1,4 @@
+import { scheduleSelect, scheduleFromRow, type ScheduleRow } from './schedule-row';
 import { billingOwnerSql } from '@/lib/utility-service-billing';
 import type { PoolClient } from 'pg';
 import { pool, Tariff, TariffSchedule } from '@/lib/db';
@@ -34,29 +35,13 @@ export class TariffRepo {
   }
 
   async getSchedulesForSite(siteId: string): Promise<TariffSchedule[]> {
-    const res = await pool.query(
-      `SELECT ts.*,
-              COALESCE(ts.buy_rate, s.buy_rate) AS buy_rate,
-              COALESCE(ts.sell_rate, s.sell_rate) AS sell_rate
-       FROM "TariffSchedule" ts
-       JOIN "TariffSeason" s ON ts.season_id = s.id
+    const res = await pool.query<ScheduleRow>(
+      `${scheduleSelect}
        JOIN "Tariff" t ON s.tariff_id = t.id
        WHERE ${billingOwnerSql('t')}`,
       [siteId]
     );
-    return res.rows.map(row => ({
-      id: Number(row.id),
-      season_id: Number(row.season_id),
-      name: row.name,
-      buy_rate: row.buy_rate === null ? null : Number(row.buy_rate),
-      sell_rate: row.sell_rate === null ? null : Number(row.sell_rate),
-      from_day_of_week: row.from_day_of_week === null ? null : Number(row.from_day_of_week),
-      from_hour: row.from_hour === null ? null : Number(row.from_hour),
-      from_minute: row.from_minute === null ? null : Number(row.from_minute),
-      to_day_of_week: row.to_day_of_week === null ? null : Number(row.to_day_of_week),
-      to_hour: row.to_hour === null ? null : Number(row.to_hour),
-      to_minute: row.to_minute === null ? null : Number(row.to_minute),
-    }));
+    return res.rows.map(scheduleFromRow);
   }
 
   // === Commands ===

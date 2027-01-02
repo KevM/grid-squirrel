@@ -24,11 +24,7 @@ extension DayEnergyView {
     }
 
     func handleSwipeChanged(_ translation: CGFloat) {
-        if translation < 0, !canStepForward {
-            swipeOffset = translation * 0.2
-        } else {
-            swipeOffset = translation
-        }
+        swipeOffset = DayEnergyScreen.swipeOffset(translation, canStepForward: canStepForward)
     }
 
     func handleSwipeEnded(_ delta: Int) {

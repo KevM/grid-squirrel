@@ -24,6 +24,12 @@ struct AccountSignInView: View {
         self.message = message
     }
 
+    private var presentation: AccountSignInPresentation {
+        AccountSignInPresentation(
+            step: model.step, emailIsEmpty: model.email.isEmpty, emailWorking: model.isWorking,
+            passkeyWorking: passkeys.isWorking, passkeysAvailable: passkeysAvailable)
+    }
+
     var body: some View {
         if passkeys.isOffering {
             PasskeyOfferView(
@@ -37,10 +43,10 @@ struct AccountSignInView: View {
             AccountGateScaffold(
                 title: Brand.name,
                 subtitle: Brand.tagline,
-                onTryDemo: model.step == .enterEmail && !model.isWorking && !passkeys.isWorking ? demoMode?.start : nil,
+                onTryDemo: presentation.canTryDemo ? demoMode?.start : nil,
                 usesPadIllustration: true
             ) {
-                if let displayedMessage = passkeys.message ?? (model.step == .enterEmail ? message : nil) {
+                if let displayedMessage = presentation.message(passkey: passkeys.message, notice: message) {
                     Text(displayedMessage)
                         .font(.footnote)
                         .foregroundStyle(passkeys.message != nil ? .red : .secondary)
@@ -49,19 +55,19 @@ struct AccountSignInView: View {
                 }
                 EmailCodeView(model: model, emailButtonTitle: "Continue with email")
                     .disabled(passkeys.isWorking)
-                if passkeysAvailable, model.step == .enterEmail {
+                if presentation.showsPasskey {
                     Button { Task { await passkeys.signInTapped() } } label: {
                         Label("Sign in with a passkey", systemImage: "person.badge.key")
                             .font(.headline)
                     }
                     .frame(minHeight: 44)
-                    .disabled(passkeys.isWorking || model.isWorking)
+                    .disabled(presentation.isBusy)
                 }
             }
             // Wait for the foreground, but keep the task alive while the system sheet takes focus.
-            .task(id: canAutoPrompt && (scenePhase == .active || passkeys.isWorking)) {
-                guard canAutoPrompt, scenePhase == .active, passkeysAvailable,
-                      model.step == .enterEmail, model.email.isEmpty, !model.isWorking else { return }
+            .task(id: presentation.keepsPromptActive(allowed: canAutoPrompt, foreground: scenePhase == .active)) {
+                guard presentation.canStartPrompt(
+                    allowed: canAutoPrompt, foreground: scenePhase == .active) else { return }
                 await passkeys.signInIfPreferred()
             }
         }

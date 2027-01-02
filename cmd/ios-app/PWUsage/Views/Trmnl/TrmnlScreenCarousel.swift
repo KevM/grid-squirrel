@@ -12,7 +12,7 @@ struct TrmnlScreenCarousel: View {
     var body: some View {
         VStack(spacing: 8) {
             TrmnlPreviewPages(editor: editor)
-                .aspectRatio(TrmnlPreview.aspectRatio, contentMode: .fit)
+                .aspectRatio(TrmnlDisplay.aspectRatio, contentMode: .fit)
                 .overlay(alignment: .topTrailing) {
                     if let onFullScreen {
                         Button(action: onFullScreen) {
@@ -71,19 +71,9 @@ struct TrmnlScreenPosition: View {
     }
 
     private var captionText: some View {
-        Text(caption)
+        Text(editor.screenCaption)
             .font(.footnote)
             .foregroundStyle(captionStyle)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// Whether the screen shown is the one on the device, which an unsaved reorder or edit no longer is.
-    private var isShowingNow: Bool {
-        !editor.hasUnsavedChanges && editor.selectedIndex == editor.device.screen.index
-    }
-
-    private var caption: String {
-        TrmnlPresentation.screenCaption(
-            index: editor.selectedIndex, count: editor.screens.count, isShowingNow: isShowingNow)
     }
 }

@@ -34,6 +34,14 @@ function decode(row: TrmnlInstallation | undefined): TrmnlInstallation | undefin
 }
 
 export type PendingLookup = TrmnlInstallation | 'ambiguous' | 'mismatch' | undefined;
+type InstallationRead = { includeTokens?: boolean };
+
+// Metadata lookups must work even when the installation's credential cannot be decoded.
+function installationColumns(options: InstallationRead): string {
+    const metadata = 'id, uuid, site_id, installed_by_user_id, plugin_setting_id, plugin_setting_id_verified, created_at, json';
+    return options.includeTokens ? metadata + ', access_token, refresh_token' : metadata;
+}
+
 export class TrmnlInstallationRepo {
     // === Queries (Read Operations) ===
     async findById(id: number): Promise<TrmnlInstallation | undefined> {
@@ -50,9 +58,11 @@ export class TrmnlInstallationRepo {
         return rows.at(0);
     }
 
-    async findByUuid(uuid: string): Promise<TrmnlInstallation | undefined> {
-        const { rows } = await pool.query('SELECT * FROM "TrmnlInstallation" WHERE uuid = $1', [uuid]);
-        return decode(rows[0] as TrmnlInstallation | undefined);
+    async findByUuid(uuid: string, options: InstallationRead = {}): Promise<TrmnlInstallation | undefined> {
+        const { rows } = await pool.query<TrmnlInstallation>(
+            `SELECT ${installationColumns(options)} FROM "TrmnlInstallation" WHERE uuid = $1`, [uuid],
+        );
+        return options.includeTokens ? decode(rows[0]) : rows[0];
     }
 
     /**
@@ -91,24 +101,23 @@ export class TrmnlInstallationRepo {
         return { installation, site, installerEmailVerified };
     }
 
-    /** Every install on the site, in the order findBySiteId picks from (finished installs first, then newest). */
-    async findAllBySiteId(siteId: string): Promise<TrmnlInstallation[]> {
-        const { rows } = await pool.query(`
-            SELECT * FROM "TrmnlInstallation"
+    // Both site reads prefer completed installations, then the newest row.
+    private async siteInstallations(siteId: string, options: InstallationRead, firstOnly: boolean) {
+        const { rows } = await pool.query<TrmnlInstallation>(`
+            SELECT ${installationColumns(options)} FROM "TrmnlInstallation"
             WHERE site_id = $1
             ORDER BY (plugin_setting_id IS NOT NULL) DESC, created_at DESC, id DESC
+            ${firstOnly ? 'LIMIT 1' : ''}
         `, [siteId]);
-        return (rows as TrmnlInstallation[]).map(row => decode(row)!);
+        return options.includeTokens ? rows.map(row => decode(row)!) : rows;
     }
 
-    async findBySiteId(siteId: string): Promise<TrmnlInstallation | undefined> {
-        const { rows } = await pool.query(`
-            SELECT * FROM "TrmnlInstallation" 
-            WHERE site_id = $1 
-            ORDER BY (plugin_setting_id IS NOT NULL) DESC, created_at DESC, id DESC
-            LIMIT 1
-        `, [siteId]);
-        return decode(rows[0] as TrmnlInstallation | undefined);
+    async findAllBySiteId(siteId: string, options: InstallationRead = {}): Promise<TrmnlInstallation[]> {
+        return this.siteInstallations(siteId, options, false);
+    }
+
+    async findBySiteId(siteId: string, options: InstallationRead = {}): Promise<TrmnlInstallation | undefined> {
+        return (await this.siteInstallations(siteId, options, true))[0];
     }
 
     async findPendingByPluginId(pluginSettingId: number, token?: string): Promise<PendingLookup> {

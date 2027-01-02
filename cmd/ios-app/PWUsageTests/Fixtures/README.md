@@ -1,5 +1,16 @@
 # Test fixtures
 
+## Trmnl
+
+The [device fixtures](../../Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TrmnlDevice+Fixtures.swift)
+are shared with the native editor tests. Simulator tests cover the app’s network client.
+
+## Energy history
+
+The native history tests and simulator integration tests share `DayYearFileFixtures` and
+`SolarHistoryStoreTestSupport` from [test support](../../Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/).
+`SolarHistorySignOutTests` exercises authentication cleanup while a history request is suspended.
+
 ## Solar setup
 
 `TestLayoutRecords` seeds the server-shaped solar setup cache for dashboard, forecast and Solar
@@ -7,7 +18,7 @@ Health tests. It can also supply in-memory records to tests that only need a lay
 
 ## Trips API stub
 
-`TripsAPIStub` stands in for the trips and trip-change requests in `EvTripsModel` tests. It applies each
+`TripsAPIStub` stands in for the trips and trip-change requests in native editor and simulator integration tests. Its shared implementation lives in the package test support folder. It applies each
 change to its own trips, so a reload after a change answers consistently.
 
 ## Smart Shift generated tests

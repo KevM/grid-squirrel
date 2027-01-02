@@ -7,12 +7,6 @@ import PWUsageCore
 @MainActor
 @Observable
 final class RatePlanChangeModel {
-    enum Kind: Equatable {
-        case publicPlan
-        /// Restores the Tesla originals saved for this override's selection.
-        case restoreTesla(selectionID: Int, planName: String)
-    }
-
     enum PlansState: Equatable {
         case idle
         case loading
@@ -20,7 +14,7 @@ final class RatePlanChangeModel {
         case unavailable(String)
     }
 
-    let kind: Kind
+    let kind: RatePlanChangeKind
     let scope: TariffSelectionScope
     let timeZone: TimeZone
     /// Public plans are those in effect on the start date, so only a new start reloads them.
@@ -43,7 +37,7 @@ final class RatePlanChangeModel {
     @ObservationIgnored private let selection: RatePlanSelectionActions
 
     init(
-        kind: Kind,
+        kind: RatePlanChangeKind,
         scope: TariffSelectionScope = .actual,
         timeZone: TimeZone,
         selection: RatePlanSelectionActions,

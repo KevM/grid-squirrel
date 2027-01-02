@@ -6,6 +6,10 @@ The support page lists the support email address and what to include when report
 
 Grid Squirrel helps Powerwall owners track energy use and solar production, estimate bills and plan around time-of-use rates.
 
+[Today refresh](src/lib/today-refresh.ts) gates history imports on sample availability. [Live status refresh](src/lib/live-status-refresh.ts) owns power cache fallback and cross-instance claims. Both use [refresh state](src/lib/refresh-state.ts) for per-site throttles and failure classification.
+
+[Fleet transport](src/lib/tesla-fleet-transport.ts) owns per-request retry budgets and credential refresh. [Fleet responses](src/lib/tesla-fleet-response.ts) classify errors and regional redirects. [Rate limiting](src/lib/tesla-rate-limit.ts) distinguishes short in-process waits from deadlines passed to scheduled work.
+
 For authentication alerts and independent uptime checks see the [observability runbook](../../docs/operations/observability.md#auth-abuse-and-production-health).
 
 ## Email templates and Frankie
@@ -105,6 +109,16 @@ raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
 `decompressMs` again. A `bill-pricing.wasm.bundle-fallback` warning identifies
 the failed stage before a CDN retry. Set `PWUSAGE_WASM_BROTLI=off` and redeploy
 to bypass decompression if cold requests regress.
+
+Set `PWUSAGE_WASM_BACKGROUND=1` at runtime to start Core on the first authorized
+site visit to any tab, including History and Settings. This takes precedence over
+`PWUSAGE_WASM_EARLY`. Next.js `after` keeps the existing promise alive after the
+response within the route timeout. Later requests benefit only on the same runtime.
+Compare `bill-pricing.wasm.initialized` with subsequent `page.completed` events by
+deployment and runtimeId. Check Vercel function duration and CPU alongside TTFB.
+Watch for `site.wasm.background-failed` (loader failure) and
+`site.wasm.background-unavailable` (registration failed) in runtime logs.
+Unset both warmup flags and redeploy to restore tab-specific loading.
 
 For a separate site-page experiment, set `PWUSAGE_WASM_EARLY=1` at runtime.
 The site page starts Core without waiting when its server module loads. This may

@@ -11,6 +11,24 @@ export interface Draw {
     bankWithoutRun: number | null;
 }
 
+// Draws arrive in timeline order. Keep the first period on ties and preserve
+// that order for the cost breakdown, even when a later period draws more.
+export function summarizeDraws(draws: Draw[]) {
+    let largest: Draw | undefined;
+    let total = 0;
+    let covered = 0;
+    const byPeriod = new Map<string, Draw>();
+    for (const draw of draws) {
+        if (!largest || draw.kwh > largest.kwh) largest = draw;
+        total += draw.kwh;
+        covered += draw.fromBank;
+        byPeriod.set(draw.key, draw);
+    }
+    return { draws, largest, total, covered, byPeriod };
+}
+
+export type RunUsage = ReturnType<typeof summarizeDraws>;
+
 function hoursByPeriod(startSec: number, endSec: number, timing: SmartShiftLoadTimingDTO): Array<{ key: string; hours: number }> {
     const hours = new Map<string, number>();
     for (const segment of timing.tariffTimeline) {

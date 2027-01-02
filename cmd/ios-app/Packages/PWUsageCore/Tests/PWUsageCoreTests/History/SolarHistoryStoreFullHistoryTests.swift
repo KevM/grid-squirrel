@@ -1,0 +1,144 @@
+import CryptoKit
+import Foundation
+import PWUsageCore
+@testable import PWUsageHistory
+import Testing
+
+@Suite("Solar History Store full history")
+struct SolarHistoryStoreFullHistoryTests {
+    private let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site")
+    private let utc = TimeZone(identifier: "UTC") ?? .gmt
+    /// 2026-11-11 12:00 UTC.
+    private let now = Date(timeIntervalSince1970: 1_794_398_400)
+
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        return calendar
+    }
+
+    private func day(_ daysBeforeNow: Int, value: Double = 10) -> SiteDayRecord {
+        let today = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: -daysBeforeNow, to: today) ?? today
+        return SiteDayRecord(
+            day: "d\(daysBeforeNow)", dayStart: start, status: .complete, fetchedAt: nil,
+            solarWh: (0 ..< 288).map { $0 % 3 == 0 ? nil : value + Double($0 % 7) })
+    }
+
+    private func temporaryFolder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("full-history-\(UUID().uuidString)")
+    }
+
+    private func yearFiles(in folder: URL) -> [URL] {
+        let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+        return (enumerator?.allObjects as? [URL] ?? [])
+            .filter { $0.deletingLastPathComponent().lastPathComponent.hasSuffix("-days") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    // MARK: - Keeping every day
+
+    @Test("A sync keeps days older than 400 days and detection reads only the recent window")
+    func syncKeepsOldDays() async throws {
+        let store = SolarHistoryStore(directory: temporaryFolder())
+        try await store.merge(days: [day(1000), day(500), day(10)], timeZone: utc, scope: scope)
+        let api = HistoryAPI(responses: [SiteDaysResponse(timeZone: utc, days: [], nextFrom: nil)])
+        _ = try await store.sync(scope: scope, api: api, now: now)
+
+        #expect(try await store.allStoredDays(scope: scope).count == 3)
+        #expect(try await store.allSamples(scope: scope).count == 3 * 192)
+        // The windowed reads are what detection and the strip have always seen.
+        #expect(try await store.samples(scope: scope, now: now).count == 192)
+        #expect(try await store.storedDays(scope: scope, now: now).count == 1)
+    }
+
+    @Test("A day just inside the 400-day window is read and one just outside is not")
+    func windowEdge() async throws {
+        let store = SolarHistoryStore(directory: temporaryFolder())
+        try await store.merge(days: [day(400), day(401)], timeZone: utc, scope: scope)
+        #expect(try await store.storedDays(scope: scope, now: now).count == 1)
+        #expect(try await store.allStoredDays(scope: scope).count == 2)
+    }
+
+    // MARK: - Per-year files
+
+    @Test("Days are saved as one file per year and reload identically")
+    func savesPerYear() async throws {
+        let folder = temporaryFolder()
+        let store = SolarHistoryStore(directory: folder)
+        // 1000, 500 and 10 days before 2026-11-11 fall in 2023, 2025 and 2026.
+        try await store.merge(days: [day(1000), day(500), day(10)], timeZone: utc, scope: scope)
+        #expect(yearFiles(in: folder).count == 3)
+        let reloaded = SolarHistoryStore(directory: folder)
+        let before = try await store.allSamples(scope: scope).map(\.solarWh)
+        let after = try await reloaded.allSamples(scope: scope).map(\.solarWh)
+        #expect(before == after)
+        try await store.removeAll()
+    }
+
+    @Test("Saving a recent day does not rewrite the files of earlier years")
+    func savingTouchesOnlyChangedYears() async throws {
+        let folder = temporaryFolder()
+        let store = SolarHistoryStore(directory: folder)
+        try await store.merge(days: [day(2000), day(10)], timeZone: utc, scope: scope)
+        let oldFile = try #require(yearFiles(in: folder).first)
+        let before = try FileManager.default.attributesOfItem(atPath: oldFile.path)[.modificationDate] as? Date
+        try await store.merge(days: [day(9)], timeZone: utc, scope: scope)
+        let after = try FileManager.default.attributesOfItem(atPath: oldFile.path)[.modificationDate] as? Date
+        #expect(before != nil)
+        #expect(before == after)
+        try await store.removeAll()
+    }
+
+    @Test("Removing a site deletes its year files")
+    func removeDeletesYearFiles() async throws {
+        let folder = temporaryFolder()
+        let store = SolarHistoryStore(directory: folder)
+        try await store.merge(days: [day(2000), day(10)], timeZone: utc, scope: scope)
+        #expect(!yearFiles(in: folder).isEmpty)
+        try await store.remove(scope: scope)
+        #expect(yearFiles(in: folder).isEmpty)
+        #expect(try await store.allSamples(scope: scope).isEmpty)
+        try await store.removeAll()
+    }
+
+    // MARK: - Older stores
+
+    @Test("A store written before per-year files loads, then migrates on its next save")
+    func legacyFileMigrates() async throws {
+        let folder = temporaryFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let hash = SHA256.hash(data: Data("account|site".utf8)).map { String(format: "%02x", $0) }.joined()
+        let start = calendar.startOfDay(for: now).timeIntervalSinceReferenceDate
+        let legacy = """
+        {"timeZone":"UTC","isEnabled":true,"days":[{"dayStart":\(start),"slots":[1.5,null,2.0]}]}
+        """
+        try Data(legacy.utf8).write(to: folder.appendingPathComponent("\(hash).json"))
+
+        let store = SolarHistoryStore(directory: folder)
+        #expect(try await store.allSamples(scope: scope).map(\.solarWh) == [1.5, 2.0])
+        try await store.merge(days: [day(5)], timeZone: utc, scope: scope)
+        #expect(!yearFiles(in: folder).isEmpty)
+        let reloaded = SolarHistoryStore(directory: folder)
+        #expect(try await reloaded.allSamples(scope: scope).count == 2 + 192)
+        try await store.removeAll()
+    }
+
+    // MARK: - Size
+
+    @Test("A multi-year store loads within a time budget")
+    func multiYearStoreLoadsQuickly() async throws {
+        let folder = temporaryFolder()
+        let store = SolarHistoryStore(directory: folder)
+        for chunk in 0 ..< 2 {
+            try await store.merge(days: (0 ..< 365).map { day(chunk * 365 + $0) }, timeZone: utc, scope: scope)
+        }
+        let reloaded = SolarHistoryStore(directory: folder)
+        let started = ContinuousClock.now
+        let count = try await reloaded.allStoredDays(scope: scope).count
+        let elapsed = started.duration(to: .now)
+        #expect(count == 730)
+        #expect(elapsed < .seconds(2))
+        try await store.removeAll()
+    }
+}

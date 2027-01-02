@@ -322,7 +322,13 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
     it.each(['GET', 'POST'])('keeps %s settings independent of unreadable credentials', async method => {
         await pool.query(`INSERT INTO "TrmnlInstallation" (uuid, site_id, installed_by_user_id, access_token)
             VALUES ('display', 'home', 'other', 'enc:v1:missing:invalid:invalid')`);
-        await expect(repo.findByUuid('display')).rejects.toThrow();
+        await expect(repo.findByUuid('display', { includeTokens: true })).rejects.toThrow();
+        const metadata = await repo.findByUuid('display');
+        expect(metadata).toMatchObject({ uuid: 'display', site_id: 'home' });
+        expect(metadata).not.toHaveProperty('access_token');
+        expect(metadata).not.toHaveProperty('refresh_token');
+        expect(await repo.findBySiteId('home')).toEqual(metadata);
+        expect(await repo.findAllBySiteId('home')).toEqual([metadata]);
 
         const request = (uuid: string) => method === 'GET'
             ? manage(new Request(`https://example.test/api/trmnl/manage?uuid=${uuid}`))
@@ -377,7 +383,7 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
             expect(row.access_token_fp).toBeTruthy();
         }
         expect(stored.rows[0].refresh_token).toMatch(/^enc:v1:test:/);
-        expect(await repo.findBySiteId('home-a')).toMatchObject({ access_token: 'legacy', refresh_token: 'old-refresh' });
+        expect(await repo.findBySiteId('home-a', { includeTokens: true })).toMatchObject({ access_token: 'legacy', refresh_token: 'old-refresh' });
         expect(await repo.claimPendingById(id!, 'device-b', 102, {}, { accessToken: 'fresh', maxAgeMs })).toBe(true);
     });
 

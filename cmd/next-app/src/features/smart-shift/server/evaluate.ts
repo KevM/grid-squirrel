@@ -8,7 +8,7 @@ import { SmartShiftJobsRepo } from '@/features/load-planning/server/jobs-repo';
 import { pickSmartShiftJob } from '@/features/smart-shift/domain/job-pick';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import { evaluateSmartShiftWasm } from '@/features/load-planning/server/wasm';
-import type { SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from '@/features/load-planning/contracts';
+import { plannerTiming } from '@/features/load-planning/domain/planner-timing';
 import {
     getSolarForecastForSite,
     OPEN_METEO_ATTRIBUTION,
@@ -95,80 +95,31 @@ export async function evaluateSmartShiftForSite(
 
     const selectedJobId = pickSmartShiftJob(jobs, options.jobPick);
 
-    if (jobs.length === 0) {
-        return {
-            state: 'no-jobs',
-            site: { id: site.id, name: site.name, timezone: site.timezone },
-            currencyCode,
-            nowSec,
-            billingCycleEndSec,
-            balanceSourceTimeSec,
-            minorUnit: 0.01,
-            jobs: [],
-            selectedJobId: null,
-            timing: null,
-            evaluations: [],
-            unavailableReason: null,
-            usesSolar: false,
-            solarAttribution: null,
-            forecastStatus: forecastResult.status === 'ready' ? 'ready' : 'none',
-            forecastFetchedAtSec: forecastResult.status === 'ready' ? forecastResult.fetchedAtSec : null,
-            energyDataThrough: summary.sources.energyDataThrough,
-            calculatedAt: summary.sources.calculatedAt,
-        };
-    }
-
-    const rawLoadTiming = summary.loadTiming;
-
-    if (!rawLoadTiming) {
-        const hasTariffs = Array.isArray(site.tariffs) && site.tariffs.length > 0;
-        const unavailableReason: SmartShiftUnavailableReason =
-            summary.currentBill.status === 'incomplete-attribution' && hasTariffs
-                ? 'incompleteBalance'
-                : 'missingTariff';
-
-        return {
-            state: 'unavailable',
-            site: { id: site.id, name: site.name, timezone: site.timezone },
-            currencyCode,
-            nowSec,
-            billingCycleEndSec,
-            balanceSourceTimeSec,
-            minorUnit: 0.01,
-            jobs,
-            selectedJobId,
-            timing: null,
-            evaluations: [],
-            unavailableReason,
-            usesSolar: false,
-            solarAttribution: null,
-            forecastStatus: forecastResult.status === 'ready' ? 'ready' : 'none',
-            forecastFetchedAtSec: forecastResult.status === 'ready' ? forecastResult.fetchedAtSec : null,
-            energyDataThrough: summary.sources.energyDataThrough,
-            calculatedAt: summary.sources.calculatedAt,
-        };
-    }
-
-    const timing: SmartShiftLoadTimingDTO = {
-        hasTariff: rawLoadTiming.hasTariff,
-        hasCycleData: rawLoadTiming.hasCycleData,
-        activeIsCheapest: rawLoadTiming.activeIsCheapest,
-        periods: rawLoadTiming.periods,
-        pricingPeriods: rawLoadTiming.pricingPeriods,
-        tariffTimeline: (rawLoadTiming.tariffTimeline ?? []).map(segment => ({
-            start: Math.floor(Date.parse(segment.start) / 1000),
-            end: Math.floor(Date.parse(segment.end) / 1000),
-            periodKey: segment.periodKey,
-            tariffName: segment.tariffName,
-            name: segment.name,
-            buyRate: segment.buyRate,
-            sellRate: segment.sellRate,
-        })),
-        nextCheaper: rawLoadTiming.nextCheaper ?? null,
-        nextCheaperPhrase: rawLoadTiming.nextCheaperPhrase ?? null,
-        nextStartPhraseByKey: rawLoadTiming.nextStartPhraseByKey ?? {},
+    const common = {
+        site: { id: site.id, name: site.name, timezone: site.timezone },
+        currencyCode, nowSec, billingCycleEndSec, balanceSourceTimeSec, jobs, selectedJobId,
+        forecastFetchedAtSec: forecastResult.status === 'ready' ? forecastResult.fetchedAtSec : null,
+        energyDataThrough: summary.sources.energyDataThrough,
+        calculatedAt: summary.sources.calculatedAt,
     };
 
+    if (!jobs.length || !summary.loadTiming) {
+        const hasTariffs = Array.isArray(site.tariffs) && site.tariffs.length > 0;
+        const incomplete = summary.currentBill.status === 'incomplete-attribution' && hasTariffs;
+        return {
+            ...common,
+            state: jobs.length ? 'unavailable' : 'no-jobs',
+            unavailableReason: !jobs.length ? null : incomplete ? 'incompleteBalance' : 'missingTariff',
+            minorUnit: 0.01,
+            timing: null,
+            evaluations: [],
+            usesSolar: false,
+            solarAttribution: null,
+            forecastStatus: forecastResult.status === 'ready' ? 'ready' : 'none',
+        };
+    }
+
+    const timing = plannerTiming(summary.loadTiming);
     const contextDto = toPlanningContextDTO(patternEntry, site.timezone);
 
     const forecastAvailable = usableForPlanning(forecastResult, now);
@@ -207,23 +158,14 @@ export async function evaluateSmartShiftForSite(
               : 'none';
 
     return {
+        ...common,
         state: 'ready',
-        site: { id: site.id, name: site.name, timezone: site.timezone },
-        currencyCode,
-        nowSec,
-        billingCycleEndSec,
-        balanceSourceTimeSec,
         minorUnit: wasmOutput.minorUnit,
-        jobs,
-        selectedJobId,
         timing,
         evaluations: wasmOutput.evaluations,
         unavailableReason: null,
         usesSolar,
         solarAttribution: usesSolar ? OPEN_METEO_ATTRIBUTION : null,
         forecastStatus,
-        forecastFetchedAtSec: forecastResult.status === 'ready' ? forecastResult.fetchedAtSec : null,
-        energyDataThrough: summary.sources.energyDataThrough,
-        calculatedAt: summary.sources.calculatedAt,
     };
 }

@@ -40,10 +40,3 @@ struct PasskeyOfferView: View {
         }
     }
 }
-
-enum PasskeyOfferPresentation {
-    static let title = "Save a passkey?"
-    static let subtitle = "Sign in faster without waiting for an email code."
-    static let buttonTitle = "Save Passkey"
-    static let dismissTitle = "Not Now"
-}

@@ -3,6 +3,8 @@
 Server-side account management and sign-in. The sign-in flow and its rules are in
 [`Authentication.md`](../../../../../Authentication.md).
 
+- [Account lookup](account-lookup.ts) keeps confirmed sign-in email, Tesla email and Tesla subject queries separate. Gate and connection checks share a credential-free projection.
+- [Directory](directory.ts) groups sites by account for verification and formats shared-home member labels. Membership listings do not grant access.
 - [Tesla login](tesla-login.ts) owns subject binding and the locked first login for invited members.
   [Grant queries](../tesla-grant-queries.ts) select the credentials for an account, site or pinned member.
   Login and [token renewal](../tesla-token-repo.ts) share [credential storage](../tesla-credential-storage.ts)

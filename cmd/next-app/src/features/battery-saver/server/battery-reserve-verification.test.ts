@@ -9,15 +9,8 @@ const mocks = vi.hoisted(() => ({
   siteMembershipEnabled: vi.fn(),
 }));
 
-vi.mock('./battery-hold-service', async importOriginal => {
-  const actual = await importOriginal<typeof import('./battery-hold-service')>();
-  return {
-    ...actual,
-    createSiteTeslaClient: mocks.createSiteTeslaClient,
-  };
-});
-
 vi.mock('@/lib/tesla-client-factory', () => ({
+  createTeslaClientForSite: mocks.createSiteTeslaClient,
   createTeslaClientForSiteMember: mocks.createTeslaClientForSiteMember,
 }));
 
@@ -43,6 +36,29 @@ describe('verifyBatteryReserves shared-home failover', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.siteMembershipEnabled.mockReturnValue(true);
+  });
+
+  it.each([
+    [20, 'confirmed'], [0, 'mismatch'], [100, 'mismatch'], [101, 'invalid'],
+    [-1, 'invalid'], [20.5, 'invalid'], [null, 'invalid'], ['20', 'invalid'],
+    [new Error('read timed out'), 'unavailable'],
+  ])('does not try another member for a primary reading of %s', async (reading, result) => {
+    const check = makeCheck();
+    const repo = {
+      claimReserveChecks: vi.fn().mockResolvedValue([check]),
+      getRestoreCandidates: vi.fn(),
+      finishReserveCheck: vi.fn().mockResolvedValue(true),
+    };
+    mocks.createSiteTeslaClient.mockResolvedValue({
+      getEnergySiteInfo: async () => {
+        if (reading instanceof Error) throw reading;
+        return { backup_reserve_percent: reading };
+      },
+    });
+    await verifyBatteryReserves(repo as unknown as BatteryHoldRepo);
+    expect(repo.finishReserveCheck).toHaveBeenCalledWith(check, result);
+    expect(repo.getRestoreCandidates).not.toHaveBeenCalled();
+    expect(mocks.createTeslaClientForSiteMember).not.toHaveBeenCalled();
   });
 
   it('verifies a restored reserve through the recovery member during rollback', async () => {

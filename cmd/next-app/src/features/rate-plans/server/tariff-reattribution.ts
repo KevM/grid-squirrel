@@ -1,3 +1,4 @@
+import { formatDateCol, visibleReattributionStatus } from './reattribution-status';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import type { SiteTariffReattributionRow, Tariff } from '@/lib/db-types';
@@ -16,13 +17,11 @@ import { siteLocalDateString } from '@/lib/calendar-day';
 import { REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   enqueueReattributionOnClient,
-  formatDateCol,
   logReattributionEnqueued,
-  toDTO,
   type EnqueuedReattribution,
   type EnqueueReattributionParams,
 } from './tariff-reattribution-queue';
-import { TariffTimelineRepo } from './tariff-timeline-repo';
+import { resolveTariffsForDates } from './tariff-date-reads';
 
 export const REATTRIBUTION_CHUNK_DAYS = 15;
 export const REATTRIBUTION_MAX_TIME_MS = 35_000;
@@ -50,9 +49,7 @@ export async function getSiteReattributionStatus(siteId: string): Promise<Reattr
     'SELECT * FROM "SiteTariffReattribution" WHERE site_id = $1',
     [siteId]
   );
-  const row = res.rows[0];
-  if (!row || row.status === 'idle') return null;
-  return toDTO(row);
+  return visibleReattributionStatus(res.rows[0]);
 }
 
 export async function enqueueTariffReattribution(params: EnqueueReattributionParams): Promise<ReattributionStatusDTO> {
@@ -113,7 +110,6 @@ export async function runSiteReattribution(params: {
     attemptCount,
   });
 
-  const timelineRepo = new TariffTimelineRepo();
   const store = new CompactHistoryStore(pool, 15_000);
 
   try {
@@ -159,7 +155,7 @@ export async function runSiteReattribution(params: {
       const candidates: Array<{ dayStart: Date; dayEnd: Date; tariffs: Tariff[] }> = [];
       // Each archive row is a different day: resolve the chunk's dates together, not one by one.
       const localDates = scannedRows.map(row => siteLocalDateString(new Date(row.day_start), timezone));
-      const tariffsByDate = await timelineRepo.resolveTariffsForDates(pool, params.siteId, [...new Set(localDates)]);
+      const tariffsByDate = await resolveTariffsForDates(pool, params.siteId, [...new Set(localDates)]);
 
       for (const [index, row] of scannedRows.entries()) {
         const dayStart = new Date(row.day_start);

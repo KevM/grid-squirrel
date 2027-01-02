@@ -1,8 +1,7 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { pool, type SiteWithTariffs } from './db';
 import { Schedule } from './schedule';
-import { hydrateTariffs } from '@/features/rate-plans/server/tariff-graph';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { resolveTariffIdsForDates, tariffsByDate } from '@/features/rate-plans/server/tariff-date-reads';
 
 type ProjectionSite = Pick<SiteWithTariffs, 'id' | 'tariffs' | 'timezone'>;
 
@@ -10,7 +9,7 @@ export async function readProjectionTariffIds(
     site: ProjectionSite,
     dates: readonly string[],
 ): Promise<Map<string, number | undefined>> {
-    return new TariffTimelineRepo().resolveTariffIdsForDates(pool, site.id, dates, {
+    return resolveTariffIdsForDates(pool, site.id, dates, {
         tariffId: site.tariffs[0]?.id,
     });
 }
@@ -25,12 +24,6 @@ export async function readProjectionSchedule(site: ProjectionSite, start: Date, 
         dates.push(date.toString());
     }
     const selections = await readProjectionTariffIds(site, dates);
-    const loaded = new Map(site.tariffs.map(tariff => [tariff.id, tariff]));
-    const missing = [...new Set(selections.values())].filter((id): id is number => id !== undefined && !loaded.has(id));
-    const hydrated = await hydrateTariffs(pool, missing);
-    const byDate = new Map([...selections].map(([date, id]) => {
-        const tariff = id === undefined ? undefined : loaded.get(id) ?? hydrated.get(id);
-        return [date, tariff ? [tariff] : []];
-    }));
+    const byDate = await tariffsByDate(pool, selections, site.tariffs);
     return { dates, selections, schedule: new Schedule(site.tariffs, site.timezone, undefined, byDate) };
 }

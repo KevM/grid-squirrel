@@ -41,6 +41,7 @@ targets:
         excludes:
           - Features/EvCalendar/README.md
       - path: Shared
+      - path: Packages/PWUsageCore/Sources/PWUsageHistory
       - path: Packages/PWUsageCore/Sources/PWUsagePresentation
     info:
       path: PWUsage/Info.plist
@@ -129,6 +130,7 @@ targets:
     sources:
       - path: PWUsageWidgets
       - path: Packages/PWUsageCore/Sources/PWUsagePresentation/SharedText
+      - path: Packages/PWUsageCore/Sources/PWUsagePresentation/BatteryHold/Activity
       - path: Shared
     info:
       path: PWUsageWidgets/Info.plist
@@ -173,12 +175,20 @@ targets:
     platform: iOS
     sources:
       - path: PWUsageTests
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/BatteryHoldFixture.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/DayYearFileFixtures.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SolarHistoryStoreTestSupport.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/RatePlanResponseFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SiteDaysFixture.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TestWaits.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TrmnlDevice+Fixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftJobFixtures.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/EvPlanFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/ManualSolarLayoutFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TariffTimelineFixture.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TripsAPIStub.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/FixedComparisonFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-system.json
         buildPhase: resources
     info:

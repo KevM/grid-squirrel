@@ -60,12 +60,12 @@ struct TrmnlFullScreenPreview: View {
 
     /// Moves to the previous or next screen; hidden, not removed, where there is none, so the bars do not shift.
     private func step(by offset: Int, systemImage: String, label: String) -> some View {
-        let target = editor.selectedIndex + offset
+        let target = editor.screenID(atOffset: offset)
         return circleButton(systemImage: systemImage) {
-            withAnimation { editor.select(target) }
+            withAnimation { editor.selectScreen(id: target) }
         }
-        .opacity(editor.screens.indices.contains(target) ? 1 : 0)
-        .disabled(!editor.screens.indices.contains(target))
+        .opacity(target != nil ? 1 : 0)
+        .disabled(target == nil)
         .accessibilityLabel(label)
     }
 
