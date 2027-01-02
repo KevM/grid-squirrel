@@ -1,3 +1,4 @@
+import { minuteRanges, MINUTES_PER_DAY } from './day-window';
 import type {
   TariffAlignedSeasonComparison,
   TariffAlignedTimeRow,
@@ -32,22 +33,16 @@ function findMatchingSeasonIndex(seasons: TariffSeasonInput[] | null, month: num
   return seasons.findIndex(season => seasonContains(month, day, season));
 }
 
-function windowMatchesMinute(window: TimePeriodWindowInput, minute: number): boolean {
-  const start = window.fromHour * 60 + window.fromMinute;
-  const rawEnd = window.toHour * 60 + window.toMinute;
-  if (start === 0 && (rawEnd === 1440 || rawEnd === 0)) {
-    return true;
-  }
-  const end = rawEnd === 1440 ? 1440 : rawEnd % 1440;
-  if (start < end) {
-    return minute >= start && minute < end;
-  }
-  return minute >= start || minute < end;
+function indexWindows(periods: TimePeriodWindowInput[] | null, boundaries: Set<number>) {
+  return (periods ?? []).flatMap(window => minuteRanges(window, 'full').map(([from, to]) => {
+    boundaries.add(from);
+    boundaries.add(to);
+    return { from, to, window };
+  }));
 }
 
-function slotRateAtMinute(periods: TimePeriodWindowInput[] | null, minute: number): TariffComparisonSlotRate | null {
-  if (!periods || periods.length === 0) return null;
-  const match = periods.find(window => windowMatchesMinute(window, minute));
+function slotRateAtMinute(periods: ReturnType<typeof indexWindows>, minute: number): TariffComparisonSlotRate | null {
+  const match = periods.find(({ from, to }) => from <= minute && minute < to)?.window;
   if (!match) return null;
   return {
     touName: match.touName,
@@ -74,18 +69,9 @@ function alignDayScheduleRows(
     return [];
   }
 
-  const boundarySet = new Set<number>([0, 1440]);
-  for (const list of [beforePeriods, afterPeriods]) {
-    if (!list) continue;
-    for (const w of list) {
-      const start = (w.fromHour * 60 + w.fromMinute) % 1440;
-      const rawEnd = w.toHour * 60 + w.toMinute;
-      const end = rawEnd === 1440 ? 1440 : rawEnd % 1440;
-      boundarySet.add(start);
-      boundarySet.add(end);
-    }
-  }
-
+  const boundarySet = new Set<number>([0, MINUTES_PER_DAY]);
+  const beforeWindows = indexWindows(beforePeriods, boundarySet);
+  const afterWindows = indexWindows(afterPeriods, boundarySet);
   const points = [...boundarySet].sort((a, b) => a - b);
   const rows: TariffAlignedTimeRow[] = [];
 
@@ -94,8 +80,8 @@ function alignDayScheduleRows(
     const end = points[i + 1];
     if (start >= end) continue;
 
-    const before = slotRateAtMinute(beforePeriods, start);
-    const after = slotRateAtMinute(afterPeriods, start);
+    const before = slotRateAtMinute(beforeWindows, start);
+    const after = slotRateAtMinute(afterWindows, start);
 
     const prev = rows[rows.length - 1];
     if (prev && sameSlotRate(prev.before, before) && sameSlotRate(prev.after, after)) {
