@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { EnergyData } from '@/lib/db-types';
 import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
-import type { TodayPeriodUsage } from '@/features/site-state/domain/derive';
+import type { TodayPeriodUsage } from '@/features/site-state/domain/day-energy';
 import type { TodayTotals } from '@/lib/today-totals';
 import { DailyTotalsRow } from './DailyTotalsRow';
 import { DailyByPeriodTable } from './DailyByPeriodTable';

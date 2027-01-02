@@ -8,7 +8,7 @@ import { buildCumulativeModel, buildSnapshotModel } from '@/lib/sankey/build-flo
 import { getRenderer } from '@/lib/sankey/renderers/registry';
 import { Schedule } from '@/lib/schedule';
 import { sumTodayRows, type TodayTotals } from '@/lib/today-totals';
-import { dayToEnergyRows, latestSlotPower, todayPeriodsFromDay, type LatestSlotPower, type TodayPeriodUsage } from '@/features/site-state/domain/derive';
+import { dayToEnergyRows, latestSlotPower, todayPeriodsFromRows, type LatestSlotPower, type TodayPeriodUsage } from '@/features/site-state/domain/day-energy';
 import type { SiteStoreInitialData, SiteStoreSite, SiteStoreState } from '@/features/site-state/site-store';
 
 export interface LatestStoredReadingSeed {
@@ -103,7 +103,8 @@ function buildLiveDetailView({
     const todayEnd = addDaysInSiteTimezone(todayStart, 1, timeZone);
 
     const todayMatchesSiteDay = today !== null && today.day === siteLocalDay;
-    const effectiveToday = todayMatchesSiteDay ? today : null;
+    const storedRows = dayToEnergyRows(today, now);
+    const todayChartRows = todayMatchesSiteDay ? storedRows : [];
     const waitingForTodayReading = (today !== null && !todayMatchesSiteDay)
         || (today === null && (yesterday !== null || latestStoredReading !== null));
 
@@ -112,10 +113,10 @@ function buildLiveDetailView({
         && +now - liveAtMs <= STORED_LIVE_MAX_AGE_MS
         && liveAtMs <= +now + 60_000;
     // Keep the most recent stored day (`today`) eligible for stale-power fallback even after
-    // site-local midnight, while `effectiveToday` excludes it from today's totals and chart.
+    // site-local midnight, while `todayChartRows` excludes it from today's totals and chart.
     // For sites disconnected >2 days, fall back to the server-seeded `latestStoredReading`.
-    const fallbackSlot = latestSlotPower(today, now)
-        ?? latestSlotPower(yesterday, now)
+    const fallbackSlot = latestSlotPower(storedRows)
+        ?? latestSlotPower(dayToEnergyRows(yesterday, now))
         ?? parseLatestStoredReading(latestStoredReading);
 
     const solarPower = powerFresh && power ? power.live.solarPower : (fallbackSlot?.solarPower ?? 0);
@@ -129,9 +130,8 @@ function buildLiveDetailView({
 
     const hasTariff = tariffs.length > 0;
     const schedule = hasTariff ? new Schedule([...tariffs], timeZone) : null;
-    const todayChartRows = dayToEnergyRows(effectiveToday, now);
     const todayTotals = sumTodayRows(todayChartRows);
-    const todayPeriods = todayPeriodsFromDay(effectiveToday, schedule, now);
+    const todayPeriods = todayPeriodsFromRows(todayChartRows, schedule);
 
     const tp = schedule ? schedule.getTariffPeriod(now) : null;
     let sankeySnapshotSvg: string | null = null;
