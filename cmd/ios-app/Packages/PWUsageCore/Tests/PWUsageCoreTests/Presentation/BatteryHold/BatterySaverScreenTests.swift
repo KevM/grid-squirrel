@@ -45,4 +45,25 @@ struct BatterySaverScreenTests {
         #expect(screen().height(accessibility: false, largeText: false) == 520)
         #expect(screen().height(accessibility: false, largeText: true) == 600)
     }
+
+    @Test("A bill's explicit tariff flag wins over a projected label")
+    func tariffPriority() {
+        #expect(!BatterySaverScreen.hasTariff(false, fallback: "Peak"))
+        #expect(BatterySaverScreen.hasTariff(true, fallback: nil))
+        #expect(BatterySaverScreen.hasTariff(nil, fallback: "Peak"))
+        #expect(!BatterySaverScreen.hasTariff(nil, fallback: " Unknown "))
+    }
+
+    @Test("The battery chart uses only this home's authorized current day")
+    func chargeHistory() throws {
+        let charge = try #require(BatteryHoldCharge(62, takenAt: now, now: now))
+        let samples = [Float?](repeating: 50, count: 288)
+        let day = EnergyFlowDay(day: "2026-10-15", dayStart: now.addingTimeInterval(-86400),
+                                solarWh: samples, loadWh: samples, gridWh: samples,
+                                batteryWh: samples, batterySoc: samples)
+        #expect(screen().chargeHistory(charge, day: day, earlier: false) != nil)
+        #expect(screen().chargeHistory(charge, day: day, earlier: true) == nil)
+        #expect(screen(authorized: false).chargeHistory(charge, day: day, earlier: false) == nil)
+        #expect(screen(selected: "other").chargeHistory(charge, day: day, earlier: false) == nil)
+    }
 }

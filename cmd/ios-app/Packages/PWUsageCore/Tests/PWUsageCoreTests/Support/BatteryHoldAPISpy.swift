@@ -1,10 +1,14 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
 import Testing
+#if SWIFT_PACKAGE
+    @testable import PWUsagePresentation
+#else
+    @testable import PWUsage
+#endif
 
 @MainActor
-final class BatteryHoldAPISpy: MobileDashboardDataAPI, MobileBatteryHoldDataAPI, BatteryReserveReadingAPI {
+final class BatteryHoldAPISpy: MobileBatteryHoldDataAPI, BatteryReserveReadingAPI {
     var reserveReads = 0
 
     func fetchBatteryReserve(siteID: String) async throws -> BatteryReserveReading {
@@ -24,12 +28,6 @@ final class BatteryHoldAPISpy: MobileDashboardDataAPI, MobileBatteryHoldDataAPI,
     private var continuation: CheckedContinuation<Void, Never>?
     private var started: CheckedContinuation<Void, Never>?
 
-    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse { throw URLError(.unsupportedURL) }
-    func refreshToday(
-        siteID: String,
-        request: SiteTodayRefreshRequest
-    ) async throws -> SiteTodayRefreshResponse { throw URLError(.unsupportedURL) }
-    func fetchBill(siteID: String) async throws -> MobileBillResponse { throw URLError(.unsupportedURL) }
     func fetchBatteryHold(siteID: String) async throws -> BatteryHoldResponse {
         readCount += 1
         if pauseRead { await pause() }

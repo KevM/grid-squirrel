@@ -147,12 +147,10 @@ struct BatteryHoldSheet: View {
     }
 
     private func elevatedUsageKW(at now: Date) -> Double? {
-        guard coordinator.canRequestAccountData, !coordinator.requiresTeslaReconnect,
-              coordinator.selectedSiteID == site.id, !coordinator.livePowerIsUnavailable,
-              let power = coordinator.power.response, power.siteID == site.id,
-              let day = coordinator.todayFlowDay, !coordinator.todayFlowDayIsFromEarlierDay else { return nil }
-        return BatteryHoldPresentation.elevatedUsageKW(
-            day: day, liveWatts: power.live.loadPower, sampledAt: power.sources.liveStatusAt, now: now)
+        screen.elevatedUsageKW(
+            power: coordinator.power.response, unavailable: coordinator.livePowerIsUnavailable,
+            day: coordinator.todayFlowDay, earlier: coordinator.todayFlowDayIsFromEarlierDay, now: now
+        )
     }
 
     private func siteHeader(active: Bool) -> some View {
@@ -224,10 +222,7 @@ struct BatteryHoldSheet: View {
     }
 
     private func chargeHistory(_ charge: BatteryHoldCharge?) -> PowerSparkline? {
-        guard coordinator.canRequestAccountData, coordinator.selectedSiteID == site.id,
-              let charge, let day = coordinator.todayFlowDay, !coordinator.todayFlowDayIsFromEarlierDay
-        else { return nil }
-        return PowerSparklines.batteryCharge(day: day, currentCharge: charge.percent, currentChargeAt: charge.takenAt)
+        screen.chargeHistory(charge, day: coordinator.todayFlowDay, earlier: coordinator.todayFlowDayIsFromEarlierDay)
     }
 
     private func reserveStatus(at date: Date) -> SetupReserveCache.Status {
@@ -258,11 +253,8 @@ struct BatteryHoldSheet: View {
     }
 
     private var hasTariff: Bool {
-        if let hasTariff = coordinator.bill.response?.loadTiming?.hasTariff {
-            return hasTariff
-        }
-        let label = coordinator.loadTimingProjection(at: .now).activeTariff
-        return DashboardPresentation.hasActiveTariff(label: label)
+        BatterySaverScreen.hasTariff(coordinator.bill.response?.loadTiming?.hasTariff,
+                                     fallback: coordinator.loadTimingProjection(at: .now).activeTariff)
     }
 
     private var timeZone: String {
