@@ -1,5 +1,5 @@
+import { preparePeriodPatch, replacePeriod } from './period-patch';
 import type { PoolClient } from 'pg';
-import type { TariffSource } from '@/lib/db-types';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import {
@@ -7,24 +7,19 @@ import {
   logReattributionEnqueued,
   type EnqueueReattributionParams,
 } from './tariff-reattribution-queue';
-import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { addCalendarDays } from '@/lib/calendar-day';
 import {
   compileSeasonsToParsedTariff,
   computeSpanMutations,
-  decompileTariffToSeasons,
-  isProtectedSpan,
   TariffValidationError,
-  validateEffectiveDates,
   validateTariffPlanInput,
   type NewSpanRow,
-  type SpanMutationPlan,
   type TariffPlanWriteInput,
 } from '@/features/rate-plans/domain/tariff-timeline';
-import { insertTariffGraph, hydrateTariffs } from './tariff-graph';
+import { insertTariffGraph } from './tariff-graph';
 import { loadExistingSpans, applySpanMutationPlan, healVacatedIntervalWithTesla } from './tariff-period-store';
 import { applyEstimatesOnClient } from './tariff-estimate-store';
-import { assertPlanNameAvailable, availableEstimateName } from './tariff-names';
+import { assertPlanNameAvailable } from './tariff-names';
 import { insertTariffSelectionOnClient } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';
 import { maxEnd, minDate } from '../domain/period-dates';
@@ -35,9 +30,6 @@ import {
   assertCanDeletePeriod,
   assertPeriodLimit,
   assertLegacyMutationPreservesProtectedSpans,
-  loadProtectedTeslaSelectionMetadata,
-  loadProtectedPublicPatchMetadata,
-  type ProtectedPublicPatchMetadata,
 } from './period-edit';
 
 async function queueAffectedHistory(
@@ -124,8 +116,6 @@ export async function updatePeriod(
   patch: Partial<TariffPlanWriteInput>
 ) {
   const { oldFrom, oldTo, nextFrom, nextTo, targetTariffId, source, seasonCount, reattribution, queued } = await editPeriod(siteId, async (client, today) => {
-    let targetTariffId = 0;
-    let seasonCount = 0;
     const existing = await loadExistingSpans(client, siteId);
     const target = existing.find(s => s.id === periodId);
     if (!target) throw new TariffNotFoundError('Rate plan period not found');
@@ -133,64 +123,12 @@ export async function updatePeriod(
     const oldFrom = target.effectiveFrom;
     const oldTo = target.effectiveTo;
     const source = target.source;
-    const nextFrom = patch.effectiveFrom ?? target.effectiveFrom;
-    const nextTo = patch.effectiveTo !== undefined ? patch.effectiveTo : target.effectiveTo;
-    const remaining = existing.filter(s => s.id !== periodId);
-    assertLegacyMutationPreservesProtectedSpans(remaining, nextFrom, nextTo);
-
-    let nextContentHash: string | null = null;
-    let nextSource: TariffSource = target.source === 'estimated' ? 'manual' : target.source;
-    let protectedPublicMeta: ProtectedPublicPatchMetadata | null = null;
-    let protectedTeslaMeta: { candidateKind: 'tesla_sync' | 'restore_tesla'; restoredFromSelectionId: number | null } | null = null;
-    if (target.source === 'tesla') {
-      if (patch.name !== undefined || patch.seasons !== undefined) {
-        throw new TariffValidationError('Tesla-synced rate plans only allow adjusting effective dates');
-      }
-      validateEffectiveDates(nextFrom, nextTo, today);
-      targetTariffId = target.tariffId;
-      const hashRes = await client.query<{ content_hash: string | null }>(
-        'SELECT content_hash FROM "Tariff" WHERE id = $1',
-        [target.tariffId]
-      );
-      nextContentHash = hashRes.rows[0]?.content_hash ?? null;
-      if (isProtectedSpan(target)) {
-        protectedTeslaMeta = await loadProtectedTeslaSelectionMetadata(client, target.selectionId);
-      }
-    } else if (target.source === 'estimated' && isProtectedSpan(target)) {
-      if (patch.name !== undefined || patch.seasons !== undefined) {
-        throw new TariffValidationError('Public rate plan selections must be reviewed before changing rates or name.');
-      }
-      validateEffectiveDates(nextFrom, nextTo, today);
-      targetTariffId = target.tariffId;
-      nextSource = 'estimated';
-      protectedPublicMeta = await loadProtectedPublicPatchMetadata(client, target.selectionId, target.tariffId);
-      nextContentHash = protectedPublicMeta.contentHash;
-    } else {
-      const tariffMap = await hydrateTariffs(client, [target.tariffId]);
-      const currentTariff = tariffMap.get(target.tariffId);
-      if (!currentTariff) throw new TariffNotFoundError('Tariff not found');
-      const currentSeasons: TariffSeasonInput[] = decompileTariffToSeasons(currentTariff);
-      const keepsEstimateName = target.source === 'estimated' &&
-        (patch.name ?? currentTariff.name ?? '').trim().toLowerCase() === (currentTariff.name ?? '').trim().toLowerCase();
-      const validated = validateTariffPlanInput({
-        name: keepsEstimateName ? await availableEstimateName(client, siteId, currentTariff.name ?? '', nextFrom) : patch.name ?? currentTariff.name ?? '',
-        effectiveFrom: nextFrom,
-        effectiveTo: nextTo,
-        seasons: patch.seasons ?? currentSeasons,
-      }, today);
-      seasonCount = validated.seasons.length;
-      if (target.source === 'estimated' || validated.name.trim().toLowerCase() !== (currentTariff.name ?? '').trim().toLowerCase()) {
-        await assertPlanNameAvailable(client, siteId, validated.name, target.tariffId);
-      }
-      const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-      const newHash = tariffContentHash(parsed);
-      nextContentHash = newHash;
-      if (target.source === 'estimated' || newHash !== currentTariff.content_hash || validated.name !== currentTariff.name) {
-        targetTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-      } else {
-        targetTariffId = target.tariffId;
-      }
-    }
+    const prepared = await preparePeriodPatch(client, {
+      scope: 'actual', siteId, userId, today, existing, target, patch,
+    });
+    const {
+      nextFrom, nextTo, targetTariffId, seasonCount, nextSource, nextContentHash, protectedPublicMeta, protectedTeslaMeta,
+    } = prepared;
 
     const replacedOriginals = await collectReplacedOriginalsOnClient(client, existing, nextFrom, nextTo);
     const selectionId = await insertTariffSelectionOnClient(client, {
@@ -217,20 +155,7 @@ export async function updatePeriod(
     });
     await storeSelectionOriginalsOnClient(client, siteId, 'actual', selectionId, replacedOriginals);
 
-    const mutationPlan = computeSpanMutations(remaining, {
-      tariffId: targetTariffId,
-      source: nextSource,
-      effectiveFrom: nextFrom,
-      effectiveTo: nextTo,
-      updatedByUserId: userId,
-      ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-    });
-    const plan: SpanMutationPlan = {
-      deleteIds: [periodId, ...mutationPlan.deleteIds],
-      inserts: mutationPlan.inserts,
-    };
-    assertPeriodLimit(existing, plan);
-    await applySpanMutationPlan(client, siteId, plan);
+    await replacePeriod(client, prepared, selectionId);
 
     // If shrinking vacated dates adjacent to a 'tesla' span, heal/extend that tesla span cleanly.
     // Bound each vacated interval to the original period so dates it never covered
