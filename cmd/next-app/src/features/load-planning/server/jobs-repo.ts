@@ -2,27 +2,20 @@ import { applyJobOrder, restoreJobSelection, selectJob } from './job-list';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
-import { STARTER_LOAD_PROFILES } from '@/features/load-planning/domain/job-catalog';
 import type { CreateJobInput, SiteLoadProfile, UpdateJobInput } from '@/features/load-planning/domain/jobs';
 import { withTransaction } from '@/lib/pg-transaction';
-import { prepareNewJob, prepareJobUpdate, SmartShiftJobsValidationError } from './job-input';
-import {
-    type RawSiteLoadProfileRow,
-    SELECT_COLUMNS,
-    mapRow,
-    insertJob,
-    readOrdered,
-    clearOtherCalendarDefaults,
-    preserveCalendarDefault,
-} from './job-storage';
+import { insertJob, preserveCalendarDefault, readOrdered } from './job-storage';
+import { listOrSeed, lockJobList } from './job-initialization';
+import { createJob, updateJob } from './job-edits';
+import { SmartShiftJobsNotFoundError } from './job-errors';
+import { SmartShiftJobsValidationError } from './job-input';
 
-export { SmartShiftJobsValidationError };
+export { SmartShiftJobsNotFoundError, SmartShiftJobsValidationError };
 
-export class SmartShiftJobsNotFoundError extends Error {
-    constructor(message = 'Job not found.') {
-        super(message);
-        this.name = 'SmartShiftJobsNotFoundError';
-    }
+function jobIndex(rows: SiteLoadProfile[], id: string) {
+    const index = rows.findIndex(row => row.id === id);
+    if (index < 0) throw new SmartShiftJobsNotFoundError();
+    return index;
 }
 
 export class SmartShiftJobsRepo {
@@ -39,162 +32,39 @@ export class SmartShiftJobsRepo {
      * Deleting all jobs later returns `[]` without re-seeding.
      */
     async listOrSeed(siteId: string): Promise<SiteLoadProfile[]> {
-        // Fast read path: avoid checking out a dedicated client and taking a Site FOR UPDATE
-        // write lock on the common case where starter jobs were already seeded.
-        const fastRes = await this.db.query<
-            { load_profiles_seeded_at: Date | string | null } & Partial<RawSiteLoadProfileRow>
-        >(
-            `SELECT s.load_profiles_seeded_at,
-                    p.id, p.site_id, p.name, p.kind, p.energy_kwh, p.duration_hours,
-                    p.car_settings, p.size, p.action_verb, p.symbol, p.sort_order,
-                    p.is_selected, p.is_last_ev, p.created_at, p.updated_at
-             FROM "Site" s
-             LEFT JOIN "SiteLoadProfile" p ON p.site_id = s.id
-             WHERE s.id = $1
-             ORDER BY p.sort_order ASC, p.created_at ASC`,
-            [siteId],
-        );
-        if (fastRes.rows.length === 0) {
-            return [];
-        }
-        if (fastRes.rows[0].load_profiles_seeded_at !== null) {
-            return fastRes.rows
-                .filter((row): row is RawSiteLoadProfileRow & { load_profiles_seeded_at: Date | string } => row.id != null)
-                .map(mapRow);
-        }
+        return listOrSeed(this.db, siteId);
+    }
 
+    async create(siteId: string, input: CreateJobInput): Promise<SiteLoadProfile> {
+        return createJob(this.db, siteId, input);
+    }
+
+    async update(siteId: string, jobId: string, patch: UpdateJobInput): Promise<SiteLoadProfile> {
+        return updateJob(this.db, siteId, jobId, patch);
+    }
+
+    private editList(siteId: string, edit: (client: PoolClient, rows: SiteLoadProfile[]) => Promise<void>) {
         return withTransaction(this.db, async client => {
-            const siteRes = await client.query<{ load_profiles_seeded_at: Date | string | null }>(
-                `SELECT load_profiles_seeded_at
-                 FROM "Site"
-                 WHERE id = $1
-                 FOR UPDATE`,
-                [siteId],
-            );
-            if (siteRes.rows.length === 0) {
-                return [];
-            }
-
-            const alreadySeeded = siteRes.rows[0].load_profiles_seeded_at !== null;
-            if (!alreadySeeded) {
-                for (const seed of STARTER_LOAD_PROFILES) {
-                    await insertJob(client, siteId, seed, true);
-                }
-                await client.query(
-                    `UPDATE "Site" SET load_profiles_seeded_at = now() WHERE id = $1`,
-                    [siteId],
-                );
-            }
-
+            await lockJobList(client, siteId);
+            await edit(client, await readOrdered(client, siteId));
             return readOrdered(client, siteId);
         });
     }
 
-    async create(siteId: string, input: CreateJobInput): Promise<SiteLoadProfile> {
-        const job = await prepareNewJob(input);
-        return withTransaction(this.db, async client => {
-            // Creating the first job explicitly opts out of starter jobs.
-            const siteRes = await client.query<{ load_profiles_seeded_at: Date | string | null }>(
-                `SELECT load_profiles_seeded_at FROM "Site" WHERE id = $1 FOR UPDATE`,
-                [siteId],
-            );
-            if (siteRes.rows.length === 0) {
-                throw new SmartShiftJobsNotFoundError('Site not found.');
-            }
-            if (siteRes.rows[0].load_profiles_seeded_at === null) {
-                await client.query(`UPDATE "Site" SET load_profiles_seeded_at = now() WHERE id = $1`, [siteId]);
-            }
-
-            const existing = await readOrdered(client, siteId);
-            const nextOrder = existing.length > 0 ? Math.max(...existing.map(r => r.sortOrder)) + 1 : 0;
-            const isSelected = existing.length === 0;
-            const isLastEv = job.kind === 'car' && !existing.some(r => r.isLastEv);
-            const id = randomUUID();
-
-            const settings = job.carSettings;
-            if (settings) {
-                const cars = existing.filter(job => job.kind === 'car' && job.carSettings);
-                if (!cars.length) settings.isDefaultCalendarCar ??= true;
-                else if (!settings.isDefaultCalendarCar) await preserveCalendarDefault(client, siteId, cars);
-            }
-            if (job.kind === 'car' && settings?.isDefaultCalendarCar) {
-                await clearOtherCalendarDefaults(client, siteId, id);
-            }
-            const row = await insertJob(client, siteId, { ...job, id, sortOrder: nextOrder, isSelected, isLastEv });
-            return mapRow(row);
-        });
-    }
-
-    async update(siteId: string, jobId: string, patch: UpdateJobInput): Promise<SiteLoadProfile> {
-        return withTransaction(this.db, async client => {
-            const existingRes = await client.query<RawSiteLoadProfileRow>(
-                `SELECT ${SELECT_COLUMNS}
-                 FROM "SiteLoadProfile"
-                 WHERE site_id = $1 AND id = $2
-                 FOR UPDATE`,
-                [siteId, jobId],
-            );
-            if (existingRes.rows.length === 0) {
-                throw new SmartShiftJobsNotFoundError();
-            }
-            const current = mapRow(existingRes.rows[0]);
-
-            const job = await prepareJobUpdate(current, patch);
-            if (job.kind === 'car' && job.carSettings?.isDefaultCalendarCar) {
-                await clearOtherCalendarDefaults(client, siteId, jobId);
-            }
-            const updatedRes = await client.query<RawSiteLoadProfileRow>(
-                `UPDATE "SiteLoadProfile"
-                 SET name = $3,
-                     energy_kwh = $4,
-                     duration_hours = $5,
-                     car_settings = $6::jsonb,
-                     size = $7,
-                     action_verb = $8,
-                     symbol = $9,
-                     updated_at = now()
-                 WHERE site_id = $1 AND id = $2
-                 RETURNING ${SELECT_COLUMNS}`,
-                [
-                    siteId,
-                    jobId,
-                    job.name,
-                    job.energyKwh,
-                    job.durationHours,
-                    job.carSettings ? JSON.stringify(job.carSettings) : null,
-                    job.size,
-                    job.actionVerb,
-                    job.symbol,
-                ],
-            );
-            return mapRow(updatedRes.rows[0]);
-        });
-    }
-
     async delete(siteId: string, jobId: string): Promise<SiteLoadProfile[]> {
-        return withTransaction(this.db, async client => {
-            const rows = await readOrdered(client, siteId);
-            const target = rows.find(r => r.id === jobId);
-            if (!target) {
-                throw new SmartShiftJobsNotFoundError();
-            }
-
+        return this.editList(siteId, async (client, rows) => {
+            const target = rows[jobIndex(rows, jobId)];
             await client.query(`DELETE FROM "SiteLoadProfile" WHERE site_id = $1 AND id = $2`, [siteId, jobId]);
 
             const remaining = rows.filter(r => r.id !== jobId);
             await applyJobOrder(client, siteId, remaining.map(row => row.id), 'compact');
             await restoreJobSelection(client, siteId, target, remaining);
-            return readOrdered(client, siteId);
         });
     }
 
     async duplicate(siteId: string, sourceJobId: string): Promise<SiteLoadProfile[]> {
-        return withTransaction(this.db, async client => {
-            const rows = await readOrdered(client, siteId);
-            const sourceIndex = rows.findIndex(r => r.id === sourceJobId);
-            if (sourceIndex === -1) {
-                throw new SmartShiftJobsNotFoundError();
-            }
+        return this.editList(siteId, async (client, rows) => {
+            const sourceIndex = jobIndex(rows, sourceJobId);
             const source = rows[sourceIndex];
             if (source.carSettings) {
                 await preserveCalendarDefault(client, siteId, rows.filter(job => job.kind === 'car' && job.carSettings));
@@ -211,14 +81,11 @@ export class SmartShiftJobsRepo {
                 ...source, id: copyId, name: copyName, carSettings,
                 sortOrder: sourceIndex + 1, isSelected: false, isLastEv: false,
             });
-
-            return readOrdered(client, siteId);
         });
     }
 
     async reorder(siteId: string, orderedIds: string[]): Promise<SiteLoadProfile[]> {
-        return withTransaction(this.db, async client => {
-            const rows = await readOrdered(client, siteId);
+        return this.editList(siteId, async (client, rows) => {
             const existingIds = new Set(rows.map(r => r.id));
             if (
                 orderedIds.length !== rows.length ||
@@ -229,20 +96,10 @@ export class SmartShiftJobsRepo {
             }
 
             await applyJobOrder(client, siteId, orderedIds, 'reorder');
-            return readOrdered(client, siteId);
         });
     }
 
     async select(siteId: string, jobId: string): Promise<SiteLoadProfile[]> {
-        return withTransaction(this.db, async client => {
-            const rows = await readOrdered(client, siteId);
-            const target = rows.find(r => r.id === jobId);
-            if (!target) {
-                throw new SmartShiftJobsNotFoundError();
-            }
-
-            await selectJob(client, siteId, target);
-            return readOrdered(client, siteId);
-        });
+        return this.editList(siteId, (client, rows) => selectJob(client, siteId, rows[jobIndex(rows, jobId)]));
     }
 }
