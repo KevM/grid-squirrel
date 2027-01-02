@@ -3,7 +3,7 @@ import PWUsageCore
 import SwiftUI
 
 @MainActor
-final class PWUsageAppModel: ObservableObject {
+final class PWUsageAppModel: ObservableObject, HomeMembershipSession {
     typealias ScreenState = SessionScreen
 
     @Published var screenState: ScreenState = .bootstrapping

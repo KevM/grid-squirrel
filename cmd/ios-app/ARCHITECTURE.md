@@ -21,7 +21,9 @@
 - `Authentication/` — Tesla browser sessions, the system passkey sheet, its presentation anchor and
   the server-specific passkey preference. The app supplies these adapters to the account flows.
 - [Accounts presentation](Packages/PWUsageCore/Sources/PWUsagePresentation/Accounts/) — email and code
-  entry, passkey offers, account actions, screen copy and sign-in eligibility. Native tests use fake
+  entry, passkey offers, account actions, screen copy and sign-in eligibility. SiteSession sequences
+  launch, update retries and foreground access checks. HomeMembershipSession verifies the selected
+  dashboard and schedules retries. The app installs homes and handles revocation. Native tests use fake
   account clients and passkey authorizers. Cookie handling and HTTP requests stay in the app.
 - `Views/Auth/` — Accounts-on sign-in screens: `SignInView`/`AccountSignInView` (email, code, passkey),
   `ConfirmEmailView`, `ConnectTeslaView`, `PasskeyOfferView`, with `SignInPresentation` for copy and state.
