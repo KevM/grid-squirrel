@@ -34,7 +34,7 @@ final class EvMapStopsModel {
     func refresh(
         force: Bool,
         siteID: String,
-        api: any EvCalendarAPI,
+        api: any EvMapStopReading,
         isCurrent: @escaping @MainActor () -> Bool,
         plannedKeys: @escaping @MainActor () -> Set<String>?
     ) async {
@@ -71,7 +71,7 @@ final class EvMapStopsModel {
     }
 
     private func fetch(
-        api: any EvCalendarAPI, siteID: String, keys: Set<String>, request: Int,
+        api: any EvMapStopReading, siteID: String, keys: Set<String>, request: Int,
         isCurrent: @MainActor () -> Bool
     ) async {
         do {

@@ -1,10 +1,10 @@
 import Foundation
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 extension EvTripsModelTests {
     @Test func onlyTheLatestTripChangeCanExpire() async throws {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         let start = ContinuousClock.now
         model.toggleCombined(model.trips[1])
         await model.waitUntilIdle()

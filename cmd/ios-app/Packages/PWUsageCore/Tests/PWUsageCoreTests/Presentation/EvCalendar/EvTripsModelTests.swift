@@ -1,22 +1,11 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
 @Suite("EvTripsModel")
 struct EvTripsModelTests {
-    static func trip(
-        _ hash: String, id: Int, day: String = "2026-12-11", hour: Int = 15, job: String = "car-1",
-        excluded: Bool = false, skip: String? = nil, chained: Bool = false
-    ) -> EvTripForecast {
-        let time = String(format: "%02d", hour)
-        return EvTripForecast(
-            id: id, subscriptionId: "sub-1", vehicleJobId: job, eventUidHash: hash, date: day,
-            startAt: "\(day)T\(time):00:00Z", endAt: "\(day)T\(time):59:00Z", displayTitle: "Trip \(hash)",
-            distanceMiles: 8, estimatedWallKwh: 2, chainedFromPrevious: chained, excluded: excluded, skipReason: skip)
-    }
-
     private static func key(_ hash: String, job: String = "car-1") -> String {
         EvTripForecast.stableKey(eventUidHash: hash, vehicleJobId: job)
     }
@@ -33,10 +22,10 @@ struct EvTripsModelTests {
     private let api = TripsAPIStub()
     private let session = TripsSession()
 
-    func make(_ trips: [EvTripForecast], jobID: String? = "car-1") async -> EvTripsModel {
+    func make(_ trips: [EvTripForecast], jobID: String? = "car-1") async -> EvTripEditor {
         api.trips = trips
         api.home = Self.home
-        let model = EvTripsModel(
+        let model = EvTripEditor(
             api: api, siteID: "site-1", jobID: jobID,
             isCurrent: { session.isCurrent }, onChanged: { session.record($0.forecast) })
         await model.reload()
@@ -48,10 +37,10 @@ struct EvTripsModelTests {
     @Test("Trips group by day in order, for the open car only")
     func daysInOrder() async {
         let model = await make([
-            Self.trip("c", id: 3, day: "2026-12-12", hour: 9),
-            Self.trip("b", id: 2, day: "2026-12-11", hour: 18),
-            Self.trip("a", id: 1, day: "2026-12-11", hour: 8),
-            Self.trip("x", id: 4, day: "2026-12-11", hour: 7, job: "car-2")
+            EvPlanFixtures.trip("c", id: 3, day: "2026-12-12", hour: 9),
+            EvPlanFixtures.trip("b", id: 2, day: "2026-12-11", hour: 18),
+            EvPlanFixtures.trip("a", id: 1, day: "2026-12-11", hour: 8),
+            EvPlanFixtures.trip("x", id: 4, day: "2026-12-11", hour: 7, job: "car-2")
         ])
         #expect(model.days.map(\.date) == ["2026-12-11", "2026-12-12"])
         #expect(model.days[0].groups.flatMap(\.trips).map(\.eventUidHash) == ["a", "b"])
@@ -61,8 +50,8 @@ struct EvTripsModelTests {
     @Test("Excluded and skipped trips stay in the list, with their reason")
     func skippedStayListed() async {
         let model = await make([
-            Self.trip("a", id: 1), Self.trip("b", id: 2, excluded: true),
-            Self.trip("c", id: 3, skip: "location_not_found")
+            EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, excluded: true),
+            EvPlanFixtures.trip("c", id: 3, skip: "location_not_found")
         ])
         #expect(model.days.flatMap(\.groups).flatMap(\.trips).count == 3)
         #expect(model.plannedCount == 1)
@@ -72,8 +61,8 @@ struct EvTripsModelTests {
     @Test("Focus on a day frames that day's planned stops plus home")
     func dayFraming() async {
         let model = await make([
-            Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17),
-            Self.trip("c", id: 3, day: "2026-12-12"), Self.trip("d", id: 4, excluded: true)
+            EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17),
+            EvPlanFixtures.trip("c", id: 3, day: "2026-12-12"), EvPlanFixtures.trip("d", id: 4, excluded: true)
         ])
         let stops = [
             Self.stop("a", lat: 37.1, lon: -122.1), Self.stop("b", lat: 37.2, lon: -122.2),
@@ -89,7 +78,7 @@ struct EvTripsModelTests {
 
     @Test("All frames every planned stop; a trip with no stop leaves the map where it is")
     func allAndMissingStop() async {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         let stops = [Self.stop("a", lat: 37.1, lon: -122.1)]
         #expect(model.region(stops: stops, home: Self.home) != nil)
         model.tapTrip(Self.key("b"))
@@ -102,7 +91,7 @@ struct EvTripsModelTests {
 
     @Test("Tapping the focused trip or day again, or Show All, returns to all")
     func tapsToggle() async {
-        let model = await make([Self.trip("a", id: 1)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1)])
         model.tapTrip(Self.key("a"))
         model.tapTrip(Self.key("a"))
         #expect(model.focus == .all)
@@ -117,8 +106,8 @@ struct EvTripsModelTests {
     @Test("The row kept in sight is the picked trip, or the picked day's first")
     func focusedRow() async {
         let model = await make([
-            Self.trip("a", id: 1), Self.trip("b", id: 2, day: "2026-12-12", hour: 9),
-            Self.trip("c", id: 3, day: "2026-12-12", hour: 18)
+            EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, day: "2026-12-12", hour: 9),
+            EvPlanFixtures.trip("c", id: 3, day: "2026-12-12", hour: 18)
         ])
         #expect(model.focusedRowKey == nil)
         model.tapTrip(Self.key("c"))
@@ -130,9 +119,9 @@ struct EvTripsModelTests {
     @Test("Routes: none for all, the way there for a trip, and a day's combined trips as a loop")
     func routeLegs() async {
         let model = await make([
-            Self.trip("a", id: 1, hour: 9), Self.trip("b", id: 2, hour: 12, chained: true),
-            Self.trip("c", id: 3, hour: 18), Self.trip("d", id: 4, hour: 20, excluded: true),
-            Self.trip("e", id: 5, day: "2026-12-12")
+            EvPlanFixtures.trip("a", id: 1, hour: 9), EvPlanFixtures.trip("b", id: 2, hour: 12, chained: true),
+            EvPlanFixtures.trip("c", id: 3, hour: 18), EvPlanFixtures.trip("d", id: 4, hour: 20, excluded: true),
+            EvPlanFixtures.trip("e", id: 5, day: "2026-12-12")
         ])
         let places = ["a": 37.1, "b": 37.2, "c": 37.3, "d": 37.4, "e": 37.5]
         let stops = places.map { Self.stop($0.key, lat: $0.value, lon: -122) }
@@ -152,7 +141,7 @@ struct EvTripsModelTests {
 
     @Test("Excluding the focused trip returns to all; excluding another leaves the focus")
     func excludingFocusedTrip() async {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         model.tapTrip(Self.key("a"))
         model.toggleExcluded(model.trips[1])
         #expect(model.focus == .trip(Self.key("a")))
@@ -163,7 +152,7 @@ struct EvTripsModelTests {
 
     @Test("A day with no planned trip left can't stay focused; ignoring a place counts as excluding")
     func dayEmptiesAndIgnore() async {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, day: "2026-12-12")])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, day: "2026-12-12")])
         model.tapDay("2026-12-11")
         model.ignorePlace(model.trips[0])
         #expect(model.focus == .all)
@@ -176,7 +165,7 @@ struct EvTripsModelTests {
 
     @Test("States: loading, ready with nothing, and a failure with its message")
     func phases() async {
-        let model = EvTripsModel(api: api, siteID: "s", jobID: "car-1", isCurrent: { true }, onChanged: { _ in })
+        let model = EvTripEditor(api: api, siteID: "s", jobID: "car-1", isCurrent: { true }, onChanged: { _ in })
         #expect(model.phase == .loading)
         api.fetchFailure = PWUsageAPIError.invalidResponse
         await model.reload()
@@ -189,8 +178,8 @@ struct EvTripsModelTests {
 
     @Test("A load that finishes after sign-out or a home switch changes nothing")
     func lateLoad() async {
-        api.trips = [Self.trip("a", id: 1)]
-        let model = EvTripsModel(
+        api.trips = [EvPlanFixtures.trip("a", id: 1)]
+        let model = EvTripEditor(
             api: api, siteID: "s", jobID: "car-1", isCurrent: { session.isCurrent }, onChanged: { _ in })
         session.isCurrent = false
         await model.reload()
@@ -202,7 +191,7 @@ struct EvTripsModelTests {
 
     @Test("Quick repeated toggles send the last state once, then the page is told")
     func lastToggleWins() async {
-        let model = await make([Self.trip("a", id: 7)])
+        let model = await make([EvPlanFixtures.trip("a", id: 7)])
         let original = model.trips[0]
         model.toggleExcluded(original)
         model.toggleExcluded(model.trips[0])
@@ -215,7 +204,7 @@ struct EvTripsModelTests {
 
     @Test("Different trips are sent in the order they were changed")
     func order() async {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         model.toggleCombined(model.trips[1])
         model.toggleExcluded(model.trips[0])
         await model.waitUntilIdle()
@@ -224,7 +213,7 @@ struct EvTripsModelTests {
 
     @Test("A change made while one is on the wire is sent after it, and an answer doesn't undo it")
     func changeDuringFlight() async throws {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         api.holdMutations = true
         model.toggleExcluded(model.trips[0])
         try await eventually { api.heldCount == 1 }
@@ -238,7 +227,7 @@ struct EvTripsModelTests {
 
     @Test("A lost second response invalidates the first mutation forecast")
     func lostSecondResponse() async throws {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2)])
         api.holdMutations = true
         model.toggleExcluded(model.trips[0])
         model.toggleExcluded(model.trips[1])
@@ -256,7 +245,7 @@ struct EvTripsModelTests {
 
     @Test("A lost first response requests a fresh plan even if editor recovery fails", arguments: [true, false])
     func lostFirstResponse(reloadFails: Bool) async {
-        let model = await make([Self.trip("a", id: 1)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1)])
         api.mutationFailure = URLError(.networkConnectionLost)
         if reloadFails { api.fetchFailure = URLError(.timedOut) }
         model.toggleExcluded(model.trips[0])
@@ -268,7 +257,7 @@ struct EvTripsModelTests {
 
     @Test("A rejected change shows its message and loads the trips again")
     func failureReloads() async {
-        let model = await make([Self.trip("a", id: 1)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1)])
         api.mutationFailure = PWUsageAPIError.requestRejected(statusCode: 400, message: nil)
         model.toggleExcluded(model.trips[0])
         #expect(model.trips[0].excluded)
@@ -280,7 +269,7 @@ struct EvTripsModelTests {
 
     @Test("A change made while the failure reload is awaited is sent, and stays shown")
     func changeDuringFailureReload() async throws {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         api.mutationFailure = PWUsageAPIError.invalidResponse
         model.toggleExcluded(model.trips[0])
         api.holdFetch = true
@@ -297,7 +286,7 @@ struct EvTripsModelTests {
 
     @Test("A reload that fails after a failed change keeps the list, with the message")
     func reloadFailsToo() async {
-        let model = await make([Self.trip("a", id: 1)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1)])
         api.mutationFailure = PWUsageAPIError.invalidResponse
         api.fetchFailure = PWUsageAPIError.invalidResponse
         model.toggleExcluded(model.trips[0])
@@ -311,7 +300,8 @@ struct EvTripsModelTests {
 
     @Test("A trip that was taken out of the plan is never framed, even when it is the focus")
     func excludedTripIsNotFramed() async {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17, excluded: true)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1),
+                                EvPlanFixtures.trip("b", id: 2, hour: 17, excluded: true)])
         let stops = [Self.stop("a", lat: 37.1, lon: -122.1), Self.stop("b", lat: 37.2, lon: -122.2)]
         model.tapTrip(Self.key("b"))
         #expect(model.framedStops(in: stops).isEmpty)
@@ -323,16 +313,16 @@ struct EvTripsModelTests {
 
     @Test("The screen stays open only while its car is among the jobs")
     func staysOpenWithItsCar() async {
-        let model = await make([Self.trip("a", id: 1)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1)])
         #expect(model.isOpen(forJobs: ["car-1", "car-2"]))
         #expect(!model.isOpen(forJobs: ["car-2"]))
-        let allCars = await make([Self.trip("a", id: 1)], jobID: nil)
+        let allCars = await make([EvPlanFixtures.trip("a", id: 1)], jobID: nil)
         #expect(allCars.isOpen(forJobs: []))
     }
 
     @Test("Nothing is sent once the sign-in or home has changed, even before the first request")
     func noSendWhenStale() async {
-        let model = await make([Self.trip("a", id: 1)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1)])
         model.toggleExcluded(model.trips[0])
         session.isCurrent = false
         await model.waitUntilIdle()
@@ -342,7 +332,7 @@ struct EvTripsModelTests {
 
     @Test("Combine and ignore send their own requests")
     func combineAndIgnore() async {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         model.toggleCombined(model.trips[1])
         #expect(model.trips[1].chainedFromPrevious)
         model.ignorePlace(model.trips[0])
@@ -352,7 +342,7 @@ struct EvTripsModelTests {
 
     @Test("Late answers after sign-out or a home switch do nothing")
     func lateMutation() async throws {
-        let model = await make([Self.trip("a", id: 1)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1)])
         api.holdMutations = true
         model.toggleExcluded(model.trips[0])
         try await eventually { api.heldCount == 1 }
@@ -367,7 +357,7 @@ struct EvTripsModelTests {
 
     @Test("Undo sends the inverse for the same occurrence and never after access is lost")
     func undoTrip() async {
-        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        let model = await make([EvPlanFixtures.trip("a", id: 1), EvPlanFixtures.trip("b", id: 2, hour: 17)])
         model.toggleExcluded(model.trips[0])
         await model.waitUntilIdle()
         #expect(model.undoMessage != nil)
@@ -385,5 +375,13 @@ struct EvTripsModelTests {
         session.isCurrent = false
         model.undoChange()
         #expect(api.calls.last == .excluded(tripID: 2, true))
+    }
+
+    @Test("Browsing follows the week order and skips empty dates while editing preserves first appearance")
+    func browseOrder() {
+        let trips = [EvPlanFixtures.trip("b", id: 2, day: "2026-12-12"), EvPlanFixtures.trip("a", id: 1)]
+        let dates = ["2026-12-10", "2026-12-11", "2026-12-12"]
+        #expect(EvTripDay.group(trips, dates: dates).map(\.date) == Array(dates.dropFirst()))
+        #expect(EvTripDay.group(trips).map(\.date) == ["2026-12-12", "2026-12-11"])
     }
 }

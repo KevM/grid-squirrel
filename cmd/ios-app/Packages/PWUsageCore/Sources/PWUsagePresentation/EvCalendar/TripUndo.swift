@@ -22,7 +22,7 @@ struct TripUndo {
     }
 }
 
-extension EvTripsModel {
+extension EvTripEditor {
     var undoMessage: String? {
         guard let undo, undo.deadline > .now, !isWriting, isCurrent(),
               let trip = trips.first(where: { $0.stableKey == undo.key && $0.skipReason == nil }) else { return nil }
@@ -38,4 +38,11 @@ extension EvTripsModel {
     }
 
     var undoDetail: String? { undoMessage == nil ? nil : undo?.impact?.detail }
+}
+
+/// Compare the same stops across validated forecasts. A charge between now and the
+/// outing changes its starting level, so ending levels alone can't measure savings.
+struct TripCombinationImpact {
+    let saved: Int
+    let detail: String?
 }

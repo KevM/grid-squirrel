@@ -1,12 +1,7 @@
 import Foundation
 import PWUsageCore
 
-/// Compare the same stops across validated forecasts. A charge between now and the
-/// outing changes its starting level, so ending levels alone can't measure savings.
-struct TripCombinationImpact {
-    let saved: Int
-    let detail: String?
-
+extension TripCombinationImpact {
     @MainActor
     init?(key: String, before: EvTimelineModel.Ready, after: EvTimelineModel.Ready) {
         let old = before.wire

@@ -7,7 +7,7 @@ Health tests. It can also supply in-memory records to tests that only need a lay
 
 ## Trips API stub
 
-`TripsAPIStub` stands in for the trips and trip-change requests in `EvTripsModel` tests. It applies each
+`TripsAPIStub` stands in for the trips and trip-change requests in native editor and simulator integration tests. Its shared implementation lives in the package test support folder. It applies each
 change to its own trips, so a reload after a change answers consistently.
 
 ## Smart Shift generated tests
