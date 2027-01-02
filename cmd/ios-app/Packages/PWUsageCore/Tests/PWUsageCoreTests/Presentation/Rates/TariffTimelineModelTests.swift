@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -12,7 +12,7 @@ struct TariffTimelineModelTests {
     }
 
     static func timeline(currency: String = "USD") throws -> SiteTariffsTimelineResponse {
-        let json = TariffSheetTests.fixture.replacingOccurrences(of: "USD", with: currency)
+        let json = TariffTimelineFixture.json.replacingOccurrences(of: "USD", with: currency)
         return try MobileContractDecoder.make().decode(SiteTariffsTimelineResponse.self, from: Data(json.utf8))
     }
 

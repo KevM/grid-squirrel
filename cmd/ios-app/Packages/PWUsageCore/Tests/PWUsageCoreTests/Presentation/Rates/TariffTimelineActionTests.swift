@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -87,7 +87,7 @@ struct TariffTimelineActionTests {
 
     @Test func unconfirmedSyncPullsOnlyOncePerVisit() async throws {
         let model = TariffTimelineModel()
-        let json = TariffSheetTests.fixture.replacingOccurrences(
+        let json = TariffTimelineFixture.json.replacingOccurrences(
             of: #""lastSync": null"#,
             with: #""lastSync":{"status":"unconfirmed","at":"2026-02-10T10:00:00Z"}"#
         )

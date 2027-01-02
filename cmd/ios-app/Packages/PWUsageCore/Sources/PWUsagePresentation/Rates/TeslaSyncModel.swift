@@ -38,6 +38,11 @@ final class TeslaSyncModel {
         self.onTimeline = onTimeline
     }
 
+    var isSending: Bool {
+        if case .sending = phase { return true }
+        return false
+    }
+
     /// Problems replace the send button; the server would refuse the write too.
     var canConfirm: Bool {
         guard case .review(let preview) = phase else { return false }

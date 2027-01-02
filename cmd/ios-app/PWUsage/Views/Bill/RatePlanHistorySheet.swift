@@ -32,7 +32,7 @@ struct RatePlanHistorySheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(title)
+                .navigationTitle(model.navigationTitle)
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -43,11 +43,6 @@ struct RatePlanHistorySheet: View {
         .onChange(of: model.isDone) { _, isDone in
             if isDone { dismiss() }
         }
-    }
-
-    private var title: String {
-        guard case .ready(let flow) = model.state else { return RatePlanHistoryPresentation.flowTitle }
-        return RatePlanHistoryPresentation.navigationTitle(flow)
     }
 
     @ViewBuilder private var content: some View {

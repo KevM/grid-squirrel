@@ -3,6 +3,14 @@ import PWUsageCore
 
 /// Fixed copy for Sync to Tesla, from the global constraints and docs/voice-and-terms.md.
 enum TeslaSyncCopy {
+    static func offersReconnect(_ reason: String) -> Bool {
+        reason == "needs_reauth" || reason == "not_allowed"
+    }
+
+    static func resultSymbol(_ outcome: String) -> String {
+        outcome == "confirmed" || outcome == "unconfirmed" ? "checkmark.circle.fill" : "exclamationmark.circle"
+    }
+
     static let sendButton = "Sync to Tesla"
     static let cancelButton = "Cancel"
     static let doneButton = "Done"

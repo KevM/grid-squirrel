@@ -61,12 +61,7 @@ struct RatePlanReviewView: View {
             notesSection(preview)
             confirmationSection(preview)
         }
-        .disabled(isApplying)
-    }
-
-    private var isApplying: Bool {
-        if case .applying = model.phase { return true }
-        return false
+        .disabled(model.session.isApplying)
     }
 
     @ViewBuilder
@@ -117,7 +112,7 @@ struct RatePlanReviewView: View {
                 HStack {
                     Text("Apply Change")
                         .fontWeight(.semibold)
-                    if isApplying {
+                    if model.session.isApplying {
                         Spacer()
                         ProgressView()
                     }
@@ -132,12 +127,11 @@ struct RatePlanReviewView: View {
 
     @ViewBuilder
     private func confirmationFooter(_ preview: TariffSelectionPreviewResponse) -> some View {
-        if let applyError = model.applyError {
-            Text(applyError).foregroundStyle(.red)
-        } else if model.isRestoration, !preview.restoration.canApplyRestoration {
-            Text("There’s no saved Tesla plan to restore for these dates.")
+        let footer = model.confirmationFooter(preview)
+        if footer.isError {
+            Text(footer.text).foregroundStyle(.red)
         } else {
-            Text("Applying saves this change in \(Brand.name) only.")
+            Text(footer.text)
         }
     }
 }

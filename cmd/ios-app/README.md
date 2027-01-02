@@ -311,6 +311,10 @@ localized country list and suggestions on the device. Only the selected country 
 
 ## Tariff sheet
 
+[Rate plan models](Packages/PWUsageCore/Sources/PWUsagePresentation/Rates/) own the editor, review,
+history guide, AI handoff, timeline and Tesla sync state. The app supplies network actions and keeps
+command authorization and sheet presentation in the simulator suite.
+
 `RatePlanReviewSession` ties confirmation and bill verification to one server preview. Both manual
 selection and AI handoff replace stale previews without replaying writes. `RatePlanAiHandoffInput`
 in the core BillPricing domain validates pasted responses. The app supplies error messages.

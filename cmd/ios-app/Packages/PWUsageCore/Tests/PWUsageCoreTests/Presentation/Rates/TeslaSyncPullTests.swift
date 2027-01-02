@@ -1,10 +1,10 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
-@Suite("Sync to Tesla keeps PWUsage's copy of Tesla's plan current")
+@Suite("Sync to Tesla keeps the app’s copy of Tesla's plan current")
 struct TeslaSyncPullTests {
     static let timelineJSON = TeslaSyncModelTests.timelineJSON
 

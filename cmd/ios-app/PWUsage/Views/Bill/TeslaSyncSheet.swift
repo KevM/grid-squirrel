@@ -27,19 +27,14 @@ struct TeslaSyncSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(TeslaSyncCopy.cancelButton) { dismiss() }
-                            .disabled(isSending)
+                            .disabled(model.isSending)
                     }
                 }
-                .interactiveDismissDisabled(isSending)
+                .interactiveDismissDisabled(model.isSending)
                 .task {
                     if case .loading = model.phase { await model.load() }
                 }
         }
-    }
-
-    private var isSending: Bool {
-        if case .sending = model.phase { return true }
-        return false
     }
 
     @ViewBuilder
@@ -125,22 +120,21 @@ struct TeslaSyncSheet: View {
             Section {
                 Text(unavailable.message)
             }
-            if unavailable.reason == "needs_reauth" || unavailable.reason == "not_allowed" {
+            if TeslaSyncCopy.offersReconnect(unavailable.reason) {
                 reconnectSection
             }
         }
     }
 
     private func finishedForm(_ result: TeslaSyncResultDTO) -> some View {
-        let isSent = result.outcome == "confirmed" || result.outcome == "unconfirmed"
-        return Form {
+        Form {
             Section {
                 Label(
                     TeslaSyncCopy.resultMessage(result.outcome, message: result.message),
-                    systemImage: isSent ? "checkmark.circle.fill" : "exclamationmark.circle"
+                    systemImage: TeslaSyncCopy.resultSymbol(result.outcome)
                 )
             }
-            if result.outcome == "needs_reauth" || result.outcome == "not_allowed" {
+            if TeslaSyncCopy.offersReconnect(result.outcome) {
                 reconnectSection
             }
             Section {
