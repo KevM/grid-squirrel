@@ -59,6 +59,17 @@ During a burst of merges, iOS CI finishes the active main run and keeps only the
 
 You can also target specific suites/tests (e.g. `./run-tests.sh BundledEnvironmentTests` or `./run-tests.sh BundledEnvironmentTests/readsConfiguredOrigin`). Use `PWUSAGE_SIMULATOR_ID=<simulator-udid> ./run-tests.sh` to choose a device or `PWUSAGE_TEST_TIMEOUT_SECONDS=<seconds> ./run-tests.sh` to adjust the deadline. CI starts the simulator after the test build when it restores DerivedData, so cold boot does not slow package resolution. Use `PWUSAGE_BOOT_AFTER_BUILD=1 ./run-tests.sh` to reproduce that order locally. With no restored cache, CI overlaps boot with compilation, the local default. Boot has its own limit (`PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS`, 15 minutes by default). Failed runs retain the result bundle and build files at the printed path. The `PWUsage` and `PWUsageDevOptimized` schemes pin the test host to `en`/`US` because new simulators default to `en-001`, which formats USD as "US$0.10".
 
+The simulator runner builds the PWUsage scheme once. It clears only that scheme’s simulator
+`.xctestrun` files from the selected build products before building, then requires exactly one
+new manifest for test execution. Use separate DerivedData directories for concurrent runs.
+
+The runner logs build, boot and test command durations separately. The CI summary reports time
+from test command invocation to the first suite, including setup before Xcode’s test action.
+Installation and host launch come from the action log and stop at the first suite, even when
+Xcode keeps a launch interval open during testing. These intervals overlap the total.
+Diagnostics stay on failure only. Missing phases are reported as unavailable. Timing collection
+is best effort and does not decide whether tests passed.
+
 Format and lint with `./lint.sh` (or `./lint.sh --fix`). It is sandbox-safe, uses no SwiftLint baseline, and matches what CI runs. See [`AGENTS.md`](./AGENTS.md) for the Swift idioms and budgets.
 
 The app targets iOS 18. Release and TestFlight use `fm.rodeo.pwusage`. Debug and DebugOptimized install as **Grid Squirrel Debug** (`fm.rodeo.pwusage.debug`) so both apps can coexist. Sign in again on the first install. For beta passkeys, check that Apple's [cached association](https://app-site-association.cdn-apple.com/a/v1/beta.gridsquirrel.app) lists the Debug ID before installing. See [iOS sign-in](../../Authentication.md#ios-sign-in-accounts-on).

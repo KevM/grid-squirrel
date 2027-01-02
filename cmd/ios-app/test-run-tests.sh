@@ -31,6 +31,18 @@ if [[ "$1 $2" == 'simctl bootstatus' ]]; then
   [[ "${PWUSAGE_TEST_BOOT_FAIL:-0}" == 1 ]] && exit 3
   exit 0
 fi
+if [[ "$1 $2 $3" == 'xcresulttool get log' ]]; then
+  [[ "${PWUSAGE_TEST_LOG_FAIL:-0}" != 1 ]] || exit 1
+  cat <<'JSON'
+{"startTime":101,"subsections":[
+  {"title":"Launch actions","subsections":[
+    {"title":"Installing built products","startTime":102,"duration":2},
+    {"title":"Launching PWUsageTests","startTime":104,"duration":40}]},
+  {"title":"Run test suite All tests","startTime":109},
+  {"title":"Collecting diagnostics","startTime":145,"duration":3}]}
+JSON
+  exit 0
+fi
 if [[ "$1" == xcresulttool ]]; then
   printf '{"totalTestCount":%s,"passedTests":%s,"failedTests":0,"skippedTests":0,"expectedFailures":0}\n' \
     "${PWUSAGE_TEST_EXECUTED:-5}" "${PWUSAGE_TEST_EXECUTED:-5}"
@@ -71,6 +83,19 @@ if [[ "${PWUSAGE_TEST_BUILD_FAIL:-0}" == 1 && "${*: -1}" == build-for-testing ]]
   echo 'BUILD FAILED'
   exit 65
 fi
+if [[ "${*: -1}" == build-for-testing ]]; then
+  cp "$PWUSAGE_TEST_ARGS" "$PWUSAGE_TEST_ARGS.build"
+  while [[ $# -gt 0 && "$1" != -derivedDataPath ]]; do shift; done
+  [[ -n "$2" ]] || { echo "Missing -derivedDataPath" >&2; exit 1; }
+  products="$2/Build/Products"
+  mkdir -p "$products"
+  if [[ "${PWUSAGE_TEST_MANIFEST:-}" != missing ]]; then
+    touch "$products/PWUsage_iphonesimulator27.0-arm64.xctestrun"
+  fi
+  if [[ "${PWUSAGE_TEST_MANIFEST:-}" == multiple ]]; then
+    touch "$products/PWUsage_iphonesimulator27.0-x86_64.xctestrun"
+  fi
+fi
 EOF
 # Reports PWUSAGE_TEST_CHANGED (newline-separated, repo-relative) as the branch diff;
 # PWUSAGE_TEST_NO_BASE=1 makes merge-base fail.
@@ -88,6 +113,13 @@ EOF
 chmod +x "$fixture_dir/bin/"*
 
 export PATH="$fixture_dir/bin:$PATH"
+# The launcher can stay alive for the entire suite. Count only the part before tests.
+export GITHUB_STEP_SUMMARY="$fixture_dir/summary"
+python3 "$script_dir/simulator-timings.py" fake.xcresult 100 > "$fixture_dir/timings"
+grep -qF 'Time to first suite 9.000s · Pre-action setup 1.000s · Install 2.000s · Host launch before tests 5.000s · Diagnostics 3.000s' "$GITHUB_STEP_SUMMARY"
+PWUSAGE_TEST_LOG_FAIL=1 python3 "$script_dir/simulator-timings.py" fake.xcresult 100 2>"$fixture_dir/log-error"
+grep -qF 'timings unavailable' "$fixture_dir/log-error"
+
 export PWUSAGE_TEST_CALLS="$fixture_dir/calls"
 export PWUSAGE_TEST_ARGS="$fixture_dir/args"
 unset PWUSAGE_BOOT_AFTER_BUILD PWUSAGE_PREFER_MINIMUM_IOS PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
@@ -96,14 +128,19 @@ unset PWUSAGE_BOOT_AFTER_BUILD PWUSAGE_PREFER_MINIMUM_IOS PWUSAGE_SIMULATOR_ID P
 grep -qE '^generated$' "$PWUSAGE_TEST_CALLS"
 # The tests build first (while the simulator boots), then run from those products.
 grep -qE '^test-without-building$' "$PWUSAGE_TEST_ARGS"
+grep -qxF -- '-xctestrun' "$PWUSAGE_TEST_ARGS"
+if grep -qE '^-(scheme|project|derivedDataPath)$' "$PWUSAGE_TEST_ARGS"; then
+  echo 'Test execution reopened the project' >&2
+  exit 1
+fi
 [[ "$(grep -E '^xcodebuild:' "$PWUSAGE_TEST_CALLS" | tail -2 | tr '\n' ' ')" == 'xcodebuild:build-for-testing xcodebuild:test-without-building ' ]] || {
   cat "$PWUSAGE_TEST_CALLS"; echo 'Expected build-for-testing, then test-without-building' >&2; exit 1; }
 grep -qE '^id=TEST-UDID$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^-parallel-testing-enabled$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^-collect-test-diagnostics$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^on-failure$' "$PWUSAGE_TEST_ARGS"
-grep -qE '^COMPILER_INDEX_STORE_ENABLE=NO$' "$PWUSAGE_TEST_ARGS"
-grep -qE '^ENABLE_PREVIEWS=NO$' "$PWUSAGE_TEST_ARGS"
+grep -qE '^COMPILER_INDEX_STORE_ENABLE=NO$' "$PWUSAGE_TEST_ARGS.build"
+grep -qE '^ENABLE_PREVIEWS=NO$' "$PWUSAGE_TEST_ARGS.build"
 # The simulator boots alongside the build, with its own limit for a slow boot.
 grep -qxF 'boot:TEST-UDID -b' "$PWUSAGE_TEST_CALLS"
 
@@ -239,14 +276,14 @@ if grep -qE '^-skip-testing:' "$PWUSAGE_TEST_ARGS"; then
 fi
 
 # The default run stays a Debug build without changing optimization level.
-if grep -qE '^SWIFT_OPTIMIZATION_LEVEL=' "$PWUSAGE_TEST_ARGS"; then
+if grep -qE '^SWIFT_OPTIMIZATION_LEVEL=' "$PWUSAGE_TEST_ARGS.build"; then
   echo 'The default run changed the optimization level' >&2
   exit 1
 fi
 
 # --full builds optimized and skips nothing.
 "$script_dir/run-tests.sh" --full
-grep -qE '^SWIFT_OPTIMIZATION_LEVEL=-O$' "$PWUSAGE_TEST_ARGS"
+grep -qE '^SWIFT_OPTIMIZATION_LEVEL=-O$' "$PWUSAGE_TEST_ARGS.build"
 if grep -qE '^-skip-testing:' "$PWUSAGE_TEST_ARGS"; then
   echo 'The full run skipped tests' >&2
   exit 1
@@ -254,7 +291,7 @@ fi
 
 # --auto is an alias for the default Debug run.
 "$script_dir/run-tests.sh" --auto
-if grep -qE '^SWIFT_OPTIMIZATION_LEVEL=' "$PWUSAGE_TEST_ARGS"; then
+if grep -qE '^SWIFT_OPTIMIZATION_LEVEL=' "$PWUSAGE_TEST_ARGS.build"; then
   echo '--auto changed the optimization level' >&2
   exit 1
 fi
@@ -270,15 +307,22 @@ if grep -qE '^-skip-testing:' "$PWUSAGE_TEST_ARGS"; then
 fi
 
 # CI keeps a stable derived-data directory between runs; without it the build products are throwaway.
-derived_data="$fixture_dir/derived-data"
+derived_data="$fixture_dir/derived data"
+products="$derived_data/Build/Products"
+mkdir -p "$products"
+touch "$products/PWUsage_iphonesimulator18.0-arm64.xctestrun" "$products/Other.xctestrun"
+PWUSAGE_DERIVED_DATA="$derived_data" PWUSAGE_TEST_MANIFEST=missing expect_failure 1 'Expected one' --
+PWUSAGE_DERIVED_DATA="$derived_data" PWUSAGE_TEST_MANIFEST=multiple expect_failure 1 'Expected one' --
+[[ -f "$products/Other.xctestrun" ]]
 PWUSAGE_DERIVED_DATA="$derived_data" "$script_dir/run-tests.sh"
-grep -qxF -- "$derived_data" "$PWUSAGE_TEST_ARGS" || {
+grep -qxF -- "$products/PWUsage_iphonesimulator27.0-arm64.xctestrun" "$PWUSAGE_TEST_ARGS"
+grep -qxF -- "$derived_data" "$PWUSAGE_TEST_ARGS.build" || {
   echo 'PWUSAGE_DERIVED_DATA did not set -derivedDataPath' >&2
   exit 1
 }
 [[ -d "$derived_data" ]] || { echo 'PWUSAGE_DERIVED_DATA was not created' >&2; exit 1; }
 "$script_dir/run-tests.sh"
-grep -qE '/pwusage-ios-tests\.[^/]+/DerivedData$' "$PWUSAGE_TEST_ARGS" || {
+grep -qE '/pwusage-ios-tests\.[^/]+/DerivedData$' "$PWUSAGE_TEST_ARGS.build" || {
   echo 'The default derived-data path is no longer a throwaway directory' >&2
   exit 1
 }
@@ -292,11 +336,11 @@ if grep -qE '^boot:' "$PWUSAGE_TEST_CALLS"; then
   echo '--build-only booted a simulator it does not use' >&2
   exit 1
 fi
-if grep -qE '^(test|SWIFT_OPTIMIZATION_LEVEL=.*|-skip-testing:.*)$' "$PWUSAGE_TEST_ARGS"; then
+if grep -qE '^(test|SWIFT_OPTIMIZATION_LEVEL=.*|-skip-testing:.*)$' "$PWUSAGE_TEST_ARGS.build"; then
   echo '--build-only ran tests, built optimized or filtered suites' >&2
   exit 1
 fi
-grep -qE '^COMPILER_INDEX_STORE_ENABLE=NO$' "$PWUSAGE_TEST_ARGS"
+grep -qE '^COMPILER_INDEX_STORE_ENABLE=NO$' "$PWUSAGE_TEST_ARGS.build"
 expect_failure 2 'takes no test filters' -- --build-only AppConfigurationTests
 
 PWUSAGE_TEST_HANG=1 PWUSAGE_TEST_TIMEOUT_SECONDS=1 expect_failure 124 'iOS build exceeded 1s' -- --build-only

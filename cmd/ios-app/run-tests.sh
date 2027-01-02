@@ -122,8 +122,6 @@ if [[ "$mode" == quick ]]; then
   done < quick-test-skips.txt
 fi
 
-# Prints 1 when this branch, against its merge base with main, touches the detector or its fixtures.
-# Without a merge base it prints 1, so an unknown diff never skips the parity suite.
 mode_build_settings=()
 if [[ "$mode" == full ]]; then
   mode_build_settings=(SWIFT_OPTIMIZATION_LEVEL=-O)
@@ -137,10 +135,12 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 label = sys.argv[1]
 timeout = int(sys.argv[2])
 command = sys.argv[3:]
+started = time.monotonic()
 process = subprocess.Popen(command, start_new_session=True)
 
 def stop_process():
@@ -168,6 +168,7 @@ except subprocess.TimeoutExpired:
 except KeyboardInterrupt:
     stop_process()
     status = 130
+print(f"{label} took {time.monotonic() - started:.2f}s")
 sys.exit(status)
 PY
 }
@@ -182,8 +183,13 @@ if [[ "${#test_filter_args[@]}" -gt 0 ]]; then
 fi
 echo "Test artifacts: $artifacts_dir"
 
-# Settings shared by the build and the test run, so the test run uses exactly the products built.
-xcodebuild_args=(
+# Never run a stale manifest from restored DerivedData, even if the SDK or architecture changed.
+products="$derived_data/Build/Products"
+if [[ "$mode" != build ]]; then
+  rm -f "$products"/PWUsage_iphonesimulator*.xctestrun
+fi
+
+build_args=(
   -project PWUsage.xcodeproj
   -scheme PWUsage
   -destination "id=$simulator_id"
@@ -202,7 +208,6 @@ boot_pid=""
 boot_log="$artifacts_dir/simulator-boot.log"
 start_simulator_boot() {
   echo "Booting simulator $simulator_id (limit: ${boot_timeout_seconds}s)"
-  boot_started=$SECONDS
   run_with_timeout 'Simulator boot' "$boot_timeout_seconds" xcrun simctl bootstatus "$simulator_id" -b \
     > "$boot_log" 2>&1 &
   boot_pid=$!
@@ -216,12 +221,19 @@ fi
 deadline=$((SECONDS + timeout_seconds))
 
 set +e
-run_with_timeout 'iOS build' "$timeout_seconds" xcodebuild "${xcodebuild_args[@]}" build-for-testing
+run_with_timeout 'iOS build' "$timeout_seconds" xcodebuild "${build_args[@]}" build-for-testing
 status=$?
 set -e
 
 # Charge only compilation and test execution. Waiting for boot has its own timeout.
 remaining=$((deadline - SECONDS))
+if [[ "$status" -eq 0 && "$mode" != build ]]; then
+  manifests=("$products"/PWUsage_iphonesimulator*.xctestrun)
+  if [[ "${#manifests[@]}" -ne 1 || ! -f "${manifests[0]}" ]]; then
+    echo "Expected one PWUsage simulator .xctestrun in $products after build-for-testing" >&2
+    status=1
+  fi
+fi
 if [[ "$status" -eq 0 && "$mode" != build && -z "$boot_pid" ]]; then
   start_simulator_boot
 fi
@@ -243,14 +255,16 @@ if [[ -n "$boot_pid" ]]; then
       rm -rf "$artifacts_dir"
       exit "$boot_status"
     fi
-    echo "Simulator ready after $((SECONDS - boot_started))s"
+    echo "Simulator ready"
 
     if [[ "$remaining" -lt 1 ]]; then
       echo "iOS test run exceeded ${timeout_seconds}s before the tests started" >&2
       status=124
     else
+      test_started=$(python3 -c 'import time; print(time.time())')
       set +e
-      run_with_timeout 'iOS test run' "$remaining" xcodebuild "${xcodebuild_args[@]}" \
+      run_with_timeout 'iOS test run' "$remaining" xcodebuild -xctestrun "${manifests[0]}" \
+        -destination "id=$simulator_id" \
         -parallel-testing-enabled NO \
         -collect-test-diagnostics on-failure \
         -resultBundlePath "$artifacts_dir/TestResults.xcresult" \
@@ -260,6 +274,12 @@ if [[ -n "$boot_pid" ]]; then
       set -e
     fi
   fi
+fi
+
+# Action logs may be incomplete after a failure. Telemetry must never change the exit status.
+if [[ -n "${test_started:-}" && -d "$artifacts_dir/TestResults.xcresult" ]]; then
+  python3 ./simulator-timings.py "$artifacts_dir/TestResults.xcresult" "$test_started" ||
+    echo "Simulator timings unavailable" >&2
 fi
 
 # xcodebuild reports TEST SUCCEEDED when a filter matches nothing, so a green
