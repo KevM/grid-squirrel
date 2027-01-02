@@ -20,6 +20,8 @@ app services and storage. No conditional imports or simulator copies are needed.
 Tests in `Tests/PWUsageCoreTests/Presentation/` share the core fixtures and run with
 `./run-core-tests.sh`. Split mixed suites at the framework boundary. For example, test rate offer
 eligibility here and exercise the sheet route in `PWUsageTests`.
+[Account tests](Tests/PWUsageCoreTests/Presentation/Accounts/) exercise sign-in and settings with
+injected clients. The app tests cover preference storage, HTTP requests and SwiftUI layout.
 
 ## Conventions
 

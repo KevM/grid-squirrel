@@ -49,7 +49,7 @@ struct EmailCodeView: View {
                 Text(emailButtonTitle)
             }
             .buttonStyle(SignInButtonStyle())
-            .disabled(model.isWorking || model.email.isEmpty)
+            .disabled(!model.canSendCode)
         }
     }
 
@@ -97,7 +97,7 @@ struct EmailCodeView: View {
                     .frame(minHeight: 44)
             }
             Button("Send a new code") { Task { await model.sendCode() } }
-                .disabled(model.isWorking)
+                .disabled(!model.canSendCode)
                 .frame(minHeight: 44)
             Button("Use a different email") { model.useDifferentEmail() }
                 .disabled(model.isWorking)

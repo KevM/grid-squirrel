@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// A registration sheet the test answers by hand.
@@ -48,7 +48,7 @@ struct PasskeyServiceTests {
         authorizer: AuthorizerFake = AuthorizerFake(),
         available: Bool = true,
         counter: Counter = Counter(),
-        preference: PasskeyPreference? = nil
+        preference: (any PasskeyPreferenceStoring)? = nil
     ) -> PasskeyService {
         PasskeyService(
             api: api,
@@ -62,8 +62,8 @@ struct PasskeyServiceTests {
         )
     }
 
-    private func settle() async {
-        for _ in 0 ..< 20 { await Task.yield() }
+    private final class Preference: PasskeyPreferenceStoring {
+        var isPreferred = false
     }
 
     @Test func testSignInSendsTheAssertionAndRefreshesTheGate() async throws {
@@ -105,11 +105,11 @@ struct PasskeyServiceTests {
         }
     }
 
-    @Test func testAcceptingTheOfferRegisters() async {
+    @Test func testAcceptingTheOfferRegisters() async throws {
         let api = PasskeyAPIFake()
         let service = makeService(api: api)
         let offered = Task { await service.offerIfNeeded() }
-        await settle()
+        try await eventually { service.isOffering }
         await service.acceptOffer()
         await offered.value
         #expect(await api.calls == ["registrationOptions", "register"])
@@ -246,12 +246,12 @@ struct PasskeyServiceTests {
         #expect(!service.isOffering)
     }
 
-    @Test func testRegistrationFailureShowsTheMessageUntilContinue() async {
+    @Test func testRegistrationFailureShowsTheMessageUntilContinue() async throws {
         let api = PasskeyAPIFake()
         await api.setRegisterError(AccountsAPIError.rejected(statusCode: 409))
         let service = makeService(api: api)
         let offered = Task { await service.offerIfNeeded() }
-        await settle()
+        try await eventually { service.isOffering }
         await service.acceptOffer()
         #expect(service.isOffering)
         #expect(service.registrationFailed)
@@ -262,13 +262,13 @@ struct PasskeyServiceTests {
         #expect(service.message == nil)
     }
 
-    @Test func testCancelledRegistrationReturnsToTheOfferSilently() async {
+    @Test func testCancelledRegistrationReturnsToTheOfferSilently() async throws {
         let service = makeService(
             api: PasskeyAPIFake(),
             authorizer: AuthorizerFake(registerError: PasskeyError.cancelled)
         )
         let offered = Task { await service.offerIfNeeded() }
-        await settle()
+        try await eventually { service.isOffering }
         await service.acceptOffer()
         #expect(service.isOffering)
         #expect(service.message == nil)
@@ -293,10 +293,10 @@ struct PasskeyServiceTests {
         #expect(flaky.message == nil)
     }
 
-    @Test func testLeavingTheScreenEndsTheOffer() async {
+    @Test func testLeavingTheScreenEndsTheOffer() async throws {
         let service = makeService(api: PasskeyAPIFake())
         let offered = Task { await service.offerIfNeeded() }
-        await settle()
+        try await eventually { service.isOffering }
         service.abandonOffer()
         await offered.value
         #expect(!service.isOffering)
@@ -319,7 +319,7 @@ struct PasskeyServiceTests {
             passkeysAvailable: { true }, refreshGate: { false }
         )
         let offered = Task { await service.offerIfNeeded() }
-        await settle()
+        try await eventually { service.isOffering }
         let accepting = Task { await service.acceptOffer() }
         try await eventually { authorizer.isSuspended }
 
@@ -333,12 +333,12 @@ struct PasskeyServiceTests {
         #expect(!service.isOffering)
     }
 
-    @Test func testResetEndsAnOpenOfferAndClearsTheMessage() async {
+    @Test func testResetEndsAnOpenOfferAndClearsTheMessage() async throws {
         let service = makeService(api: PasskeyAPIFake(), authorizer: AuthorizerFake(assertError: PasskeyError.failed))
         await service.signInTapped()
         #expect(service.message != nil)
         let offered = Task { await service.offerIfNeeded() }
-        await settle()
+        try await eventually { service.isOffering }
         #expect(service.isOffering)
 
         service.reset()
@@ -349,17 +349,13 @@ struct PasskeyServiceTests {
     }
 
     @Test func automaticSignInNeedsSuccessAndStopsAfterCancellation() async throws {
-        let suite = "PasskeyPreference-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let preference = PasskeyPreference(defaults: defaults, origin: "https://example.test")
+        let preference = Preference()
         let api = PasskeyAPIFake()
         let service = makeService(api: api, preference: preference)
         await service.signInIfPreferred()
         #expect(await api.calls.isEmpty)
         try await service.register()
         #expect(preference.isPreferred)
-        #expect(!PasskeyPreference(defaults: defaults, origin: "https://beta.example.test").isPreferred)
         await makeService(api: api, available: false, preference: preference).signInIfPreferred()
         #expect(preference.isPreferred)
         let authorizer = AuthorizerFake(assertError: PasskeyError.cancelled)
