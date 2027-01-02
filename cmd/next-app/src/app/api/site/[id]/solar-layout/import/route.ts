@@ -1,19 +1,16 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { authorizeSiteWrite, json, readWriteBody } from '../../site-write';
+import { solarResponse } from '../response';
+import { type NextRequest } from 'next/server';
 import { formatSiteDate } from '@/lib/date-utils';
 import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
-import { observeRoute, setLogContext } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
+import { observeRoute } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import { SolarLayoutValidationError } from '@/features/solar/domain/layout-validation';
 import { validateSolarSetupUpload } from '@/features/solar/domain/setup-upload';
-import { loadSolarSystemBody, solarSystemEtag } from '@/features/solar/server/solar-system-body';
+import { loadSolarSystemBody } from '@/features/solar/server/solar-system-body';
 
 export const dynamic = 'force-dynamic';
-
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0', ...headers } });
 
 /**
  * One-time upload of the phone's on-device solar setup. Each group is validated
@@ -23,26 +20,13 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
  */
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-layout/import', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    if (!(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
+    const access = await authorizeSiteWrite(req, context);
+    if (access.response) return access.response;
+    const { siteId } = access;
 
-    const contentType = req.headers.get('content-type')?.toLowerCase() ?? '';
-    if (!contentType.includes('application/json')) {
-      return json({ error: 'Content-Type must be application/json' }, 415);
-    }
-
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return json({ error: 'Invalid request body.' }, 400);
-    }
+    const parsed = await readWriteBody(req, 'require-json');
+    if (parsed.response) return parsed.response;
+    const { body } = parsed;
 
     try {
       const { upload, rejected } = validateSolarSetupUpload(body);
@@ -72,7 +56,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         ...(imported ? { solarLayout: imported.row } : {}),
         onboarding,
       });
-      return json({ ...systemBody, applied, rejected }, 200, { ETag: solarSystemEtag(systemBody) });
+      return solarResponse(systemBody, { applied, rejected });
     } catch (error) {
       if (error instanceof SolarLayoutValidationError) {
         return json({ error: error.message }, 400);
