@@ -16,7 +16,7 @@ for coverage, matched inputs and expected differences.
 - `PWUsage/Views/Solar/`: settings and display.
 - `PWUsage/Views/Home/WeekSolarCard.swift` and `PWUsage/Views/Day/`: the Home "Next 7 days" card and
   the day screen's future days read the same published batch (`solarForecastPublication`), through
-  `WeekSolarOutlook` and `DayChartModel` in `DayChart/`. They make no forecast request of their own.
+  `WeekSolarOutlook` and `DayChartModel` in [Day Chart](../../PWUsageDayChart/README.md). They make no forecast request of their own.
 
 **Tests:** `Tests/PWUsageCoreTests/SolarForecast/`. Shared support:
 `Support/SolarForecastTestSupport.swift`.

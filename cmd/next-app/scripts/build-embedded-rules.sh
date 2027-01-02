@@ -27,5 +27,5 @@ core="$sources/PWUsageSmartShift" compile ChargeWindowRules charge-window-rules 
 core="$sources/PWUsageSolarLayout" compile SolarLayoutRules solar-limits systems faces labelLength month year inverter panels watts azimuth tilt source prefers defaultAzimuth defaultTilt capacity addingInverter
 core="$sources/PWUsageBilling" compile BillingAnchor billing-anchor-rules anchorDay monthOffset
 compile BillPricing/RateScheduleRules rate-schedule-rules slot duration split nextPeriod requestMinute adding fullDay rate
-compile SharedModels/DayEnergyAccumulator day-totals __heap_base accumulate
+core="$sources/PWUsageDayChart" compile DayEnergyAccumulator day-totals __heap_base accumulate
 compile BatteryHold/BatteryHoldReservePlan reserve-rules reserveTarget requiresChoice

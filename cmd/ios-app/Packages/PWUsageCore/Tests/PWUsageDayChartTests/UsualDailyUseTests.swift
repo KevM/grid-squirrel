@@ -1,5 +1,5 @@
 import Foundation
-import PWUsageCore
+import PWUsageDayChart
 import Testing
 
 @Suite("Usual daily use")
