@@ -1,30 +1,6 @@
 import PWUsageCore
 import SwiftUI
 
-/// Uses the resolved endpoint, including a fallback or a device-specific override.
-struct AboutEnvironment {
-    let name: String
-    let server: String?
-
-    init(apiOrigin: URL?) {
-        guard let apiOrigin, let host = apiOrigin.host?.lowercased() else {
-            name = "Demo"
-            server = nil
-            return
-        }
-        let standardHTTPS = apiOrigin.scheme?.lowercased() == "https"
-            && (apiOrigin.port ?? 443) == AppConfiguration.releasedAPIOriginPort
-        if standardHTTPS, AppConfiguration.releasedAPIOriginHosts.contains(host) {
-            name = "Production"
-            server = nil
-        } else {
-            let betaHosts = ["beta.gridsquirrel.app", "pwusagebeta.fm.rodeo"]
-            name = standardHTTPS && betaHosts.contains(host) ? "Beta" : "Dev"
-            server = host + (apiOrigin.port.map { ":\($0)" } ?? "")
-        }
-    }
-}
-
 /// The About page. Pushed from Settings, so it has no stack or Done button of
 /// its own; the host supplies those.
 struct AboutSheet: View {
@@ -76,10 +52,10 @@ struct AboutSheet: View {
                 }
             }
             Section {
-                Link(destination: AppConfiguration.defaultAPIOrigin.appendingPathComponent("support")) {
+                Link(destination: AboutEnvironment.support) {
                     Label("Support", systemImage: "questionmark.circle")
                 }
-                Link(destination: AppConfiguration.defaultAPIOrigin.appendingPathComponent("privacy")) {
+                Link(destination: AboutEnvironment.privacy) {
                     Label("Privacy Policy", systemImage: "hand.raised")
                 }
             }

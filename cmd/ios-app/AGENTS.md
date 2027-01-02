@@ -164,11 +164,11 @@ The formatter and linter now agree on trailing commas (`.swiftformat` sets
   and stops a run after 10 minutes.
 - **Quick vs full**: while iterating use `./run-tests.sh --quick`, the everyday sniff test. It skips
   any suites listed in `cmd/ios-app/quick-test-skips.txt` and accepts filters, e.g.
-  `./run-tests.sh --quick AppConfigurationTests`. Plain `./run-tests.sh` runs the Debug simulator
+  `./run-tests.sh --quick BundledEnvironmentTests`. Plain `./run-tests.sh` runs the Debug simulator
   suites — once before opening or updating a PR. CI runs `core-tests` (`./run-core-tests.sh`) in
   parallel with `test` (`./run-tests.sh`), so `main` and PRs share one Debug DerivedData cache.
-- **Targeting**: `./run-tests.sh AppConfigurationTests` runs a suite,
-  `./run-tests.sh AppConfigurationTests/defaultsToProductionAPIOrigin` a method, and
+- **Targeting**: `./run-tests.sh BundledEnvironmentTests` runs a suite,
+  `./run-tests.sh BundledEnvironmentTests/readsConfiguredOrigin` a method, and
   `./run-tests.sh PWUsageTests` the whole bundle. The script normalizes the target prefix and method
   parentheses. A run that executes zero tests (for example a misspelled suite) exits non-zero even
   though `xcodebuild` prints `TEST SUCCEEDED`. After changing the script, run `./test-run-tests.sh`.

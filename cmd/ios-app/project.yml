@@ -129,6 +129,7 @@ targets:
     platform: iOS
     sources:
       - path: PWUsageWidgets
+      - path: Packages/PWUsageCore/Sources/PWUsagePresentation/AppEnvironment
       - path: Packages/PWUsageCore/Sources/PWUsagePresentation/SharedText
       - path: Packages/PWUsageCore/Sources/PWUsagePresentation/BatteryHold/Activity
       - path: Packages/PWUsageCore/Sources/PWUsagePresentation/EnergyTiles
