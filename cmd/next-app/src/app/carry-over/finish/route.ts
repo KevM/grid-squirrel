@@ -5,7 +5,7 @@ import {
     logCarryoverError,
 } from '@/lib/accounts/carry-over';
 import { claimCarryover, hashCarryoverSecret } from '@/lib/accounts/session-carryover-repo';
-import { canonicalAppOrigin, isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
+import { domainMoveForRequest } from '@/lib/domain-move';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
 import { isSecureRequest } from '@/lib/request-security';
 import { issueWebSession } from '@/lib/web-session';
@@ -35,9 +35,10 @@ function finish(request: NextRequest, canonical: string, path: string, nonceHash
  * Every outcome is a redirect to `next`; a failed carry-over just leaves the person signed out.
  */
 async function handleGET(request: NextRequest): Promise<NextResponse> {
-    const canonical = canonicalAppOrigin();
-    if (!canonical || !legacyAppOrigin()) return carryoverRedirect(new URL('/', request.url));
-    if (isLegacyHostRequest(request) || isSpeculativeCarryover(request)) return carryoverRedirect(new URL('/', canonical));
+    const move = domainMoveForRequest(request);
+    if (!move) return carryoverRedirect(new URL('/', request.url));
+    const { canonical } = move;
+    if (move.onLegacyHost || isSpeculativeCarryover(request)) return carryoverRedirect(new URL('/', canonical));
 
     const code = request.nextUrl.searchParams.get('code');
     if (!code) {

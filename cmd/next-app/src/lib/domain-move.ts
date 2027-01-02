@@ -1,3 +1,4 @@
+import { configuredOrigin } from './app-origin';
 import type { NextRequest } from 'next/server';
 import { sameSitePath } from './safe-path';
 import { isLoginPrefetch, MAX_LOGIN_CALLBACK_LENGTH, productionLoginOrigin } from './tesla-login-attempt';
@@ -9,49 +10,35 @@ export const CARRY_OVER_FINISH_PATH = '/carry-over/finish';
 
 export type LegacyHostDecision = { kind: 'serve' } | { kind: 'redirect'; location: URL };
 
-/**
- * Parses an app origin from configuration. Same rules as accountEmailOrigin: no
- * credentials, https only in production (http is allowed elsewhere for local dev).
- */
-function parseOrigin(raw: string | undefined): string | null {
-    const configured = raw?.trim();
-    if (!configured) return null;
-    const production = process.env.NODE_ENV === 'production';
-    try {
-        const url = new URL(configured);
-        if (url.username || url.password) return null;
-        if (url.protocol === 'https:' || (!production && url.protocol === 'http:')) return url.origin;
-    } catch {
-        // Treat invalid configuration like a missing origin.
-    }
-    return null;
-}
-
 /** The origin this deployment serves from, as configured. Never derived from a request. */
 export function canonicalAppOrigin(): string | null {
-    return parseOrigin(process.env.NEXT_PUBLIC_APP_URL);
+    return configuredOrigin(process.env.NEXT_PUBLIC_APP_URL);
 }
 
-/**
- * The origin of the host being moved away from. Null means no move: unset, invalid,
- * or on the same host as the canonical origin (which would otherwise redirect to itself).
- */
-export function legacyAppOrigin(): string | null {
+/** Resolve both destinations together. A scheme-only change would redirect to the same host. */
+function moveOrigins() {
     const canonical = canonicalAppOrigin();
-    if (!canonical) return null;
-    const legacy = parseOrigin(process.env.LEGACY_APP_URL);
-    // Compared by host, as isLegacyHostRequest matches requests: a scheme-only difference would loop.
-    return legacy && new URL(legacy).host !== new URL(canonical).host ? legacy : null;
+    const legacy = configuredOrigin(process.env.LEGACY_APP_URL);
+    if (!canonical || !legacy) return null;
+    const legacyHost = new URL(legacy).host;
+    return legacyHost === new URL(canonical).host ? null : { canonical, legacy, legacyHost };
+}
+
+export function domainMoveForRequest(request: NextRequest) {
+    const move = moveOrigins();
+    return move && { ...move, onLegacyHost: request.nextUrl.host === move.legacyHost };
+}
+
+export function legacyAppOrigin(): string | null {
+    return moveOrigins()?.legacy ?? null;
 }
 
 export function domainMoveActive(): boolean {
-    return legacyAppOrigin() !== null;
+    return moveOrigins() !== null;
 }
 
-/** True for requests arriving on the legacy host while the domain move is active. */
 export function isLegacyHostRequest(request: NextRequest): boolean {
-    const legacy = legacyAppOrigin();
-    return legacy !== null && request.nextUrl.host === new URL(legacy).host;
+    return domainMoveForRequest(request)?.onLegacyHost ?? false;
 }
 
 /** A top-level page load, not an API call, router prefetch or RSC fetch. */
@@ -86,8 +73,9 @@ function onCanonical(canonical: string, pathname: string, search: string): URL {
  * only the configured canonical origin, never the request host.
  */
 export function legacyHostDecision(request: NextRequest): LegacyHostDecision {
-    const canonical = canonicalAppOrigin();
-    if (!canonical || !isLegacyHostRequest(request)) return { kind: 'serve' };
+    const move = domainMoveForRequest(request);
+    if (!move?.onLegacyHost) return { kind: 'serve' };
+    const { canonical } = move;
 
     const { pathname, search } = request.nextUrl;
     if (isServedOnOldHost(pathname)) return { kind: 'serve' };
