@@ -1,5 +1,5 @@
-import { maxStart, remainingPeriods, reviewPeriods } from '../domain/period-dates';
-import { REATTRIBUTION_HISTORY_START } from '../domain/tariff-timeline';
+import { remainingPeriods, reviewPeriods } from '../domain/period-dates';
+import { computeRecalculation } from '../domain/history-repricing';
 import type {
   TariffApproximationNote,
   TariffIntervalRestorationProvenance,
@@ -12,7 +12,6 @@ import type {
   TariffSelectionRequest,
   TariffSelectionScope,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays } from '@/lib/calendar-day';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { validateTariffSelectionRequest } from '../domain/selection-request';
 import { compareTariffSeasons } from '../domain/season-comparison';
@@ -163,59 +162,6 @@ function fallbackPlanForGap(
   if (nearest) return nearest.plan;
   const earliest = [...spans].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0];
   return earliest?.plan ?? null;
-}
-
-type Recalculation = {
-  recalculatesHistory: boolean;
-  recalculatesFromHistoryStart: boolean;
-  recalculationRange: { fromDate: string; toDate: string | null } | null;
-};
-
-const NO_RECALCULATION: Recalculation = {
-  recalculatesHistory: false,
-  recalculatesFromHistoryStart: false,
-  recalculationRange: null,
-};
-
-/**
- * The dates the commit reprices, widened by the same fallback rules as
- * `enqueueReattributionOnClient`: days before the earliest plan are priced from it, and days in
- * a gap after the range are priced from the plan before them.
- */
-function computeRecalculation(
-  scope: TariffSelectionScope,
-  todaySiteLocal: string,
-  affectedIntervals: TariffReviewAffectedInterval[],
-  existingSpans: ReadonlyArray<{ effectiveFrom: string; effectiveTo: string | null }>
-): Recalculation {
-  if (scope !== 'actual') return NO_RECALCULATION;
-  const actionable = affectedIntervals.filter(interval => interval.kind !== 'restore_unavailable');
-  if (actionable.length === 0) return NO_RECALCULATION;
-
-  const requestedFrom = actionable[0].effectiveFrom;
-  const earliestExisting = existingSpans.reduce<string | null>(
-    (min, span) => (min === null || span.effectiveFrom < min ? span.effectiveFrom : min),
-    null
-  );
-  const recalculatesFromHistoryStart = earliestExisting === null || requestedFrom <= earliestExisting;
-  const fromDate = recalculatesFromHistoryStart ? REATTRIBUTION_HISTORY_START : requestedFrom;
-  if (fromDate > todaySiteLocal) return NO_RECALCULATION;
-
-  let toDate = actionable[actionable.length - 1].effectiveTo;
-  if (toDate !== null) {
-    const dayAfter = addCalendarDays(toDate, 1);
-    const nextFrom = existingSpans
-      .filter(span => span.effectiveTo === null || span.effectiveTo >= dayAfter)
-      .map(span => maxStart(span.effectiveFrom, dayAfter))
-      .reduce<string | null>((min, from) => (min === null || from < min ? from : min), null);
-    if (nextFrom === null) toDate = null;
-    else if (nextFrom > dayAfter) toDate = addCalendarDays(nextFrom, -1);
-  }
-  return {
-    recalculatesHistory: true,
-    recalculatesFromHistoryStart,
-    recalculationRange: { fromDate, toDate: toDate === null || toDate > todaySiteLocal ? null : toDate },
-  };
 }
 
 /**

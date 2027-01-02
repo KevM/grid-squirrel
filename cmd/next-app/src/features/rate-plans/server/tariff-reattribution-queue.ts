@@ -5,8 +5,7 @@ import type { SiteTariffReattributionRow } from '@/lib/db-types';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { HAS_SAMPLES_SQL } from '@/lib/energy-history/day-sql';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
-import { addCalendarDays } from '@/lib/calendar-day';
-import { REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
+import { expandRepricingRange } from '../domain/history-repricing';
 
 export interface EnqueueReattributionParams {
   siteId: string;
@@ -57,34 +56,23 @@ export async function enqueueReattributionOnClient(
     effectiveTo = maxEnd(oldTo, params.toDate);
   }
 
-  // Dates in a gap after this range are priced from the nearest earlier plan (the fallback in
-  // resolveTariffForDate), so an edit to that plan changes them too: carry the range through
-  // the gap up to the next explicit period, or without end when none follows.
+  let nextFrom: string | null | undefined;
   if (effectiveTo !== null) {
     const nextRes = await client.query<{ next_from: string | null }>(
       `SELECT MIN(effective_from)::text AS next_from FROM "TariffEffectivePeriod"
        WHERE site_id = $1 AND effective_from > $2::date`,
       [params.siteId, effectiveTo]
     );
-    if (nextRes.rows.length > 0) {
-      const nextFrom = nextRes.rows[0].next_from?.slice(0, 10) ?? null;
-      if (nextFrom === null) {
-        effectiveTo = null;
-      } else if (nextFrom > addCalendarDays(effectiveTo, 1)) {
-        effectiveTo = addCalendarDays(nextFrom, -1);
-      }
-    }
+    if (nextRes.rows.length) nextFrom = nextRes.rows[0].next_from?.slice(0, 10) ?? null;
   }
-
-  // Days before the earliest plan are priced from it, so editing it changes them too.
   const earliestRes = await client.query<{ earliest_from: string | null }>(
     'SELECT MIN(effective_from)::text AS earliest_from FROM "TariffEffectivePeriod" WHERE site_id = $1',
     [params.siteId]
   );
   const earliestFrom = earliestRes.rows[0]?.earliest_from?.slice(0, 10);
-  if (earliestFrom && effectiveFrom <= earliestFrom) {
-    effectiveFrom = REATTRIBUTION_HISTORY_START;
-  }
+  const expanded = expandRepricingRange(effectiveFrom, effectiveTo, earliestFrom, nextFrom);
+  effectiveFrom = expanded.fromDate;
+  effectiveTo = expanded.toDate;
 
   const countRes = await client.query<{ count: string }>(
     `SELECT COUNT(*)::text AS count
