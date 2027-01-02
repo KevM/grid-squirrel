@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
     getInstallationById: vi.fn(),
     getInstallationByUuid: vi.fn(),
     getInstallationByPendingPluginId: vi.fn(),
-    getLatestLoosePendingInstallation: vi.fn(),
     getRecentLoosePendingInstallations: vi.fn(),
     createInstallation: vi.fn(),
     updateWebhookMetadata: vi.fn(),
@@ -24,16 +23,13 @@ vi.mock('@/features/trmnl/server/trmnl-auth', () => ({
 }));
 
 vi.mock('@/features/trmnl/server/trmnl-service', () => ({
-    TrmnlService: class {
-        getInstallationById = mocks.getInstallationById;
-        getInstallationByUuid = mocks.getInstallationByUuid;
-        getInstallationByPendingPluginId = mocks.getInstallationByPendingPluginId;
-        getLatestLoosePendingInstallation = mocks.getLatestLoosePendingInstallation;
-        getRecentLoosePendingInstallations = mocks.getRecentLoosePendingInstallations;
-        createInstallation = mocks.createInstallation;
-        updateWebhookMetadata = mocks.updateWebhookMetadata;
-        claimPendingInstallationById = mocks.claimPendingInstallationById;
-    }
+    getInstallationById: mocks.getInstallationById,
+    getInstallationByUuid: mocks.getInstallationByUuid,
+    getInstallationByPendingPluginId: mocks.getInstallationByPendingPluginId,
+    getRecentLoosePendingInstallations: mocks.getRecentLoosePendingInstallations,
+    createInstallation: mocks.createInstallation,
+    updateWebhookMetadata: mocks.updateWebhookMetadata,
+    claimPendingInstallationById: mocks.claimPendingInstallationById,
 }));
 
 vi.mock('@/lib/site-repo', () => ({
@@ -147,7 +143,6 @@ describe('POST /api/trmnl/webhook', () => {
     it('rejects opaque token unless it matches stored access_token', async () => {
         mocks.getInstallationByUuid.mockResolvedValue(null);
         mocks.getInstallationByPendingPluginId.mockResolvedValue(null);
-        mocks.getLatestLoosePendingInstallation.mockResolvedValue(null);
 
         const req = new Request('http://localhost/api/trmnl/webhook', {
             method: 'POST',

@@ -32,11 +32,9 @@ vi.mock('@/lib/site-repo', () => ({
 }));
 
 vi.mock('@/features/trmnl/server/trmnl-service', () => ({
-    TrmnlService: class {
-        exchangeCodeForToken = mocks.exchangeCodeForToken;
-        getInstallationByUuid = mocks.getInstallationByUuid;
-        createInstallation = mocks.createInstallation;
-    }
+    exchangeCodeForToken: mocks.exchangeCodeForToken,
+    getInstallationByUuid: mocks.getInstallationByUuid,
+    createInstallation: mocks.createInstallation,
 }));
 
 vi.mock('@/lib/request-context', () => ({

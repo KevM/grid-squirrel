@@ -7,9 +7,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
 vi.mock('@/features/trmnl/server/trmnl-service', () => ({
-    TrmnlService: class {
-        deleteInstallation = mocks.deleteInstallation;
-    }
+    deleteInstallation: mocks.deleteInstallation,
 }));
 
 // Pausing device updates must never prevent uninstall.

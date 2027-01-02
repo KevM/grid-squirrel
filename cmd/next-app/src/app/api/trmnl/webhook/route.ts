@@ -2,7 +2,7 @@ import { TokenCryptoError } from '@/lib/token-crypto';
 import { logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
-import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
+import * as trmnlOps from '@/features/trmnl/server/trmnl-service';
 import {
     coercePositiveInt,
     extractTrmnlComponentScreens,
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
         let payload: VerifiedTrmnlTokenPayload;
         let matchedInstallation: TrmnlInstallation | undefined;
         let looseClaim: LoosePendingClaim | undefined;
-        const service = new TrmnlService();
+        const service = trmnlOps;
 
         if (isJwtFormat) {
             // Production: JWT-signed webhook

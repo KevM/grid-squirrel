@@ -3,7 +3,8 @@ import { backfillTrmnlTokens } from './trmnl-token-backfill';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { createActivityTestDatabase, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
-import { TrmnlInstallationRepo, TrmnlPluginConflictError } from './trmnl-installation-repo';
+import * as installationStore from './trmnl-installation-repo';
+import { TrmnlPluginConflictError } from './trmnl-installation-repo';
 import { GET as manage, POST as saveSettings } from '@/app/api/trmnl/manage/route';
 import { POST as uninstall } from '@/app/api/trmnl/uninstall/route';
 import { POST as webhook } from '@/app/api/trmnl/webhook/route';
@@ -23,7 +24,7 @@ vi.mock('@/lib/db', async importOriginal => ({
 
 describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
     let pool: Pool;
-    const repo = new TrmnlInstallationRepo();
+    const repo = installationStore;
     const maxAgeMs = 15 * 60 * 1000;
 
     beforeAll(async () => {
@@ -218,14 +219,14 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
             await repo.create('home', null, id, {}, 'token-' + id, 'installer', { pluginSettingIdVerified: true });
         }
         // Make both webhooks finish authentication before either can write.
-        const claim = TrmnlInstallationRepo.prototype.claimPendingById;
+        const claim = installationStore.claimPendingById;
         const ready = Promise.withResolvers<void>();
         let arrivals = 0;
-        const barrier = vi.spyOn(TrmnlInstallationRepo.prototype, 'claimPendingById')
-            .mockImplementation(async function (this: TrmnlInstallationRepo, ...args) {
+        const barrier = vi.spyOn(installationStore, 'claimPendingById')
+            .mockImplementation(async function (...args) {
                 if (++arrivals === 2) ready.resolve();
                 await ready.promise;
-                return claim.apply(this, args);
+                return claim(...args);
             });
         try {
             const responses = await Promise.all(ids.map(id => webhook(new Request('https://example.test/api/trmnl/webhook', {

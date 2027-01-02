@@ -7,15 +7,15 @@ const flags = vi.hoisted(() => ({ sharing: true }));
 vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => flags.sharing }));
 // Only the installation query is under test; the site lookup is stubbed.
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = getSite; } }));
-import { TrmnlInstallationRepo } from '@/features/trmnl/server/trmnl-installation-repo';
+import * as installationStore from '@/features/trmnl/server/trmnl-installation-repo';
 
 // Run with npm run test:compact -- src/features/trmnl/server/trmnl-installation-repo.postgres.test.ts.
 // The runner creates a private local cluster; no .env or production DB is used.
 const SCHEMA = 'trmnl_installation_repo_test';
 
-describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo.findByUuidWithSite against PostgreSQL', () => {
+describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('installationStore.findByUuidWithSite against PostgreSQL', () => {
     let pool: Pool;
-    const repo = new TrmnlInstallationRepo();
+    const repo = installationStore;
 
     beforeAll(async () => {
         pool = new Pool({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439, database: 'postgres',

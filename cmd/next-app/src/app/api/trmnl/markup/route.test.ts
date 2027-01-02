@@ -51,10 +51,8 @@ vi.mock('@/lib/auth-checks', () => ({
 }));
 
 vi.mock('@/features/trmnl/server/trmnl-installation-repo', () => ({
-    TrmnlInstallationRepo: class {
-        findByUuidWithSite = mocks.findByUuidWithSite;
-        updateCarouselIndex = mocks.updateCarouselIndex;
-    }
+    findByUuidWithSite: mocks.findByUuidWithSite,
+    updateCarouselIndex: mocks.updateCarouselIndex,
 }));
 
 vi.mock('@/lib/live-refresh-store', () => ({

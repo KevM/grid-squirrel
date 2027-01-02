@@ -40,9 +40,7 @@ vi.mock('@/features/trmnl/server/trmnl-auth', () => ({
 }));
 
 vi.mock('@/features/trmnl/server/trmnl-service', () => ({
-    TrmnlService: class {
-        getInstallationByUuid = mocks.getInstallationByUuid;
-    }
+    getInstallationByUuid: mocks.getInstallationByUuid,
 }));
 
 import { GET } from './route';

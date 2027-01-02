@@ -18,7 +18,7 @@ import {
     extractTrmnlComponentScreens,
     normalizeTrmnlComponentConfig
 } from '@/features/trmnl/domain/trmnl-component-config';
-import { TrmnlInstallationRepo } from '@/features/trmnl/server/trmnl-installation-repo';
+import * as installationStore from '@/features/trmnl/server/trmnl-installation-repo';
 import { loadDisplay } from '@/features/trmnl/server/load-display';
 import { buildDisplay } from '@/features/trmnl/server/build-display';
 import { recoveryMarkup } from '@/features/trmnl/server/recovery-markup';
@@ -73,7 +73,7 @@ async function renderRequest(request: Request, routeStart: number) {
     if (uuid) {
         const deviceToken = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
         const result = deviceToken
-            ? await new TrmnlInstallationRepo().findByUuidWithSite(uuid, { includeTokens: true, deviceToken })
+            ? await installationStore.findByUuidWithSite(uuid, { includeTokens: true, deviceToken })
             : undefined;
         if (!result) {
             logEvent('warn', 'trmnl.markup.unauthorized');
@@ -97,7 +97,7 @@ async function renderRequest(request: Request, routeStart: number) {
 
         const nextIndex = screens.length > 1 ? (currentIndex + 1) % screens.length : 0;
         if (installation.id && nextIndex !== currentIndex) {
-            const trmnlInstallationRepo = new TrmnlInstallationRepo();
+            const trmnlInstallationRepo = installationStore;
             const installationId = installation.id;
             after(async () => {
                 try {

@@ -43,8 +43,8 @@ export async function GET(request: Request) {
                     await verifyTrmnlToken(token, uuid);
 
                     // If verified, require the original installer to remain active and a member of the site.
-                    const { TrmnlInstallationRepo } = await import('@/features/trmnl/server/trmnl-installation-repo');
-                    const bound = await new TrmnlInstallationRepo().findByUuidWithSite(uuid);
+                    const installationStore = await import('@/features/trmnl/server/trmnl-installation-repo');
+                    const bound = await installationStore.findByUuidWithSite(uuid);
 
                     if (bound?.site) {
                         sites = [bound.site];
