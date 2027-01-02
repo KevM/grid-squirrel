@@ -121,9 +121,10 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 
 ## Dependency checks
 
-The [SwiftLint rules](../../.swiftlint.yml) reject UI framework imports in package sources
+The [SwiftLint rules](../../.swiftlint.yml) reject UI framework and ActivityKit imports in package sources
 and direct URL session or request use in presentation. In `PWUsage/Views` and feature files
-named for views, sheets, cards or rows, they also flag direct network access, JSON codecs,
+ending in View, Sheet, Card, Row, Screen, List, Section, Banner or Marker (including plurals
+and extension files), they also flag direct network access, JSON codecs,
 file reads through `Data(contentsOf:)` and formatter construction. Dashboard preview fixtures
 serialize sample timestamps separately from production display formatting.
 
