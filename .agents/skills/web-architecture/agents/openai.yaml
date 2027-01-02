@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Architecture"
+  short_description: "Find and fix duplicated rules and tangled web services"
+  default_prompt: "Use $web-architecture to assess this web app, identify the highest-value refactors, and tell me when to stop."
