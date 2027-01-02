@@ -7,11 +7,6 @@ protocol MobileConditionalDashboardDataAPI: Sendable {
     func fetchBill(siteID: String, reusing cached: MobileBillResponse?) async throws -> MobileBillResponse
 }
 
-@MainActor
-protocol MobileLoadPlanningDataAPI: Sendable {
-    func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse
-}
-
 /// The sheets the dashboard itself owns. Only one is up at a time, and it stays a
 /// value so an external launch can clear whatever is up in a single write.
 /// Utility and About are pages pushed from Settings, not sheets; the estimate

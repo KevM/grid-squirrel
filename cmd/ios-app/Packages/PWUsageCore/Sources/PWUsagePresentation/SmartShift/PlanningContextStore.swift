@@ -1,6 +1,11 @@
 import Foundation
 import PWUsageCore
 
+@MainActor
+protocol MobileLoadPlanningDataAPI: Sendable {
+    func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse
+}
+
 /// One store per dashboard session. Bill and Smart Shift share one request per home.
 @MainActor
 final class PlanningContextStore {
