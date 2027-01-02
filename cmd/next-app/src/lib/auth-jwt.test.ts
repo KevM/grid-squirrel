@@ -77,6 +77,18 @@ describe('verifySiteToken', () => {
         expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 90 * DAY);
     });
 
+    it('keeps the absolute expiry when the clock ticks during signing', () => {
+        const now = 1_800_000_000;
+        const origin = now - 90 * DAY + 60;
+        const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(now * 1000).mockReturnValue((now + 1) * 1000);
+        try {
+            const token = signSiteToken(['s1'], [], 'u1', origin);
+            expect(jwt.decode(token)).toMatchObject({ iat: now, exp: origin + 90 * DAY });
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
     it('caps a refreshed token to the remaining absolute lifetime', async () => {
         const origin = nowSeconds() - 90 * DAY + 60;
         const token = jwt.sign({ sites: ['s1'], sub: 'u1', orig_iat: origin }, TEST_SECRET, { expiresIn: 30 });

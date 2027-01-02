@@ -1,5 +1,6 @@
+import { sessionDeadline } from './session-lifetime';
 import { cookies } from 'next/headers';
-import { COOKIE_MAX_AGE_SECONDS, MAX_SESSION_SECONDS, signSiteToken, verifySiteToken } from './auth-jwt';
+import { COOKIE_MAX_AGE_SECONDS, signSiteToken, verifySiteToken } from './auth-jwt';
 import { isSecureRequest } from './request-security';
 import { sameSitePath } from './safe-path';
 import { isSessionRevoked } from './session-revocation-repo';
@@ -61,7 +62,7 @@ export async function issueWebSession(
     // never records a session that the next request would reject.
     if (continuingSessionVersion !== undefined && !authState?.isActive) return false;
     if (sessionId !== undefined && await isSessionRevoked(sessionId)) return false;
-    if (originalIat !== undefined && originalIat + MAX_SESSION_SECONDS <= Math.floor(Date.now() / 1000)) return false;
+    if (originalIat !== undefined && sessionDeadline(originalIat) <= Math.floor(Date.now() / 1000)) return false;
     const token = signSiteToken(siteIds, roles, userId, originalIat, continuingSessionVersion ?? currentVersion, sessionId);
 
     cookieStore.set('site_auth', token, {

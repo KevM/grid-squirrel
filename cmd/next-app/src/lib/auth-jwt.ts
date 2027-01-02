@@ -1,17 +1,10 @@
+import { COOKIE_MAX_AGE_SECONDS, REFRESH_THRESHOLD_SECONDS, isWithinSessionLifetime, sessionDeadline } from './session-lifetime';
+export { COOKIE_MAX_AGE_SECONDS };
 import jwt from 'jsonwebtoken';
 import { createHash, randomUUID } from 'node:crypto';
 import { logSessionRejection } from './observability';
 import { getAuthSecret } from './auth-secret';
 export { getAuthSecret };
-
-// Configurable via Env (defaults: 7 days expiry, refresh if < 24h remaining)
-const EXPIRY_DAYS = parseInt(process.env.JWT_EXPIRY_DAYS || '7', 10);
-const REFRESH_HOURS = parseInt(process.env.JWT_REFRESH_THRESHOLD_HOURS || '24', 10);
-const MAX_SESSION_DAYS = 90; // Absolute limit even with sliding refresh
-
-export const COOKIE_MAX_AGE_SECONDS = EXPIRY_DAYS * 24 * 60 * 60;
-const REFRESH_THRESHOLD_SECONDS = REFRESH_HOURS * 60 * 60;
-export const MAX_SESSION_SECONDS = MAX_SESSION_DAYS * 24 * 60 * 60;
 
 // signSiteToken always issues HS256. Pinning it here means a future change to
 // AUTH_SECRET (for example an asymmetric key) cannot silently make verification
@@ -59,13 +52,14 @@ export function validateSessionAgainstAuthState(
 export function signSiteToken(siteIds: string[], roles: string[], userId: string, originalIat?: number, sessionVersion: number = 0, sessionId: string = randomUUID()): string {
     const now = Math.floor(Date.now() / 1000);
     const origin = originalIat ?? now;
-    const lifetime = Math.min(COOKIE_MAX_AGE_SECONDS, origin + MAX_SESSION_SECONDS - now);
+    const lifetime = Math.min(COOKIE_MAX_AGE_SECONDS, sessionDeadline(origin) - now);
     if (lifetime <= 0) throw new Error('Cannot sign an expired session');
     const payload: SiteAuthClaims = {
         sites: siteIds,
         sid: sessionId,
         roles,
         sv: sessionVersion,
+        iat: now, // Anchor expiresIn to the same second used for the lifetime cap.
         orig_iat: origin
     };
     if (!userId.trim()) throw new Error('Missing session subject');
@@ -79,8 +73,7 @@ export function signSiteToken(siteIds: string[], roles: string[], userId: string
 function sessionOrigin(decoded: SiteAuthClaims): number | null {
     const origin = decoded.orig_iat ?? decoded.iat;
     const now = Math.floor(Date.now() / 1000);
-    return typeof origin === 'number' && Number.isFinite(origin) && origin <= now &&
-        now < origin + MAX_SESSION_SECONDS ? origin : null;
+    return typeof origin === 'number' && Number.isFinite(origin) && isWithinSessionLifetime(origin, now) ? origin : null;
 }
 
 function sessionId(decoded: SiteAuthClaims, token: string): string {
