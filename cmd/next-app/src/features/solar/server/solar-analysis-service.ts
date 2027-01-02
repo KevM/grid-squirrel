@@ -3,9 +3,9 @@ import { evaluateAnalysis } from './analysis-phases';
 import { RefreshBudget } from './analysis-budget';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, logEvent } from '@/lib/observability';
-import type { SolarAnalysisSnapshot } from '../contracts/solar-analysis-contract';
+import { recordHealthMonths } from './health-months';
 import {
-    claimSolarAnalysis, finishSolarAnalysis, hasSolarHealthMonth, recordSolarHealthMonths, type SolarAnalysisClaim,
+    claimSolarAnalysis, finishSolarAnalysis, type SolarAnalysisClaim,
 } from './solar-analysis-repo';
 
 const RECHECK_SECONDS = 3600;
@@ -47,32 +47,7 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
     logEvent('info', 'solar-analysis.refresh', {
         ...fields(), saved, resultBytes: Buffer.byteLength(JSON.stringify(result)),
     });
-    if (saved && result.solarHealth) await recordHealthMonths(siteId, result.solarHealth, stats.computedYears > 0);
-}
-
-/**
- * Record the published months. A computed year means a month completed or the inputs changed. The year
- * may also have been computed by an earlier refresh that checkpointed, so a latest month with no row yet
- * is recorded too.
- */
-async function recordHealthMonths(
-    siteId: string, solarHealth: NonNullable<SolarAnalysisSnapshot['solarHealth']>, computedYear: boolean,
-): Promise<void> {
-    const months = solarHealth.trend.months;
-    const latest = months.reduce<(typeof months)[number] | null>(
-        (last, m) => (!last || m.year * 12 + m.month > last.year * 12 + last.month ? m : last), null);
-    if (!latest) return;
-    try {
-        if (!computedYear && await hasSolarHealthMonth(siteId, latest.year, latest.month)) return;
-        await recordSolarHealthMonths(siteId, months, {
-            year: latest.year, month: latest.month,
-            scoreVsNew: solarHealth.score?.scoreVsNew ?? null,
-            agingPercentPerYear: solarHealth.trend.agingPercentPerYear ?? null,
-        });
-    } catch (error) {
-        // The snapshot is already published; the next publish writes the months again.
-        logEvent('warn', 'solar-analysis.months-failed', { siteId, error: errorFields(error) });
-    }
+    if (saved && result.solarHealth) await recordHealthMonths(siteId, result.solarHealth, result.computedAt);
 }
 
 export async function refreshNextSolarAnalysis(now = new Date()) {

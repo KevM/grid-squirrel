@@ -13,7 +13,8 @@ vi.mock('@/lib/db', () => ({
     }),
 }));
 
-import { hasSolarHealthMonth, recordSolarHealthMonths } from './solar-analysis-repo';
+import { recordHealthMonths, recordSolarHealthMonths } from './health-months';
+import type { SolarAnalysisSnapshot } from '../contracts/solar-analysis-contract';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../../../db-migrations/', import.meta.url);
@@ -38,7 +39,9 @@ describe.skipIf(!socket)('Solar Health months on private local PostgreSQL', { ti
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END; END IF;
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN BEGIN CREATE ROLE service_role BYPASSRLS; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END; END IF;
             END $$;
-            CREATE TABLE "Site" (id text PRIMARY KEY); INSERT INTO "Site" VALUES ('site');`);
+            CREATE TABLE "Site" (id text PRIMARY KEY); INSERT INTO "Site" VALUES ('site');
+            CREATE TABLE "SolarAnalysisSnapshot" (site_id text PRIMARY KEY, result jsonb);
+            INSERT INTO "SolarAnalysisSnapshot" VALUES ('site', '{"computedAt":"current"}');`);
         const file = readdirSync(migrationDir).find(n => n.endsWith('_solar_health_month.sql'));
         if (!file) throw new Error('Missing migration');
         const sql = readFileSync(new URL(file, migrationDir), 'utf8');
@@ -54,7 +57,7 @@ describe.skipIf(!socket)('Solar Health months on private local PostgreSQL', { ti
         await recordSolarHealthMonths('site', [
             { year: 2026, month: 9, factor: 0.98, clearDays: 12 },
             { year: 2026, month: 10, factor: 0.97, clearDays: 9 },
-        ], { year: 2026, month: 10, scoreVsNew: 0.95, agingPercentPerYear: 0.4 });
+        ], { year: 2026, month: 10, scoreVsNew: 0.95, agingPercentPerYear: 0.4 }, 'current');
         expect(await rows()).toEqual([
             { month: '2026-09', factor: 0.98, clear_days: 12, score_vs_new: null, aging_percent_per_year: null },
             { month: '2026-10', factor: 0.97, clear_days: 9, score_vs_new: 0.95, aging_percent_per_year: 0.4 },
@@ -65,7 +68,7 @@ describe.skipIf(!socket)('Solar Health months on private local PostgreSQL', { ti
             { year: 2026, month: 9, factor: 0.98, clearDays: 12 },
             { year: 2026, month: 10, factor: 0.96, clearDays: 10 },
             { year: 2026, month: 11, factor: 0.95, clearDays: 7 },
-        ], { year: 2026, month: 11, scoreVsNew: 0.94, agingPercentPerYear: null });
+        ], { year: 2026, month: 11, scoreVsNew: 0.94, agingPercentPerYear: null }, 'current');
         expect(await rows()).toEqual([
             { month: '2026-09', factor: 0.98, clear_days: 12, score_vs_new: null, aging_percent_per_year: null },
             { month: '2026-10', factor: 0.96, clear_days: 10, score_vs_new: 0.95, aging_percent_per_year: 0.4 },
@@ -73,10 +76,28 @@ describe.skipIf(!socket)('Solar Health months on private local PostgreSQL', { ti
         ]);
     });
 
-    it('finds a recorded month', async () => {
-        expect(await hasSolarHealthMonth('site', 2026, 11)).toBe(true);
-        expect(await hasSolarHealthMonth('site', 2026, 12)).toBe(false);
-        expect(await hasSolarHealthMonth('other', 2026, 11)).toBe(false);
+    it('repairs older months after a checkpoint and skips unchanged rows', async () => {
+        const months = [
+            { year: 2026, month: 11, factor: 0.95, clearDays: 7 },
+            { year: 2026, month: 10, factor: 0.91, clearDays: 10 },
+        ];
+        const checkpoint = { year: 2026, month: 11, scoreVsNew: 0.94, agingPercentPerYear: null };
+        expect(await recordSolarHealthMonths('site', months, checkpoint, 'previous')).toBe(0);
+        expect(await recordSolarHealthMonths('site', months, checkpoint, 'current')).toBe(1);
+        expect(await recordSolarHealthMonths('site', months, checkpoint, 'current')).toBe(0);
+        expect((await rows())[1]).toMatchObject({ factor: 0.91, score_vs_new: 0.95 });
+    });
+
+    it('attaches the score to the latest month regardless of input order', async () => {
+        const health = {
+            trend: { months: [
+                { year: 2026, month: 11, factor: 0.95, clearDays: 7 },
+                { year: 2026, month: 10, factor: 0.91, clearDays: 10 },
+            ], agingPercentPerYear: 0.2 },
+            score: { scoreVsNew: 0.93 },
+        } as NonNullable<SolarAnalysisSnapshot['solarHealth']>;
+        await recordHealthMonths('site', health, 'current');
+        expect((await rows())[2]).toMatchObject({ score_vs_new: 0.93, aging_percent_per_year: 0.2 });
     });
 
     it('goes with the site', async () => {
