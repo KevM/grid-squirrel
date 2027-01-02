@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+import PWUsageBilling
 import Testing
 
 @Suite("RatePeriodResolver Reference Plans")

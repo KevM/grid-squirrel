@@ -36,8 +36,8 @@ done
 
 cmd=(swift test --package-path Packages/PWUsageCore -c "$config")
 # Keep integration, provider and cache tests on Apple platforms.
-if [[ "${PWUSAGE_SOLAR_TESTS_ON_LINUX:-}" == 1 ]]; then
-    cmd+=(--skip 'PWUsageSolar(Layout|Health|Forecast)Tests\.')
+if [[ "${PWUSAGE_PORTABLE_TESTS_ON_LINUX:-}" == 1 ]]; then
+    cmd+=(--skip 'PWUsage(Billing|SolarLayout|SolarHealth|SolarForecast)Tests\.')
 fi
 if ((${#extra_args[@]} > 0)); then
     cmd+=("${extra_args[@]}")

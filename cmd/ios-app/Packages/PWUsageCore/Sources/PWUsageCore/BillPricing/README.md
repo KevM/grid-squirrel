@@ -1,10 +1,11 @@
 # BillPricing
 
-Everything that prices a bill or edits a rate plan without touching the UI:
+[PWUsageBilling](../../PWUsageBilling/README.md) owns billing cycles, pricing, the rate period
+resolver, tariff models and energy flow days. Core re-exports these and owns the integrations below.
 
 - Public rate setup rules choose the next step and normalize utility searches. The app owns picker state.
 - `BillingDayRefresh` reconciles remote billing settings with current homes. The app model owns fetching and bill reloading.
-- **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, today's
+- **Pricing**: today's
   TOU-netted cost projection (`TodayCostCalculator`), and Bill Outlook projections and shifts. The
   server builds the cycle bill; the app no longer assembles one.
 - **Rate plans**: the timeline cache, tariff timeline validation, drafts and their write requests,

@@ -14,11 +14,11 @@ Wire contracts and value types more than one domain or target uses:
 - Site, bill and planning context contracts, and `MobileContractDecoder` (build one per response).
 - `PWUsageAPIError` and `AppUpdateRequirement` (HTTP 426 minimum-version gate payload).
 - Billing day responses and the save protocol (`MobileBillingDay.swift`).
-- Tariff timeline and metadata DTOs, site day-record and backfill contracts (`SiteDaysResponse`,
+- [Billing](../../PWUsageBilling/README.md) supplies tariff timelines, metadata and energy flow days. This folder owns site day-record and backfill contracts (`SiteDaysResponse`,
   `SiteTodayRefreshResponse`),
   settled-year day files (`SiteDayYearFiles.swift`, the client half of
   `cmd/next-app/src/lib/day-year-files-contract.ts`) and the `Gzip` inflater they need (Apple platforms only),
-  energy flow days, `TodayEnergySummary`, day totals, Bill Outlook, load timing timeline models, and
+  `TodayEnergySummary`, day totals, Bill Outlook, load timing timeline models, and
   [SiteTimeZone](../../PWUsageCalendar/SiteTimeZone.swift), re-exported from PWUsageCalendar for Apple, Linux and Wasm builds.
   Load timing segments carry the billing tariff name when the server supplies it. Older cached
   timelines without that field still decode.

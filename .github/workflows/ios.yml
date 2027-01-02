@@ -60,8 +60,8 @@ jobs:
           fi
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan" >> "$GITHUB_STEP_SUMMARY"
 
-  solar-tests:
-    name: Solar package tests (Linux)
+  portable-tests:
+    name: Portable package tests (Linux)
     needs: plan
     if: needs.plan.outputs.scope != 'none'
     runs-on: ubuntu-latest
@@ -74,7 +74,7 @@ jobs:
           SCOPE: ${{ needs.plan.outputs.scope || 'all' }}
         run: |
           docker run --rm -v "$PWD/cmd/ios-app/Packages/PWUsageCore:/core" -w /core \
-            -e PWUSAGE_SOLAR_SCOPE="$SCOPE" -e PWUSAGE_SOLAR_SLOW_PARITY=1 \
+            -e PWUSAGE_PORTABLE_SCOPE="$SCOPE" -e PWUSAGE_SOLAR_SLOW_PARITY=1 \
             swift:6.4.3-noble swift test -c release
 
   core-tests:
@@ -113,7 +113,7 @@ jobs:
       - name: Run PWUsageCore Tests
         env:
           # Linux runs affected portable suites. Keep integration and cache coverage on macOS.
-          PWUSAGE_SOLAR_TESTS_ON_LINUX: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          PWUSAGE_PORTABLE_TESTS_ON_LINUX: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           PWUSAGE_ISOLATE_SOLAR: "1"

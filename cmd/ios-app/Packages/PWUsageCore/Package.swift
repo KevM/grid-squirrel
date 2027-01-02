@@ -4,6 +4,8 @@ import PackageDescription
 // Linux runs the portable tests without compiling the Apple-only app targets.
 let portableTargets: [Target] = [
     .target(name: "PWUsageCalendar", exclude: ["README.md"]),
+    .target(name: "PWUsageBilling", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
+    .testTarget(name: "PWUsageBillingTests", dependencies: ["PWUsageBilling"]),
     .target(name: "PWUsageSolarLayout", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
     .target(name: "PWUsageSolarForecast", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
     .testTarget(name: "PWUsageSolarForecastTests", dependencies: ["PWUsageSolarForecast"]),
@@ -32,8 +34,11 @@ let package = Package(
 
 #if os(Linux)
     // Swift test filters still compile every suite. Omit unaffected targets on PRs.
-    if let scope = Context.environment["PWUSAGE_SOLAR_SCOPE"], scope != "all" {
+    if let scope = Context.environment["PWUSAGE_PORTABLE_SCOPE"], scope != "all" {
         let suites = scope.split(separator: ",")
+        if !suites.contains("billing") {
+            package.targets.removeAll { $0.name.hasPrefix("PWUsageBilling") }
+        }
         if !suites.contains("health") {
             package.targets.removeAll { $0.name.contains("SolarHealth") }
         }
@@ -42,6 +47,9 @@ let package = Package(
         }
         if !suites.contains("layout") {
             package.targets.removeAll { $0.name == "PWUsageSolarLayoutTests" }
+            if !suites.contains("health"), !suites.contains("forecast") {
+                package.targets.removeAll { $0.name == "PWUsageSolarLayout" }
+            }
         }
     }
 #else
@@ -49,7 +57,7 @@ let package = Package(
     package.targets += [
         .target(
             name: "PWUsageCore",
-            dependencies: ["PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"],
+            dependencies: ["PWUsageBilling", "PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"],
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [
                 "Accounts/README.md",
