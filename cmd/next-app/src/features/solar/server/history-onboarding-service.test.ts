@@ -1,6 +1,6 @@
 import { PARTIAL_RETRIES } from '../domain/onboarding-retry';
 import { describe, expect, it, vi } from 'vitest';
-import type { SiteHistoryOnboardingRow, SaveOnboardingProgressInput } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow, SaveOnboardingProgressInput } from '@/features/solar/contracts/history-onboarding';
 import {
   runOnboardingStepForSite,
   type OnboardingServiceDeps,
@@ -225,6 +225,20 @@ describe('history-onboarding-service', () => {
     expect(retryAfterCalls).toEqual([{ userId: 'user-1', retryAt }]);
     expect(savedCalls[0].waitReason).toBe('tesla_limited');
     expect(savedCalls[0].nextAttemptAt).toEqual(retryAt);
+  });
+
+  it('uses the repaired connection for one import and defers further planning', async () => {
+    const client = {};
+    const { deps, pausedCalls } = makeDeps({
+      createTeslaClientForSite: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(client),
+    });
+    vi.mocked(deps.siteRepo!.repairConnection).mockResolvedValueOnce('new-owner');
+    const result = await runOnboardingStepForSite('site-1', { deps });
+    expect(result.outcome).toBe('advanced');
+    expect(deps.createTeslaClientForSite).toHaveBeenCalledTimes(2);
+    expect(deps.ensureDataForRange).toHaveBeenCalledExactlyOnceWith(client, 'site-1', expect.any(Date), expect.any(Date));
+    expect(deps.planMissingWindows).toHaveBeenCalledTimes(1);
+    expect(pausedCalls).toEqual([]);
   });
 
   it('pauses for reconnect_tesla when client is missing and repairConnection returns null', async () => {

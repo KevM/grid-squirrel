@@ -4,7 +4,7 @@ import type { SmartShiftCarSettingsDTO, SmartShiftTariffSegmentDTO } from '@/fea
 import type { ResolvedCarDrivingSettings } from '@/features/load-planning/domain/driving-settings';
 import type { TripForecast } from '../contracts/calendar';
 import { orderAbsences, type AwayInterval } from './home-windows';
-import { tripAwayEndSec, tripAwayStartSec } from './driving-demand';
+import { tripAwayEndSec, tripAwayStartSec } from './trip-timing';
 import { FORECAST_HORIZON_DAYS } from './planning-units';
 import type { TimelineTrace } from './timeline-projection';
 

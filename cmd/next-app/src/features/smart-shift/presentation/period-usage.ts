@@ -1,7 +1,8 @@
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
 import type { SmartShiftBalanceLaneDTO, SmartShiftLoadTimingDTO } from '@/features/load-planning/contracts';
 import { type SmartShiftChoiceID, type SmartShiftPeriodRow } from './presentation-model';
-import { formatSmartShiftRate, balanceLabel, periodTitle } from './labels';
+import { formatTouName } from '@/lib/format-utils';
+import { balanceLabel } from './labels';
 
 export interface Draw {
     key: string;
@@ -26,7 +27,7 @@ export function computeDraws(
     endSec: number,
     job: SiteLoadProfile,
     timing: SmartShiftLoadTimingDTO,
-    lanes: SmartShiftBalanceLaneDTO[],
+    lanes: ReadonlyMap<string, SmartShiftBalanceLaneDTO>,
     laneEnd: (lane: SmartShiftBalanceLaneDTO) => number,
 ): Draw[] {
     const hours = (endSec - startSec) / 3600;
@@ -34,7 +35,7 @@ export function computeDraws(
     const powerKw = job.energyKwh / hours;
     return hoursByPeriod(startSec, endSec, timing).map(({ key, hours: periodHours }) => {
         const drawn = powerKw * periodHours;
-        const lane = lanes.find(l => l.periodKey === key);
+        const lane = lanes.get(key);
         const bank = lane ? laneEnd(lane) + drawn : null;
         return {
             key,
@@ -50,36 +51,55 @@ export const runKwh = (lane: SmartShiftBalanceLaneDTO, id: SmartShiftChoiceID): 
     return Math.max(lane.projectedKwh - end, 0);
 };
 
-export function periodRates(timing: SmartShiftLoadTimingDTO, currencyCode: string) {
-    const rateValue = (key: string, sell: boolean): number | null => {
-        const seg = timing.tariffTimeline.find(s => s.periodKey === key);
-        if (seg) return sell ? seg.sellRate : seg.buyRate;
-        const p = timing.pricingPeriods.find(item => item.name === key);
-        return p ? (sell ? p.sellRate : p.buyRate) : null;
-    };
-    const rateText = (key: string, sell: boolean) => {
-        const val = rateValue(key, sell);
-        return val === null ? '—' : formatSmartShiftRate(val, currencyCode);
-    };
-    return { rateValue, rateText };
+function firstByKey<T>(items: readonly T[], keyOf: (item: T) => string) {
+    const index = new Map<string, T>();
+    for (const item of items) {
+        const key = keyOf(item);
+        if (!index.has(key)) index.set(key, item);
+    }
+    return index;
 }
 
-export function buildPeriodRows(
-    timing: SmartShiftLoadTimingDTO,
-    currencyCode: string,
-): SmartShiftPeriodRow[] {
+/** Cost uses the first source rate. Display names and run order follow actual time. */
+export function periodIndex(source: SmartShiftLoadTimingDTO, balances: SmartShiftBalanceLaneDTO[], currency: string) {
+    const timing = { ...source, tariffTimeline: [...source.tariffTimeline].sort((a, b) => a.start - b.start) };
+    const lanes = firstByKey(balances, lane => lane.periodKey);
+    const segments = firstByKey(source.tariffTimeline, segment => segment.periodKey);
+    const prices = firstByKey(source.pricingPeriods, period => period.name);
+    const titles = new Map<string, string>();
     const order = new Map<string, number>();
-    for (const { periodKey } of timing.tariffTimeline) {
-        if (!order.has(periodKey)) order.set(periodKey, order.size);
+    for (const { periodKey, name } of timing.tariffTimeline) {
+        if (order.has(periodKey)) continue;
+        order.set(periodKey, order.size);
+        titles.set(periodKey, formatTouName(name));
     }
-    const ordered = [...timing.pricingPeriods].sort((a, b) =>
-        (order.get(a.name) ?? order.size) - (order.get(b.name) ?? order.size),
-    );
-
-    return ordered.map(period => ({
-        name: periodTitle(period.name, timing),
-        buy: formatSmartShiftRate(period.buyRate, currencyCode),
-        sell: formatSmartShiftRate(period.sellRate, currencyCode),
-        balance: timing.hasCycleData ? balanceLabel(period.cycleNetExportKwh) : 'No bank yet',
-    }));
+    const nameOf = (key: string) => titles.get(key) ?? formatTouName(key);
+    const formatter = new Intl.NumberFormat('en-US', {
+        style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 4,
+    });
+    const formatted = new Map<number, string>();
+    function formatRate(value: number) {
+        const cached = formatted.get(value);
+        if (cached !== undefined) return cached;
+        const text = `${formatter.format(value)}/kWh`;
+        formatted.set(value, text);
+        return text;
+    }
+    function rateValue(key: string, sell: boolean) {
+        const rate = segments.get(key) ?? prices.get(key);
+        return rate ? (sell ? rate.sellRate : rate.buyRate) : null;
+    }
+    function rateText(key: string, sell: boolean) {
+        const value = rateValue(key, sell);
+        return value === null ? '—' : formatRate(value);
+    }
+    const rows: SmartShiftPeriodRow[] = [...source.pricingPeriods]
+        .sort((a, b) => (order.get(a.name) ?? order.size) - (order.get(b.name) ?? order.size))
+        .map(period => ({
+            name: nameOf(period.name),
+            buy: formatRate(period.buyRate),
+            sell: formatRate(period.sellRate),
+            balance: source.hasCycleData ? balanceLabel(period.cycleNetExportKwh) : 'No bank yet',
+        }));
+    return { timing, lanes, rows, nameOf, rateValue, rateText };
 }

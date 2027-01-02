@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -78,6 +78,7 @@ export interface WasmSiteTimeZone {
 const DAY_SECONDS = 86_400;
 const transitionCache = new Map<string, WasmSiteTimeZone>();
 
+const wasmLoaderId = randomUUID();
 let coreInstance: Promise<PWUsageCoreExports> | undefined;
 
 function buildWasmFetchUrls(): string[] {
@@ -146,7 +147,7 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
 
 interface WasmLoad {
     bytes: Uint8Array<ArrayBuffer>;
-    source: 'disk' | 'brotli' | 'fetch';
+    source: 'disk' | 'raw' | 'brotli' | 'fetch';
     compressedBytes?: number;
     decompressMs?: number;
 }
@@ -160,9 +161,16 @@ async function loadWasmBytes(): Promise<WasmLoad> {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
 
-    if (process.env.PWUSAGE_WASM_BROTLI !== 'off') {
+    const raw = process.env.PWUSAGE_CORE_BUNDLE === 'raw';
+    if (raw || process.env.PWUSAGE_WASM_BROTLI !== 'off') {
         let stage = 'read';
         try {
+            if (raw) {
+                const bytes = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm.raw'));
+                stage = 'verify';
+                verifyDigest(bytes);
+                return { bytes, source: 'raw' };
+            }
             const compressed = await readFile(join(process.cwd(), 'wasm/pwusage-core.wasm.br'));
             stage = 'decompress';
             const start = performance.now();
@@ -188,6 +196,7 @@ async function initializeCore(): Promise<PWUsageCoreExports> {
     const instance = await WebAssembly.instantiate(compiled, wasi.getImportObject() as WebAssembly.Imports);
     wasi.initialize(instance);
     logEvent('info', 'bill-pricing.wasm.initialized', {
+        wasmLoaderId,
         bytes: bytes.length,
         ...load,
         readMs,

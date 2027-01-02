@@ -85,23 +85,6 @@ struct DayEnergyPresentationTests {
             == "Today: Solar 18.2 kWh, Home 24.6 kWh")
     }
 
-    @Test func aMissingSlotSplitsASeriesIntoTwoRuns() {
-        func point(_ slot: Int, _ solar: Double?) -> DayChartPoint? {
-            let day = EnergyFlowDay(
-                day: "2027-01-15", dayStart: Date(timeIntervalSince1970: 1_800_000_000),
-                solarWh: (0 ... slot).map { $0 == slot ? solar.map { Float($0) } : nil },
-                loadWh: Array(repeating: 1, count: slot + 1), gridWh: [], batteryWh: [], batterySoc: []
-            )
-            return DayChartModel(day: day, forecast: [], now: .distantPast, timeZone: .gmt).points.last
-        }
-        let points = [point(0, 1), point(1, 2), point(2, nil), point(3, 4)].compactMap(\.self)
-        let runs = DayChartRuns.split(points) { $0.solarKw }
-        let kilowatts = runs.map { $0.map(\.kilowatts) }
-        let expected: [[Double]] = [[0.012, 0.024], [0.048]]
-        #expect(kilowatts == expected)
-        #expect(DayChartRuns.split(points) { $0.loadKw }.count == 1)
-    }
-
     @Test func readoutRespectsVisibleSeriesAndForecastToggleAndBatterySoc() throws {
         let point = try #require(chartPoint(slot: 121, solar: 3, load: 2, grid: 1, battery: -0.5))
         let selection = DayChartSelection(time: point.time, point: point, forecastKw: 2.8, batterySoc: 72.6)

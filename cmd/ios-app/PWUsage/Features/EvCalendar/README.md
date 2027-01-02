@@ -23,6 +23,11 @@ confirmed edits. Map coordinates stay in memory. Never log them or put them in a
 The map reuses stops for 30 minutes, refreshes early for added trips, and backs off for five minutes
 after a failure unless explicitly refreshed.
 
+Trip grouping, detail labels and site-local date formatting live in
+[PWUsagePresentation/EvCalendar](../../../Packages/PWUsageCore/Sources/PWUsagePresentation/EvCalendar/).
+The timeline and Smart Shift share the same date rules. Test these helpers in the native package.
+Keep editor actions and swipe gestures in the app.
+
 ## Related code
 
 - [Core contracts and calculations](../../../Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/README.md)

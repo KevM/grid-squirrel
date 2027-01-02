@@ -1,3 +1,4 @@
+import { remainingPeriods } from '../domain/period-dates';
 import { createHash } from 'crypto';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { type RatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
@@ -94,25 +95,9 @@ function simulateSpanReplacement(
 ): ExistingTimelineSpanInput[] {
   const next: ExistingTimelineSpanInput[] = [];
   for (const span of spans) {
-    const overlaps =
-      (span.effectiveTo === null || span.effectiveTo >= incoming.effectiveFrom) &&
-      (incoming.effectiveTo === null || incoming.effectiveTo >= span.effectiveFrom);
-    if (!overlaps) {
-      next.push(span);
-      continue;
-    }
-    if (span.effectiveFrom < incoming.effectiveFrom) {
-      next.push({
-        ...span,
-        effectiveTo: addCalendarDays(incoming.effectiveFrom, -1),
-      });
-    }
-    if (incoming.effectiveTo !== null && (span.effectiveTo === null || span.effectiveTo > incoming.effectiveTo)) {
-      next.push({
-        ...span,
-        effectiveFrom: addCalendarDays(incoming.effectiveTo, 1),
-      });
-    }
+    const remaining = remainingPeriods(span, incoming);
+    if (!remaining) next.push(span);
+    else for (const dates of remaining) next.push({ ...span, ...dates });
   }
   next.push({
     effectiveFrom: incoming.effectiveFrom,

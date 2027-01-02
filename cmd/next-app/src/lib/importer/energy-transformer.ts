@@ -1,3 +1,5 @@
+import type { SiteWithTariffs } from '../db';
+import { Schedule } from '../schedule';
 import { EnergyHistoryEntry, SoeHistoryEntry } from '../tesla-client';
 import { buildSocSamples, findNearestSoc, SocSample } from './soc-interpolation';
 
@@ -17,8 +19,23 @@ export interface EnergyDataRow {
 
 export interface TransformContext {
     siteId: string;
-    getTariffId: (ts: Date) => number | null;
-    getTariffScheduleId: (ts: Date) => number | null;
+    attribution: (ts: Date) => { tariffId: number; scheduleId: number | null } | null;
+}
+
+// Keep the schedule memo local to the day being transformed.
+export function historyContext(site: Pick<SiteWithTariffs, 'id' | 'timezone' | 'tariffs'>): TransformContext {
+    const schedule = new Schedule(site.tariffs, site.timezone);
+    const fallback = site.tariffs[0];
+    return {
+        siteId: site.id,
+        attribution(ts) {
+            const period = schedule.getTariffPeriod(ts);
+            // An unmatched interval can use the default tariff, never a synthetic foreign key.
+            if (!period) return fallback ? { tariffId: Number(fallback.id), scheduleId: null } : null;
+            const scheduleId = Number(period.schedule.id);
+            return { tariffId: Number(period.tariff.id), scheduleId: scheduleId >= 0 ? scheduleId : null };
+        },
+    };
 }
 
 export function transformEnergyPoints(
@@ -36,10 +53,8 @@ export function transformEnergyPoints(
         const hSolar = (h.total_solar_generation ?? h.solar_energy_exported) ?? 0;
         const hHome = h.total_home_usage ?? 0;
 
-        const tariffId = context.getTariffId(ts);
-        if (tariffId === null) continue;
-
-        const tariffScheduleId = context.getTariffScheduleId(ts);
+        const attribution = context.attribution(ts);
+        if (!attribution) continue;
 
         // Net rather than either-or: a single interval can have both import and
         // export (or charge and discharge), and the schema stores one signed value.
@@ -53,8 +68,8 @@ export function transformEnergyPoints(
 
         results.push({
             site_id: context.siteId,
-            tariff_id: tariffId,
-            tariff_schedule_id: tariffScheduleId,
+            tariff_id: attribution.tariffId,
+            tariff_schedule_id: attribution.scheduleId,
             timestamp: ts,
             load_power: hHome,
             solar_power: hSolar,

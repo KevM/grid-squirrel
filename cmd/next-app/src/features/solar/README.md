@@ -6,7 +6,7 @@ Solar owns panel layout, generation forecasts, panel health, savings and payback
 | --- | --- |
 | Which panels should the model use? | [Effective layout](domain/effective-layout.ts) gives manual systems precedence. It can use the largest detected plane to fill missing angles. A detected layout on its own requires usable confidence. |
 | Is an imported layout valid? | [Setup uploads](domain/setup-upload.ts) validate [locations](domain/layout-validation.ts), [manual systems](domain/manual-layout.ts) and [detector output](domain/detected-layout.ts) independently. A rejected group leaves valid groups available for merge. [Layout storage](server/solar-layout-repo.ts) applies [phone setup merge rules](domain/setup-merge.ts) under a row lock. Imports and layout edits share the [forecast invalidation transaction](server/layout-transaction.ts). |
-| What should the Solar System screen show? | [System body](server/solar-system-body.ts) assembles the data. [Presentation](presentation/solar-system-presentation.ts) selects the phase and actions. [Day ledger](domain/day-ledger.ts) preserves the positions of missing days. |
+| What should the Solar System screen show? | [System body](server/solar-system-body.ts) assembles the data. [System state](presentation/solar-system-state.ts) selects the phase, actions and banner visibility. [Presentation](presentation/solar-system-presentation.ts) formats the result. [Onboarding rules](domain/onboarding-state.ts) define active imports and when the banner and settings may start them. [Day ledger](domain/day-ledger.ts) preserves the positions of missing days. |
 | What will the site produce? | [Forecast service](server/solar-forecast-service.ts) serves Bill, Smart Shift, EV planning and Live. Use the read-only option to avoid demand writes and refreshes. |
 | How did the system perform? | [Analysis service](server/solar-analysis-service.ts) refreshes stored [snapshots](contracts/solar-analysis-contract.ts) in the background. [History reads](server/solar-analysis-history.ts) use the [archive](../../lib/history-archive/README.md). |
 
@@ -37,10 +37,11 @@ The location picker and initial dashboard setup use the [home location client](h
 ## History onboarding
 
 The [onboarding service](server/history-onboarding-service.ts) runs both the scheduled walk and
-interactive steps. Both claim a lease before importing. [Checkpoint assessment](server/history-checkpoint.ts)
+interactive steps. Both claim a lease before [filling a slice](server/history-slice.ts). The slice owns connection repair, import limits and the contiguous archive scan. The [range planner](domain/history-range.ts) bounds each slice and advances through contiguous stored days only as far as the next checkpoint. [Checkpoint assessment](server/history-checkpoint.ts)
 classifies a ledger once per checkpoint and evaluates the layout retained by storage. Retries retain the last assessed ledger
 and use the [retry policy](domain/onboarding-retry.ts) for partial or busy imports. Tesla throttling
-also records the provider deadline against the connection owner. The shared onboarding repository
-remains available to site setup and activity tracking.
+also records the provider deadline against the connection owner. The [progress contract](contracts/history-onboarding.ts) is shared by the banner, checkpoint logic and persistence.
+The [repository](../../lib/history-onboarding-repo.ts) owns lease transitions and uses the [row mapper](../../lib/history-onboarding-row.ts) for database values.
+The [PostgreSQL tests](../../lib/history-onboarding-postgres.test.ts) cover competing leases, reconnection and location resets.
 
 The [foreground poller](components/onboarding-poller.ts) owns step timing, visibility, cancellation and server backoff for both the site banner and settings. Settings edits supersede stale step results. The banner owns server-view refresh notifications.

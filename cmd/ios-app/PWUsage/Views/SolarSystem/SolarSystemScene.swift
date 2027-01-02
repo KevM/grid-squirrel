@@ -1,50 +1,6 @@
 import PWUsageCore
 import SwiftUI
 
-/// What the visual draws: the stored days with their types, the wedge, and the panel groups once
-/// a layout is found.
-struct SolarSystemSceneInput: Equatable {
-    var days: [SiteHistoryStatus.Day] = []
-    var clearDays = 0
-    var fittedRange: [Double]?
-    var latitude: Double?
-    var groups: [SolarSystemHouse.Group] = []
-    var isWaiting = false
-    /// Found while nobody was watching: replay the find the first time it can be seen.
-    var isRevealOwed = false
-    /// Health overlay for shading, dirt tint and aging on the house.
-    var healthOverlay: SolarHouseHealthOverlay?
-
-    /// `manualLayout`: the faces the owner entered, which replace the found groups on the house.
-    init(
-        status: SiteHistoryStatus?, layout: SolarLayout?, isWaiting: Bool,
-        manualLayout: ManualSolarLayout? = nil, healthOverlay: SolarHouseHealthOverlay? = nil,
-        now: Date = .now
-    ) {
-        days = status?.days ?? []
-        clearDays = status?.clearDays ?? 0
-        if case .fitted(let range)? = status?.wedge { fittedRange = range }
-        latitude = status?.latitude
-        let found = status?.layout ?? layout
-        if let manualLayout {
-            groups = manualLayout.houseGroups(detected: found, on: now)
-            // The compass follows the entered main face, not the fit it replaces.
-            fittedRange = groups.max { $0.kilowatts < $1.kilowatts }.map { [$0.azimuth, $0.azimuth] }
-        } else {
-            let planes = found?.planes ?? []
-            groups = planes.map { SolarSystemHouse.Group(azimuth: $0.azimuth, tilt: $0.tilt, kilowatts: $0.dcKwp) }
-            if fittedRange == nil, let largest = planes.max(by: { $0.dcKwp < $1.dcKwp }) {
-                fittedRange = [largest.azimuth, largest.azimuth]
-            }
-        }
-        self.isWaiting = isWaiting
-        isRevealOwed = status?.isRevealOwed ?? false
-        self.healthOverlay = healthOverlay
-    }
-
-    var isFound: Bool { !groups.isEmpty }
-}
-
 /// The compass, the house and, until the house stands, the calendar strip, with clear days flying
 /// between them, on the reveal prototype's timeline. One clock drives every layer; it stops when nothing moves (and
 /// always under Reduce Motion, where every state shows in place).
@@ -53,9 +9,6 @@ struct SolarSystemVisual: View {
     let summary: String
     var onRevealSeen: () -> Void = {}
 
-    nonisolated static let sceneHeight: CGFloat = 300
-    /// Once the house stands: about a quarter of its height in gutter above and below.
-    nonisolated static let foundSceneHeight: CGFloat = 196
     nonisolated static let stripInset: CGFloat = 16
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -205,89 +158,6 @@ struct SolarSystemVisual: View {
     }
 }
 
-/// One moment of the scene, shared by its layers: the camera, the wedge and the strip's presence.
-struct SceneFrame {
-    /// The compass ring's radius in world units; the house is in meters on the same scale.
-    static let ringRadius = 9.0
-    static let rim = 8.2
-    static let letterRadius = 10.1
-
-    let camera: SolarSystemCamera
-    let houseTime: TimeInterval?
-
-    // A guard inside onChanged is too late: the gesture has already claimed
-    // the swipe. Leave the loading compass to the surrounding list.
-    func rotationTarget(width: CGFloat) -> CGSize? {
-        guard houseTime != nil else { return nil }
-        return CGSize(width: min(width, SolarSystemVisual.sceneHeight), height: sceneHeight)
-    }
-    /// 0...1 through the tilt; 0 while still loading.
-    let build: Double
-    let wedgeCenter: Double
-    let wedgeWidth: Double
-    /// The wedge and rays fade out as the house replaces them.
-    let wedgeOpacity: Double
-    let landedClear: Int
-    /// 1 while loading; falls to 0 through the tilt, as a found system has no use for the strip.
-    let stripPresence: Double
-    /// Tightens with the strip leaving, from the loading height to the found one.
-    let sceneHeight: CGFloat
-
-    init(
-        input: SolarSystemSceneInput, clocks: SolarSystemSceneClocks, camera target: SolarSystemCamera, now: Date
-    ) {
-        let ease = SolarSystemSceneClocks.ease
-        let elapsed = clocks.houseTime(at: now)
-        houseTime = input.isFound && elapsed >= 0 ? elapsed : nil
-        build = input.isFound ? clocks.build(at: now) : 0
-        camera = input.isFound ? .tilting(to: target, progress: ease(build)) : .overhead
-        wedgeOpacity = 1 - min(max((build - 0.35) / 0.3, 0), 1)
-        stripPresence = input.isFound ? 1 - ease((build - 0.3) / 0.7) : 1
-        sceneHeight = SolarSystemVisual.foundSceneHeight
-            + (SolarSystemVisual.sceneHeight - SolarSystemVisual.foundSceneHeight) * stripPresence
-        // Once both the wedge and strip have faded out, nothing reads landedClear or wedge geometry.
-        guard wedgeOpacity > 0 || stripPresence > 0 else {
-            landedClear = 0
-            wedgeCenter = 0
-            wedgeWidth = 1
-            return
-        }
-        landedClear = input.days.count { $0.type == .clear && clocks.hasLanded($0.day, at: now) }
-        if input.isFound, let main = input.groups.max(by: { $0.kilowatts < $1.kilowatts }) {
-            wedgeCenter = main.azimuth
-        } else {
-            wedgeCenter = SolarSystemWedge.center(fittedRange: input.fittedRange, latitude: input.latitude)
-        }
-        // A replay narrows the wedge as days land, as if the fit weren't known yet.
-        let range = clocks.isReplaying ? nil : input.fittedRange
-        var width = SolarSystemWedge.width(clearDays: max(landedClear, 1), fittedRange: range)
-        if input.isFound {
-            // On a find the wedge closes to one direction over 0.8 s.
-            let closing = ease(min(build * SolarSystemSceneClocks.buildDuration / 0.8, 1))
-            width = width * (1 - closing) + 1
-        }
-        wedgeWidth = width
-    }
-
-    /// The canvas point for a world point, with the compass centered in the scene. Steep drag angles
-    /// stand the ring up, so the model scales down just enough to keep its letters inside.
-    func projection(width: CGFloat) -> SceneProjection {
-        // The letters sit outside the ring; keep them well clear of the strip below.
-        let radius = min(width * 0.3, SolarSystemVisual.sceneHeight * 0.36)
-        let letterMargin: CGFloat = 8
-        let rise = Self.letterRadius * sin(camera.elevation * .pi / 180)
-        let fitted = (sceneHeight / 2 - letterMargin) / rise
-        return SceneProjection(
-            camera: camera, center: CGPoint(x: width / 2, y: sceneHeight / 2),
-            scale: min(radius / Self.ringRadius, fitted))
-    }
-
-    /// Where a clear day's ray sits within the wedge.
-    func rayAzimuth(_ day: String) -> Double {
-        wedgeCenter + (SolarSystemSceneClocks.spread(day) - 0.5) * wedgeWidth * 0.9
-    }
-}
-
 /// The compass seen from above while loading; on a find, the camera tilts down and the house
 /// builds on it.
 struct SolarSystemSceneCanvas: View {
@@ -364,7 +234,7 @@ struct SolarSystemFlightCanvas: View {
                                         y: dot.midY + frame.sceneHeight)
                     let control = CGPoint(x: (start.x + rim.x) / 2 + (rim.x - center.x) * 0.4,
                                           y: min(start.y, rim.y) - 60)
-                    let point = Self.bezier(start, control, rim, SolarSystemSceneClocks.ease(travel))
+                    let point = SolarSystemFlight.bezier(start, control, rim, SolarSystemSceneClocks.ease(travel))
                     let radius = 3.6 + 1.4 * sin(travel * .pi)
                     context.fill(
                         Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius,
@@ -382,11 +252,5 @@ struct SolarSystemFlightCanvas: View {
             }
         }
         .frame(height: frame.sceneHeight + strip.height)
-    }
-    static func bezier(_ start: CGPoint, _ control: CGPoint, _ end: CGPoint, _ time: Double) -> CGPoint {
-        let inverse = 1 - time
-        return CGPoint(
-            x: inverse * inverse * start.x + 2 * inverse * time * control.x + time * time * end.x,
-            y: inverse * inverse * start.y + 2 * inverse * time * control.y + time * time * end.y)
     }
 }

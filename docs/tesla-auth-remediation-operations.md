@@ -10,7 +10,7 @@ separate operator actions. None is performed by the implementation tests.
 | --- | --- |
 | `UserRepo.upsertOnTeslaAuth` | New accounts are eligible; existing eligibility/session version is preserved. Replace credentials, increment generation, clear superseded attempt/lease, restore connection health. |
 | `TeslaTokenRepo.refreshUser` | Atomically claim ready generation and record attempt before dispatch. Guard save/outcome/cleanup; never change account eligibility. |
-| `UserRepo.verifyUserStatus` / check-users cron | Row-version and membership-fenced health only. Preserve eligibility; skip unresolved/inactive accounts. Fleet rejection is not proof of refresh revocation. |
+| `UserVerification.verifyUserStatus` / check-users cron | Row-version and membership-fenced health only. Preserve eligibility; skip unresolved/inactive accounts. Fleet rejection is not proof of refresh revocation. |
 | Importer / site and user client factories | Recheck connection state before each request; invalidate site cache on failures, never deactivate accounts. |
 | `UserRepo.updateUserStatus` | Explicit eligibility/status setter; currently no production callers. Must not be used for Tesla-only failure. |
 | Legacy `UserRepo.updateTokens` / `TeslaTokenRepo.updateSiteTokens` | No production callers; not refresh APIs. Never use these unguarded helpers for renewal or reconnect. Production writes must use the two generation-aware paths above. |

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { SiteWithTariffs } from '@/lib/db-types';
-import {
-  HistoryOnboardingRepo,
-  type SiteHistoryOnboardingRow,
-  type StoredHistorySummary,
-} from '@/lib/history-onboarding-repo';
+import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import type {
+  SiteHistoryOnboardingRow,
+  StoredHistorySummary,
+} from '@/features/solar/contracts/history-onboarding';
 import { SolarLayoutRepo } from './solar-layout-repo';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import { buildSolarSystemPresentation, type SolarSystemPresentation } from '../presentation/solar-system-presentation';

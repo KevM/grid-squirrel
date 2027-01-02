@@ -1,15 +1,17 @@
-import type { OnboardingFinishReason, SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import type { OnboardingFinishReason, SiteHistoryOnboardingRow } from '@/features/solar/contracts/history-onboarding';
 import type { readSolarHistoryDays } from '@/lib/history-day-reads';
 import type { SolarLayoutRepo } from './solar-layout-repo';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import type { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
+import { hasUsableLocation } from '../domain/onboarding-state';
 import { encodeDayLedger } from '@/features/solar/domain/day-ledger';
 import type { SiteHistoryFinishReason, SolarLayoutSample } from '@/features/solar/contracts/layout';
 import { isUsableDetectedResult } from '@/features/solar/domain/effective-layout';
 
-export const RECENT_DAYS = 14;
-export const INITIAL_CHECKPOINT_DAYS = 90;
-export const COARSE_CHECKPOINTS = [60, 90, 180, 365] as const;
+import {
+  RECENT_DAYS, INITIAL_CHECKPOINT_DAYS, hasHighConfidenceLayout,
+  isCoarseCheckpointCrossed,
+} from '../domain/history-range';
 
 function mapFinishReason(reason: SiteHistoryFinishReason | null): OnboardingFinishReason | null {
   switch (reason) {
@@ -32,27 +34,6 @@ function mapFinishReason(reason: SiteHistoryFinishReason | null): OnboardingFini
     default:
       return null;
   }
-}
-
-export function hasUsableLocation(layout: SiteSolarLayoutRow | null): layout is SiteSolarLayoutRow & {
-  latitude: number;
-  longitude: number;
-} {
-  return layout !== null && layout.latitude !== null && layout.longitude !== null;
-}
-
-export function hasHighConfidenceLayout(layout: SiteSolarLayoutRow | null): boolean {
-  return layout?.result?.status === 'detected' && layout.result.confidence === 'high';
-}
-
-function isCoarseCheckpointCrossed(
-  prevSortedDays: number | null,
-  checkedDays: number,
-  atBound: boolean,
-): boolean {
-  if (atBound) return true;
-  const prev = prevSortedDays ?? 0;
-  return COARSE_CHECKPOINTS.some(checkpoint => prev < checkpoint && checkedDays >= checkpoint);
 }
 
 // These fields move together. A partial import must preserve the prior assessment.

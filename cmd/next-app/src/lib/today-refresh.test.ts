@@ -90,6 +90,12 @@ vi.mock('./user-repo', () => ({
     }),
 }));
 
+vi.mock('./site-refresh-repo', () => ({
+    SiteRefreshRepo: class {
+        constructor() { return siteRepoMock; }
+    },
+}));
+
 vi.mock('./site-repo', () => ({
     SiteRepo: vi.fn(function SiteRepo() {
         return siteRepoMock;

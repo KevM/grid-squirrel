@@ -16,6 +16,7 @@ beforeEach(() => {
     readFile.mockReset().mockRejectedValue(missing);
     logEvent.mockClear();
     vi.stubEnv('PWUSAGE_WASM_BROTLI', 'on');
+    vi.stubEnv('PWUSAGE_CORE_BUNDLE', 'br');
     vi.stubEnv('PWUSAGE_CORE_WASM_SHA256', digest);
     vi.stubEnv('VERCEL_URL', 'deployment.example');
     vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example');
@@ -69,7 +70,7 @@ it('shares a single verified Brotli initialization across concurrent requests', 
     expect(readFile).toHaveBeenLastCalledWith(expect.stringContaining('/wasm/pwusage-core.wasm.br'));
     expect(fetch).not.toHaveBeenCalled();
     expect(logEvent).toHaveBeenCalledWith('info', 'bill-pricing.wasm.initialized', expect.objectContaining({
-        source: 'brotli', compressedBytes: compressed.length, decompressMs: expect.any(Number),
+        wasmLoaderId: expect.any(String), source: 'brotli', compressedBytes: compressed.length, decompressMs: expect.any(Number),
     }));
 });
 
@@ -92,4 +93,17 @@ it('can bypass the compressed bundle during rollout', async () => {
     await expect(ensurePWUsageCoreWasm()).resolves.toHaveProperty('memory');
     expect(readFile).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])('loads the raw experiment with digest verification (valid=%s)', async valid => {
+    vi.stubEnv('PWUSAGE_CORE_BUNDLE', 'raw');
+    readFile.mockRejectedValueOnce(missing).mockResolvedValueOnce(valid ? moduleBytes : Buffer.from('wrong'));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(moduleBytes)));
+    const { ensurePWUsageCoreWasm } = await import('./pwusage-core-wasm');
+    await expect(ensurePWUsageCoreWasm()).resolves.toHaveProperty('memory');
+    expect(readFile).toHaveBeenLastCalledWith(expect.stringContaining('/wasm/pwusage-core.wasm.raw'));
+    expect(fetch).toHaveBeenCalledTimes(valid ? 0 : 1);
+    expect(logEvent).toHaveBeenCalledWith('info', 'bill-pricing.wasm.initialized', expect.objectContaining({
+        source: valid ? 'raw' : 'fetch',
+    }));
 });

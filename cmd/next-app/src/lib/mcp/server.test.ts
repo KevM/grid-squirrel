@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { OAuthAccessContext } from '@/lib/oauth/types';
 
 const mockGetSite = vi.fn();
-const mockGetSitesByIds = vi.fn();
+const mockGetSitesWithTariffs = vi.fn();
 const mockRefreshLiveStatus = vi.fn();
 const mockReadCurrentBilling = vi.fn();
 const mockPoolQuery = vi.fn();
@@ -12,11 +12,11 @@ const mockPoolQuery = vi.fn();
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
         getSite(...args: unknown[]) { return mockGetSite(...args); }
-        getSitesByIds(...args: unknown[]) { return mockGetSitesByIds(...args); }
+        getSitesWithTariffs(...args: unknown[]) { return mockGetSitesWithTariffs(...args); }
     },
 }));
 vi.mock('@/lib/today-refresh', () => ({ refreshLiveStatus: (...args: unknown[]) => mockRefreshLiveStatus(...args) }));
-vi.mock('@/features/billing/server/current-billing-service', () => ({ readCurrentBilling: (...args: unknown[]) => mockReadCurrentBilling(...args) }));
+vi.mock('@/features/billing/server/current-billing-service', () => ({ readCurrentBillingWithSetup: (...args: unknown[]) => mockReadCurrentBilling(...args) }));
 vi.mock('@/lib/db', () => ({ pool: { query: (...args: unknown[]) => mockPoolQuery(...args) } }));
 vi.mock('@/lib/observability', () => ({ logEvent: vi.fn() }));
 
@@ -70,6 +70,7 @@ describe('MCP output contract', () => {
         vi.clearAllMocks();
         process.env.NEXT_PUBLIC_APP_URL = 'https://pwusage.fm.rodeo';
         mockGetSite.mockResolvedValue(site);
+        mockGetSitesWithTariffs.mockResolvedValue([site]);
         mockRefreshLiveStatus.mockResolvedValue({
             status: 'cached', fetchedAt: Date.parse('2026-11-25T18:33:45Z'),
             liveStatus: {
@@ -79,6 +80,7 @@ describe('MCP output contract', () => {
         });
         mockReadCurrentBilling.mockImplementation((_siteId: string, options: { includeLoadTimingTimeline?: boolean; includeOutlook?: boolean }) => ({
             status: 'current',
+            setup: { hasTariff: true, billingDayConfirmed: true },
             summary: {
                 version: 1,
                 site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago' },
@@ -159,6 +161,7 @@ describe('MCP output contract', () => {
         // Simulate drift: the bill tool leaking the Smart Shift timeline it no longer declares.
         mockReadCurrentBilling.mockImplementationOnce(() => ({
             status: 'current',
+            setup: { hasTariff: true, billingDayConfirmed: true },
             summary: {
                 site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago' },
                 currentBill,

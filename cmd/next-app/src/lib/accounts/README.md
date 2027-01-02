@@ -3,6 +3,10 @@
 Server-side account management and sign-in. The sign-in flow and its rules are in
 [`Authentication.md`](../../../../../Authentication.md).
 
+- [Tesla login](tesla-login.ts) owns subject binding and the locked first login for invited members.
+  [Grant queries](../tesla-grant-queries.ts) select the credentials for an account, site or pinned member.
+  Login and [token renewal](../tesla-token-repo.ts) share [credential storage](../tesla-credential-storage.ts)
+  so both write the encrypted pair and refresh fingerprint together.
 - `tesla-connection-view.ts` loads the Tesla profile for `/account` only when the connection can be used.
   It saves the display name for shared-home member lists when the profile has one.
   `AccountSections.tsx` shows Connect, Reconnect or the profile with `TeslaDisconnect.tsx`.

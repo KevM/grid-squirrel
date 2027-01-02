@@ -1,3 +1,4 @@
+import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { cache } from 'react';
 import { Temporal } from '@js-temporal/polyfill';
 import { getCurrentCycleStart } from '@/features/billing/domain/billing-cycle';
@@ -69,7 +70,7 @@ export async function loadSiteStoreInitialData(siteId: string, now = new Date())
     const [daysResult, versionsResult, liveResult, priorResult] = await Promise.allSettled([
         readEnergyHistoryDays({ siteId, timeZone, from: yesterdayMidnight, end: tomorrowMidnight, changedSince: null, limit: 2, store: history }),
         history.getDayVersions(siteId, siteMidnight, tomorrowMidnight, now),
-        siteRepo.getLiveRefreshState(siteId),
+        new SiteRefreshRepo().getLiveRefreshState(siteId),
         loadPriorCycle(),
     ]);
     const days = settledValue(daysResult, 'day records') ?? [];

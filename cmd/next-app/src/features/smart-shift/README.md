@@ -15,7 +15,7 @@ Smart Shift owns the recommendation for when to run one. The [site page](../../a
 
 ## Presentation
 
-[The presentation model](presentation/presentation-model.ts) defines what the chart and details panel receive. [Period usage](presentation/period-usage.ts) groups each run by rate period, using the chronological timeline prepared once by the builder. The original timeline determines rate precedence. [Rate bars](presentation/rate-bars.ts) chooses badges and describes both choices. [The bank chart model](presentation/bank-chart-model.ts) supplies the SVG, period buttons and selected explanation from the same columns. [Geometry](presentation/bar-geometry.ts) positions the bars for the selected choice and available height.
+[The presentation model](presentation/presentation-model.ts) defines what the chart and details panel receive. [Period usage](presentation/period-usage.ts) groups each run by rate period, using one period index for the bars, table and [cost breakdown](presentation/cost-breakdown.ts). The original timeline determines rate precedence. Chronological order determines names and grouping. [Rate bars](presentation/rate-bars.ts) chooses badges and describes both choices. [The bank chart model](presentation/bank-chart-model.ts) supplies the SVG, period buttons and selected explanation from the same columns. [Geometry](presentation/bar-geometry.ts) positions the bars for the selected choice and available height.
 
 ## Why the loader exists
 
@@ -36,4 +36,4 @@ access and HTTP responses. [Job commands](server/job-commands.ts) coordinate Loa
 and EV calendar invalidation. Keep this orchestration here so neither shared feature needs to
 import Smart Shift. A failed calendar refresh is logged separately from a successful write.
 
-[Job selection](presentation/job-selection.ts) reconciles server renders and in-flight replies with the job on screen. The [pricing client](components/pricing-client.ts) owns pricing reads and job write payloads for the view and background revalidation. The view controls debounce and when to apply a reply.
+[Job selection](presentation/job-selection.ts) reconciles server renders and in-flight replies with the job on screen. The [pricing client](components/pricing-client.ts) owns pricing reads and job write payloads for the view and background revalidation. The view controls charge edit debounce and pricing replies. [EV forecast state](components/use-smart-shift-forecast.ts) owns deferred calendar reads, retries, and reconciliation with charge confirmations. Both background and explicit reads verify the site before updating the card.

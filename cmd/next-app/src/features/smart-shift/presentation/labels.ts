@@ -1,17 +1,6 @@
-import { formatTouName } from '@/lib/format-utils';
 import type { SiteLoadProfile } from '@/features/load-planning/domain/jobs';
-import type { SmartShiftLoadTimingDTO, SmartShiftUnavailableReason } from '@/features/load-planning/contracts';
+import type { SmartShiftUnavailableReason } from '@/features/load-planning/contracts';
 import { SMART_SHIFT_COPY } from './presentation-model';
-
-export function formatSmartShiftRate(rate: number, currencyCode: string, locale = 'en-US'): string {
-    const formatted = new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency: currencyCode,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 4,
-    }).format(rate);
-    return `${formatted}/kWh`;
-}
 
 export function formatShortDate(epochSec: number, timeZone: string, locale = 'en-US'): string {
     return new Intl.DateTimeFormat(locale, {
@@ -71,11 +60,6 @@ export function balanceLabel(kwh: number): string {
 
 export function endLabel(kwh: number): string {
     return balanceLabel(kwh);
-}
-
-export function periodTitle(key: string, timing: SmartShiftLoadTimingDTO): string {
-    const raw = timing.tariffTimeline.find(segment => segment.periodKey === key)?.name ?? key;
-    return formatTouName(raw);
 }
 
 export function gerund(verb: string): string {

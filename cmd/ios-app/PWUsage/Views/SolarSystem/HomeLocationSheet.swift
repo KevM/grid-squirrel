@@ -11,53 +11,28 @@ struct HomeLocationSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var search = HomeLocationSearchModel()
-    @State private var outcome: SolarLocationShareResult?
-    @State private var work: Work?
-    @State private var mapStart: MapStart?
-
-    @State private var generation: Int
-    @State private var siteID: String
+    @State private var editor: HomeLocationEditor
     @State private var locationTask: Task<Void, Never>?
 
     init(coordinator: DashboardCoordinator, onSaved: @escaping (SolarLocationShareResult) -> Void) {
         self.coordinator = coordinator
         self.onSaved = onSaved
-        _generation = State(initialValue: coordinator.siteGeneration)
-        _siteID = State(initialValue: coordinator.selectedSiteID)
+        _editor = State(initialValue: HomeLocationEditor(coordinator: coordinator))
     }
-
-    private var isCurrent: Bool {
-        coordinator.isCurrentSession(siteID: siteID, generation: generation)
-    }
-
-    /// Where the map step opens: a searched place, or the device's region.
-    struct MapStart: Hashable {
-        let latitude: Double?
-        let longitude: Double?
-    }
-
-    /// What is running, so only that row shows a spinner; every choice waits while any runs.
-    private enum Work: Equatable {
-        case currentLocation
-        case suggestion(HomeLocationSuggestion.ID)
-        case saving
-    }
-
-    private var isWorking: Bool { work != nil }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     Button {
-                        locationTask = Task { await useCurrentLocation() }
+                        submit()
                     } label: {
-                        BusyRowLabel(isBusy: work == .currentLocation) {
+                        BusyRowLabel(isBusy: editor.work == .currentLocation) {
                             Label("Use My Current Location", systemImage: "location.fill")
                         }
                     }
-                    .disabled(isWorking)
-                    if let outcome { SolarLocationOutcomeView(outcome: outcome) }
+                    .disabled(editor.isWorking)
+                    if let outcome = editor.outcome { SolarLocationOutcomeView(outcome: outcome) }
                 } header: {
                     Text("I’m at home now")
                 } footer: {
@@ -68,11 +43,12 @@ struct HomeLocationSheet: View {
                         .textContentType(.fullStreetAddress)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
+                        .disabled(editor.isWorking)
                     ForEach(search.suggestions) { suggestion in
                         Button {
-                            Task { await choose(suggestion) }
+                            locationTask = Task { await editor.choose(suggestion, resolve: search.location) }
                         } label: {
-                            BusyRowLabel(isBusy: work == .suggestion(suggestion.id)) {
+                            BusyRowLabel(isBusy: editor.work == .suggestion(suggestion.id)) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(suggestion.title).foregroundStyle(.primary)
                                     if !suggestion.subtitle.isEmpty {
@@ -82,17 +58,18 @@ struct HomeLocationSheet: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .disabled(isWorking)
+                        .disabled(editor.isWorking)
                     }
                 } header: {
                     Text("Search")
                 }
                 Section {
                     Button {
-                        mapStart = MapStart(latitude: nil, longitude: nil)
+                        editor.mapStart = HomeLocationEditor.MapStart(latitude: nil, longitude: nil)
                     } label: {
                         Label("Choose on Map", systemImage: "map")
                     }
+                    .disabled(editor.isWorking)
                 } footer: {
                     Text("Searches go to Apple to find matching places. Latitude and longitude are rounded to "
                         + "two decimals (about 1 km) and saved with your home, so everyone with access to it "
@@ -111,56 +88,34 @@ struct HomeLocationSheet: View {
                     }
                 }
             }
-            .navigationDestination(item: $mapStart) { start in
-                HomeLocationMapStep(start: start, isSaving: work == .saving) { location in
-                    Task { await save(location) }
+            .navigationDestination(item: $editor.mapStart) { start in
+                HomeLocationMapStep(start: start, isSaving: editor.work == .saving) { location in
+                    submit(pin: location)
                 }
             }
         }
-        .interactiveDismissDisabled(isWorking)
-        .onChange(of: isCurrent) { if !isCurrent { dismiss() } }
-    }
-
-    private func useCurrentLocation() async {
-        guard isCurrent, !isWorking else { return }
-        work = .currentLocation
-        defer { work = nil }
-        let result = await coordinator.shareHomeLocation(
-            confirmedSiteID: siteID, provider: DeviceHomeLocationProvider())
-        finish(result)
-    }
-
-    private func choose(_ suggestion: HomeLocationSuggestion) async {
-        work = .suggestion(suggestion.id)
-        defer { work = nil }
-        guard let location = try? await search.location(for: suggestion) else {
-            outcome = .unavailable
-            return
+        .interactiveDismissDisabled(editor.isWorking)
+        .onChange(of: editor.isCurrent) {
+            if !editor.isCurrent {
+                locationTask?.cancel()
+                dismiss()
+            }
         }
-        mapStart = MapStart(latitude: location.latitude, longitude: location.longitude)
     }
 
-    private func save(_ location: SolarHomeLocation) async {
-        guard isCurrent, !isWorking else { return }
-        work = .saving
-        defer { work = nil }
-        finish(await coordinator.saveHomeLocation(location, confirmedSiteID: siteID))
-    }
-
-    private func finish(_ result: SolarLocationShareResult) {
-        if result == .shared {
-            onSaved(result)
-            dismiss()
-        } else {
-            mapStart = nil
-            outcome = result
+    private func submit(pin: SolarHomeLocation? = nil) {
+        locationTask = Task {
+            if await editor.submit(pin: pin) {
+                onSaved(.shared)
+                dismiss()
+            }
         }
     }
 }
 
 /// A fixed center pin over a map the user drags, then confirms.
 struct HomeLocationMapStep: View {
-    let start: HomeLocationSheet.MapStart
+    let start: HomeLocationEditor.MapStart
     let isSaving: Bool
     let onConfirm: (SolarHomeLocation) -> Void
 
@@ -169,7 +124,7 @@ struct HomeLocationMapStep: View {
     @State private var center: CLLocationCoordinate2D?
 
     init(
-        start: HomeLocationSheet.MapStart,
+        start: HomeLocationEditor.MapStart,
         isSaving: Bool,
         onConfirm: @escaping (SolarHomeLocation) -> Void
     ) {

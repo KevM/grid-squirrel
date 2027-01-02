@@ -1,3 +1,4 @@
+import { loadSiteSellFallbackOnClient } from './tesla-rate-fallback';
 import { commitSelection } from './selection-transaction';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { isFixedRate } from '@/features/rate-plans/domain/urdb/convert';
@@ -13,7 +14,7 @@ import { findIdempotentRetryOnClient } from './selection-retry';
 import { setFollowedReferenceLabelOnClient, clearSupersededFollowOnClient } from './fixed-comparisons';
 
 import { buildManualCandidateSnapshot, resolvePublicSelectionPlans, type CommitReviewedSelectionInput, type ResolvedPublicRevision } from './selection-candidates';
-import { loadComparisonSellRatesOnClient, loadSiteSellFallbackOnClient, loadReviewSpans } from './selection-snapshot';
+import { loadComparisonSellRatesOnClient, loadReviewSpans } from './selection-snapshot';
 
 export class TariffSelectionConflictError extends Error {
   readonly status = 409;

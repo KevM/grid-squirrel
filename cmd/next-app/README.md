@@ -81,10 +81,23 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
+Compare `data.runtimeId` on site page completions and Core initializations within a deployment.
+It identifies the Node process object with a random UUID. Different `data.wasmLoaderId`
+values on the same runtime indicate separate loader evaluations. Neither identifier
+establishes a platform cold start. Check Vercel's functionStartType for that request.
+
 The forecast bridge returns raw UTC history hours with the intervals in one call.
 Core excludes hours with gaps or overlaps. The Web bridge retains 0.1 Wh precision.
 
-The web build stages a Brotli copy for the routes in
+For a controlled preview, set `PWUSAGE_WASM_RAW=1` at build time to trace an
+uncompressed copy instead of Brotli on the same Core routes. This increases
+each traced copy from about 2.9 MB to 10.2 MB. Both CI size limits still apply.
+Confirm `source=raw`, check package sizes and compare request latency by function
+start type against a default deployment of the same commit. Local builds with
+the Swift output present report `disk` and bypass both experiments. Remove
+the flag and rebuild to restore Brotli. The Brotli bypass only applies to Brotli builds.
+
+By default the web build stages a Brotli copy for the routes in
 `scripts/core-wasm-routes.json` and checks their Next.js file traces. It keeps the raw module under `public/wasm` for CDN fallback. Local runs prefer the
 raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
 `source=brotli` and compare `page.completed` with the previous deployment.
@@ -92,6 +105,15 @@ raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
 `decompressMs` again. A `bill-pricing.wasm.bundle-fallback` warning identifies
 the failed stage before a CDN retry. Set `PWUSAGE_WASM_BROTLI=off` and redeploy
 to bypass decompression if cold requests regress.
+
+For a separate site-page experiment, set `PWUSAGE_WASM_EARLY=1` at runtime.
+The site page starts Core without waiting when its server module loads. This may
+happen on the first request, including History, Settings or signed-out visits.
+It does not guarantee work before traffic arrives. Other routes keep their normal
+startup. Check `data.prewarmStatus` on `site.wasm.prewarm` for pending, ready or failed.
+Age and elapsed time refer to the original attempt. Initialization outside a
+request can appear only in runtime logs. Compare page time and platform TTFB by
+tab and function start type. Unset the flag and redeploy to restore lazy startup.
 
 The server passes IANA transitions to Core for Savings and Solar Health, including
 the 30-year Payback projection. Keep the Wasm target on FoundationEssentials.

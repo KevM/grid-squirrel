@@ -6,22 +6,11 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { createOnboardingRefreshNotifier } from '@/lib/onboarding-refresh-notifier';
 import { siteSettingsHref } from '@/lib/site-settings';
-import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import { shouldStepOnboardingOnLoad } from '../domain/onboarding-state';
 import { startOnboardingPoll, type SolarSystemResponse } from './onboarding-poller';
-import type { SolarSystemPresentation } from '../presentation/solar-system-presentation';
 
 interface SolarOnboardingBannerProps {
   siteId: string;
-}
-
-export function shouldStepOnboardingOnLoad(
-  onboarding: SiteHistoryOnboardingRow | null,
-  presentation: Pick<SolarSystemPresentation, 'hasManualLayout'>,
-): boolean {
-  if (!onboarding) {
-    return !presentation.hasManualLayout;
-  }
-  return onboarding.status === 'active' || onboarding.status === 'running';
 }
 
 /** Steps closer together than this count as one burst of imports. */
@@ -54,7 +43,7 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
         if (cancelled) return;
         setState(json);
         notifier.observe(json.onboarding, { moreStepsSoon: true });
-        if (shouldStepOnboardingOnLoad(json.onboarding, json.presentation)) {
+        if (shouldStepOnboardingOnLoad(json.onboarding, json.presentation, 'banner')) {
           stopPolling = startOnboardingPoll({
             siteId,
             surface: 'banner',

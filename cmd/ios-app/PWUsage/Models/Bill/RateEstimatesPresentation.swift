@@ -1,14 +1,6 @@
 import Foundation
 import PWUsageCore
 
-/// The one setup step a site needs before its days can be priced from public rates.
-enum RateEstimatesPrompt: Equatable, Sendable {
-    /// The site's country is unconfirmed; public utility rates only cover US homes.
-    case confirmCountry
-    case pickUtility
-    case pickPlan
-}
-
 /// Copy for rate plan start-date sources, estimated days and setup prompts.
 enum RateEstimatesPresentation {
     private static let updateTail = "Check your bill, then change \(Brand.name)’s plan, "
@@ -48,12 +40,7 @@ enum RateEstimatesPresentation {
     }
 
     static func prompt(_ estimates: SiteRateEstimatesDTO?) -> RateEstimatesPrompt? {
-        if estimates?.needsCountryConfirmation == true { return .confirmCountry }
-        return switch estimates?.status {
-        case .needsUtility: .pickUtility
-        case .needsPlan: .pickPlan
-        case .pending, .ready, .skipped, .failed, nil: nil
-        }
+        RateEstimatesPrompt.suggested(for: estimates)
     }
 
     // MARK: Prompt copy
@@ -136,9 +123,7 @@ enum RateEstimatesPresentation {
     }
 
     static func utilityRowPrompt(_ estimates: SiteRateEstimatesDTO?) -> RateEstimatesPrompt {
-        guard let estimates else { return .pickUtility }
-        return estimates.needsCountryConfirmation == true || estimates.eligibility == .outsideUS
-            ? .confirmCountry : .pickUtility
+        RateEstimatesPrompt.utilityRow(for: estimates)
     }
 
     private static func utilityPhrase(_ name: String?) -> String {

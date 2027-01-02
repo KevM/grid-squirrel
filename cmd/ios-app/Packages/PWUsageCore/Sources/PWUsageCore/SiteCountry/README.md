@@ -3,7 +3,7 @@
 Finds a site's country on the device from its saved, rounded home location, so the coordinates never
 leave the phone. `CountryBoundaries` reads the bundled outlines and does the point-in-country and
 border-distance math. `SiteCountryResolver` turns that into an inference, decides what to report to
-the server, and when to ask the owner.
+the server, and when to ask the owner. `SiteCountryCatalog` provides local country search and ordered suggestions.
 
 **App side**
 
