@@ -7,24 +7,27 @@ import {
   type SmartShiftSlot,
 } from './presentation-model';
 import { roundedKwh, endLabel } from './labels';
-import { type Draw, runKwh, periodIndex } from './period-usage';
+import { type Draw, type RunUsage, runKwh, periodIndex } from './period-usage';
 
 export function buildRateBars(input: {
     comparison: SmartShiftComparisonDTO;
-    nowDraws: Draw[];
-    laterDraws: Draw[];
+    now: RunUsage;
+    later: RunUsage;
     claimsSaving: boolean;
     recommendedWhen: string;
     currencyCode: string;
     rates: ReturnType<typeof periodIndex>;
 }) {
-    const { comparison, nowDraws, laterDraws, claimsSaving, recommendedWhen, currencyCode } = input;
+    const { now, later } = input;
+    const nowDraws = now.draws;
+    const laterDraws = later.draws;
+    const { comparison, claimsSaving, recommendedWhen, currencyCode } = input;
     const { timing, nameOf, rateValue, rateText } = input.rates;
     const isNow = comparison.recommendedStart <= comparison.horizonStart;
     const money = (amount: number) => formatSmartShiftCurrency(amount, currencyCode);
     const byChoice = {
-        now: new Map(nowDraws.map(draw => [draw.key, draw])),
-        recommended: new Map(laterDraws.map(draw => [draw.key, draw])),
+        now: now.byPeriod,
+        recommended: later.byPeriod,
     };
     const costPerKwh = (draw: Draw): number => {
         if (draw.kwh <= 0) return 0;
@@ -36,8 +39,7 @@ export function buildRateBars(input: {
     const showsGuidance = claimsSaving || (isNow && comparison.safety.kind === 'nowSafe');
     let checkKey: string | null = null;
     if (showsGuidance) {
-        const activeDraws = isNow ? nowDraws : laterDraws;
-        const largest = [...activeDraws].sort((a, b) => b.kwh - a.kwh)[0];
+        const { draws: activeDraws, largest } = isNow ? now : later;
         if (largest) {
             const isUniqLowestCost = activeDraws.every(
                 d => d.key === largest.key || costPerKwh(d) > costPerKwh(largest) + 0.000_001,
@@ -62,7 +64,7 @@ export function buildRateBars(input: {
         const tieCount = nowDraws.filter(
             d => Math.abs(costPerKwh(d) - costPerKwh(highest)) < 0.000_001,
         ).length;
-        const laterTotal = laterDraws.reduce((s, d) => s + d.kwh, 0);
+        const laterTotal = later.total;
         if (tieCount === 1 && laterTotal > 0) {
             const laterAvg = laterDraws.reduce((s, d) => s + costPerKwh(d) * d.kwh, 0) / laterTotal;
             if (costPerKwh(highest) > laterAvg) {
