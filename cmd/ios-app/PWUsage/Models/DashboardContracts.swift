@@ -12,12 +12,6 @@ protocol MobileLoadPlanningDataAPI: Sendable {
     func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse
 }
 
-@MainActor
-protocol MobileBatteryHoldDataAPI: Sendable {
-    func fetchBatteryHold(siteID: String) async throws -> BatteryHoldResponse
-    func sendBatteryHoldCommand(siteID: String, command: BatteryHoldCommand) async throws -> BatteryHoldCommandResult
-}
-
 /// The sheets the dashboard itself owns. Only one is up at a time, and it stays a
 /// value so an external launch can clear whatever is up in a single write.
 /// Utility and About are pages pushed from Settings, not sheets; the estimate
