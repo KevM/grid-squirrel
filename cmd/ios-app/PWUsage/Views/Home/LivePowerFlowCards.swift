@@ -78,36 +78,13 @@ private struct FlowRow: LayoutValueKey { static let defaultValue = 0 }
 
 private struct PowerFlowLayout: Layout {
     var stacked: Bool
-    private let spacing: CGFloat = 10
 
     private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
-        let useStack = stacked || width < 280
-        let cardWidth = useStack ? width : (width - spacing) / 2
-        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: cardWidth, height: nil)) }
-        var result = Array(repeating: CGRect.zero, count: subviews.count)
-        var yPosition: CGFloat = 0
-        if useStack {
-            for column in 0 ... 1 {
-                let indices = subviews.indices.filter { subviews[$0][FlowColumn.self] == column }
-                    .sorted { subviews[$0][FlowRow.self] < subviews[$1][FlowRow.self] }
-                for index in indices {
-                    result[index] = CGRect(x: 0, y: yPosition, width: cardWidth, height: sizes[index].height)
-                    yPosition += sizes[index].height + spacing
-                }
-            }
-        } else {
-            let maxRow = subviews.map { $0[FlowRow.self] }.max() ?? 0
-            for row in 0 ... maxRow {
-                let indices = subviews.indices.filter { subviews[$0][FlowRow.self] == row }
-                let height = indices.map { sizes[$0].height }.max() ?? 0
-                for index in indices {
-                    result[index] = CGRect(x: CGFloat(subviews[index][FlowColumn.self]) * (cardWidth + spacing),
-                                           y: yPosition, width: cardWidth, height: height)
-                }
-                yPosition += height + spacing
-            }
-        }
-        return result
+        let grid = PowerFlowGrid(width: width, stacked: stacked)
+        let proposal = ProposedViewSize(width: grid.cardWidth, height: nil)
+        return grid.frames(subviews.map { view in
+            .init(column: view[FlowColumn.self], row: view[FlowRow.self], height: view.sizeThatFits(proposal).height)
+        })
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

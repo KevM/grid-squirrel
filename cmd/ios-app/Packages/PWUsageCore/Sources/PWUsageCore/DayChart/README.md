@@ -25,6 +25,8 @@ time zone. The app performs the reads in `PWUsage/State/Day/DayEnergyBrowser.swi
 
 `DayChartDrag` locks a drag to scrubbing, panning or day navigation. `DayChartFilter` shares
 series visibility across the Home chart and both Day layouts. `DayChartRuns` leaves gaps for
-missing points. Chart coordinate conversion, text and animation stay in `PWUsage/Views/Day`.
+missing points. Chart coordinate conversion and animation stay in `PWUsage/Views/Day`.
+The presentation target owns display calculations in `Energy/` and card layout and freshness
+in `Home/`. Their tests run under `Tests/PWUsageCoreTests/Presentation/`.
 
 **Tests:** `Tests/PWUsageCoreTests/DayChart/`.
