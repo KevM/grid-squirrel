@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 struct DashboardRefreshSessionTests {
-    private final class Session: DashboardRefreshSession {
+    final class Session: DashboardLifecycle {
         var today = DashboardEndpointState<SiteTodayState>()
         var power = DashboardEndpointState<MobileLivePowerResponse>()
         var bill = DashboardEndpointState<MobileBillResponse>()
@@ -14,11 +14,37 @@ struct DashboardRefreshSessionTests {
         var activeTariffTimeline: SiteTariffsTimelineResponse?
         let cadenceNow: () -> ContinuousClock.Instant = { .now }
         let scheduler = DashboardRefreshScheduler()
-        let timerInterval: Duration? = .milliseconds(20)
-        let now: () -> Date = { Date(timeIntervalSince1970: 0) }
+        var timerInterval: Duration? = .milliseconds(20)
+        var now: () -> Date = { Date(timeIntervalSince1970: 0) }
         var siteGeneration = 0
         var isForeground = true
-        var canRequestAccountData = true
+        var canRequestAccountData: Bool { sessionVerified && !requiresSignIn }
+        var sessionVerified = true
+        var requiresSignIn = false
+        var sceneIsActive = false
+        var leftForegroundAt: Date?
+        var livePowerIsVisible = false
+        var usesServerAnalysis = false
+        var requiresTeslaReconnect = false
+        var launchSiteCheckHasFailed = false
+
+        func leaveBatteryScreen() { events.append("leave") }
+        func persistBackgroundReadings() { events.append("save") }
+        func syncDashboardReminders() async { events.append("reminders") }
+        func refreshServerAnalysis() async { events.append("analysis") }
+        func restoreAnalysisScope() { events.append("scope") }
+        func selectWidgetHome() { events.append("widget") }
+        func suspendBatteryCommands() { events.append("suspend") }
+        func endSiteRequests() {
+            siteGeneration += 1
+            scheduler.reset()
+        }
+        func cancelSitePlanning() { events.append("cancel") }
+        func settleOfflinePlanning() { events.append("offline") }
+        func resumeDeferredForecast() { events.append("forecast") }
+        func resumeSiteCommands() { events.append("resume") }
+        func restartSitePlanning() { events.append("planning") }
+
         var refreshSettled = false
         var todayEnergyDataThrough: Date?
         var events: [String] = []
@@ -118,7 +144,7 @@ struct DashboardRefreshSessionTests {
 
     @Test func accountLossDuringPowerStopsHistoryAndBilling() async {
         let session = Session()
-        session.onPower = { [weak session] in session?.canRequestAccountData = false }
+        session.onPower = { [weak session] in session?.sessionVerified = false }
         await session.refreshAll(trigger: .userGesture)
         #expect(session.events == ["forced"])
         #expect(session.scheduler.manualRefreshCount == 0)

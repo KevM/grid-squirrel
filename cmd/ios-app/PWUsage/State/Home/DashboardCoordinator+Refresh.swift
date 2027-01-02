@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import PWUsageCore
 
-extension DashboardCoordinator: DashboardRefreshSession {
+extension DashboardCoordinator {
     func handle(_ error: Error, generation: Int, endpoint: Endpoint) {
         guard generation == siteGeneration else { return }
         if error as? PWUsageAPIError == .signInRequired {

@@ -1,65 +1,20 @@
 import Foundation
 import PWUsageCore
 
-extension DashboardCoordinator {
-    func scenePhaseChanged(isActive: Bool) {
-        sceneIsActive = isActive
-        guard isActive else {
-            leaveForeground()
-            return
-        }
-        guard canRequestAccountData, !isForeground else { return }
-        enterForeground(restoringAccess: false)
-    }
+extension DashboardCoordinator: DashboardLifecycle {
+    var usesServerAnalysis: Bool { solarAnalysis.usesServer }
 
-    private func leaveForeground() {
-        if isForeground { leftForegroundAt = now() }
-        isForeground = false
-        batteryHoldModel.state.leave()
-        stopTimer()
+    func leaveBatteryScreen() { batteryHoldModel.state.leave() }
+    func syncDashboardReminders() async { await evCalendar.syncReminders() }
+    func refreshServerAnalysis() async { await solarAnalysis.refresh() }
+    func restoreAnalysisScope() { solarAnalysis.restore(scope: solarScope) }
+    func selectWidgetHome() { siteStore?.selectWidgetSite(selectedSiteID) }
+
+    func persistBackgroundReadings() {
         if let currentPower = power.response {
             siteStore?.storePower(currentPower, at: power.lastSuccess ?? now())
         }
         siteStore?.persistSnapshot()
-    }
-
-    /// A scene activation checks permission changes and leads with visible live power.
-    /// Restoring access instead restarts server analysis and resets endpoint cadence.
-    private func enterForeground(restoringAccess: Bool) {
-        isForeground = true
-        refreshSettled = false
-        holdStaleReadings(at: now(), seenUntil: restoringAccess ? nil : leftForegroundAt)
-        startTimer()
-        if !restoringAccess {
-            scheduler.schedule(.reminders) { [weak self] in
-                await self?.evCalendar.syncReminders()
-            }
-        }
-        let generation = siteGeneration
-        scheduler.startRaise { [self] in
-            guard canStillRefresh(trigger: .scheduled, generation: generation) else { return }
-            if !restoringAccess {
-                await refreshPower(force: livePowerIsVisible)
-                guard canStillRefresh(trigger: .scheduled, generation: generation) else { return }
-            }
-            await refreshAll(trigger: .scheduled, revalidatingHistory: true)
-        }
-        if restoringAccess, solarAnalysis.usesServer {
-            scheduler.schedule(.solarAnalysis) { [weak self] in
-                await self?.solarAnalysis.refresh()
-            }
-        }
-    }
-
-    func authenticationRestored() {
-        guard !canRequestAccountData || requiresTeslaReconnect else { return }
-        if requiresSignIn { solarAnalysis.restore(scope: solarScope) }
-        sessionVerified = true
-        requiresSignIn = false
-        siteStore?.selectWidgetSite(selectedSiteID)
-        resumeAfterSiteCheck()
-        resetCadences()
-        if sceneIsActive { enterForeground(restoringAccess: true) }
     }
 
     /// Switching, suspension and sign-out all invalidate the current generation.

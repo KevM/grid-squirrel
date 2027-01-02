@@ -1,40 +1,24 @@
 extension DashboardCoordinator {
-    /// Settle saved readings until authenticationRestored verifies the home again.
-    func launchSiteCheckFailed() {
-        guard !requiresSignIn else { return }
-        if sessionVerified {
-            // Foreground revalidation can fail while a previously authorized dashboard is polling.
-            // Invalidate outstanding responses without clearing the permitted offline snapshot.
-            sessionVerified = false
-            isForeground = false
-            batteryHoldModel.state.suspend()
-            stopTimer()
-            endSiteRequests()
-            solar.invalidate()
-            planningContexts?.cancelRequests()
-        }
-        launchSiteCheckHasFailed = true
-        settleOfflineReadings(at: now())
-        refreshSettled = true
-        // No bill and none coming: the screen says so rather than staying gray.
-        if bill.response == nil { bill.isUnavailable = true }
+    func suspendBatteryCommands() { batteryHoldModel.state.suspend() }
+
+    func cancelSitePlanning() {
+        solar.invalidate()
+        planningContexts?.cancelRequests()
+    }
+
+    func settleOfflinePlanning() {
         if solar.connection == .checking { solar.connection = .notConnected }
         evCalendar.forecast.failWaitingPlan()
     }
 
-    /// A home switched to while the launch check is still failing is failed too, not left waiting.
-    func reapplyLaunchSiteCheckFailure() {
-        if launchSiteCheckHasFailed { launchSiteCheckFailed() }
-    }
+    func resumeDeferredForecast() { evCalendar.resumeDeferredForecast() }
 
-    /// The site check passed. After a failed launch check the page's lookups run again, solar and car forecast
-    /// together; otherwise only a car forecast that was held back for the check is fetched.
-    func resumeAfterSiteCheck() {
-        guard launchSiteCheckHasFailed else { return evCalendar.resumeDeferredForecast() }
-        launchSiteCheckHasFailed = false
+    func resumeSiteCommands() {
         batteryHoldModel.reconcileInterruptedCommand()
         evCalendar.forecast.awaitsSession = false
-        if bill.response == nil { bill.isUnavailable = false }
+    }
+
+    func restartSitePlanning() {
         if solar.connection == .notConnected { solar.connection = .checking }
         schedulePlanningRefresh()
     }
