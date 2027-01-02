@@ -374,7 +374,12 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
       expect(await repo.getCache('s1')).toBeNull();
 
       await seedCache();
-      await layoutRepo.saveDetectionFailure('s1', { ...coords, locationSource: 'map' }, 'failed', null, new Date('2026-11-28T10:10:00.000Z'));
+      const attemptedAt = new Date('2026-11-28T10:10:00.000Z');
+      const retained = await layoutRepo.saveDetectionFailure('s1', { ...coords, locationSource: 'map' }, 'failed', null, attemptedAt);
+      expect(retained).toMatchObject({
+        attemptedAt, detectedAt: new Date('2026-11-28T10:05:00.000Z'),
+        status: 'detected', result: detectOutput().result, resultLocationSource: 'map',
+      });
       expect(await repo.getCache('s1')).toBeNull();
     });
 
