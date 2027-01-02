@@ -1,9 +1,8 @@
-import { after, NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { after, NextRequest } from 'next/server';
 import { IoDeadlineError, withIoDeadline } from '@/lib/io-deadline';
-import { errorFields, flushLogEvents, observeRoute, setLogContext } from '@/lib/observability';
+import { errorFields, flushLogEvents, observeRoute } from '@/lib/observability';
 import { PublicPlansIneligibleError, publicPlansIneligiblePayload } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import { isCrossOriginRequest } from '@/lib/request-security';
+import { json, readRatePlanWrite } from '@/app/api/site/[id]/rate-plan-request';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
 import { commitTariffSelection } from '@/features/rate-plans/server/tariff-selection-service';
@@ -20,26 +19,11 @@ export const dynamic = 'force-dynamic';
 // The background estimate can run for up to 40 seconds after the response.
 export const maxDuration = 60;
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
-
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/tariffs/selection', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return json({ error: 'Invalid request body.' }, 400);
-    }
+    const request = await readRatePlanWrite(req, context);
+    if (request.response) return request.response;
+    const { siteId, user, body } = request;
     try {
       const committed = await withIoDeadline(30_000, () =>
         commitTariffSelection(siteId, user.id, body)
