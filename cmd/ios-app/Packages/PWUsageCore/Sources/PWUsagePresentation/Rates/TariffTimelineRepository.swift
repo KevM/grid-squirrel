@@ -1,6 +1,11 @@
 import Foundation
 import PWUsageCore
 
+@MainActor
+protocol TariffSnapshotReading {
+    func tariffs(siteID: String) -> SiteStoreSnapshot.TariffsRecord?
+}
+
 /// Resolves conditional reads and persists validated timelines for the dashboard session.
 @MainActor
 final class TariffTimelineRepository {
@@ -32,7 +37,7 @@ final class TariffTimelineRepository {
     }
 
     func fetch(
-        _ session: TariffSession, conditional: Bool, siteStore: SiteStore?
+        _ session: TariffSession, conditional: Bool, siteStore: (any TariffSnapshotReading)?
     ) async throws -> Read {
         sequence += 1
         let read = sequence
@@ -65,7 +70,7 @@ final class TariffTimelineRepository {
     }
 
     /// Keep the timeline and its validator together, even if the widget cache has a different version.
-    private func cachedEntry(_ session: TariffSession, siteStore: SiteStore?) async -> Entry? {
+    private func cachedEntry(_ session: TariffSession, siteStore: (any TariffSnapshotReading)?) async -> Entry? {
         if let saved = await saved(for: session.scope) {
             return Entry(timeline: saved.timeline, etag: saved.etag)
         }
@@ -91,7 +96,7 @@ final class TariffTimelineRepository {
     }
 
     func edit<Receipt>(
-        _ session: TariffSession, siteStore: SiteStore?,
+        _ session: TariffSession, siteStore: (any TariffSnapshotReading)?,
         timeline: KeyPath<Receipt, SiteTariffsTimelineResponse>,
         action: (any MobileTariffDataAPI, String) async throws -> Receipt
     ) async throws -> Edit<Receipt> {

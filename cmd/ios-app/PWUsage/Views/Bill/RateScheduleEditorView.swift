@@ -88,22 +88,24 @@ struct RateScheduleEditorView: View {
     @ViewBuilder
     private var editorColumns: some View {
         if let season = currentSeason {
-            let isWeekday = selectedGroup == .weekdays
+            let group = selectedGroup
             let track = RateScheduleTrack(season: season, group: selectedGroup)
             HStack(alignment: .top, spacing: 14) {
                 SchedulePeriodListColumn(
                     track: track,
-                    onChangeType: { index, name in updatePeriodType(at: index, to: name, isWeekday: isWeekday) },
-                    onStepBoundary: { index, slot in
-                        moveBoundary(afterIndex: index, toSlot: slot, isWeekday: isWeekday)
+                    onChangeType: { index, name in
+                        state.apply(.changeType(index, name), season: seasonIndex, group: group)
                     },
-                    onRemove: { index in removePeriod(at: index, isWeekday: isWeekday) },
-                    onAdd: { addPeriod(isWeekday: isWeekday) }
+                    onStepBoundary: { index, slot in
+                        moveBoundary(afterIndex: index, toSlot: slot, group: group)
+                    },
+                    onRemove: { index in state.apply(.remove(index), season: seasonIndex, group: group) },
+                    onAdd: { state.apply(.add, season: seasonIndex, group: group) }
                 )
                 TimelineTrackSlider(
                     track: track,
                     onMoveBoundary: { index, slot in
-                        moveBoundary(afterIndex: index, toSlot: slot, isWeekday: isWeekday)
+                        moveBoundary(afterIndex: index, toSlot: slot, group: group)
                     }
                 )
                 .frame(width: 72)
@@ -123,33 +125,14 @@ struct RateScheduleEditorView: View {
         .background(SectionTheme.secondaryGroupedBackground)
     }
 
-    private var currentSeason: SeasonDraft? {
-        guard state.draft.seasons.indices.contains(seasonIndex) else { return nil }
-        return state.draft.seasons[seasonIndex]
-    }
+    private var currentSeason: SeasonDraft? { state.season(at: seasonIndex) }
 
-    private func updatePeriodType(at index: Int, to periodName: TariffPeriodName, isWeekday: Bool) {
-        guard state.draft.seasons.indices.contains(seasonIndex) else { return }
-        state.draft.seasons[seasonIndex].setPeriodType(at: index, to: periodName, isWeekday: isWeekday)
-    }
-
-    private func moveBoundary(afterIndex index: Int, toSlot slot: Int, isWeekday: Bool) {
-        guard state.draft.seasons.indices.contains(seasonIndex) else { return }
-        state.draft.seasons[seasonIndex].movePeriodBoundary(afterIndex: index, toSlot: slot, isWeekday: isWeekday)
+    private func moveBoundary(afterIndex index: Int, toSlot slot: Int, group: ScheduleDayGroup) {
+        guard state.apply(.moveBoundary(after: index, slot: slot), season: seasonIndex, group: group) else { return }
         if lastSnappedSlot != slot {
             lastSnappedSlot = slot
             triggerLightHaptic()
         }
-    }
-
-    private func addPeriod(isWeekday: Bool) {
-        guard state.draft.seasons.indices.contains(seasonIndex) else { return }
-        state.draft.seasons[seasonIndex].addTimePeriod(isWeekday: isWeekday)
-    }
-
-    private func removePeriod(at index: Int, isWeekday: Bool) {
-        guard state.draft.seasons.indices.contains(seasonIndex) else { return }
-        state.draft.seasons[seasonIndex].removeTimePeriod(at: index, isWeekday: isWeekday)
     }
 
     private func triggerLightHaptic() {

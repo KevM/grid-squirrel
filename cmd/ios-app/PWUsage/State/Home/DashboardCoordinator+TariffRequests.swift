@@ -1,6 +1,8 @@
 import Foundation
 import PWUsageCore
 
+extension SiteStore: TariffSnapshotReading {}
+
 extension DashboardCoordinator {
     func loadTariffs(conditional: Bool) async throws -> SiteTariffsTimelineResponse? {
         try await withTariffSession(recordFetchFailure: true) { session in

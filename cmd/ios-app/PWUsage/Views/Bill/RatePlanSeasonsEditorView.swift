@@ -123,18 +123,13 @@ struct RatePlanSeasonsEditorView: View {
 
     private func seasonNameBinding(at index: Int) -> Binding<String> {
         Binding(
-            get: { state.draft.seasons.indices.contains(index) ? state.draft.seasons[index].name : "" },
-            set: { newValue in
-                if state.draft.seasons.indices.contains(index) {
-                    state.draft.seasons[index].name = newValue
-                }
-            }
+            get: { state.season(at: index)?.name ?? "" },
+            set: { state.renameSeason(at: index, to: $0) }
         )
     }
 
     private func moveBoundaryWithHaptic(afterIndex index: Int, toStartMonth month: Int) {
-        let normalized = ((month - 1) % 12 + 12) % 12 + 1
-        state.draft.moveSeasonBoundary(afterIndex: index, toStartMonth: normalized)
+        let normalized = state.moveSeasonBoundary(after: index, month: month)
         if lastSnappedMonth != normalized {
             lastSnappedMonth = normalized
             triggerLightHaptic()

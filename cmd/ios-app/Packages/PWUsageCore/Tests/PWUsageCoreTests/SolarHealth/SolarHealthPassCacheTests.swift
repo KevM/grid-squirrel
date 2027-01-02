@@ -33,7 +33,19 @@ struct SolarHealthPassCacheTests {
             checkCancellation: {})
     }
 
+    private static let compact = ProcessInfo.processInfo.environment["PWUSAGE_COMPACT_SOLAR_CACHE"] == "1"
     private static let sharedSamples: [(timestamp: Date, solarWh: Double)] = {
+        // Unrelated PRs only need enough history to exercise real cache keys and disk I/O.
+        // Include a late Chicago reading on June 7 that falls on June 8 in UTC.
+        if compact {
+            return [
+                (Date(timeIntervalSince1970: 1_748_800_800), 10), // June 1, 2025
+                (Date(timeIntervalSince1970: 1_749_326_400), 20), // June 7
+                (Date(timeIntervalSince1970: 1_749_348_000), 15), // June 7, 21:00 CDT
+                (Date(timeIntervalSince1970: 1_749_412_800), 25), // June 8
+                (Date(timeIntervalSince1970: 1_775_066_400), 30) // April 1, 2026
+            ]
+        }
         let site = SyntheticSolarSite(planes: planes)
         return site.samples(
             from: DateComponents(year: 2025, month: 6, day: 1),
@@ -63,7 +75,9 @@ struct SolarHealthPassCacheTests {
         let baseline = try Self.compute(samples, place, cache: cache)
         let snowDay = "2025-06-07"
         let firstYear = try #require(baseline.years.first)
-        #expect(firstYear.dailyRatios.contains { $0.day == snowDay })
+        if !Self.compact {
+            #expect(firstYear.dailyRatios.contains { $0.day == snowDay })
+        }
 
         let context = SolarHealthPass.Context(
             scope: Self.scope, cache: cache, now: Self.now, snowDays: [snowDay])
@@ -71,7 +85,16 @@ struct SolarHealthPassCacheTests {
             samples: samples, place: place, context: context, checkCancellation: {})
         let fitted = try #require(result.years.first)
         #expect(result.recomputedYears.contains(2025))
-        #expect(fitted.clearDays < firstYear.clearDays)
+        #expect(fitted.key != firstYear.key)
+        if Self.compact {
+            // Removing both June 7 readings by hand must hit the same cached year.
+            var withoutSnow = samples
+            withoutSnow.removeSubrange(1 ... 2)
+            let replay = try Self.compute(withoutSnow, place, cache: cache)
+            #expect(replay.recomputedYears == [2026])
+        } else {
+            #expect(fitted.clearDays < firstYear.clearDays)
+        }
         #expect(!fitted.dailyRatios.contains { $0.day == snowDay })
 
         let cached = try SolarHealthPass.compute(

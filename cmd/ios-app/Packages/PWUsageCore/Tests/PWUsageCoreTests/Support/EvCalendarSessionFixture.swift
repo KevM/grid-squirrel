@@ -4,7 +4,7 @@ import PWUsageCore
 @testable import PWUsagePresentation
 import Testing
 
-extension EvPlanStore: EvCalendarPlanStorage {}
+extension EvPlanStore: ChargeReminderStorage {}
 
 @MainActor
 final class CalendarReminderSpy: EvCalendarReminders {
