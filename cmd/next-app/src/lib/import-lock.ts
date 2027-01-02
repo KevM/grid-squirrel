@@ -1,7 +1,5 @@
 import { withIoDeadline } from './io-deadline';
-import type { SiteRefreshRepo } from './site-refresh-repo';
-
-type ImportLockRepo = Pick<SiteRefreshRepo, 'acquireImportLock' | 'acquireImportLockWithPrevious' | 'releaseImportLock'>;
+import { acquireImportLock, releaseImportLock } from './import-lease';
 
 /** Bounds the release, which must outlive the request deadline that ended the import. */
 const LOCK_RELEASE_TIMEOUT_MS = 3000;
@@ -25,7 +23,6 @@ export type ImportLockResult<T> =
     | { status: 'acquired'; value: T };
 
 export async function withImportLock<T>(
-    refreshRepo: ImportLockRepo,
     options: ImportLockOptions<T>,
     callback: () => Promise<T>
 ): Promise<ImportLockResult<T>> {
@@ -38,9 +35,7 @@ export async function withImportLock<T>(
         force: options.force,
         minIntervalMs: options.minIntervalMs,
     };
-    const acquired = restoreLastImportOn
-        ? await refreshRepo.acquireImportLockWithPrevious(claim)
-        : await refreshRepo.acquireImportLock(claim) ? { previousImportAt: null } : null;
+    const acquired = await acquireImportLock(claim);
     if (!acquired) {
         return { status: 'not-acquired' };
     }
@@ -53,8 +48,8 @@ export async function withImportLock<T>(
     } finally {
         try {
             await withIoDeadline(LOCK_RELEASE_TIMEOUT_MS, () => restoreImportAt
-                ? refreshRepo.releaseImportLock(options.siteId, lockId, acquired.previousImportAt)
-                : refreshRepo.releaseImportLock(options.siteId, lockId), null);
+                ? releaseImportLock(options.siteId, lockId, acquired.previousImportAt)
+                : releaseImportLock(options.siteId, lockId), null);
         } catch (error) {
             console.error(`[${options.logLabel}] Failed to release DB import lock for site ${options.siteId}:`, error);
         }

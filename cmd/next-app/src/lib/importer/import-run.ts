@@ -1,6 +1,5 @@
 import type { SiteWithTariffs } from '../db';
 import type { SiteRepo } from '../site-repo';
-import type { SiteRefreshRepo } from '../site-refresh-repo';
 import { withImportLock } from '../import-lock';
 import { TeslaRateLimitError } from '../tesla-fleet-errors';
 import type { DateWindow } from './import-planner';
@@ -47,7 +46,6 @@ function skippedImport(): EnsureDataResult {
  */
 export async function withSiteSync(
     siteRepo: SiteRepo,
-    refreshRepo: SiteRefreshRepo,
     siteId: string,
     force: boolean,
     work: (site: SiteWithTariffs) => Promise<EnsureDataResult>
@@ -64,7 +62,6 @@ export async function withSiteSync(
         if (!site) throw new Error(`Site ${siteId} not found in database`);
 
         const lockResult = await withImportLock(
-            refreshRepo,
             {
                 siteId,
                 lockDurationMs: 90000, // 90 seconds (resumable chunked requests)

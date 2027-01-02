@@ -20,10 +20,8 @@ const {
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyAccessMock }));
-vi.mock('@/lib/site-refresh-repo', () => ({
-    SiteRefreshRepo: class {
-        getImportStatus = importStatusMock;
-    },
+vi.mock('@/lib/import-lease', () => ({
+    getImportStatus: importStatusMock,
 }));
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {

@@ -1,6 +1,5 @@
 import { ensureSite } from './ensure-site';
 import { planMissingWindows } from './missing-windows';
-import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { SiteWithTariffs } from '../db';
 import { fetchHistoryRange } from './history-range';
 import { TeslaClient } from '../tesla-client';
@@ -27,7 +26,6 @@ export type DayRecordStore = Pick<CompactHistoryStore, 'writeDay' | 'getDayRecor
 
 export class Importer {
     private client: TeslaClient;
-    private readonly refreshRepo = new SiteRefreshRepo();
     private siteRepo: SiteRepo;
     private userRepo: UserRepo;
     private dayStore?: DayRecordStore;
@@ -84,7 +82,7 @@ export class Importer {
     ): Promise<EnsureDataResult> {
         const force = options?.force ?? false;
         const maxWindows = options?.maxWindows;
-        return withSiteSync(this.siteRepo, this.refreshRepo, siteId, force, async site => {
+        return withSiteSync(this.siteRepo, siteId, force, async site => {
             logSync(`Audit Start: ${siteId}, Range: ${start.toISOString()} to ${end.toISOString()}, force=${force}`);
             if (onProgress) onProgress(`Checking data coverage...`);
 
@@ -107,7 +105,7 @@ export class Importer {
         days: DateWindow[],
         options: { maxTimeMs?: number; maxWindows?: number }
     ): Promise<EnsureDataResult> {
-        return withSiteSync(this.siteRepo, this.refreshRepo, siteId, false, async site => {
+        return withSiteSync(this.siteRepo, siteId, false, async site => {
             const floor = site.fresh_history_start;
             const eligible = floor ? days.filter(day => day.end > floor) : days;
             const toImport = options.maxWindows === undefined ? eligible : eligible.slice(0, options.maxWindows);

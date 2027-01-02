@@ -1,44 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ImportLockOptions, ImportLockResult } from './import-lock';
 import type { EnergyHistoryEntry, EnergySiteLiveStatus } from './tesla-fleet-contract';
 
-interface ImportLockTestRepo {
-    acquireImportLock(params: {
-        siteId: string;
-        lockId: string;
-        lockDurationMs?: number;
-        force?: boolean;
-        minIntervalMs?: number;
-    }): Promise<boolean>;
-    releaseImportLock(siteId: string, lockId: string): Promise<boolean>;
-}
 
-const importLockMock = vi.hoisted(() => ({
-    withImportLock: vi.fn(async <T>(
-        siteRepo: ImportLockTestRepo,
-        options: ImportLockOptions,
-        callback: () => Promise<T>
-    ): Promise<ImportLockResult<T>> => {
-        const lockId = 'test-lock-id';
-        const acquired = await siteRepo.acquireImportLock({
-            siteId: options.siteId,
-            lockId,
-            lockDurationMs: options.lockDurationMs,
-            force: options.force,
-            minIntervalMs: options.minIntervalMs,
-        });
-
-        if (!acquired) {
-            return { status: 'not-acquired' };
-        }
-
-        try {
-            return { status: 'acquired', value: await callback() };
-        } finally {
-            await siteRepo.releaseImportLock(options.siteId, lockId);
-        }
-    }),
-}));
+const importLockMock = vi.hoisted(() => ({ withImportLock: vi.fn() }));
 
 const tokens = {
     access_token: 'access-token',
@@ -90,11 +54,8 @@ vi.mock('./user-repo', () => ({
     }),
 }));
 
-vi.mock('./site-refresh-repo', () => ({
-    SiteRefreshRepo: class {
-        constructor() { return siteRepoMock; }
-    },
-}));
+vi.mock('./import-lease', () => siteRepoMock);
+vi.mock('./live-refresh-store', () => siteRepoMock);
 
 vi.mock('./site-repo', () => ({
     SiteRepo: vi.fn(function SiteRepo() {
@@ -126,9 +87,11 @@ vi.mock('./importer', () => ({
     }),
 }));
 
-vi.mock('./import-lock', () => ({
-    withImportLock: importLockMock.withImportLock,
-}));
+vi.mock('./import-lock', async importOriginal => {
+    const actual = await importOriginal<typeof import('./import-lock')>();
+    importLockMock.withImportLock.mockImplementation(actual.withImportLock);
+    return importLockMock;
+});
 
 describe('refreshTodayData', () => {
     beforeEach(() => {
@@ -139,7 +102,7 @@ describe('refreshTodayData', () => {
         userRepoMock.getTokensForSite.mockResolvedValue(tokens);
         userRepoMock.getTokensForSiteMember.mockResolvedValue({ ...tokens, tesla_energy_site_id: 'site-1', is_active: true, tesla_refresh_state: 'ready' });
         userRepoMock.getTokens.mockResolvedValue({ ...tokens, is_active: true, tesla_refresh_state: 'ready' });
-        siteRepoMock.acquireImportLock.mockResolvedValue(true);
+        siteRepoMock.acquireImportLock.mockResolvedValue({ previousImportAt: null });
         siteRepoMock.releaseImportLock.mockResolvedValue(true);
         siteRepoMock.getImportStatus.mockResolvedValue({ isImporting: false, lastImportAt: 0 });
         siteRepoMock.getSite.mockResolvedValue({
@@ -188,7 +151,7 @@ describe('refreshTodayData', () => {
     });
 
     it('maps an active DB lock to in-flight', async () => {
-        siteRepoMock.acquireImportLock.mockResolvedValue(false);
+        siteRepoMock.acquireImportLock.mockResolvedValue(null);
         siteRepoMock.getImportStatus.mockResolvedValue({ isImporting: true, lastImportAt: Date.now() });
         const { refreshTodayData } = await importRefreshTodayData();
 
@@ -208,7 +171,6 @@ describe('refreshTodayData', () => {
 
         await expect(refreshTodayData('site-1')).resolves.toMatchObject({ status: 'persisted', rowsPersisted: 1 });
         expect(importLockMock.withImportLock).toHaveBeenCalledWith(
-            siteRepoMock,
             expect.objectContaining({
                 siteId: 'site-1',
                 lockDurationMs: 60000,
@@ -254,11 +216,12 @@ describe('refreshTodayData', () => {
     });
 
     it('returns error and still releases the lock when Tesla fetch fails', async () => {
+        siteRepoMock.acquireImportLock.mockResolvedValue({ previousImportAt: 1234 });
         importerMock.refreshTodayRecords.mockRejectedValue(new Error('tesla down'));
         const { refreshTodayData } = await importRefreshTodayData();
 
         await expect(refreshTodayData('site-1')).resolves.toMatchObject({ status: 'error', errorMessage: 'tesla down' });
-        expect(siteRepoMock.releaseImportLock).toHaveBeenCalledWith('site-1', expect.any(String));
+        expect(siteRepoMock.releaseImportLock).toHaveBeenCalledWith('site-1', expect.any(String), 1234);
     });
 });
 
@@ -274,7 +237,7 @@ describe('refreshTodayData latch', () => {
         userRepoMock.getTokensForSite.mockResolvedValue(tokens);
         userRepoMock.getTokensForSiteMember.mockResolvedValue({ ...tokens, tesla_energy_site_id: 'site-1', is_active: true, tesla_refresh_state: 'ready' });
         userRepoMock.getTokens.mockResolvedValue({ ...tokens, is_active: true, tesla_refresh_state: 'ready' });
-        siteRepoMock.acquireImportLock.mockResolvedValue(true);
+        siteRepoMock.acquireImportLock.mockResolvedValue({ previousImportAt: null });
         siteRepoMock.releaseImportLock.mockResolvedValue(true);
         siteRepoMock.getImportStatus.mockResolvedValue({ isImporting: false, lastImportAt: 0 });
         siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', timezone: 'America/Chicago' });
@@ -331,13 +294,13 @@ describe('refreshTodayData latch', () => {
     it('never takes the import lock from a running import, even when forced', async () => {
         await refresh('2026-10-24T15:07:00Z', { force: true });
 
-        const options = importLockMock.withImportLock.mock.lastCall?.[1];
+        const options = importLockMock.withImportLock.mock.lastCall?.[0];
         expect(options?.force).toBeUndefined();
         expect(options?.minIntervalMs).toBe(15_000);
     });
 
     it('reports a forced refresh as in-flight when another import holds the lock', async () => {
-        siteRepoMock.acquireImportLock.mockResolvedValue(false);
+        siteRepoMock.acquireImportLock.mockResolvedValue(null);
         siteRepoMock.getImportStatus.mockResolvedValue({ isImporting: true, lastImportAt: 0 });
 
         await expect(refresh('2026-10-24T15:07:00Z', { force: true })).resolves.toEqual({ status: 'in-flight' });
@@ -347,7 +310,7 @@ describe('refreshTodayData latch', () => {
     it('asks the lock to restore the import stamp only after a failed attempt', async () => {
         await refresh('2026-10-24T15:07:00Z');
 
-        const restoreOn = importLockMock.withImportLock.mock.lastCall?.[1].restoreLastImportOn;
+        const restoreOn = importLockMock.withImportLock.mock.lastCall?.[0].restoreLastImportOn;
         expect(restoreOn?.({ status: 'error' })).toBe(true);
         expect(restoreOn?.({ status: 'connection-required' })).toBe(true);
         expect(restoreOn?.({ status: 'no-new-rows' })).toBe(false);
@@ -403,8 +366,8 @@ describe('refreshTodayData latch', () => {
         await refresh('2026-10-24T15:07:00Z');
         await expect(refresh('2026-10-24T15:07:01Z', { force: true, skipCooldown: true }))
             .resolves.toEqual({ status: 'no-new-rows' });
-        expect(importLockMock.withImportLock.mock.lastCall?.[1]).toMatchObject({ minIntervalMs: 0 });
-        expect(importLockMock.withImportLock.mock.lastCall?.[1].force).toBeUndefined();
+        expect(importLockMock.withImportLock.mock.lastCall?.[0]).toMatchObject({ minIntervalMs: 0 });
+        expect(importLockMock.withImportLock.mock.lastCall?.[0].force).toBeUndefined();
     });
 });
 

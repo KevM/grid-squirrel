@@ -9,52 +9,17 @@ import type { EnergyHistoryEntry } from '../tesla-fleet-contract';
 import { TeslaClient } from '../tesla-client';
 import { EnergyRepo } from '../energy-repo';
 import type { DailyCoverageStat } from '../energy-repo';
-import type { ImportLockOptions, ImportLockResult } from '../import-lock';
 
-interface ImportLockTestRepo {
-    acquireImportLock(params: {
-        siteId: string;
-        lockId: string;
-        lockDurationMs?: number;
-        force?: boolean;
-        minIntervalMs?: number;
-    }): Promise<boolean>;
-    releaseImportLock(siteId: string, lockId: string): Promise<boolean>;
-}
+
+const lease = vi.hoisted(() => ({ acquireImportLock: vi.fn(), releaseImportLock: vi.fn() }));
+vi.mock('../import-lease', () => lease);
 
 interface MockSiteRepo {
     getSite: ReturnType<typeof vi.fn>;
-    acquireImportLock: ReturnType<typeof vi.fn>;
-    releaseImportLock: ReturnType<typeof vi.fn>;
     getImportStatus: ReturnType<typeof vi.fn>;
 }
 
-const importLockMock = vi.hoisted(() => ({
-    withImportLock: vi.fn(async <T>(
-        siteRepo: ImportLockTestRepo,
-        options: ImportLockOptions,
-        callback: () => Promise<T>
-    ): Promise<ImportLockResult<T>> => {
-        const lockId = 'test-lock-id';
-        const acquired = await siteRepo.acquireImportLock({
-            siteId: options.siteId,
-            lockId,
-            lockDurationMs: options.lockDurationMs,
-            force: options.force,
-            minIntervalMs: options.minIntervalMs,
-        });
-
-        if (!acquired) {
-            return { status: 'not-acquired' };
-        }
-
-        try {
-            return { status: 'acquired', value: await callback() };
-        } finally {
-            await siteRepo.releaseImportLock(options.siteId, lockId);
-        }
-    }),
-}));
+const importLockMock = vi.hoisted(() => ({ withImportLock: vi.fn() }));
 
 // Mock dependencies
 vi.mock('../db');
@@ -87,8 +52,6 @@ vi.mock('../site-repo', () => {
     class SiteRepo {
         getSite = vi.fn();
         invalidateCache = vi.fn();
-        acquireImportLock = vi.fn().mockResolvedValue(true);
-        releaseImportLock = vi.fn().mockResolvedValue(true);
         getImportStatus = vi.fn().mockResolvedValue({ isImporting: false, lastImportAt: 0 });
     }
     return { SiteRepo };
@@ -101,9 +64,11 @@ vi.mock('../user-repo', () => {
     return { UserRepo };
 });
 vi.mock('../tesla-client');
-vi.mock('../import-lock', () => ({
-    withImportLock: importLockMock.withImportLock,
-}));
+vi.mock('../import-lock', async importOriginal => {
+    const actual = await importOriginal<typeof import('../import-lock')>();
+    importLockMock.withImportLock.mockImplementation(actual.withImportLock);
+    return importLockMock;
+});
 
 /** Spy on the per-window day-record import (one Tesla fetch and `writeDay` per day). */
 const importDays = (importer: Importer) =>
@@ -121,6 +86,7 @@ describe('Importer Sync Logic', () => {
         importer = new Importer(mockClient, { writeDay: vi.fn(), getDayRecordState: vi.fn(), getEmptyDays: vi.fn(async () => []) });
 
         // Mock Repo
+        lease.acquireImportLock.mockResolvedValue({ previousImportAt: null });
         mockRepo = {
             getSite: vi.fn().mockResolvedValue({
                 id: 'site-123',
@@ -128,12 +94,9 @@ describe('Importer Sync Logic', () => {
                 installed: new Date('2025-01-01T00:00:00Z'),
                 tariffs: []
             }),
-            acquireImportLock: vi.fn().mockResolvedValue(true),
-            releaseImportLock: vi.fn().mockResolvedValue(true),
             getImportStatus: vi.fn().mockResolvedValue({ isImporting: false, lastImportAt: 0 })
         };
         (importer as unknown as { siteRepo: unknown }).siteRepo = mockRepo;
-        (importer as unknown as { refreshRepo: unknown }).refreshRepo = mockRepo;
         
         // Mock EnergyRepo
         const energyRepoMock = {
@@ -165,7 +128,7 @@ describe('Importer Sync Logic', () => {
     });
 
     it('returns an empty result when the DB import lock is not acquired', async () => {
-        mockRepo.acquireImportLock.mockResolvedValue(false);
+        lease.acquireImportLock.mockResolvedValue(null);
         const importSpy = importDays(importer).mockResolvedValue([]);
 
         const start = new Date('2026-01-10T00:00:00Z');
@@ -193,7 +156,7 @@ describe('Importer Sync Logic', () => {
         const end = new Date('2026-01-10T23:59:59Z');
 
         await expect(importer.ensureDataForRange('site-123', start, end)).rejects.toThrow('Tesla API Offline');
-        expect(mockRepo.releaseImportLock).toHaveBeenCalledWith('site-123', expect.any(String));
+        expect(lease.releaseImportLock).toHaveBeenCalledWith('site-123', expect.any(String));
     });
 
     it('uses the shared import lock helper with 90s duration and releases after successful window import', async () => {
@@ -211,7 +174,6 @@ describe('Importer Sync Logic', () => {
 
         expect(result.complete).toBe(true);
         expect(importLockMock.withImportLock).toHaveBeenCalledWith(
-            mockRepo,
             expect.objectContaining({
                 siteId: 'site-123',
                 lockDurationMs: 90000,
@@ -220,7 +182,7 @@ describe('Importer Sync Logic', () => {
             }),
             expect.any(Function)
         );
-        expect(mockRepo.releaseImportLock).toHaveBeenCalledWith('site-123', expect.any(String));
+        expect(lease.releaseImportLock).toHaveBeenCalledWith('site-123', expect.any(String));
     });
 
     it('should throw an error when all planned windows fail to import', async () => {
@@ -446,14 +408,12 @@ describe('Importer.refetchDays', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         importer = new Importer(new TeslaClient({ accessToken: 'test' }));
+        lease.acquireImportLock.mockResolvedValue({ previousImportAt: null });
         mockRepo = {
             getSite: vi.fn().mockResolvedValue({ id: 'site-123', timezone: 'America/Chicago', installed: new Date('2025-01-01T00:00:00Z'), tariffs: [] }),
-            acquireImportLock: vi.fn().mockResolvedValue(true),
-            releaseImportLock: vi.fn().mockResolvedValue(true),
             getImportStatus: vi.fn(),
         };
         (importer as unknown as { siteRepo: unknown }).siteRepo = mockRepo;
-        (importer as unknown as { refreshRepo: unknown }).refreshRepo = mockRepo;
     });
 
     it('re-imports exactly the given days, even if coverage says they are complete, under the normal (non-forced) lock', async () => {
@@ -462,12 +422,12 @@ describe('Importer.refetchDays', () => {
         const result = await importer.refetchDays('site-123', days, { maxTimeMs: 45000, maxWindows: 30 });
 
         expect(importSpy.mock.calls.map(c => [c[1], c[2]])).toEqual(days.map(d => [d.start, d.end]));
-        expect(mockRepo.acquireImportLock).toHaveBeenCalledWith(expect.objectContaining({ siteId: 'site-123', force: false }));
+        expect(lease.acquireImportLock).toHaveBeenCalledWith(expect.objectContaining({ siteId: 'site-123', force: false }));
         expect(result).toEqual({ complete: true, rows: [], processedWindows: 3, totalWindows: 3, changedDays: [], answeredWindows: days, timeBudgetExceeded: false });
     });
 
     it('returns 0/0 without importing when the import lock is busy', async () => {
-        mockRepo.acquireImportLock.mockResolvedValue(false);
+        lease.acquireImportLock.mockResolvedValue(null);
         const importSpy = importDays(importer).mockResolvedValue([]);
 
         await expect(importer.refetchDays('site-123', days, { maxTimeMs: 45000, maxWindows: 30 }))
