@@ -1,4 +1,4 @@
-import { remainingPeriods, reviewPeriods } from '../domain/period-dates';
+import { remainingPeriods, reviewPeriods, spanContainsDate } from '../domain/period-dates';
 import { computeRecalculation } from '../domain/history-repricing';
 import type {
   TariffApproximationNote,
@@ -57,10 +57,6 @@ export interface TariffSelectionReviewInput {
   conversionInputs?: ConversionInputsRecord;
   /** Allow non-half-hour boundaries (used by AI handoff for existing Tesla schedules). */
   allowMinuteResolution?: boolean;
-}
-
-function spanContainsDate(from: string, to: string | null, date: string): boolean {
-  return from <= date && (to === null || to >= date);
 }
 
 /** An open-ended utility plan chosen for the comparison means "this plan": its later revisions are followed. */

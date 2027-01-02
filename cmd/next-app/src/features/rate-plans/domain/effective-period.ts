@@ -1,3 +1,4 @@
+import { spanContainsDate } from './period-dates';
 import type { ParsedTariff } from '@/lib/importer/tariff-parser';
 import type { Tariff } from '@/lib/db-types';
 
@@ -20,7 +21,7 @@ export function pickActivePeriodForDate<T extends Omit<EffectivePeriodPick, 'tar
   let prior: T | undefined;
   let earliest: T | undefined;
   for (const p of periods) {
-    if (p.effectiveFrom <= date && (p.effectiveTo === null || p.effectiveTo >= date)) {
+    if (spanContainsDate(p.effectiveFrom, p.effectiveTo, date)) {
       if (!covering || p.effectiveFrom > covering.effectiveFrom
         || (p.effectiveFrom === covering.effectiveFrom && p.periodId > covering.periodId)) covering = p;
     }

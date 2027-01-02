@@ -1,3 +1,4 @@
+import { RATE_PLAN_HISTORY_START } from './period-dates';
 import type { SiteTariffsTimelineResponse, TariffPeriodDTO, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import { type TariffPlanWriteInput } from './tariff-timeline';
@@ -84,7 +85,7 @@ export function prepareRatePlanHandoff(
   const exportedAt = exportedDate ?? siteLocalDateString(new Date(), timeline.timezone || 'UTC');
   const utilityName = timeline.estimates?.utilityName ?? null;
   const countryCode = timeline.rateCountry?.countryCode ?? null;
-  const historyStart = timeline.systemCosts?.siteInstalled || '2015-01-01';
+  const historyStart = timeline.systemCosts?.siteInstalled || RATE_PLAN_HISTORY_START;
   const currency = timeline.currency || 'USD';
 
   const byStart = (a: TariffPeriodDTO, b: TariffPeriodDTO) => a.effectiveFrom.localeCompare(b.effectiveFrom);

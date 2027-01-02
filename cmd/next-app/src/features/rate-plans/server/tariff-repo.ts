@@ -1,3 +1,4 @@
+import { spanContainsDate } from '../domain/period-dates';
 import { affectedHistory } from '../domain/affected-history';
 import { scheduleSelect, scheduleFromRow, type ScheduleRow } from './schedule-row';
 import { billingOwnerSql } from '@/lib/utility-service-billing';
@@ -125,7 +126,7 @@ export class TariffRepo {
       )).rows[0]?.timezone ?? 'UTC';
       const today = siteLocalDateString(new Date(), siteTz);
       const spans = await loadExistingSpans(client, siteId);
-      const coveringToday = spans.find(s => s.effectiveFrom <= today && (s.effectiveTo === null || s.effectiveTo >= today));
+      const coveringToday = spans.find(s => spanContainsDate(s.effectiveFrom, s.effectiveTo, today));
 
       if (coveringToday && isProtectedSpan(coveringToday)) {
         logEvent('info', 'tariff.tesla_sync.divergence_detected', {
