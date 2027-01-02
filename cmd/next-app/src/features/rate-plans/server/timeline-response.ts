@@ -1,3 +1,4 @@
+import { visibleReattributionStatus } from './reattribution-status';
 import { projectTariffSchedule } from '../domain/tariff-schedules';
 import type {
   ExportRateProvenance,
@@ -11,7 +12,6 @@ import type {
 import { observedHolidayDates } from '@/lib/holidays';
 import { mapSystemCostRows, type SystemCostRow } from '@/lib/system-costs';
 import type {
-  ReattributionStatusDTO,
   SiteBatteryDTO,
   SiteRateCountryDTO,
   SiteTariffsTimelineResponse,
@@ -323,7 +323,7 @@ export function buildSiteTariffsTimelineResponse(
     ...(rateCountryDTO ? { rateCountry: rateCountryDTO } : {}),
     battery,
     systemCosts: { siteInstalled, ...mapSystemCostRows(systemCostRows) },
-    reattribution: toReattributionDTO(reattribution),
+    reattribution: visibleReattributionStatus(reattribution),
     holidayDates: holidayYears.flatMap(y => observedHolidayDates(y)),
     teslaSync: {
       latestTariffId: latestTesla ? Number(latestTesla.id) : null,
@@ -337,20 +337,6 @@ export function buildSiteTariffsTimelineResponse(
         ? { status: lastSync.status, at: lastSync.finishedAt ?? lastSync.createdAt }
         : null,
     },
-  };
-}
-
-function toReattributionDTO(row: SiteTariffReattributionRow | undefined): ReattributionStatusDTO | null {
-  if (!row || row.status === 'idle') return null;
-  return {
-    status: row.status,
-    fromDate: typeof row.from_date === 'string' ? row.from_date.slice(0, 10) : String(row.from_date).slice(0, 10),
-    toDate: row.to_date ? (typeof row.to_date === 'string' ? row.to_date.slice(0, 10) : String(row.to_date).slice(0, 10)) : null,
-    totalDays: Number(row.total_days),
-    processedDays: Number(row.processed_days),
-    updatedDays: Number(row.updated_days),
-    lastError: row.last_error,
-    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : new Date(row.updated_at).toISOString(),
   };
 }
 

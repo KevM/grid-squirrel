@@ -1,3 +1,4 @@
+import { formatDateCol, visibleReattributionStatus } from './reattribution-status';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import type { SiteTariffReattributionRow, Tariff } from '@/lib/db-types';
@@ -16,9 +17,7 @@ import { siteLocalDateString } from '@/lib/calendar-day';
 import { REATTRIBUTION_HISTORY_START } from '@/features/rate-plans/domain/tariff-timeline';
 import {
   enqueueReattributionOnClient,
-  formatDateCol,
   logReattributionEnqueued,
-  toDTO,
   type EnqueuedReattribution,
   type EnqueueReattributionParams,
 } from './tariff-reattribution-queue';
@@ -50,9 +49,7 @@ export async function getSiteReattributionStatus(siteId: string): Promise<Reattr
     'SELECT * FROM "SiteTariffReattribution" WHERE site_id = $1',
     [siteId]
   );
-  const row = res.rows[0];
-  if (!row || row.status === 'idle') return null;
-  return toDTO(row);
+  return visibleReattributionStatus(res.rows[0]);
 }
 
 export async function enqueueTariffReattribution(params: EnqueueReattributionParams): Promise<ReattributionStatusDTO> {
