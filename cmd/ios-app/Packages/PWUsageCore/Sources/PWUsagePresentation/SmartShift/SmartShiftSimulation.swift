@@ -3,8 +3,9 @@ import Observation
 import PWUsageCore
 
 @MainActor @Observable
-final class EvSimulationModel {
-    @ObservationIgnored private var write: ((EvTimelineModel.Ready, EvSavedChargePlan?) throws -> Void)?
+final class SmartShiftSimulation<Editor: EvTripEditor> {
+    typealias Ready = SmartShiftTimelineModel<Editor>.Ready
+    @ObservationIgnored private var write: ((Ready, EvSavedChargePlan?) throws -> Void)?
     private(set) var restoring = false
     var saveError: String?
     var recovery: String?
@@ -24,7 +25,7 @@ final class EvSimulationModel {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     // Hover can update the gauge and fixed-size overlays, never the page's layout or answer.
-    func display(_ ready: EvTimelineModel.Ready) -> EvTimeline {
+    func display(_ ready: Ready) -> EvTimeline {
         guard !ready.editor.isWriting, let wire = chosen,
               wire.revision == ready.wire.revision, wire.asOf == ready.wire.asOf else { return ready.wire }
         return wire
@@ -109,7 +110,7 @@ final class EvSimulationModel {
         undoing = false
     }
 
-    func use(_ option: EvChargeOption, ready: EvTimelineModel.Ready) {
+    func use(_ option: EvChargeOption, ready: Ready) {
         guard !restoring, ready.editor.isCurrent(), !ready.editor.isWriting, ready.editor.trips == ready.joined,
               ready.expiry > .now, options.contains(where: { $0.edit == option.edit }),
               let wire = option.timeline, valid(wire, for: ready.wire) else { return }
@@ -131,7 +132,7 @@ final class EvSimulationModel {
     }
 
     @discardableResult
-    func fetch(_ key: String, ready: EvTimelineModel.Ready, api: any EvPreviewAPI,
+    func fetch(_ key: String, ready: Ready, api: any EvPreviewAPI,
                undo: Bool = false, refresh: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
         guard !restoring else { return nil }
         cancel()
@@ -182,7 +183,7 @@ final class EvSimulationModel {
         }
     }
 
-    private func handle(_ error: Error, ready: EvTimelineModel.Ready, refresh: @MainActor () async -> Void) async {
+    private func handle(_ error: Error, ready: Ready, refresh: @MainActor () async -> Void) async {
         task = nil
         undoing = false
         loading = false
@@ -206,7 +207,7 @@ final class EvSimulationModel {
 
     enum SaveError: Error { case expired, unavailable }
 
-    func persistChanges(store: EvPlanStore, scope: SolarForecastSiteScope,
+    func persistChanges(store: any ChargeChoiceStore, scope: SolarForecastSiteScope,
                         now: @escaping () -> Date, onChange: @escaping () -> Void) {
         write = { ready, plan in
             let date = now()
@@ -222,7 +223,7 @@ final class EvSimulationModel {
     }
 
     /// Only publish an edit once the device has accepted it. Hover and cancellation never come here.
-    private func commit(_ proposed: EvChargeSimulation, wire: EvTimeline, ready: EvTimelineModel.Ready) -> Bool {
+    private func commit(_ proposed: EvChargeSimulation, wire: EvTimeline, ready: Ready) -> Bool {
         do {
             if let write {
                 guard let plan = EvSavedChargePlan(plan: ready.request.plan, baseline: ready.wire,
@@ -242,7 +243,7 @@ final class EvSimulationModel {
         }
     }
 
-    func restoreRecommendation(_ ready: EvTimelineModel.Ready) {
+    func restoreRecommendation(_ ready: Ready) {
         do {
             try write?(ready, nil)
             reset()
@@ -252,7 +253,7 @@ final class EvSimulationModel {
     }
 
     /// The server issues new gap identifiers for each forecast. Resolve saved times against fresh options.
-    func resume(_ plan: EvSavedChargePlan, ready: EvTimelineModel.Ready, api: any EvPreviewAPI,
+    func resume(_ plan: EvSavedChargePlan, ready: Ready, api: any EvPreviewAPI,
                 now: () -> Date) async throws {
         reset()
         restoring = true
@@ -287,5 +288,21 @@ final class EvSimulationModel {
         state = proposed
         skippedPoints = skipped
         chosen = result
+    }
+
+    func resumeSavedCharges(_ ready: Ready, store: any ChargeChoiceStore, scope: SolarForecastSiteScope,
+                            api: any EvPreviewAPI, now: () -> Date) async {
+        let job = ready.request.plan.id
+        do {
+            guard let saved = try store.choices(for: scope)[job] else { return }
+            try await resume(saved, ready: ready, api: api, now: now)
+        } catch SmartShiftSimulation.SaveError.unavailable {
+            guard !Task.isCancelled, ready.editor.isCurrent() else { return }
+            restoreRecommendation(ready)
+            message = "Your saved times no longer fit. Showing the recommendation."
+        } catch {
+            guard !Task.isCancelled, ready.editor.isCurrent(), ready.expiry > now() else { return }
+            recovery = "Couldn’t check your saved plan."
+        }
     }
 }
