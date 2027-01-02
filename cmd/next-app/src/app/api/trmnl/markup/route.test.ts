@@ -69,10 +69,8 @@ vi.mock('@/lib/site-repo', () => ({
 }));
 
 vi.mock('@/features/rate-plans/server/tariff-repo', () => ({
-    TariffRepo: class {
-        getTariffsForSite = mocks.getTariffsForSite;
-        getSchedulesForSite = mocks.getSchedulesForSite;
-    }
+    getTariffsForSite: mocks.getTariffsForSite,
+    getSchedulesForSite: mocks.getSchedulesForSite,
 }));
 
 vi.mock('@/lib/energy-repo', () => ({

@@ -28,7 +28,7 @@ vi.mock('@/lib/observability', () => ({
 }));
 
 import { buildSiteTariffsTimelineResponse } from './timeline-response';
-import { TariffRepo } from './tariff-repo';
+import * as tariffOps from './tariff-repo';
 import { loadRestorationTargets } from './tariff-restoration';
 import { loadScopeSelectionSpans } from './selection-spans';
 import { applyTariffSelectionOnClient } from './apply-selection';
@@ -285,7 +285,7 @@ describe('Timeline operations & recomputeIsCurrentTariff (unit)', () => {
     })).rejects.toThrow(TariffValidationError);
   });
 
-  it('TariffRepo.addTariffVersion keeps active manual period intact and records divergence', async () => {
+  it('tariffOps.addTariffVersion keeps active manual period intact and records divergence', async () => {
     clientQueryHandler = async (sql: string) => {
       if (sql.includes('source = \'tesla\'')) return { rows: [{ id: 10, content_hash: 'old_tesla_hash' }] };
       if (sql.includes('COALESCE(MAX(version), 0) + 1')) return { rows: [{ next: 3 }] };
@@ -307,7 +307,7 @@ describe('Timeline operations & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     };
 
-    await new TariffRepo().addTariffVersion('s1', {
+    await tariffOps.addTariffVersion('s1', {
       name: 'Utility Updated',
       seasons: [{
         name: 'All Year', from_month: 1, from_day: 1, to_month: 12, to_day: 31, buy_rate: 0.12, sell_rate: 0.03,

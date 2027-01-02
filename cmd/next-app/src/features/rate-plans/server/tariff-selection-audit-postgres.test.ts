@@ -26,7 +26,7 @@ import type {
   TariffSelectionPreviewResponse,
   TariffSelectionRequest,
 } from '@/features/rate-plans/contracts/tariff-contract';
-import { TariffRepo } from './tariff-repo';
+import * as tariffOps from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { addCalendarDays } from '@/lib/calendar-day';
 import { resolveTariffForDate } from './tariff-date-reads';
@@ -162,7 +162,7 @@ const chainApi = (rates: UrdbRate[]): UrdbApi => ({
 
 describe.skipIf(!safeActivityTestSocket)('rate plan review matches what the commit and billing do (postgres)', () => {
   const repo = timelineOps;
-  const tariffRepo = new TariffRepo();
+  const tariffRepo = tariffOps;
   let siteCounter = 0;
 
   beforeAll(async () => {

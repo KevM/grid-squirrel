@@ -2,7 +2,7 @@ import * as refreshStore from '@/lib/live-refresh-store';
 import { readBillingAvailability } from '@/features/billing/server/billing-availability';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { getCurrentCycleStart, getNextCycleStart } from '@/features/billing/domain/billing-cycle';
-import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
+import * as tariffOps from '@/features/rate-plans/server/tariff-repo';
 import { addDaysInSiteTimezone, getSiteMidnight } from '@/lib/date-utils';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
 import { buildTodayForecast } from '@/lib/today-chart-forecast';
@@ -26,7 +26,7 @@ export async function loadDisplay(
     const cycleEnd = getNextCycleStart(site.billing_start_day || 1, start, site.timezone);
     const repo = createEnergyRepo(tz);
     const todayStart = getSiteMidnight(now, tz);
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     const [latest, cycle, today, allTariffVersions, allScheduleVersions, currencyCode, liveState, forecastResult] = await Promise.all([
         timed(() => repo.getLatestEnergyData(site.id)),
         timed(() => readBillingAvailability(() => repo.getCycleAggregates(site.id, start, todayStart), [])),

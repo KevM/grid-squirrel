@@ -21,7 +21,7 @@ vi.mock('@/lib/db', () => ({
 
 import { buildDefaultTariff, parseTariffContent } from '@/lib/importer/tariff-parser';
 import { STORED_TARIFF_CANDIDATES_SQL } from '@/lib/importer/stored-tariff-backfill';
-import { TariffRepo } from './tariff-repo';
+import * as tariffOps from './tariff-repo';
 import { recomputeIsCurrentTariff } from './tariff-period-store';
 import { setFollowedReferenceLabelOnClient, type FixedComparisonWrite } from './fixed-comparisons';
 import * as timelineOps from './timeline-operations';
@@ -118,7 +118,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
   it('splits existing tesla span, protects active manual plan from tesla overwrite, and preserves immutable rows on delete', async () => {
     local.database = await createTariffTestDatabase('tariff_timeline_repo_test');
 
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     await tariffRepo.addTariffVersion('s1', {
       name: 'Utility Rounded',
       seasons: [{
@@ -242,7 +242,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
 
   it('falls back to the current tariff for every date when a site has no effective periods', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s-noperiod', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    await new TariffRepo().addTariffVersion('s-noperiod', {
+    await tariffOps.addTariffVersion('s-noperiod', {
       name: 'Only Current',
       seasons: [{
         name: 'All Year', from_month: 1, from_day: 1, to_month: 12, to_day: 31, buy_rate: 0.1, sell_rate: 0.03,
@@ -277,7 +277,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
 
   it('bounds Tesla healing to the dates a moved manual period actually vacated', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s2', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     await tariffRepo.addTariffVersion('s2', {
       name: 'Utility Heal',
       seasons: [{
@@ -316,7 +316,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
   });
   it('keeps the requested dates when a Tesla period is edited', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s3', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    await new TariffRepo().addTariffVersion('s3', {
+    await tariffOps.addTariffVersion('s3', {
       name: 'Utility Tesla Edit',
       seasons: [{
         name: 'All Year', from_month: 1, from_day: 1, to_month: 12, to_day: 31, buy_rate: 0.1, sell_rate: 0.03,
@@ -407,7 +407,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
     if (!migRef) throw new Error('Reference migration missing');
     await local.database.query(await readFile(`db-migrations/${migRef}`, 'utf8'));
 
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     await tariffRepo.addTariffVersion('s7', {
       name: 'Tesla ToU',
       seasons: [{
@@ -521,7 +521,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
 
   it('splits estimated coverage around an owner period, restores it after deletion, and converts it on edit', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s-estimate-mutation', 'u1', 'America/Chicago', '{}')`);
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     await tariffRepo.addTariffVersion('s-estimate-mutation', {
       name: 'Estimated Utility Plan',
       seasons: [{
@@ -794,7 +794,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
   it('matches every Tesla version, even one that no longer owns a span, and walks back from the earliest match', async () => {
     const siteId = 's-unspanned-first-version';
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'We Energies', 'US', 'owner')`, [siteId]);
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     await tariffRepo.addTariffVersion(siteId, flatTesla('Old Tesla', 0.25));
     await tariffRepo.addTariffVersion(siteId, flatTesla('Current Tesla', 0.18));
     const ids = (await local.database.query<{ id: number }>(`SELECT id FROM "Tariff" WHERE site_id = $1 ORDER BY id`, [siteId])).rows.map(row => Number(row.id));
@@ -842,7 +842,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
   it('fills the days between the matched revision start and an owner-dated Tesla span with that revision', async () => {
     const siteId = 's-owner-dated-gap';
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'We Energies', 'US', 'owner')`, [siteId]);
-    await new TariffRepo().addTariffVersion(siteId, flatTesla('Owner Dated Tesla', 0.18));
+    await tariffOps.addTariffVersion(siteId, flatTesla('Owner Dated Tesla', 0.18));
     await local.database.query(`UPDATE "Tariff" SET updated = '2025-04-01T12:00:00Z' WHERE site_id = $1`, [siteId]);
     await local.database.query(`UPDATE "TariffEffectivePeriod" SET effective_from = '2025-03-01', effective_to = NULL, updated_by_user_id = 'u1', selection_id = NULL WHERE site_id = $1`, [siteId]);
 
@@ -862,7 +862,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
       energy_charges: { Summer: { rates: { OFF_PEAK: 0.4 } } },
     };
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', $2, 'We Energies', 'US', 'owner')`, [siteId, { site_name: 'Home', tariff_content_v2: content }]);
-    await new TariffRepo().addTariffVersion(siteId, parseTariffContent(content as unknown as Parameters<typeof parseTariffContent>[0], 'Home'));
+    await tariffOps.addTariffVersion(siteId, parseTariffContent(content as unknown as Parameters<typeof parseTariffContent>[0], 'Home'));
     // Rows stored before content hashes existed have none.
     await local.database.query(`UPDATE "Tariff" SET content_hash = NULL WHERE site_id = $1`, [siteId]);
 
@@ -990,7 +990,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
   it('reports an out-of-date Tesla plan only from the latest Tesla version', async () => {
     const siteId = 's-out-of-date-latest';
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'US', 'owner')`, [siteId]);
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     await tariffRepo.addTariffVersion(siteId, flatTesla('Tesla Old', 0.2));
     await tariffRepo.addTariffVersion(siteId, flatTesla('Tesla New', 0.21));
     const ids = (await local.database.query<{ id: number }>(`SELECT id FROM "Tariff" WHERE site_id = $1 ORDER BY id`, [siteId])).rows.map(row => Number(row.id));
@@ -1007,7 +1007,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
   it('reports the newer URDB revision start and the estimate freshness on the wire', async () => {
     const siteId = 's-estimate-freshness';
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'US', 'owner')`, [siteId]);
-    await new TariffRepo().addTariffVersion(siteId, flatTesla('Tesla Plan', 0.2));
+    await tariffOps.addTariffVersion(siteId, flatTesla('Tesla Plan', 0.2));
     const teslaId = (await local.database.query<{ id: number }>(`SELECT id FROM "Tariff" WHERE site_id = $1 AND source = 'tesla'`, [siteId])).rows[0]!.id;
     await local.database.query(`UPDATE "SiteUtility" SET status = 'ready', urdb_utility = 'Wisconsin Electric Power Co' WHERE site_id = $1`, [siteId]);
     await local.database.query(`INSERT INTO "TariffUrdbSource"(tariff_id, site_id, role, urdb_label, start_date, start_source, newer_urdb_label, newer_urdb_name, newer_urdb_start) VALUES ($1, $2, 'tesla_anchor', 'old', '2024-01-01', 'urdb', 'rev-2025', 'Residential', '2025-06-01')`, [teslaId, siteId]);
@@ -1051,7 +1051,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
          ($1, '2024-03-06T06:00:00Z', gen_random_uuid(), 'complete')`,
       [siteId]
     );
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     const flat = (name: string, rate: number) => ({
       name,
       seasons: [{
@@ -1093,7 +1093,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
         schedules: [{ name: 'OFF_PEAK', buy_rate: rate, sell_rate: 0.03, from_day_of_week: 0, to_day_of_week: 6, from_hour: 0, from_minute: 0, to_hour: 24, to_minute: 0 }],
       }],
     });
-    const repo = new TariffRepo();
+    const repo = tariffOps;
     // A Tesla sync stores the newer plan first.
     expect(await repo.addTariffVersion(siteId, flat('Newer From Tesla', 0.3))).toBe(true);
 
@@ -1118,7 +1118,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
     const candidates = await local.database.query<{ id: string }>(STORED_TARIFF_CANDIDATES_SQL);
     expect(candidates.rows.map(row => row.id)).toContain(siteId);
 
-    const stored = await new TariffRepo().addTariffVersion(siteId, {
+    const stored = await tariffOps.addTariffVersion(siteId, {
       name: 'Saved Tesla Plan',
       seasons: [{
         name: 'All Year', from_month: 1, from_day: 1, to_month: 12, to_day: 31, buy_rate: 0.2, sell_rate: 0.03,
@@ -1215,7 +1215,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
     onTestFinished(() => { vi.useRealTimers(); });
     const siteId = 's-history-guide';
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, installed, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', '2023-11-14T18:00:00Z', 'US', 'owner')`, [siteId]);
-    await new TariffRepo().addTariffVersion(siteId, flatTesla('Tesla Plan', 0.2));
+    await tariffOps.addTariffVersion(siteId, flatTesla('Tesla Plan', 0.2));
     // The database stamps `updated` with the real clock; pin it to the faked day.
     await local.database.query(`UPDATE "Tariff" SET updated = '2026-11-16 17:00:00' WHERE site_id = $1 AND source = 'tesla'`, [siteId]);
     await local.database.query(`UPDATE "SiteUtility" SET status = 'ready', urdb_utility = 'Wisconsin Electric Power Co' WHERE site_id = $1`, [siteId]);
@@ -1257,7 +1257,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
       await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, installed, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', '2023-11-14T18:00:00Z', 'US', 'owner')`, [siteId]);
       await local.database.query(`INSERT INTO "EnergyDayArchive"(site_id, day_start, revision, status) VALUES ($1, '2023-11-14T06:00:00Z', gen_random_uuid(), 'complete')`, [siteId]);
       if (tesla !== 'none') {
-        await new TariffRepo().addTariffVersion(siteId, tesla === 'real' ? flatTesla('Tesla Plan', 0.2) : buildDefaultTariff('Default Rate'));
+        await tariffOps.addTariffVersion(siteId, tesla === 'real' ? flatTesla('Tesla Plan', 0.2) : buildDefaultTariff('Default Rate'));
         await local.database.query(`UPDATE "Tariff" SET updated = '2026-04-28 17:00:00' WHERE site_id = $1 AND source = 'tesla'`, [siteId]);
       }
       await local.database.query(`INSERT INTO "SiteUtility"(site_id, urdb_utility, choice, status) VALUES ($1, $2, 'owner', 'ready')
@@ -2198,7 +2198,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
         chainApi([flatRate('urdb-auto', '2024-01-01', 0.29)]),
         new Date('2026-11-16T12:00:00Z')
       );
-      await new TariffRepo().addTariffVersion(siteId, flatTesla('Tesla Sync Override Attempt', 0.21));
+      await tariffOps.addTariffVersion(siteId, flatTesla('Tesla Sync Override Attempt', 0.21));
       const skippedTimeline = await repo.setSiteUtility(siteId, 'u1', { skipped: true });
 
       const activeActual = skippedTimeline.periods.find(p => p.effectiveFrom === '2025-01-01' && p.effectiveTo === null);
@@ -2226,7 +2226,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
       const siteId = 's-sel-restore-exact';
       await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'We Energies', 'US', 'owner')`, [siteId]);
 
-      const tariffRepo = new TariffRepo();
+      const tariffRepo = tariffOps;
       await tariffRepo.addTariffVersion(siteId, flatTesla('Tesla v1', 0.16));
       const t1 = (await local.database.query<{ id: number }>(`SELECT id FROM "Tariff" WHERE site_id = $1 AND name = 'Tesla v1'`, [siteId])).rows[0]!.id;
       await tariffRepo.addTariffVersion(siteId, flatTesla('Tesla v2', 0.2));
@@ -2419,7 +2419,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
       );
 
       // Seed two historical Tesla versions on siteId and one on otherSiteId.
-      const tariffRepo = new TariffRepo();
+      const tariffRepo = tariffOps;
       await tariffRepo.addTariffVersion(siteId, flatTesla('Tesla v1', 0.14));
       const t1 = (await local.database.query<{ id: number }>(
         `SELECT id FROM "Tariff" WHERE site_id = $1 AND name = 'Tesla v1'`,
@@ -2885,7 +2885,7 @@ describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync prece
         [siteId]
       );
 
-      const tariffRepo = new TariffRepo();
+      const tariffRepo = tariffOps;
       await tariffRepo.addTariffVersion(siteId, flatTesla('Tesla Anchor', 0.16));
       await local.database.query(`DELETE FROM "TariffEffectivePeriod" WHERE site_id = $1`, [siteId]);
       const teslaTariffId = (await local.database.query<{ id: number }>(

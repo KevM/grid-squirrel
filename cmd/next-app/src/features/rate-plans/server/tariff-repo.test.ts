@@ -21,7 +21,7 @@ vi.mock('@/lib/site-repo', () => ({
   },
 }));
 
-import { TariffRepo } from './tariff-repo';
+import * as tariffOps from './tariff-repo';
 import type { ParsedTariff } from '@/lib/importer/tariff-parser';
 
 const parsed: ParsedTariff = {
@@ -37,7 +37,7 @@ function sqlOf(call: unknown[]): string {
   return String(call[0]);
 }
 
-describe('TariffRepo.addTariffVersion', () => {
+describe('tariffOps.addTariffVersion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     connectMock.mockResolvedValue({ query: clientQueryMock, release: releaseMock });
@@ -49,7 +49,7 @@ describe('TariffRepo.addTariffVersion', () => {
       if (sql.includes('MAX(version)')) return { rows: [{ next: 2 }] };
       if (sql.includes('INSERT INTO "Tariff"(')) return { rows: [{ id: 8 }] };
       if (sql.includes('INSERT INTO "TariffSeason"(')) return { rows: [{ id: 80 }] };
-      if (sql.includes('SELECT timezone FROM "Site"')) return { rows: [{ timezone: 'America/Los_Angeles' }] };
+      if (sql.includes('SELECT rate_country, timezone FROM "Site"')) return { rows: [{ timezone: 'America/Los_Angeles' }] };
       if (sql.includes('FROM "TariffEffectivePeriod"') && sql.includes('ORDER BY effective_from ASC')) return { rows: [] };
       if (sql.includes('INSERT INTO "TariffEffectivePeriod"')) return { rows: [{ id: 12 }] };
       if (sql.includes('INSERT INTO "SiteTariffReattribution"')) {
@@ -59,7 +59,7 @@ describe('TariffRepo.addTariffVersion', () => {
       return { rows: [] };
     });
 
-    await new TariffRepo().addTariffVersion('site-1', parsed);
+    await tariffOps.addTariffVersion('site-1', parsed);
 
     const sqls = clientQueryMock.mock.calls.map(sqlOf);
     expect(sqls.some((s) => s.includes('DELETE FROM "Tariff"'))).toBe(false);
@@ -82,7 +82,7 @@ describe('TariffRepo.addTariffVersion', () => {
       return { rows: [] };
     });
 
-    await new TariffRepo().addTariffVersion('site-1', parsed);
+    await tariffOps.addTariffVersion('site-1', parsed);
 
     const sqls = clientQueryMock.mock.calls.map(sqlOf);
     expect(sqls.some((s) => s.includes('INSERT INTO "Tariff"('))).toBe(false);
@@ -96,7 +96,7 @@ describe('TariffRepo.addTariffVersion', () => {
       if (sql.includes('MAX(version)')) return { rows: [{ next: 2 }] };
       if (sql.includes('INSERT INTO "Tariff"(')) return { rows: [{ id: 9 }] };
       if (sql.includes('INSERT INTO "TariffSeason"(')) return { rows: [{ id: 90 }] };
-      if (sql.includes('SELECT timezone FROM "Site"')) return { rows: [{ timezone: 'America/Chicago' }] };
+      if (sql.includes('SELECT rate_country, timezone FROM "Site"')) return { rows: [{ timezone: 'America/Chicago' }] };
       if (sql.includes('FROM "TariffEffectivePeriod"')) {
         return {
           rows: [{
@@ -114,7 +114,7 @@ describe('TariffRepo.addTariffVersion', () => {
       return { rows: [] };
     });
 
-    const changed = await new TariffRepo().addTariffVersion('site-1', parsed);
+    const changed = await tariffOps.addTariffVersion('site-1', parsed);
 
     expect(changed).toBe(true);
     const sqls = clientQueryMock.mock.calls.map(sqlOf);
@@ -128,7 +128,7 @@ describe('TariffRepo.addTariffVersion', () => {
       if (sql.includes('MAX(version)')) return { rows: [{ next: 3 }] };
       if (sql.includes('INSERT INTO "Tariff"(')) return { rows: [{ id: 10 }] };
       if (sql.includes('INSERT INTO "TariffSeason"(')) return { rows: [{ id: 91 }] };
-      if (sql.includes('SELECT timezone FROM "Site"')) return { rows: [{ timezone: 'America/Chicago' }] };
+      if (sql.includes('SELECT rate_country, timezone FROM "Site"')) return { rows: [{ timezone: 'America/Chicago' }] };
       if (sql.includes('FROM "TariffEffectivePeriod"')) {
         return {
           rows: [{
@@ -146,7 +146,7 @@ describe('TariffRepo.addTariffVersion', () => {
       return { rows: [] };
     });
 
-    const changed = await new TariffRepo().addTariffVersion('site-1', parsed);
+    const changed = await tariffOps.addTariffVersion('site-1', parsed);
 
     expect(changed).toBe(true);
     const sqls = clientQueryMock.mock.calls.map(sqlOf);
@@ -160,7 +160,7 @@ describe('TariffRepo.addTariffVersion', () => {
       if (sql.includes('MAX(version)')) return { rows: [{ next: 2 }] };
       if (sql.includes('INSERT INTO "Tariff"(')) return { rows: [{ id: 12 }] };
       if (sql.includes('INSERT INTO "TariffSeason"(')) return { rows: [{ id: 92 }] };
-      if (sql.includes('SELECT timezone FROM "Site"')) return { rows: [{ timezone: 'UTC' }] };
+      if (sql.includes('SELECT rate_country, timezone FROM "Site"')) return { rows: [{ timezone: 'UTC' }] };
       if (sql.includes('FROM "TariffEffectivePeriod"') && sql.includes('ORDER BY effective_from ASC')) {
         return {
           rows: [{
@@ -183,7 +183,7 @@ describe('TariffRepo.addTariffVersion', () => {
       return { rows: [] };
     });
 
-    await new TariffRepo().addTariffVersion('site-1', parsed);
+    await tariffOps.addTariffVersion('site-1', parsed);
 
     const periodInsert = clientQueryMock.mock.calls.find(c => sqlOf(c).includes('INSERT INTO "TariffEffectivePeriod"'));
     expect(periodInsert).toBeDefined();
@@ -194,7 +194,7 @@ describe('TariffRepo.addTariffVersion', () => {
 
 it('resolves inherited rates in historical schedules without filtering out old tariff versions', async () => {
   queryMock.mockResolvedValueOnce({ rows: [] });
-  await new TariffRepo().getSchedulesForSite('site');
+  await tariffOps.getSchedulesForSite('site');
   const sql = String(queryMock.mock.calls.at(-1)?.[0]);
   expect(sql).toContain('COALESCE(ts.buy_rate, s.buy_rate) AS buy_rate');
   expect(sql).toContain('COALESCE(ts.sell_rate, s.sell_rate) AS sell_rate');

@@ -14,7 +14,7 @@ vi.mock('./db', () => ({
 import { EnergyRepo, sumTodayRows, type EnergyHistoryReader } from './energy-repo';
 import type { EnergyData } from './db';
 import { SiteRepo } from './site-repo';
-import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
+import * as tariffOps from '@/features/rate-plans/server/tariff-repo';
 
 /** Every read is spied per test; nothing reaches it. */
 const unusedReader = {} as EnergyHistoryReader;
@@ -140,8 +140,8 @@ describe('EnergyRepo.getCycleAndTodayTotals', () => {
         const schedule={id:10,season_id:1,name:'Standard',buy_rate:.3,sell_rate:.04,from_day_of_week:0,to_day_of_week:6,from_hour:0,to_hour:24,from_minute:0,to_minute:0};
         const tariff={id:1,site_id:'site-1',name:'Utility',updated:new Date(),seasons:[{id:1,tariff_id:1,name:'All',from_month:1,from_day:1,to_month:12,to_day:31,buy_rate:.3,sell_rate:.04,schedules:[schedule]}]};
         const site=vi.spyOn(SiteRepo.prototype,'getSite').mockResolvedValue({id:'site-1',timezone:'America/Chicago',tariffs:[tariff]} as never);
-        const versions=vi.spyOn(TariffRepo.prototype,'getTariffsForSite').mockResolvedValue([tariff]);
-        const schedules=vi.spyOn(TariffRepo.prototype,'getSchedulesForSite').mockResolvedValue([schedule]);
+        const versions=vi.spyOn(tariffOps,'getTariffsForSite').mockResolvedValue([tariff]);
+        const schedules=vi.spyOn(tariffOps,'getSchedulesForSite').mockResolvedValue([schedule]);
         const aggregate=vi.spyOn(repo,'getCycleAggregates').mockImplementation(async(_site,start,end)=>start<end?[{day:cycleStart,tariff_id:1,tariff_schedule_id:10,load_power:2000,solar_power:0,grid_power:2000,battery_power:0}]:[]);
         const raw=vi.spyOn(repo,'getRawEnergyData').mockResolvedValue([makeEnergyRow({timestamp:new Date('2026-10-07T10:00:00Z'),grid_power:-1000,tariff_schedule_id:10})]);
         const expected={cycle:await repo.getUsageByTOU('site-1',cycleStart,end),today:await repo.getUsageByTOU('site-1',todayStart,end)};
@@ -160,8 +160,8 @@ describe('EnergyRepo.getCycleAndTodayTotals', () => {
         const repo=new EnergyRepo(unusedReader);const cycleStart=new Date(cycle),todayStart=new Date(today),end=new Date(until);
         const tariff={id:1,site_id:'site-1',name:'Utility',updated:new Date(),seasons:[]};
         vi.spyOn(SiteRepo.prototype,'getSite').mockResolvedValue({id:'site-1',timezone:'UTC',tariffs:[tariff]} as never);
-        vi.spyOn(TariffRepo.prototype,'getTariffsForSite').mockResolvedValue([tariff]);
-        vi.spyOn(TariffRepo.prototype,'getSchedulesForSite').mockResolvedValue([]);
+        vi.spyOn(tariffOps,'getTariffsForSite').mockResolvedValue([tariff]);
+        vi.spyOn(tariffOps,'getSchedulesForSite').mockResolvedValue([]);
         const samples=['2026-10-01','2026-10-03','2026-10-07','2026-10-09'].map((day,i)=>makeEnergyRow({timestamp:new Date(day+'T10:00:00Z'),grid_power:i%2?-1000:2000,tariff_schedule_id:null}));
         vi.spyOn(repo,'getRawEnergyData').mockImplementation(async(_id,start,end)=>samples.filter(r=>r.timestamp>=start&&r.timestamp<end));
         vi.spyOn(repo,'getCycleAggregates').mockImplementation(async(_id,start,end)=>samples.filter(r=>r.timestamp>=start&&r.timestamp<end).map(r=>({day:new Date(r.timestamp.toISOString().slice(0,10)),tariff_id:r.tariff_id,tariff_schedule_id:r.tariff_schedule_id??null,load_power:r.load_power,solar_power:r.solar_power,grid_power:r.grid_power,battery_power:r.battery_power})));
@@ -174,8 +174,8 @@ describe('EnergyRepo.getCycleAndTodayTotals', () => {
         const todayStart=new Date('2026-10-07T05:00:00Z'),cycleStart=new Date('2026-10-01T05:00:00Z'),end=new Date('2026-10-07T15:00:00Z');
         const tariff={id:1,site_id:'site-1',name:'Utility',updated:new Date(),seasons:[]};
         vi.spyOn(SiteRepo.prototype,'getSite').mockResolvedValue({id:'site-1',timezone:'America/Chicago',tariffs:[tariff]} as never);
-        vi.spyOn(TariffRepo.prototype,'getTariffsForSite').mockResolvedValue([tariff]);
-        vi.spyOn(TariffRepo.prototype,'getSchedulesForSite').mockResolvedValue([]);
+        vi.spyOn(tariffOps,'getTariffsForSite').mockResolvedValue([tariff]);
+        vi.spyOn(tariffOps,'getSchedulesForSite').mockResolvedValue([]);
         vi.spyOn(repo,'getCycleAggregates').mockImplementation(async(_s,start,stop)=>start<stop?[{day:cycleStart,tariff_id:1,tariff_schedule_id:null,load_power:2000,solar_power:0,grid_power:2000,battery_power:0}]:[]);
         const rows=[8,10,14].map((h,i)=>makeEnergyRow({timestamp:new Date(`2026-10-07T${String(h).padStart(2,'0')}:00:00Z`),grid_power:i===1?-1000:500,tariff_schedule_id:null}));
         const raw=vi.spyOn(repo,'getRawEnergyData').mockResolvedValue(rows);
@@ -189,8 +189,8 @@ describe('EnergyRepo.getCycleAndTodayTotals', () => {
         const repo=new EnergyRepo(unusedReader);
         const tariff={id:1,site_id:'site-1',name:'Utility',updated:new Date(),seasons:[]};
         vi.spyOn(SiteRepo.prototype,'getSite').mockResolvedValue({id:'site-1',timezone:'America/Chicago',tariffs:[tariff]} as never);
-        vi.spyOn(TariffRepo.prototype,'getTariffsForSite').mockResolvedValue([tariff]);
-        vi.spyOn(TariffRepo.prototype,'getSchedulesForSite').mockResolvedValue([]);
+        vi.spyOn(tariffOps,'getTariffsForSite').mockResolvedValue([tariff]);
+        vi.spyOn(tariffOps,'getSchedulesForSite').mockResolvedValue([]);
         vi.spyOn(repo,'getCycleAggregates').mockResolvedValue([]);
         const raw=vi.spyOn(repo,'getRawEnergyData').mockResolvedValue([]);
         const todayStart=new Date('2026-10-07T05:00:00Z');
@@ -217,12 +217,12 @@ describe('EnergyRepo.getUsageByTOU historical name resolution', () => {
         } as never);
 
         // All versions: current v2 (id 2) plus historical v1 (id 1).
-        vi.spyOn(TariffRepo.prototype, 'getTariffsForSite').mockResolvedValue([
+        vi.spyOn(tariffOps, 'getTariffsForSite').mockResolvedValue([
             { id: 1, site_id: 'site-1', name: 'PG&E v1', updated: new Date() },
             { id: 2, site_id: 'site-1', name: 'PG&E v2', updated: new Date() },
         ] as never);
 
-        vi.spyOn(TariffRepo.prototype, 'getSchedulesForSite').mockResolvedValue([]);
+        vi.spyOn(tariffOps, 'getSchedulesForSite').mockResolvedValue([]);
 
         // One historical aggregate row stamped with the old version's tariff_id (1).
         vi.spyOn(repo, 'getCycleAggregates').mockResolvedValue([{
@@ -251,13 +251,13 @@ describe('EnergyRepo.getUsageByTOU historical name resolution', () => {
         } as never);
 
         // All versions: current v2 (id 2) plus historical v1 (id 1).
-        vi.spyOn(TariffRepo.prototype, 'getTariffsForSite').mockResolvedValue([
+        vi.spyOn(tariffOps, 'getTariffsForSite').mockResolvedValue([
             { id: 1, site_id: 'site-1', name: 'PG&E v1', updated: new Date() },
             { id: 2, site_id: 'site-1', name: 'PG&E v2', updated: new Date() },
         ] as never);
 
         // Historical schedules: current + historical
-        vi.spyOn(TariffRepo.prototype, 'getSchedulesForSite').mockResolvedValue([
+        vi.spyOn(tariffOps, 'getSchedulesForSite').mockResolvedValue([
             { id: 10, season_id: 100, name: 'OFF_PEAK', buy_rate: 0.25, sell_rate: 0.05, from_day_of_week: 0, to_day_of_week: 6, from_hour: 0, from_minute: 0, to_hour: 24, to_minute: 0 },
             { id: 20, season_id: 200, name: 'ON_PEAK', buy_rate: 0.50, sell_rate: 0.10, from_day_of_week: 0, to_day_of_week: 6, from_hour: 0, from_minute: 0, to_hour: 24, to_minute: 0 },
         ] as never);
@@ -293,8 +293,8 @@ describe('EnergyRepo.getUsageByTOU range clamping', () => {
             updated: new Date(), installed: new Date('2026-01-01T00:00:00Z'),
             timezone: 'UTC', billing_start_day: 1, tariffs: [],
         } as never);
-        vi.spyOn(TariffRepo.prototype, 'getTariffsForSite').mockResolvedValue([] as never);
-        vi.spyOn(TariffRepo.prototype, 'getSchedulesForSite').mockResolvedValue([] as never);
+        vi.spyOn(tariffOps, 'getTariffsForSite').mockResolvedValue([] as never);
+        vi.spyOn(tariffOps, 'getSchedulesForSite').mockResolvedValue([] as never);
         const aggSpy = vi.spyOn(repo, 'getCycleAggregates').mockResolvedValue([] as never);
         const rawSpy = vi.spyOn(repo, 'getRawEnergyData').mockResolvedValue([] as never);
 
@@ -318,11 +318,11 @@ describe('EnergyRepo.getBillOutlook', () => {
         } as never);
         let release!: () => void;
         const waiting = new Promise<void>(resolve => { release = resolve; });
-        vi.spyOn(TariffRepo.prototype, 'getTariffsForSite').mockImplementation(async () => {
+        vi.spyOn(tariffOps, 'getTariffsForSite').mockImplementation(async () => {
             await waiting;
             return [];
         });
-        vi.spyOn(TariffRepo.prototype, 'getSchedulesForSite').mockResolvedValue([]);
+        vi.spyOn(tariffOps, 'getSchedulesForSite').mockResolvedValue([]);
         const repo = new EnergyRepo(unusedReader);
         const history = mode === 'outlook'
             ? vi.spyOn(repo, 'getCycleAggregatesAndCoverage').mockResolvedValue({ aggregates: [], coverage: [] })
@@ -354,8 +354,8 @@ describe('EnergyRepo.getBillOutlook', () => {
         const previousTariff = { ...tariff, id: 1, updated: start };
         const previousPeak = { ...peak, id: 30, buy_rate: .2 };
         vi.spyOn(SiteRepo.prototype, 'getSite').mockResolvedValue({ id: 'site-1', timezone: 'UTC', tariffs: [tariff] } as never);
-        vi.spyOn(TariffRepo.prototype, 'getTariffsForSite').mockResolvedValue([previousTariff, tariff]);
-        vi.spyOn(TariffRepo.prototype, 'getSchedulesForSite').mockResolvedValue([offPeak, peak, previousPeak]);
+        vi.spyOn(tariffOps, 'getTariffsForSite').mockResolvedValue([previousTariff, tariff]);
+        vi.spyOn(tariffOps, 'getSchedulesForSite').mockResolvedValue([offPeak, peak, previousPeak]);
         const rows = [
             makeEnergyRow({ timestamp: today, tariff_id: 2, tariff_schedule_id: 20, grid_power: -120 }),
             makeEnergyRow({ timestamp: new Date(+today + 300000), tariff_id: 2, tariff_schedule_id: 10, grid_power: 300 }),
@@ -409,8 +409,8 @@ describe('EnergyRepo.getBillOutlook', () => {
             { id: 1, tariff_id: 1, name: 'All', from_month: 1, from_day: 1, to_month: 12, to_day: 31,
                 buy_rate: .3, sell_rate: .04, schedules: [schedule] }] };
         vi.spyOn(SiteRepo.prototype, 'getSite').mockResolvedValue({ id: 'site-1', timezone: 'America/Chicago', tariffs: [tariff] } as never);
-        vi.spyOn(TariffRepo.prototype, 'getTariffsForSite').mockResolvedValue([tariff]);
-        vi.spyOn(TariffRepo.prototype, 'getSchedulesForSite').mockResolvedValue([schedule]);
+        vi.spyOn(tariffOps, 'getTariffsForSite').mockResolvedValue([tariff]);
+        vi.spyOn(tariffOps, 'getSchedulesForSite').mockResolvedValue([schedule]);
         const repo = new EnergyRepo(unusedReader);
         const prior = vi.spyOn(repo, 'getCycleAggregatesAndCoverage').mockResolvedValue({
             aggregates: [{ day: start, tariff_id: 1, tariff_schedule_id: 10, load_power: 0, solar_power: 0,

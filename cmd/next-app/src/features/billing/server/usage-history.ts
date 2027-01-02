@@ -4,7 +4,7 @@ import { deriveDayAttribution } from '@/lib/energy-history/day-attribution';
 import type { EnergyHistoryReader } from '@/lib/energy-history/history-reader';
 import { Schedule } from '@/lib/schedule';
 import { SiteRepo } from '@/lib/site-repo';
-import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
+import * as tariffOps from '@/features/rate-plans/server/tariff-repo';
 import type { BillOutlookHistory } from '../domain/bill-outlook-history';
 import { buildBillOutlook } from '../domain/build-bill-outlook';
 import { aggregateUsageByTOU, buildTariffLookupMaps, type UsageByTOUAggregationInputs } from '../domain/usage-buckets';
@@ -39,7 +39,7 @@ export class UsageHistory {
         // Name-resolution map must cover ALL tariff versions: historical EnergyData
         // rows keep an older version's tariff_id and would otherwise show 'Unknown'.
         // Historical aggregates retain their resolved rates; today uses Schedule.
-        const tariffRepo = new TariffRepo();
+        const tariffRepo = tariffOps;
         const [allVersions, allSchedules] = await Promise.all([
             tariffRepo.getTariffsForSite(siteId),
             tariffRepo.getSchedulesForSite(siteId),

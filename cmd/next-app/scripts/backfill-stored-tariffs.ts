@@ -6,7 +6,7 @@
  *   npx tsx scripts/backfill-stored-tariffs.ts --site <id> --apply   # write one site (Dev DB)
  *   npx tsx scripts/backfill-stored-tariffs.ts --apply --allow-prod  # write every site on a non-Dev DB
  *
- * Each write goes through TariffRepo.addTariffVersion: the Tesla version and its span (starting at
+ * Each write goes through tariffOps.addTariffVersion: the Tesla version and its span (starting at
  * the site's first archived day), a queued re-attribution, URDB estimates and SiteUtility pending.
  */
 import './bootstrap-env';
@@ -16,7 +16,7 @@ import {
   STORED_TARIFF_CANDIDATES_SQL,
   type StoredTariffSite,
 } from '../src/lib/importer/stored-tariff-backfill';
-import { TariffRepo } from '../src/features/rate-plans/server/tariff-repo';
+import * as tariffOps from '../src/features/rate-plans/server/tariff-repo';
 
 const USAGE = 'Usage: npx tsx scripts/backfill-stored-tariffs.ts [--site <id>] [--apply [--allow-prod]]';
 let poolInitialized = false;
@@ -61,7 +61,7 @@ async function main() {
   const sites = args.siteId ? rows.filter(site => site.id === args.siteId) : rows;
   if (args.siteId && sites.length === 0) throw new Error('Refusing: that site has Tariff rows or no stored Tesla plan');
 
-  const repo = new TariffRepo();
+  const repo = tariffOps;
   const results = await backfillStoredTariffs(sites, {
     addTariffVersion: (siteId, parsed, metadata, options) => repo.addTariffVersion(siteId, parsed, metadata, options),
   }, { apply: args.apply });
