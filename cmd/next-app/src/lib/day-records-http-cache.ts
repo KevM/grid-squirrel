@@ -1,3 +1,4 @@
+import { ifNoneMatchMatches as matchesETag } from './http-etag';
 import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { dayIsFinal } from './day-records';
@@ -95,11 +96,9 @@ export function dayRecordsCacheControl(params: { from: string; through: string; 
     return settled ? DAY_RECORDS_FINAL_CACHE_CONTROL : DAY_RECORDS_REVALIDATE_CACHE_CONTROL;
 }
 
-/** `If-None-Match` uses the weak comparison (RFC 9110 §13.1.2): a `W/` prefix still matches. */
+// Day refresh also accepts a tag in the request body. Only a standalone wildcard matches.
 export function ifNoneMatchMatches(header: string | null, etag: string): boolean {
-    if (!header) return false;
-    if (header.trim() === '*') return true;
-    return header.split(',').some(candidate => candidate.trim().replace(/^W\//, '') === etag);
+    return matchesETag(header, etag, { standaloneWildcard: true });
 }
 
 /**
