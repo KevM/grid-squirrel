@@ -15,7 +15,7 @@ vi.mock('@/lib/energy-repo-factory', () => ({
 }));
 
 import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
-import { TariffRepo } from './tariff-repo';
+import * as tariffOps from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 import * as timelineOps from './timeline-operations';
@@ -68,7 +68,7 @@ const CUSTOM_SEASONS: TariffSeasonInput[] = [
 
 describe.skipIf(!safeActivityTestSocket)('Sync to Tesla keeps the active plan and the Tesla original (postgres)', () => {
   const repo = timelineOps;
-  const tariffRepo = new TariffRepo();
+  const tariffRepo = tariffOps;
 
   beforeAll(async () => {
     local.database = await createTariffTestDatabase('tesla_tariff_sync_service_test');

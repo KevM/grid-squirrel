@@ -3,7 +3,7 @@ import type { EnergySiteInfo } from '../tesla-fleet-contract';
 import type { TeslaClient } from '../tesla-client';
 import type { SiteRepo } from '../site-repo';
 import type * as accountOps from '../user-repo';
-import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
+import * as tariffOps from '@/features/rate-plans/server/tariff-repo';
 import { settleTeslaSyncAttempts } from '@/features/rate-plans/server/settle-tesla-sync';
 import { siteTariff, buildDefaultTariff } from './tariff-parser';
 
@@ -53,7 +53,7 @@ export async function ensureSite(
             const { parsed, metadata } = info.tariff_content_v2
                 ? siteTariff(info.tariff_content_v2, info.site_name)
                 : { parsed: buildDefaultTariff('Default Rate'), metadata: undefined };
-            await new TariffRepo().addTariffVersion(siteId, parsed, metadata);
+            await tariffOps.addTariffVersion(siteId, parsed, metadata);
         } else {
             console.log(`Tariff content unchanged for site ${siteId}, skipping tariff update.`);
         }

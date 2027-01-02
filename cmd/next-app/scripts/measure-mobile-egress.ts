@@ -113,10 +113,10 @@ async function startMeasurement(args: Extract<typeof measurementArgs, { ok: true
 async function measure(siteId: string, now: Date, historical: boolean, pool: Pool): Promise<void> {
     const { EnergyRepo } = await import('../src/lib/energy-repo');
     const { createEnergyRepo } = await import('../src/lib/energy-repo-factory');
-    const { TariffRepo } = await import('../src/features/rate-plans/server/tariff-repo');
+    const tariffOps = await import('../src/features/rate-plans/server/tariff-repo');
     const { getCurrentCycleStart } = await import('../src/features/billing/domain/billing-cycle');
 
-    const tariffRepo = new TariffRepo();
+    const tariffRepo = tariffOps;
     const siteQueryStart = performance.now();
     const siteMetadata = await pool.query<MeasurementRow>(
         'SELECT id, user_id, timezone, billing_start_day FROM "Site" WHERE id = $1',

@@ -124,7 +124,7 @@ export function buildSiteTariffsTimelineResponse(
   if (activeRefToday) activeRefToday.isCurrentToday = true;
 
   // The plan chosen in PWUsage that is active today: any period a Tesla import won't replace
-  // (the same isProtectedSpan rule TariffRepo.addTariffVersion applies), so a manual plan, a public
+  // (the same isProtectedSpan rule tariffOps.addTariffVersion applies), so a manual plan, a public
   // plan or a restored Tesla plan. The field keeps its wire name for older clients.
   const activeManualRow = periodRows.find(r => {
     const from = r.effective_from.slice(0, 10);
