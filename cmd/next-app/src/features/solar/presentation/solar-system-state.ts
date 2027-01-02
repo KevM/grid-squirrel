@@ -1,3 +1,4 @@
+import { onboardingWait } from '../domain/onboarding-retry';
 import type { SiteHistoryOnboardingRow } from '../contracts/history-onboarding';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import { isUsableDetectedResult } from '../domain/effective-layout';
@@ -60,13 +61,7 @@ export function solarSystemState(
   const hasUsableDetected = isUsableDetectedResult(solarLayout?.result ?? null);
   const revealOwed = Boolean(solarLayout?.revealOwed && hasUsableDetected);
 
-  const nextAttempt = onboarding?.nextAttemptAt ?? null;
-  const waitingUntil =
-    userRetryAfter && nextAttempt
-      ? userRetryAfter > nextAttempt
-        ? userRetryAfter
-        : nextAttempt
-      : userRetryAfter ?? nextAttempt;
+  const { waitingUntil, teslaLimited } = onboardingWait(onboarding, userRetryAfter, now);
 
   const hasLocation = hasUsableLocation(solarLayout);
   const isActive = isOnboardingActive(onboarding?.status);
@@ -105,6 +100,6 @@ export function solarSystemState(
 
   return {
     phase, action, showsBanner, bannerMode, hasLocation, hasManualLayout, revealOwed,
-    isOnboardingActive: isActive, waitingUntil,
+    isOnboardingActive: isActive, waitingUntil, teslaLimited,
   };
 }
