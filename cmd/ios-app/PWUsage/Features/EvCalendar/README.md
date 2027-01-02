@@ -10,11 +10,12 @@ across a home switch must check the session generation as well as the home ID be
 | Trips | Verified trip cache, All Trips editor, undo, routes and presentation |
 | Map | In-memory stops, shared map requests and destination weather |
 | Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
-| Settings | Feed transport, subscription edits, ignored places and settings views |
+| Settings | Feed transport, session integration and settings views |
 | Timeline | Loading the car timeline and simulating alternative charging sessions |
 
 [Calendar presentation](../../../Packages/PWUsageCore/Sources/PWUsagePresentation/EvCalendar/)
-owns the link check state machine, provider guidance, draft fields, sync summaries and row content.
+owns subscription and ignored-place changes, edit ordering, link checks, provider guidance and sync summaries.
+The app injects the current session, forecast refresh and trip updates into `EvCalendarSettingsModel`.
 The Add sheet injects the app’s ephemeral URL session fetcher. Native tests inject a fake feed and
 exercise validation and out-of-order responses without networking or a simulator.
 

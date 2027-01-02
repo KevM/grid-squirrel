@@ -1,24 +1,6 @@
 import Foundation
 import PWUsageCore
 
-/// What Settings › EV Calendars needs: the linked calendars and the ignored places.
-@MainActor
-protocol EvCalendarSettingsAPI: AnyObject {
-    func removeEvIgnoredLocation(siteID: String, ignoredID: Int) async throws -> EvTripMutationResponse
-    func fetchEvCalendarSubscriptions(siteID: String) async throws -> EvCalendarSubscriptionsResponse
-    func createEvCalendarSubscription(
-        siteID: String,
-        url: String,
-        label: String,
-        taggedOnly: Bool,
-        maxRoundTripMiles: Double
-    ) async throws -> EvSubscriptionMutationResponse
-    func updateEvCalendarSubscription(
-        siteID: String, subscriptionID: String, fields: EvCalendarFields
-    ) async throws -> EvSubscriptionMutationResponse
-    func deleteEvCalendarSubscription(siteID: String, subscriptionID: String) async throws -> [EvCalendarSubscription]
-}
-
 @MainActor
 protocol EvCalendarAPI: EvCalendarSettingsAPI {
     func fetchEvCalendarForecast(siteID: String, syncIfStale: Bool) async throws -> EvCalendarForecast

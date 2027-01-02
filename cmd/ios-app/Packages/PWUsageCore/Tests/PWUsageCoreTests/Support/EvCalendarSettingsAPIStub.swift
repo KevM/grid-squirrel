@@ -1,6 +1,10 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+#if SWIFT_PACKAGE
+    @testable import PWUsagePresentation
+#else
+    @testable import PWUsage
+#endif
 
 /// Records what EV Calendars settings asks of the API and answers from in-memory lists.
 @MainActor

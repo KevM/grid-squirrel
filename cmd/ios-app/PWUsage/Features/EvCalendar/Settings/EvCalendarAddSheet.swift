@@ -6,16 +6,10 @@ struct EvCalendarAddSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: EvCalendarSettingsModel
 
-    @State private var checker = CalendarLinkChecker(fetcher: URLSessionCalendarFeedFetcher())
-    @State private var link = ""
-    @State private var fields = EvCalendarFields()
+    @State private var draft = EvCalendarAddDraft(
+        checker: CalendarLinkChecker(fetcher: URLSessionCalendarFeedFetcher()))
     private var isSaving: Bool { model.addProgress != nil }
-    @State private var errorMessage: String?
     @State private var helpPath: [CalendarHelpRoute] = []
-
-    private var canAdd: Bool {
-        checker.canAdd(link, isSaving: isSaving)
-    }
 
     var body: some View {
         NavigationStack(path: $helpPath) {
@@ -35,7 +29,7 @@ struct EvCalendarAddSheet: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Add") { Task { await add() } }
-                            .disabled(!canAdd)
+                            .disabled(!draft.canAdd(to: model))
                     }
                 }
             }
@@ -64,14 +58,14 @@ struct EvCalendarAddSheet: View {
     private var calendarForm: some View {
         Form {
             Section {
-                TextField("Label (e.g. Personal, Family)", text: $fields.label)
+                TextField("Label (e.g. Personal, Family)", text: $draft.fields.label)
                 linkField
-                if checker.isPublicGoogleLink { googleWarning }
-                if case .problem(let problem) = checker.state {
+                if draft.checker.isPublicGoogleLink { googleWarning }
+                if case .problem(let problem) = draft.checker.state {
                     problemRow(problem)
                 }
-                Toggle("Only events with a car #tag", isOn: $fields.taggedOnly)
-                EvCalendarRoundTripStepper(miles: $fields.maxRoundTripMiles)
+                Toggle("Only events with a car #tag", isOn: $draft.fields.taggedOnly)
+                EvCalendarRoundTripStepper(miles: $draft.fields.maxRoundTripMiles)
             } footer: {
                 Text(
                     "Other members of this home can see your departure time, vehicle and estimated "
@@ -84,7 +78,7 @@ struct EvCalendarAddSheet: View {
             Section {
                 NavigationLink("Where Do I Find This Link?", value: CalendarHelpRoute.providers)
             }
-            if let errorMessage {
+            if let errorMessage = draft.errorMessage {
                 Section {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
@@ -112,7 +106,7 @@ struct EvCalendarAddSheet: View {
         case .steps(let providerID):
             if let guide = CalendarProviderGuide.all.first(where: { $0.id == providerID }) {
                 CalendarProviderStepsView(guide: guide) { pasted in
-                    link = pasted
+                    draft.link = pasted
                     helpPath.removeAll()
                 }
             }
@@ -121,20 +115,16 @@ struct EvCalendarAddSheet: View {
 
     private var linkField: some View {
         HStack(spacing: 8) {
-            TextField("https:// or webcal:// calendar link", text: $link)
+            TextField("https:// or webcal:// calendar link", text: $draft.link)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .onChange(of: link) { _, text in
-                    errorMessage = nil
-                    checker.linkChanged(text)
-                }
-            if link.isEmpty {
+            if draft.link.isEmpty {
                 pasteButton
             } else {
                 linkStatusIcon
                 Button {
-                    link = ""
+                    draft.link = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
@@ -151,7 +141,7 @@ struct EvCalendarAddSheet: View {
     private var pasteButton: some View {
         PasteButton(payloadType: String.self) { strings in
             guard let pasted = strings.first else { return }
-            Task { @MainActor in link = pasted }
+            Task { @MainActor in draft.link = pasted }
         }
         .labelStyle(.iconOnly)
         .buttonBorderShape(.capsule)
@@ -159,7 +149,7 @@ struct EvCalendarAddSheet: View {
     }
 
     @ViewBuilder private var linkStatusIcon: some View {
-        switch checker.state {
+        switch draft.checker.state {
         case .idle:
             EmptyView()
         case .checking:
@@ -182,7 +172,7 @@ struct EvCalendarAddSheet: View {
                 .font(.footnote)
                 .foregroundStyle(.orange)
             if problem == .unreachable {
-                Button("Retry") { checker.retry() }
+                Button("Retry") { draft.checker.retry() }
                     .font(.footnote.weight(.medium))
             } else if problem == .webPage {
                 NavigationLink("See where to find the iCal link", value: CalendarHelpRoute.providers)
@@ -192,12 +182,7 @@ struct EvCalendarAddSheet: View {
     }
 
     private func add() async {
-        guard canAdd else { return }
-        if let message = await model.add(url: link, fields: fields) {
-            errorMessage = message
-        } else {
-            dismiss()
-        }
+        if await draft.submit(to: model) { dismiss() }
     }
 }
 
