@@ -18,6 +18,8 @@ let portableTargets: [Target] = [
     .testTarget(name: "PWUsageSolarForecastTests", dependencies: ["PWUsageSolarForecast"]),
     .target(name: "PWUsageSmartShift", dependencies: ["PWUsageSolarForecast"], exclude: ["README.md"]),
     .testTarget(name: "PWUsageSmartShiftTests", dependencies: ["PWUsageSmartShift"]),
+    .target(name: "PWUsageDayChart", dependencies: ["PWUsageBilling", "PWUsageSmartShift"], exclude: ["README.md"]),
+    .testTarget(name: "PWUsageDayChartTests", dependencies: ["PWUsageDayChart"]),
     .target(name: "PWUsageSolarHealth", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
     .target(name: "SolarHealthTestSupport", dependencies: ["PWUsageSolarHealth"], path: "Tests/SolarHealthTestSupport"),
     .testTarget(
@@ -42,36 +44,31 @@ let package = Package(
 )
 
 #if os(Linux)
-    // Swift test filters still compile every suite. Omit unaffected targets on PRs.
-    if let scope = Context.environment["PWUSAGE_PORTABLE_SCOPE"], scope != "all" {
+    // Keep just the selected test targets and their transitive dependencies.
+    // Unrecognized scopes or dependency forms fall back to the full package.
+    func selectedTargets(_ scope: String, from targets: [Target]) -> [Target] {
+        let names = [
+            "billing": "PWUsageBillingTests", "savings": "PWUsageSavingsTests",
+            "layout": "PWUsageSolarLayoutTests", "forecast": "PWUsageSolarForecastTests",
+            "health": "PWUsageSolarHealthTests", "shift": "PWUsageSmartShiftTests", "day": "PWUsageDayChartTests"
+        ]
         let suites = scope.split(separator: ",")
-        if !suites.contains("savings") {
-            package.targets.removeAll { $0.name.hasPrefix("PWUsageSavings") || $0.name == "SavingsTestSupport" }
-        }
-        if !suites.contains("billing") {
-            package.targets.removeAll { $0.name == "PWUsageBillingTests" }
-            if !suites.contains("savings") {
-                package.targets.removeAll { $0.name == "PWUsageBilling" }
+        var pending = suites.compactMap { names[String($0)] }
+        guard !pending.isEmpty, pending.count == suites.count else { return targets }
+        var selected = Set<String>()
+        while let name = pending.popLast() {
+            guard selected.insert(name).inserted else { continue }
+            guard let target = targets.first(where: { $0.name == name }) else { return targets }
+            for dependency in target.dependencies {
+                guard case let .byNameItem(name, _) = dependency else { return targets }
+                pending.append(name)
             }
         }
-        if !suites.contains("health") {
-            package.targets.removeAll { $0.name.contains("SolarHealth") }
-        }
-        if !suites.contains("shift") {
-            package.targets.removeAll { $0.name.hasPrefix("PWUsageSmartShift") }
-        }
-        if !suites.contains("forecast") {
-            package.targets.removeAll { $0.name == "PWUsageSolarForecastTests" }
-            if !suites.contains("shift") {
-                package.targets.removeAll { $0.name == "PWUsageSolarForecast" }
-            }
-        }
-        if !suites.contains("layout") {
-            package.targets.removeAll { $0.name == "PWUsageSolarLayoutTests" }
-            if !suites.contains("health"), !suites.contains("forecast"), !suites.contains("shift") {
-                package.targets.removeAll { $0.name == "PWUsageSolarLayout" }
-            }
-        }
+        return targets.filter { selected.contains($0.name) }
+    }
+
+    if let scope = Context.environment["PWUSAGE_PORTABLE_SCOPE"], scope != "all" {
+        package.targets = selectedTargets(scope, from: portableTargets)
     }
 #else
     package.products.append(.library(name: "PWUsageCore", targets: ["PWUsageCore"]))
@@ -79,7 +76,7 @@ let package = Package(
         .target(
             name: "PWUsageCore",
             dependencies: [
-                "PWUsageBilling", "PWUsageSavings", "PWUsageSmartShift",
+                "PWUsageBilling", "PWUsageDayChart", "PWUsageSavings", "PWUsageSmartShift",
                 "PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"
             ],
             // Each domain folder's README guides contributors; list a new domain's here too.

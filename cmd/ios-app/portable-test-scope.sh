@@ -8,6 +8,7 @@ layout=false
 health=false
 forecast=false
 shift=false
+day=false
 portable_only=true
 core=cmd/ios-app/Packages/PWUsageCore
 while IFS= read -r -d '' path; do
@@ -24,14 +25,16 @@ while IFS= read -r -d '' path; do
             portable_only=false ;;
         "$core"/Sources/PWUsageBilling/*)
             billing=true
-            savings=true ;;
+            savings=true
+            day=true ;;
         "$core"/Tests/PWUsageBillingTests/*)
             billing=true ;;
         "$core"/Sources/PWUsageSolarLayout/*)
             layout=true
             health=true
             forecast=true
-            shift=true ;;
+            shift=true
+            day=true ;;
         "$core"/Tests/PWUsageSolarLayoutTests/*)
             layout=true ;;
         "$core"/Sources/PWUsageSolarHealth/*|"$core"/Tests/PWUsageSolarHealthTests/*)
@@ -40,11 +43,17 @@ while IFS= read -r -d '' path; do
             # Shared with Apple cache and backtest suites.
             health=true
             portable_only=false ;;
-        "$core"/Sources/PWUsageSmartShift/*|"$core"/Tests/PWUsageSmartShiftTests/*)
+        "$core"/Sources/PWUsageDayChart/*|"$core"/Tests/PWUsageDayChartTests/*)
+            day=true ;;
+        "$core"/Sources/PWUsageSmartShift/*)
+            shift=true
+            day=true ;;
+        "$core"/Tests/PWUsageSmartShiftTests/*)
             shift=true ;;
         "$core"/Sources/PWUsageSolarForecast/*)
             forecast=true
-            shift=true ;;
+            shift=true
+            day=true ;;
         "$core"/Tests/PWUsageSolarForecastTests/*)
             forecast=true ;;
         *) portable_only=false ;;
@@ -58,6 +67,7 @@ if $forecast; then suites+=(forecast); fi
 if $billing; then suites+=(billing); fi
 if $savings; then suites+=(savings); fi
 if $shift; then suites+=(shift); fi
+if $day; then suites+=(day); fi
 if $all; then
     scope=all
 elif ((${#suites[@]} == 0)); then

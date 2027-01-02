@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageDayChart
 import Testing
 
 @Suite("Day chart model")

@@ -11,21 +11,29 @@ SwiftPM does not warn about it.
 
 ## Portable tests on Linux and Apple
 
-[Forecast](Sources/PWUsageSolarForecast/README.md) and [Health](Sources/PWUsageSolarHealth/README.md)
-each depend on [Layout](Sources/PWUsageSolarLayout/README.md), which depends on
-[Calendar](Sources/PWUsageCalendar/). [Billing](Sources/PWUsageBilling/README.md) also depends on Calendar. Core re-exports the portable models to the app and widget.
-Apple builds keep networking, CryptoKit caches and integration tests.
+Core re-exports portable models to the app and widget. Apple builds retain networking,
+CryptoKit caches and integration tests.
 
-On ready PRs [portable-test-scope.sh](../../portable-test-scope.sh) selects Linux suites before pulling Swift.
-[Smart Shift](Sources/PWUsageSmartShift/README.md) depends on Forecast. Forecast changes run both suites. Health and Savings changes run their own suites. Billing sources also run [Savings](Sources/PWUsageSavings/README.md). Layout sources trigger all three solar suites and Smart Shift. Calendar sources trigger every suite.
-Test and fixture changes run their owning suite. Package or workflow changes run all suites.
+On ready PRs [portable-test-scope.sh](../../portable-test-scope.sh) selects the affected suites.
+Source changes also run downstream tests. Test and fixture changes run their owning suite.
+
+| Source target | Additional suites |
+| --- | --- |
+| [Calendar](Sources/PWUsageCalendar/README.md) | All |
+| [Layout](Sources/PWUsageSolarLayout/README.md) | Health, Forecast, Smart Shift, Day Chart |
+| [Forecast](Sources/PWUsageSolarForecast/README.md) | Smart Shift, Day Chart |
+| [Billing](Sources/PWUsageBilling/README.md) | Savings, Day Chart |
+| [Smart Shift](Sources/PWUsageSmartShift/README.md) | Day Chart |
+| [Health](Sources/PWUsageSolarHealth/README.md), [Savings](Sources/PWUsageSavings/README.md), [Day Chart](Sources/PWUsageDayChart/README.md) | None |
+
+Package and workflow changes run all suites.
 Unrelated changes skip the Linux build. A nonempty PR confined to these portable sources,
 tests and fixtures skips both Mac jobs, including their lint and integration steps. Mixed PRs,
 shared Apple test support, package settings and unknown paths retain both Mac jobs. Update the selector and [its tests](../../test-portable-test-scope.sh)
 when changing dependencies. Main and manual runs exercise all suites on Linux and macOS.
 
 Run `PWUSAGE_SOLAR_SLOW_PARITY=1 swift test -c release` here on Linux. Set
-`PWUSAGE_PORTABLE_SCOPE` to a comma-separated subset of `layout,health,forecast,billing,savings,shift` for a narrower run.
+`PWUSAGE_PORTABLE_SCOPE` to a comma-separated subset of `layout,health,forecast,billing,savings,shift,day` for a narrower run.
 
 ## Energy history on macOS
 
