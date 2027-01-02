@@ -82,7 +82,7 @@ struct ProfileEditorSheet: View {
                     estimateSections
                 } else {
                     Section {
-                        Text(carEstimateSummary)
+                        Text(JobSummary.carEstimate(draft.carSettings))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -252,17 +252,5 @@ struct ProfileEditorSheet: View {
                 draft.carSettings = settings
             }
         )
-    }
-
-    var carEstimateSummary: String {
-        guard let settings = draft.carSettings else { return "Enter car settings to calculate the estimate." }
-        guard let estimate = LoadTimingEstimator.carChargeEstimate(settings: settings) else {
-            return "Check the car settings to calculate the estimate."
-        }
-        guard estimate.batteryKwh > 0 else { return "No energy will be added at this charge target." }
-        return "About \(estimate.batteryKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh to add, "
-            + "with charging losses excluded from that amount. Estimated charging time is "
-            + "\(estimate.durationHours.formatted(.number.precision(.fractionLength(0 ... 1)))) hours at Level "
-            + "\(settings.chargingLevel == .level1 ? "1" : "2")."
     }
 }

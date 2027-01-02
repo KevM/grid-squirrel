@@ -7,18 +7,9 @@ struct LoadProfilesSheet: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
-    @State var draft: ProfileDraft?
+    @State private var jobs = JobEditor()
     @State var isChoosingTemplate = false
     @State var pendingDeletion: LoadProfile?
-    @State var validationMessage: String?
-    /// True while an awaited create or duplicate is in flight, so a second tap can't submit it again.
-    @State var isSaving = false
-    /// Why the editor's last save failed; shown over the editor, which stays open with the draft.
-    @State var editorError: String?
-    /// Bumped each time the editor goes away, so a save that finishes later only closes the editor it
-    /// came from, never one opened since.
-    @State var editorGeneration = 0
-
     var body: some View {
         NavigationStack {
             List {
@@ -58,11 +49,10 @@ struct LoadProfilesSheet: View {
             .navigationDestination(isPresented: $isChoosingTemplate) {
                 JobTemplatePicker { template in
                     isChoosingTemplate = false
-                    editorError = nil
-                    draft = template
+                    jobs.open(template)
                 }
             }
-            .sheet(item: $draft, onDismiss: editorDismissed, content: editor)
+            .sheet(item: $jobs.draft, onDismiss: jobs.editorDismissed, content: editor)
             .confirmationDialog(
                 "Delete \(pendingDeletion?.name ?? "this job")?",
                 isPresented: Binding(
@@ -77,7 +67,7 @@ struct LoadProfilesSheet: View {
                         try store.deleteProfile(id: profile.id)
                         pendingDeletion = nil
                     } catch {
-                        validationMessage = message(for: error)
+                        jobs.validationMessage = jobs.message(for: error)
                     }
                 }
                 Button("Cancel", role: .cancel) { pendingDeletion = nil }
@@ -86,12 +76,12 @@ struct LoadProfilesSheet: View {
             }
             .jobsErrorAlert(store)
             .alert("Couldn’t update jobs", isPresented: Binding(
-                get: { validationMessage != nil },
-                set: { if !$0 { validationMessage = nil } }
+                get: { jobs.validationMessage != nil },
+                set: { if !$0 { jobs.validationMessage = nil } }
             )) {
-                Button("OK", role: .cancel) { validationMessage = nil }
+                Button("OK", role: .cancel) { jobs.validationMessage = nil }
             } message: {
-                Text(validationMessage ?? "Check the job settings and try again.")
+                Text(jobs.validationMessage ?? "Check the job settings and try again.")
             }
         }
     }
@@ -121,7 +111,7 @@ struct LoadProfilesSheet: View {
                                     .accessibilityLabel("Selected")
                             }
                         }
-                        Text(profileSummary(profile))
+                        Text(JobSummary.profileSummary(profile))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -130,7 +120,7 @@ struct LoadProfilesSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(profileAccessibilitySummary(profile))
+            .accessibilityLabel(JobSummary.profileAccessibilitySummary(profile))
             .accessibilityHint("Switch Smart Shift to this job")
 
             profileRowActions(profile)
@@ -141,8 +131,7 @@ struct LoadProfilesSheet: View {
     @ViewBuilder
     private func profileRowActions(_ profile: LoadProfile) -> some View {
         Button {
-            editorError = nil
-            draft = ProfileDraft(profile: profile)
+            jobs.open(ProfileDraft(profile: profile))
         } label: {
             Image(systemName: "pencil")
                 .frame(minWidth: 36, minHeight: 44)
@@ -154,11 +143,10 @@ struct LoadProfilesSheet: View {
 
         Menu {
             Button("Edit") {
-                editorError = nil
-                draft = ProfileDraft(profile: profile)
+                jobs.open(ProfileDraft(profile: profile))
             }
-            Button("Duplicate") { duplicate(profile) }
-                .disabled(isSaving)
+            Button("Duplicate") { jobs.duplicate(profile, in: store) }
+                .disabled(jobs.isSaving)
             Button("Delete", role: .destructive) { pendingDeletion = profile }
         } label: {
             Image(systemName: "ellipsis")
@@ -173,106 +161,17 @@ struct LoadProfilesSheet: View {
             try store.selectProfile(id: profile.id)
             dismiss()
         } catch {
-            validationMessage = message(for: error)
+            jobs.validationMessage = jobs.message(for: error)
         }
     }
-
-    func editorDismissed() { editorGeneration += 1 }
 
     func editor(_ value: ProfileDraft) -> some View {
         ProfileEditorSheet(
             draft: value.applyingCalendarDefault(among: store.profiles),
-            isSaving: isSaving,
-            errorMessage: $editorError,
-            onCancel: { draft = nil },
-            onSave: save
+            isSaving: jobs.isSaving,
+            errorMessage: $jobs.editorError,
+            onCancel: { jobs.draft = nil },
+            onSave: { draft in jobs.save(draft, in: store) }
         )
-    }
-
-    func save(_ draft: ProfileDraft) {
-        guard draft.isValid else {
-            editorError = draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? "Enter a name for this job."
-                : "Energy and duration must be greater than zero. Check the car charge settings too."
-            return
-        }
-        guard !isSaving else { return }
-        isSaving = true
-        let generation = editorGeneration
-        Task {
-            defer { isSaving = false }
-            do {
-                let savedID: String
-                if let id = draft.id {
-                    try store.editProfile(id: id, edit: ProfileEdit(
-                        name: draft.name, energyKwh: draft.energyKwh, durationHours: draft.durationHours,
-                        carSettings: draft.carSettings, size: draft.size, actionVerb: draft.actionVerb,
-                        symbol: draft.symbol, updatesSize: draft.kind == .custom))
-                    savedID = id
-                } else if draft.kind == .car, let settings = draft.carSettings {
-                    savedID = try await store.createCarProfile(
-                        name: draft.name, settings: settings, symbol: draft.symbol).id
-                } else {
-                    savedID = try await store.addProfile(draft.newProfile).id
-                }
-                try store.selectProfile(id: savedID)
-                if generation == editorGeneration { self.draft = nil }
-            } catch where generation == editorGeneration {
-                editorError = message(for: error)
-            } catch {
-                // The editor this came from is gone; report on the Jobs list instead.
-                validationMessage = message(for: error)
-            }
-        }
-    }
-
-    func duplicate(_ profile: LoadProfile) {
-        guard !isSaving else { return }
-        isSaving = true
-        Task {
-            defer { isSaving = false }
-            do {
-                try await store.duplicateProfile(id: profile.id)
-            } catch {
-                validationMessage = message(for: error)
-            }
-        }
-    }
-
-    /// Surfaces the store's own reason for the failure, so a new `LoadProfileError`
-    /// case explains itself; a failed request gets the server's reason or the connection line.
-    func message(for error: Error) -> String {
-        if let loadProfileError = error as? LoadProfileError,
-           let description = loadProfileError.errorDescription {
-            return description
-        }
-        return LoadProfileStore.message(for: error)
-    }
-
-    func profileSummary(_ profile: LoadProfile) -> String {
-        guard profile.kind == .car, let car = profile.carSettings else {
-            let energy = profile.energyKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-            let duration = profile.durationHours.formatted(.number.precision(.fractionLength(0 ... 1)))
-            return "\(energy) kWh · \(duration) hr"
-        }
-        guard let estimate = LoadTimingEstimator.carChargeEstimate(settings: car) else {
-            return "Car estimate unavailable"
-        }
-        let batteryKwh = estimate.batteryKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-        let durationHours = estimate.durationHours.formatted(.number.precision(.fractionLength(0 ... 1)))
-        return "\(batteryKwh) kWh to add · about \(durationHours) hr"
-    }
-
-    func profileAccessibilitySummary(_ profile: LoadProfile) -> String {
-        if profile.kind == .car, let car = profile.carSettings,
-           let estimate = LoadTimingEstimator.carChargeEstimate(settings: car) {
-            let batteryKwh = estimate.batteryKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-            let durationHours = estimate.durationHours.formatted(.number.precision(.fractionLength(0 ... 1)))
-            return "\(profile.name), \(batteryKwh) kilowatt-hours to add, about \(durationHours) hours at Level "
-                + "\(car.chargingLevel == .level1 ? "1" : "2")"
-        }
-        let energyKwh = profile.energyKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-        let durationHours = profile.durationHours.formatted(.number.precision(.fractionLength(0 ... 1)))
-        return "\(profile.name), \(energyKwh) kilowatt-hours, \(durationHours) hours"
     }
 }
