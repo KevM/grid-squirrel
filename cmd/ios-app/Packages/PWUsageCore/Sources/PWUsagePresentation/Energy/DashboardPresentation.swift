@@ -116,18 +116,9 @@ enum DashboardPresentation {
     /// for the same reason — a bolt beside a blank battery asserts flow that the
     /// blank fill denies.
     static func batterySymbol(powerWatts: Double, stateOfCharge: Double?) -> String {
-        guard let stateOfCharge else { return "battery.0percent" }
-        let isCharging = batteryDirection(powerWatts: powerWatts) == .charging
-        let level: String
-        switch Int(stateOfCharge.rounded()) {
-        case ..<13: level = "0percent"
-        case 13 ..< 38: level = "25percent"
-        case 38 ..< 63: level = "50percent"
-        case 63 ..< 88: level = "75percent"
-        default: level = "100percent"
-        }
-        // SF Symbols draws a bolt only on the full battery; other bands keep their fill.
-        return isCharging && level == "100percent" ? "battery.100percent.bolt" : "battery.\(level)"
+        let symbol = TodayEnergyPresentation.batterySymbol(stateOfCharge)
+        return symbol == "battery.100percent" && batteryDirection(powerWatts: powerWatts) == .charging
+            ? "battery.100percent.bolt" : symbol
     }
 
     static func tariffPeriodTitle(_ name: String) -> String {

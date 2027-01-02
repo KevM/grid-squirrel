@@ -207,16 +207,10 @@ struct DashboardView: View {
     }
 
     private func todayTiles(for summary: TodayEnergySummary) -> [MetricTile] {
-        let tiles = TodayEnergyPresentation.tiles(
-            homeKwh: summary.homeKwh, solarKwh: summary.solarKwh,
-            gridNetKwh: summary.gridNetKwh, batteryNetKwh: summary.batteryNetKwh
-        )
-        guard !coordinator.today.isRestored, let day = coordinator.todayFlowDay else { return tiles }
-        let sparklines = PowerSparklines.daySoFar(
-            day: day,
-            solarForecast: coordinator.solar.publication?.intervals ?? []
-        )
-        return TodayEnergyPresentation.applying(sparklines, to: tiles)
+        TodayEnergyPresentation.dashboardTiles(
+            summary: summary, restored: coordinator.today.isRestored, day: coordinator.todayFlowDay,
+            forecast: coordinator.solar.publication?.intervals ?? []
+        ).map(MetricTile.init(energy:))
     }
 
     private var billNavigation: some View {

@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || SWIFT_PACKAGE
     import Foundation
     import PWUsageCore
 
