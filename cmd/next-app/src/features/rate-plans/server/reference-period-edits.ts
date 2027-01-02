@@ -1,19 +1,13 @@
-import type { TariffSource } from '@/lib/db-types';
+import { preparePeriodPatch, replacePeriod } from './period-patch';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
-import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import {
   compileSeasonsToParsedTariff,
   computeSpanMutations,
-  decompileTariffToSeasons,
-  isProtectedSpan,
-  TariffValidationError,
-  validateEffectiveDates,
   validateTariffPlanInput,
-  type SpanMutationPlan,
   type TariffPlanWriteInput,
 } from '@/features/rate-plans/domain/tariff-timeline';
-import { insertTariffGraph, hydrateTariffs } from './tariff-graph';
+import { insertTariffGraph } from './tariff-graph';
 import { loadExistingSpans, applySpanMutationPlan } from './tariff-period-store';
 import { applyEstimatesOnClient } from './tariff-estimate-store';
 import { insertTariffSelectionOnClient } from './tariff-selection-store';
@@ -24,8 +18,6 @@ import {
   assertCanDeletePeriod,
   assertPeriodLimit,
   assertLegacyMutationPreservesProtectedSpans,
-  loadProtectedPublicPatchMetadata,
-  type ProtectedPublicPatchMetadata,
 } from './period-edit';
 
 export async function createReferencePeriod(
@@ -86,52 +78,16 @@ export async function updateReferencePeriod(
   patch: Partial<TariffPlanWriteInput>
 ) {
   const { targetTariffId, nextFrom, nextTo, seasonCount } = await editPeriod(siteId, async (client, today) => {
-    let targetTariffId = 0;
-    let seasonCount = 0;
     const existing = await loadExistingSpans(client, siteId, 'reference');
     const target = existing.find(s => s.id === periodId);
     if (!target) throw new TariffNotFoundError('Reference rate plan period not found');
 
-    const nextFrom = patch.effectiveFrom ?? target.effectiveFrom;
-    const nextTo = patch.effectiveTo !== undefined ? patch.effectiveTo : target.effectiveTo;
-    const remaining = existing.filter(s => s.id !== periodId);
-    assertLegacyMutationPreservesProtectedSpans(remaining, nextFrom, nextTo);
-
-    let nextSource: Exclude<TariffSource, 'tesla'> = 'manual';
-    let nextContentHash: string | null = null;
-    let protectedPublicMeta: ProtectedPublicPatchMetadata | null = null;
-
-    if (target.source === 'estimated' && isProtectedSpan(target)) {
-      if (patch.name !== undefined || patch.seasons !== undefined) {
-        throw new TariffValidationError('Public rate plan selections must be reviewed before changing rates or name.');
-      }
-      validateEffectiveDates(nextFrom, nextTo, today);
-      targetTariffId = target.tariffId;
-      nextSource = 'estimated';
-      protectedPublicMeta = await loadProtectedPublicPatchMetadata(client, target.selectionId, target.tariffId);
-      nextContentHash = protectedPublicMeta.contentHash;
-    } else {
-      const tariffMap = await hydrateTariffs(client, [target.tariffId]);
-      const currentTariff = tariffMap.get(target.tariffId);
-      if (!currentTariff) throw new TariffNotFoundError('Tariff not found');
-      const currentSeasons: TariffSeasonInput[] = decompileTariffToSeasons(currentTariff);
-      const validated = validateTariffPlanInput({
-        name: patch.name ?? currentTariff.name ?? '',
-        effectiveFrom: nextFrom,
-        effectiveTo: nextTo,
-        seasons: patch.seasons ?? currentSeasons,
-      }, today);
-      seasonCount = validated.seasons.length;
-
-      const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-      const newHash = tariffContentHash(parsed);
-      nextContentHash = newHash;
-      if (target.source === 'estimated' || newHash !== currentTariff.content_hash || validated.name !== currentTariff.name) {
-        targetTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-      } else {
-        targetTariffId = target.tariffId;
-      }
-    }
+    const prepared = await preparePeriodPatch(client, {
+      scope: 'reference', siteId, userId, today, existing, target, patch,
+    });
+    const {
+      nextFrom, nextTo, targetTariffId, seasonCount, nextSource, nextContentHash, protectedPublicMeta,
+    } = prepared;
 
     const selectionId = await insertTariffSelectionOnClient(client, {
       siteId,
@@ -151,20 +107,7 @@ export async function updateReferencePeriod(
       selectedContentHash: nextContentHash,
     });
 
-    const mutationPlan = computeSpanMutations(remaining, {
-      tariffId: targetTariffId,
-      source: nextSource,
-      effectiveFrom: nextFrom,
-      effectiveTo: nextTo,
-      updatedByUserId: userId,
-      ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-    });
-    const plan: SpanMutationPlan = {
-      deleteIds: [periodId, ...mutationPlan.deleteIds],
-      inserts: mutationPlan.inserts,
-    };
-    assertPeriodLimit(existing, plan);
-    await applySpanMutationPlan(client, siteId, plan, 'reference');
+    await replacePeriod(client, prepared, selectionId);
     await applyEstimatesOnClient(client, siteId, today, 'reference');
     return { targetTariffId, nextFrom, nextTo, seasonCount };
   });
