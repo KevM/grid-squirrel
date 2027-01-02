@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+core=cmd/ios-app/Packages/PWUsageCore
+check() {
+    local expected="scope=$1"$'\n'"portable_only=$2" actual
+    shift 2
+    actual=$(printf '%s\0' "$@" | ./portable-test-scope.sh)
+    if [[ "$actual" != "$expected" ]]; then
+        echo "Expected $expected, got $actual for $*" >&2
+        exit 1
+    fi
+}
+check none false cmd/ios-app/PWUsage/App.swift "$core/Sources/PWUsageCore/SolarHealth/SolarHealthCache.swift"
+check all false .github/workflows/ios.yml
+check all false cmd/ios-app/portable-test-scope.sh
+check all false "$core/Package.swift"
+check all true "$core/Sources/PWUsageCalendar/SiteCalendar.swift"
+check all true "$core/Sources/PWUsageSolarLayout/LayoutFit.swift"
+check layout true "$core/Tests/PWUsageSolarLayoutTests/Fixtures/day.json"
+check health true "$core/Sources/PWUsageSolarHealth/SolarHealthPass.swift"
+check health false "$core/Tests/SolarHealthTestSupport/SyntheticSolarSite.swift"
+check health true "$core/Tests/PWUsageSolarHealthTests/Fixtures/solar-health-wasm.json"
+check layout,health true "$core/Tests/PWUsageSolarLayoutTests/Test.swift" "$core/Sources/PWUsageSolarHealth/Fit.swift"
+check forecast true "$core/Sources/PWUsageSolarForecast/SolarForecast.swift"
+check forecast true "$core/Tests/PWUsageSolarForecastTests/SolarForecastTests.swift"
+check none false "$core/Sources/PWUsageCore/SolarForecast/SolarForecastService.swift"
+check health,forecast true "$core/Sources/PWUsageSolarForecast/OpenMeteoArrayModel.swift" "$core/Sources/PWUsageSolarHealth/Fit.swift"
+check layout,forecast true "$core/Tests/PWUsageSolarLayoutTests/Test.swift" "$core/Sources/PWUsageSolarForecast/Fit.swift"
+check all true "$core/Tests/PWUsageSolarLayoutTests/Test.swift" "$core/Tests/PWUsageSolarHealthTests/Test.swift" "$core/Tests/PWUsageSolarForecastTests/Test.swift"
+check none false
+check all false "$core/Sources/PWUsageCalendar/SiteCalendar.swift" cmd/ios-app/project.yml
+check health false cmd/ios-app/PWUsage/App.swift "$core/Sources/PWUsageSolarHealth/Fit.swift"
+check forecast false "$core/Sources/PWUsageSolarForecast/Calc.swift" cmd/next-app/page.ts
+check layout false "$core/Tests/PWUsageSolarLayoutTests/Fixture.swift" .swiftlint.yml
+check forecast false "$core/Sources/PWUsageSolarForecast/Calc.swift" "$core/Sources/NewDomain/A.swift"
+check forecast true "$core/Sources/PWUsageSolarForecast/"$'a b\nc.swift'
+check none false "$core/Sources/PWUsageSolarForecastExtra/Calc.swift"
