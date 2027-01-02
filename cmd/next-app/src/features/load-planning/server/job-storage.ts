@@ -55,11 +55,14 @@ export function mapRow(row: RawSiteLoadProfileRow): SiteLoadProfile {
     };
 }
 
-const INSERT_COLUMNS = `
-  id, site_id, name, kind, energy_kwh, duration_hours, car_settings, size,
-  action_verb, symbol, sort_order, is_selected, is_last_ev
-`;
-export const SELECT_COLUMNS = `${INSERT_COLUMNS}, created_at, updated_at`;
+const insertColumns = [
+    'id', 'site_id', 'name', 'kind', 'energy_kwh', 'duration_hours', 'car_settings', 'size',
+    'action_verb', 'symbol', 'sort_order', 'is_selected', 'is_last_ev',
+] as const satisfies readonly (keyof RawSiteLoadProfileRow)[];
+const INSERT_COLUMNS = insertColumns.join(', ');
+const columns = [...insertColumns, 'created_at', 'updated_at'];
+export const SELECT_COLUMNS = columns.join(', ');
+export const JOINED_JOB_COLUMNS = columns.map(column => `p.${column}`).join(', ');
 
 export async function readOrdered(client: PoolClient | Pool, siteId: string): Promise<SiteLoadProfile[]> {
     const res = await client.query<RawSiteLoadProfileRow>(

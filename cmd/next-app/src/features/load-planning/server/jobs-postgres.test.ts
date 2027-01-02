@@ -76,6 +76,17 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
         expect(afterDelete).toEqual([]);
     });
 
+    it('serializes first reads and concurrent copies without losing list positions', async () => {
+        const [first, second] = await Promise.all([repo.listOrSeed('s1'), repo.listOrSeed('s1')]);
+        expect(first).toHaveLength(3);
+        expect(second).toEqual(first);
+        await Promise.all([repo.duplicate('s1', 'car'), repo.duplicate('s1', 'car')]);
+        const jobs = await repo.list('s1');
+        expect(jobs.map(job => job.sortOrder)).toEqual([0, 1, 2, 3, 4]);
+        expect(jobs.filter(job => job.isSelected).map(job => job.id)).toEqual(['car']);
+        expect(jobs.filter(job => job.carSettings?.isDefaultCalendarCar)).toHaveLength(1);
+    });
+
     it('preserves an edited former starter job without adding new defaults', async () => {
         await pool.query(`
             UPDATE "Site" SET load_profiles_seeded_at = now() WHERE id = 's1';
