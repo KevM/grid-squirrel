@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("App Configuration Tests")

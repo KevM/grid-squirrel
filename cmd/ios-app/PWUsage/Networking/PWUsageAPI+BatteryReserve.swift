@@ -1,10 +1,6 @@
 import Foundation
 import PWUsageCore
 
-protocol BatteryReserveReadingAPI: Sendable {
-    func fetchBatteryReserve(siteID: String) async throws -> BatteryReserveReading
-}
-
 extension PWUsageAPI: BatteryReserveReadingAPI {
     func fetchBatteryReserve(siteID: String) async throws -> BatteryReserveReading {
         let url = try makeSiteURL(siteID: siteID, suffix: "battery-hold/reserve")

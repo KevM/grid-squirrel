@@ -43,7 +43,7 @@ CI runs the default Debug suite on the newest available iOS runtime on main. Bra
 
 During a burst of merges, iOS CI finishes the active main run and keeps only the latest pending push. Manual runs stay independent. Simulator builds prefer DerivedData from the same project configuration, then fall back to a different configuration for the same repository, architecture and Xcode version. Job summaries report the cache choice and elapsed simulator and Core times.
 
-You can also target specific suites/tests (e.g. `./run-tests.sh AppConfigurationTests` or `./run-tests.sh AppConfigurationTests/defaultsToProductionAPIOrigin`). Use `PWUSAGE_SIMULATOR_ID=<simulator-udid> ./run-tests.sh` to choose a device or `PWUSAGE_TEST_TIMEOUT_SECONDS=<seconds> ./run-tests.sh` to adjust the deadline. CI starts the simulator after the test build when it restores DerivedData, so cold boot does not slow package resolution. Use `PWUSAGE_BOOT_AFTER_BUILD=1 ./run-tests.sh` to reproduce that order locally. With no restored cache, CI overlaps boot with compilation, the local default. Boot has its own limit (`PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS`, 15 minutes by default). Failed runs retain the result bundle and build files at the printed path. The `PWUsage` and `PWUsageDevOptimized` schemes pin the test host to `en`/`US` because new simulators default to `en-001`, which formats USD as "US$0.10".
+You can also target specific suites/tests (e.g. `./run-tests.sh BundledEnvironmentTests` or `./run-tests.sh BundledEnvironmentTests/readsConfiguredOrigin`). Use `PWUSAGE_SIMULATOR_ID=<simulator-udid> ./run-tests.sh` to choose a device or `PWUSAGE_TEST_TIMEOUT_SECONDS=<seconds> ./run-tests.sh` to adjust the deadline. CI starts the simulator after the test build when it restores DerivedData, so cold boot does not slow package resolution. Use `PWUSAGE_BOOT_AFTER_BUILD=1 ./run-tests.sh` to reproduce that order locally. With no restored cache, CI overlaps boot with compilation, the local default. Boot has its own limit (`PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS`, 15 minutes by default). Failed runs retain the result bundle and build files at the printed path. The `PWUsage` and `PWUsageDevOptimized` schemes pin the test host to `en`/`US` because new simulators default to `en-001`, which formats USD as "US$0.10".
 
 Format and lint with `./lint.sh` (or `./lint.sh --fix`). It is sandbox-safe, uses no SwiftLint baseline, and matches what CI runs. See [`AGENTS.md`](./AGENTS.md) for the Swift idioms and budgets.
 
@@ -149,6 +149,8 @@ Verify a clean install, an upgrade, widget refresh and physical-device passkeys.
 Keep both hosts serving installed clients through rollback. Reverting the setting
 only changes future builds. Keep the minimum version unchanged until a tested
 replacement is available.
+
+The app and widget share origin validation in `PWUsagePresentation/AppEnvironment`. Run `./run-core-tests.sh --filter AppConfigurationTests` to check origin rules on macOS.
 
 Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to `https://beta.gridsquirrel.app` (Beta, backed by the Dev database, the host that has the accounts sign-in); set it to `https://pwusage.fm.rodeo` (Prod) when a Debug build must talk to production, then run `./generate.sh`. A Debug build signed in to Prod is a real production client, with real Tesla tokens. `AppConfiguration` accepts an injected origin for tests and local development; Release requires HTTPS. To override a Debug build for a local server, set `PWUSAGE_API_ORIGIN` in the Xcode build environment or scheme. Do not commit credentials.
 
@@ -356,6 +358,8 @@ Savings and the widget and refreshes the bill when its pricing inputs change.
 The tariff sheet reads saved seasons, periods, rates, and current activity with `GET /api/site/[id]/refresh-tariffs`. This shares the web app’s existing tariff endpoint; `POST` explicitly refreshes rates from Tesla. GET does not call Tesla. The server must include GET support before testing this app build on a device.
 
 ## Battery hold sheet
+
+`PWUsagePresentation/BatteryHold` owns the command lifecycle, reserve reads and sheet decisions. The dashboard supplies the active session and the API clients.
 
 `State/BatteryHold/BatteryHoldModel.swift` owns status, polling, reserve previews,
 command verification and recovery. The dashboard supplies the current session,

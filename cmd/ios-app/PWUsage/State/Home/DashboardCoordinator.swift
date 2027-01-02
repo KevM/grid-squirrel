@@ -30,7 +30,9 @@ final class DashboardCoordinator: ObservableObject {
     /// is on screen, so the root view's alert and loading overlay are not left
     /// stranded underneath a sheet that is still up.
     @Published var presentedSheet: DashboardSheet?
-    private(set) lazy var batteryHoldModel = BatteryHoldModel(api: api, session: self)
+    private(set) lazy var batteryHoldModel = BatteryHoldModel(
+        holdAPI: api as? any MobileBatteryHoldDataAPI, reader: api as? any BatteryReserveReadingAPI, session: self
+    )
     var batteryHold: BatteryHoldState { batteryHoldModel.state }
     /// Told about confirmed hold state only; it can never change the hold.
     var verifyCommandAccess: (@MainActor (String) async throws -> Void)?

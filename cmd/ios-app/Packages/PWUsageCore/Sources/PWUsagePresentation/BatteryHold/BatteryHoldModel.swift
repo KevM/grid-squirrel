@@ -25,9 +25,10 @@ final class BatteryHoldModel {
     private let reader: (any BatteryReserveReadingAPI)?
     @ObservationIgnored private weak var session: (any BatteryHoldSession)?
 
-    init(api: any MobileDashboardDataAPI, session: any BatteryHoldSession) {
-        holdAPI = api as? any MobileBatteryHoldDataAPI
-        reader = api as? any BatteryReserveReadingAPI
+    init(holdAPI: (any MobileBatteryHoldDataAPI)?, reader: (any BatteryReserveReadingAPI)?,
+         session: any BatteryHoldSession) {
+        self.holdAPI = holdAPI
+        self.reader = reader
         self.session = session
     }
 

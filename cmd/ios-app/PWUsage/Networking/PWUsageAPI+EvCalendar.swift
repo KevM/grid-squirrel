@@ -2,9 +2,7 @@ import Foundation
 import PWUsageCore
 
 @MainActor
-protocol EvCalendarAPI: EvCalendarSettingsAPI, EvTripEditing, EvMapStopReading {
-    func fetchEvCalendarForecast(siteID: String, syncIfStale: Bool) async throws -> EvCalendarForecast
-    func syncEvCalendar(siteID: String, force: Bool) async throws -> EvCalendarForecast
+protocol EvCalendarAPI: EvForecastReading, EvCalendarSettingsAPI, EvTripEditing, EvMapStopReading {
     func confirmDetectedEvCharge(
         siteID: String,
         vehicleJobID: String,

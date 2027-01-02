@@ -43,4 +43,21 @@ struct BatterySaverScreen {
         guard !accessibility, state.response?.notice == nil, state.failure == nil else { return nil }
         return largeText ? 600 : 520
     }
+
+    static func hasTariff(_ known: Bool?, fallback: @autoclosure () -> String?) -> Bool {
+        known ?? DashboardPresentation.hasActiveTariff(label: fallback())
+    }
+
+    func elevatedUsageKW(power: MobileLivePowerResponse?, unavailable: Bool,
+                         day: EnergyFlowDay?, earlier: Bool, now: Date) -> Double? {
+        guard authorized, !reconnect, selected == site, !unavailable, let power, power.siteID == site,
+              let day, !earlier else { return nil }
+        return BatteryHoldPresentation.elevatedUsageKW(
+            day: day, liveWatts: power.live.loadPower, sampledAt: power.sources.liveStatusAt, now: now)
+    }
+
+    func chargeHistory(_ charge: BatteryHoldCharge?, day: EnergyFlowDay?, earlier: Bool) -> PowerSparkline? {
+        guard authorized, selected == site, let charge, let day, !earlier else { return nil }
+        return PowerSparklines.batteryCharge(day: day, currentCharge: charge.percent, currentChargeAt: charge.takenAt)
+    }
 }
