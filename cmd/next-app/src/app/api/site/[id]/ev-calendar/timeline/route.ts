@@ -1,4 +1,5 @@
-import { json, calendarMemberId, isJsonContentType } from '../calendar-http';
+import { isJsonContentType } from '@/lib/json-content-type';
+import { json, calendarMemberId } from '../calendar-http';
 import { NextRequest } from 'next/server';
 import { Conflict, parseRequest } from '@/features/ev-calendar/planning/timeline-alternatives';
 import { getTimeline } from '@/features/ev-calendar/planning/timeline-service';

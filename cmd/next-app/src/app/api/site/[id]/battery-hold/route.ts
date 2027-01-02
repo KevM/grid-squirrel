@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import { isJsonContentType } from '@/lib/json-content-type';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
@@ -27,8 +28,7 @@ async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: 
   if (isCrossOriginRequest(req)) {
     return NextResponse.json({ error: 'Cross-origin requests are not allowed' }, { status: 403 });
   }
-  const contentType = req.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  if (contentType !== 'application/json') {
+  if (!isJsonContentType(req)) {
     return NextResponse.json({ error: 'Content-Type must be application/json' }, { status: 415 });
   }
 

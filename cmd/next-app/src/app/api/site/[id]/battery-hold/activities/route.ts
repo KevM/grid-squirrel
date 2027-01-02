@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import { isJsonContentType } from '@/lib/json-content-type';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import {
@@ -43,8 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!user) return json({ error: 'Unauthorized' }, 401);
   if (!(await verifySiteAccess(id))) return json({ error: 'Unauthorized' }, 403);
 
-  const contentType = req.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  if (contentType !== 'application/json') return json({ error: 'Content-Type must be application/json' }, 415);
+  if (!isJsonContentType(req)) return json({ error: 'Content-Type must be application/json' }, 415);
 
   const registration = parseRegistration(await req.json().catch(() => null));
   if (!registration) return json({ error: 'invalid_registration' }, 400);

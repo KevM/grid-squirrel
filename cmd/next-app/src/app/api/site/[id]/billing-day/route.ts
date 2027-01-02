@@ -1,9 +1,10 @@
+import { isJsonContentType } from '@/lib/json-content-type';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { parseBillingDay } from '@/features/billing/domain/billing-cycle';
 import { SiteRepo } from '@/lib/site-repo';
 import { withRequestContext } from '@/lib/request-context';
-import { isOwnOrigin } from '@/lib/request-security';
+import { isCrossOriginRequest } from '@/lib/request-security';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,22 +25,9 @@ export async function POST(
     { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
     return withRequestContext(async () => {
-        const contentType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-        if (contentType !== 'application/json') return jsonError('Content-Type must be application/json', 415);
+        if (!isJsonContentType(request)) return jsonError('Content-Type must be application/json', 415);
 
-        const origin = request.headers.get('origin');
-        if (origin) {
-            let originUrl: URL;
-            try {
-                originUrl = new URL(origin);
-            } catch {
-                return jsonError('Cross-origin requests are not allowed', 403);
-            }
-            if (!isOwnOrigin(originUrl.origin, request.nextUrl.origin)) {
-                return jsonError('Cross-origin requests are not allowed', 403);
-            }
-        }
-        if (request.headers.get('sec-fetch-site')?.toLowerCase() === 'cross-site') {
+        if (isCrossOriginRequest(request)) {
             return jsonError('Cross-origin requests are not allowed', 403);
         }
 
