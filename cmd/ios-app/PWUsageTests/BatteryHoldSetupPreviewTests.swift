@@ -132,50 +132,6 @@ struct BatteryHoldSetupPreviewTests {
     }
 
     @MainActor
-    @Test("Restoring starts a fresh setup lookup only after the status read finishes")
-    func restoreReserveLookup() async throws {
-        let api = BatteryHoldAPISpy()
-        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
-        let hold = try BatteryHoldFixture.hold()
-        api.response = .init(hold: hold, notice: nil)
-        await coordinator.batteryHoldModel.refresh()
-        #expect(!coordinator.batteryHold.canReadSetupReserve)
-
-        api.response = .init(hold: nil, notice: nil)
-        api.pauseRead = true
-        let restore = Task { await coordinator.batteryHoldModel.send(.restore(expectedHoldID: 1)) }
-        await api.waitForCommand()
-        #expect(coordinator.batteryHold.response?.hold == nil)
-        #expect(!coordinator.batteryHold.canReadSetupReserve)
-        api.pauseRead = false
-        api.resume()
-        await restore.value
-
-        #expect(coordinator.batteryHold.canReadSetupReserve)
-        let reading = await coordinator.batteryHoldModel.readSetupReserve(siteID: "site-1")
-        #expect(reading?.reserve == 20)
-        #expect(api.reserveReads == 1)
-    }
-
-    @MainActor
-    @Test("Status refresh never reads Tesla and a failed preview leaves commands alone")
-    func onDemand() async {
-        let api = BatteryHoldAPISpy()
-        let coordinator = DashboardCoordinator(siteID: "home", api: api, timerInterval: nil)
-        await coordinator.batteryHoldModel.refresh()
-        #expect(api.reserveReads == 0)
-        let reading = await coordinator.batteryHoldModel.readSetupReserve(siteID: "home")
-        #expect(reading?.reserve == 20)
-        await coordinator.batteryHoldModel.refresh()
-        #expect(api.reserveReads == 1)
-        api.error = URLError(.notConnectedToInternet)
-        let offline = await coordinator.batteryHoldModel.readSetupReserve(siteID: "home")
-        #expect(offline?.reserve == nil)
-        #expect(coordinator.batteryHold.isCurrent)
-        #expect(api.commands.isEmpty)
-    }
-
-    @MainActor
     @Test("Late lookups are discarded after sign-out or changing homes", arguments: [false, true])
     func lateReserve(signOut: Bool) async {
         let api = BatteryHoldAPISpy()

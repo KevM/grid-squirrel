@@ -10,6 +10,7 @@ struct BatterySaverScreen {
     }
 
     struct Lookup: Equatable {
+        let site: String
         let generation: Int
         let request: UUID
     }
@@ -36,7 +37,7 @@ struct BatterySaverScreen {
     /// A restore publishes idle setup before reconciliation finishes. Wait until it settles.
     func lookup(active: Bool, id: UUID) -> Lookup? {
         guard state.canReadSetupReserve, active, canReadReserve else { return nil }
-        return Lookup(generation: generation, request: id)
+        return Lookup(site: site, generation: generation, request: id)
     }
 
     func height(accessibility: Bool, largeText: Bool) -> CGFloat? {
@@ -59,5 +60,47 @@ struct BatterySaverScreen {
     func chargeHistory(_ charge: BatteryHoldCharge?, day: EnergyFlowDay?, earlier: Bool) -> PowerSparkline? {
         guard authorized, selected == site, let charge, let day, !earlier else { return nil }
         return PowerSparklines.batteryCharge(day: day, currentCharge: charge.percent, currentChargeAt: charge.takenAt)
+    }
+
+    /// The toolbar still tracks an active hold while another tab is visible.
+    struct PollKey: Equatable {
+        let site: String
+        let selected: Bool
+        let hasHold: Bool
+    }
+
+    static func pollKey(site: String, selectedSite: String, foreground: Bool,
+                        selected: Bool, state: BatteryHoldState) -> PollKey? {
+        let hasHold = state.response?.hold != nil
+        guard foreground, site == selectedSite, selected || hasHold else { return nil }
+        return PollKey(site: site, selected: selected, hasHold: hasHold)
+    }
+
+    enum Status { case interrupted, lastConfirmed, unavailable }
+
+    var showsProgress: Bool { BatteryHoldPresentation.showsProgress(state) }
+
+    func status(at now: Date) -> Status? {
+        if state.awaitingInterruptedCommand, state.response != nil { return .interrupted }
+        if showsProgress { return nil }
+        guard state.response != nil else { return .unavailable }
+        if !state.isSubmitting, !state.statusIsCurrent(at: now) { return .lastConfirmed }
+        return nil
+    }
+
+    var showsContent: Bool {
+        state.response != nil && (state.response?.hold != nil || BatteryHoldPresentation.showsSetup(state))
+    }
+
+    func reserveStatus(_ cache: SetupReserveCache, at date: Date) -> SetupReserveCache.Status {
+        guard canReadReserve else { return .unavailable }
+        return cache.status(site: site, generation: generation, at: date,
+                            statusCurrent: state.statusIsCurrent(at: date))
+    }
+
+    func preview(charge: BatteryHoldCharge?, selection: Int) -> BatteryHoldSetupPreview? {
+        guard let charge, showingSetup else { return nil }
+        return BatteryHoldSetupPreview(charge: charge, requiresChoice: state.requiresReserveChoice,
+                                       selection: selection)
     }
 }

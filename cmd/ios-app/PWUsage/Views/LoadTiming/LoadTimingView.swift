@@ -172,8 +172,9 @@ struct LoadTimingView: View {
         }
         .jobsErrorAlert(profileStore, isSuppressed: isPresentingSheet)
         .onDisappear { coordinator.solar.disappeared() }
-        .task(id: batteryHoldPollKey) {
-            await refreshBatteryHoldWhileVisible()
+        .task(id: batteryHoldPollKey) { [batteryHoldPollKey] in
+            guard let key = batteryHoldPollKey else { return }
+            await coordinator.batteryHoldModel.poll(siteID: key.site, surface: .smartShift)
         }
         .onChange(of: coordinator.isForeground) { _, isForeground in
             guard isForeground else { return }
@@ -304,16 +305,10 @@ struct LoadTimingView: View {
             || detailsSnapshot != nil
     }
 
-    private var batteryHoldPollKey: String {
-        let active = coordinator.batteryHold.response?.hold != nil
-        return "\(coordinator.selectedSiteID):\(coordinator.isForeground):\(isSelected):\(active)"
-    }
-
-    func refreshBatteryHoldWhileVisible() async {
-        guard coordinator.isForeground else { return }
-        let hasActiveHold = coordinator.batteryHold.response?.hold != nil
-        guard isSelected || hasActiveHold else { return }
-        await coordinator.batteryHoldModel.poll(siteID: site.id, surface: .smartShift)
+    private var batteryHoldPollKey: BatterySaverScreen.PollKey? {
+        BatterySaverScreen.pollKey(site: site.id, selectedSite: coordinator.selectedSiteID,
+                                   foreground: coordinator.isForeground, selected: isSelected,
+                                   state: coordinator.batteryHold)
     }
 
     func selectJob(_ id: String) {

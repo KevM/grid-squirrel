@@ -23,6 +23,11 @@ struct BatteryHoldModelTests {
             self.now = now
         }
 
+        func leave() {
+            sceneIsActive = false
+            model.state.leave()
+        }
+
         func reportBatteryHold(_ confirmation: BatteryHoldConfirmation, siteID: String) {}
         func batteryHoldSignInRequired() { canRequestAccountData = false }
         func batteryHoldRequiresReconnect(commandPermission: Bool) { requiresTeslaReconnect = true }
