@@ -1,31 +1,19 @@
 import { validateSiteSession } from './accounts/validate-session';
-import { assertTeslaConnection, isTeslaConnectionRequired } from './tesla-refresh-outcome';
 import type { Site } from './db';
-import { TeslaClient } from './tesla-client';
-import type { TeslaClientConfig } from './tesla-fleet-transport';
-import { isTeslaAuthError } from './tesla-fleet-errors';
-import { SiteRepo } from './site-repo';
-import * as accountOps from './user-repo';
-import { UserAuthState } from './user-repo';
+import type { TeslaClient } from './tesla-client';
+import type { UserAuthState } from './user-repo';
 import { createEnergyRepo } from './energy-repo-factory';
-import type { EnergyRepo } from './energy-repo';
-import { TeslaTokenRepo } from './tesla-token-repo';
-import { Importer } from './importer';
+import { recoverSitePage, type RecoveryDeps } from './site-config/page-recovery';
 import { logSessionRejection, timePageStage } from './observability';
 import { DEFAULT_SITE_TAB, type SiteTabId } from '@/features/dashboard/domain/site-tabs';
 import { loadSiteBilling, type SiteBillingData } from '@/features/billing/server/load-site-billing';
 
-export interface SiteServiceDeps {
+export interface SiteServiceDeps extends RecoveryDeps {
     teslaClient?: Pick<TeslaClient, 'getProducts'>;
-    siteRepo: SiteRepo;
     siteAuthToken?: string;
     // DB auth-state resolution (active status + session_version + roles).
     // Defaults to the real accountOps.getAuthState; injectable for tests.
     getAuthState?: (userId: string) => Promise<UserAuthState | null>;
-    energyRepo?: Pick<EnergyRepo, 'hasData' | 'getUsageByTOU'> & Partial<Pick<EnergyRepo, 'getBillOutlook'>>;
-    teslaTokenRepo?: Pick<TeslaTokenRepo, 'getLockedUserRefreshHandler'>;
-    teslaClientCreator?: (config: TeslaClientConfig) => TeslaClient;
-    importerCreator?: (client: TeslaClient) => Pick<Importer, 'ensureSite'>;
     /** Optional request-memoized access check (e.g. `verifySiteAccess`) to avoid repeating auth DB queries. */
     verifyAccess?: (siteId: string) => Promise<boolean>;
     /** Stored-history revision of a range; defaults to `readMobileHistoryRevision`. */
@@ -92,82 +80,10 @@ export class SiteService {
         let finalSite = initialSite;
 
         if (!initialSite || !hasData) {
-            const teslaTokenRepo = this.deps.teslaTokenRepo || new TeslaTokenRepo();
-            let site = await siteRepo.getSite(siteId, { includeTokens: true });
-            const energyRepo = this.deps.energyRepo || createEnergyRepo(site?.timezone ?? 'UTC');
-
-            const accessToken = site?.access_token;
-            const refreshToken = site?.refresh_token;
-
-            // The selected Tesla connection's member, which can differ from the legacy owner.
-            const ownerId = site?.token_owner_id ?? undefined;
-            const handlers = ownerId ? teslaTokenRepo.getLockedUserRefreshHandler(ownerId) : null;
-            // Tokens are absent when the site row is missing or the user has no
-            // stored credentials. We still build the client and attempt ensureSite:
-            // the empty token earns a 401 -> TeslaAuthError -> the 'auth-failure'
-            // status below, which is the page's re-auth prompt. Intentional, not
-            // accidental — do not "fix" by short-circuiting before ensureSite
-            // (tests pin that the recovery attempt happens).
-            const config: TeslaClientConfig = {
-                accessToken: accessToken ?? '',
-                beforeRequest: async () => {
-                    const current = ownerId ? await accountOps.getTokensForSiteMember(siteId, ownerId) : null;
-                    assertTeslaConnection(current);
-                    if (!current?.tesla_energy_site_id) throw new Error(`Tesla site mapping missing for ${siteId}`);
-                    return current;
-                },
-                requireTeslaSiteMapping: true,
-                refreshToken: refreshToken ?? undefined,
-                tokenRefreshHandler: handlers?.refreshHandler,
-                onTokenError: handlers?.errorHandler,
-                onTokenUpdate: async () => {
-                    console.log('Token update callback triggered (Site Page Service).');
-                },
-                baseUrl: site?.fleet_api_base_url,
-                onBaseUrlChange: ownerId ? (baseUrl) => accountOps.setFleetApiBaseUrl(ownerId, baseUrl) : undefined
-            };
-
-            const teslaClient = this.deps.teslaClientCreator
-                ? this.deps.teslaClientCreator(config)
-                : new TeslaClient(config);
-
-            const importer = this.deps.importerCreator
-                ? this.deps.importerCreator(teslaClient)
-                : new Importer(teslaClient);
-
-            try {
-                if (!site) {
-                    console.log(`[SitePageData] Site ${siteId} missing in DB, running ensureSite...`);
-                    const ensureResult = await importer.ensureSite(siteId);
-                    if (ensureResult) {
-                        site = ensureResult;
-                    }
-                }
-            } catch (error) {
-                console.error('Failed to ensure site:', error);
-                if (isTeslaAuthError(error) || isTeslaConnectionRequired(error)) {
-                    console.log('Returning auth-failure due to auth failure...');
-                    return { status: 'auth-failure' };
-                }
-
-                hasData = await energyRepo.hasData(siteId);
-                if (!hasData) {
-                    throw error;
-                }
-            }
-
-            if (!hasData && site) {
-                try {
-                    await importer.ensureSite(siteId);
-                } catch (error) {
-                    console.error('Failed to ensure site on ghost-site recovery:', error);
-                    if (isTeslaAuthError(error) || isTeslaConnectionRequired(error)) {
-                        return { status: 'auth-failure' };
-                    }
-                    throw error;
-                }
-            }
-
+            const recovery = await recoverSitePage(siteId, hasData, this.deps);
+            if (recovery.status === 'auth-failure') return recovery;
+            hasData = recovery.hasData;
+            // Never pass the credential-bearing recovery row to billing or the page.
             finalSite = await siteRepo.getSite(siteId);
         }
 

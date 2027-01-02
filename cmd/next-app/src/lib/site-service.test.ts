@@ -422,6 +422,24 @@ describe('SiteService Security', () => {
             expect(mockImporter.ensureSite).toHaveBeenCalledWith('12345');
         });
 
+        it('imports once when both site and history are missing and rereads without tokens', async () => {
+            const getSite = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+                .mockResolvedValueOnce(mockSiteData);
+            mockEnergyRepo.hasData.mockResolvedValue(false);
+            mockImporter.ensureSite.mockResolvedValue(mockSiteData);
+            const service = new SiteService({
+                siteRepo: { getSite } as unknown as SiteRepo,
+                verifyAccess: async () => true,
+                energyRepo: mockEnergyRepo,
+                teslaTokenRepo: mockTeslaTokenRepo,
+                teslaClientCreator: vi.fn().mockReturnValue({}),
+                importerCreator: () => mockImporter,
+            });
+            expect(await service.loadSitePageData('12345')).toEqual({ status: 'needs-setup', siteId: '12345' });
+            expect(mockImporter.ensureSite).toHaveBeenCalledExactlyOnceWith('12345');
+            expect(getSite.mock.calls).toEqual([['12345'], ['12345', { includeTokens: true }], ['12345']]);
+        });
+
         it('returns needs-setup when site exists but energy repo has no data', async () => {
             const mockSiteRepo = {
                 getSites: vi.fn(),
