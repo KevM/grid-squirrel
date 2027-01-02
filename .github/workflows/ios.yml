@@ -24,9 +24,9 @@ permissions:
   contents: read
 
 # New PR updates (including a return to draft) supersede older test runs.
-# Manual runs have independent groups and are never canceled by PR activity.
+# Finish the active main run and keep only the newest pending push. Manual runs stay independent.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -82,6 +82,7 @@ jobs:
               mode="--full"
             fi
           fi
+          trap 'echo "Core $mode · build and tests ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
           ./run-core-tests.sh "$mode"
 
       # Keep lint and script checks off the simulator runner. They compete with
@@ -127,7 +128,11 @@ jobs:
           fetch-depth: 0
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+        id: xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          build=$(xcodebuild -version | awk '/Build version/ {print $3}')
+          echo "prefix=ios-derived-data-${{ github.event.repository.name }}-$RUNNER_OS-$RUNNER_ARCH-${build:?}-debug-" >> "$GITHUB_OUTPUT"
 
       - name: Install XcodeGen
         run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
@@ -140,14 +145,16 @@ jobs:
 
       # Heavy compute/parity suites run in core-tests, so both main and PRs run the same Debug
       # simulator suite and share one Debug DerivedData cache.
+      # Prefer the same project, then let Xcode invalidate changed inputs across project edits.
       - name: Restore build products
         id: build-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/pwusage-derived-data
-          key: ios-derived-data-${{ github.event.repository.name }}-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
+          key: ${{ steps.xcode.outputs.prefix }}${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
           restore-keys: |
-            ios-derived-data-${{ github.event.repository.name }}-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-
+            ${{ steps.xcode.outputs.prefix }}${{ hashFiles('cmd/ios-app/project.yml') }}-
+            ${{ steps.xcode.outputs.prefix }}
 
       - name: Run iOS Tests
         env:
@@ -159,7 +166,16 @@ jobs:
           # Keep cold simulator startup out of incremental package resolution.
           PWUSAGE_BOOT_AFTER_BUILD: ${{ steps.build-cache.outputs.cache-matched-key && '1' || '0' }}
           PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS: 900
-        run: ./run-tests.sh
+          MATCHED_KEY: ${{ steps.build-cache.outputs.cache-matched-key }}
+          PROJECT_PREFIX: ${{ steps.xcode.outputs.prefix }}${{ hashFiles('cmd/ios-app/project.yml') }}-
+        run: |
+          case "$MATCHED_KEY" in
+            "") cache="cold" ;;
+            "$PROJECT_PREFIX"*) cache="same project" ;;
+            *) cache="different project" ;;
+          esac
+          trap 'echo "Simulator · DerivedData $cache · build, boot and tests ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          ./run-tests.sh
 
       - name: Save build products
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
