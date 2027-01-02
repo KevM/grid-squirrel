@@ -90,3 +90,15 @@ final class ActivityKitBatteryHoldHandle: BatteryHoldActivityHandle {
         }
     }
 }
+
+extension ApnsEnvironment {
+    /// Reads `PWUSAGE_APS_ENVIRONMENT`, which project.yml sets from the same build
+    /// setting as the entitlement, so the two cannot disagree.
+    static func fromBundle(_ bundle: Bundle = .main) -> Self? {
+        switch bundle.object(forInfoDictionaryKey: "PWUSAGE_APS_ENVIRONMENT") as? String {
+        case "development": .sandbox
+        case "production": .production
+        default: nil
+        }
+    }
+}

@@ -63,7 +63,8 @@ struct PWUsageApp: App {
                     host: ActivityKitBatteryHoldHost(),
                     api: api,
                     apnsEnvironment: .fromBundle(),
-                    store: .init(defaults: .standard)
+                    store: .init(defaults: .standard),
+                    accessScope: { OfflineAccessFile.shared?.read()?.scope }
                 ),
                 historySync: historySync,
                 siteHistory: .live(api: api)

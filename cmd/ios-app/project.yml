@@ -175,6 +175,7 @@ targets:
     platform: iOS
     sources:
       - path: PWUsageTests
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/BatteryActivityFakes.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/BatteryHoldFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/DayYearFileFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SolarHistoryStoreTestSupport.swift

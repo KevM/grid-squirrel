@@ -603,6 +603,11 @@ A hold started on the web or another phone is not shown automatically: the Batte
 Hold sheet offers **Show on Lock Screen**. Taps open that sheet; stopping goes
 through its confirmation. Denied or failed Live Activities never affect the hold.
 
+The [Live Activity coordinator](Packages/PWUsageCore/Sources/PWUsagePresentation/BatteryHold/LiveActivity/)
+receives the activity host, API, defaults and a closure that reads the current access scope at start.
+The iOS app owns ActivityKit, bundle configuration and app-group access. Native tests use fake handles
+and isolated defaults. The widget only compiles the sibling Activity payload folder.
+
 `BatteryHoldActivityCoordinator` owns the lifecycle: it re-registers rotated tokens
 (retrying temporary failures), reconciles on foreground and relaunch (database
 reads only, never Tesla), unregisters dismissals it observes or finds later,

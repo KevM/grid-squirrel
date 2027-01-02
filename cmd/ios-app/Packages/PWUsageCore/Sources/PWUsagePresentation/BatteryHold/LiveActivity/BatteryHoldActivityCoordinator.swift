@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import os
 import PWUsageCore
 
@@ -17,6 +18,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
     @ObservationIgnored let apnsEnvironment: ApnsEnvironment?
     @ObservationIgnored let store: BatteryHoldActivityRegistrationStore
     @ObservationIgnored let returns: BatteryHoldReturnStore
+    @ObservationIgnored let accessScope: @MainActor () -> String?
     @ObservationIgnored let now: () -> Date
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored let signOutTimeout: Duration
@@ -42,6 +44,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
         api: any BatteryHoldActivityAPI,
         apnsEnvironment: ApnsEnvironment?,
         store: BatteryHoldActivityRegistrationStore,
+        accessScope: @escaping @MainActor () -> String?,
         now: @escaping () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         signOutTimeout: Duration = .seconds(3)
@@ -52,6 +55,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
         self.apnsEnvironment = apnsEnvironment
         self.store = store
         returns = BatteryHoldReturnStore(defaults: store.defaults)
+        self.accessScope = accessScope
         self.now = now
         self.sleep = sleep
     }

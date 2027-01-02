@@ -323,7 +323,7 @@ extension PWUsageAppModelTests {
         let host = FakeActivityHost()
         let live = BatteryHoldActivityCoordinator(
             host: host, api: FakeActivityAPI(), apnsEnvironment: .sandbox,
-            store: .init(defaults: makeDefaults()), sleep: { _ in })
+            store: .init(defaults: makeDefaults()), accessScope: { nil }, sleep: { _ in })
         var now = Date()
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api, now: { now },
