@@ -91,8 +91,8 @@ struct EvTimelineModelTests {
 
     @Test func joinShowsImmediatelyAndReusesOnlyMatchingMutationTrips() async throws {
         let service = TripsAPIStub()
-        service.trips = [EvTripsModelTests.trip("first", id: 1, day: "2026-12-18", job: "car"),
-                         EvTripsModelTests.trip("second", id: 2, day: "2026-12-18", hour: 17, job: "car")]
+        service.trips = [EvPlanFixtures.trip("first", id: 1, day: "2026-12-18", job: "car"),
+                         EvPlanFixtures.trip("second", id: 2, day: "2026-12-18", hour: 17, job: "car")]
         let editor = EvTripsModel(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
         let wire = Stub(.demo(plan: plan, trips: service.trips, efficiency: 0.9, zone: .gmt, now: now))
         _ = await model.load(request(), api: wire, editor: editor, now: { now }, refresh: {})
@@ -128,9 +128,9 @@ struct EvTimelineModelTests {
     func replacingTripIDsKeepsEveryCardDuringRecalculation(combine: Bool) async throws {
         let service = TripsAPIStub()
         func trips(_ firstID: Int, combined: Bool) -> [EvTripForecast] {
-            [EvTripsModelTests.trip("first", id: firstID, day: "2026-12-18", job: "car"),
-             EvTripsModelTests.trip("second", id: firstID + 1, day: "2026-12-18", hour: 17,
-                                    job: "car", chained: combined)]
+            [EvPlanFixtures.trip("first", id: firstID, day: "2026-12-18", job: "car"),
+             EvPlanFixtures.trip("second", id: firstID + 1, day: "2026-12-18", hour: 17,
+                                 job: "car", chained: combined)]
         }
         service.trips = trips(1, combined: !combine)
         let editor = EvTripsModel(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })

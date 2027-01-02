@@ -71,7 +71,7 @@ final class EvTripCache {
     /// the transport ignores cancellation and eventually returns a successful answer.
     func refresh(
         force: Bool,
-        api: any EvCalendarAPI,
+        api: any EvTripReading,
         currentForecast: @escaping @MainActor () -> EvCalendarForecast?,
         save: @escaping @MainActor (EvCalendarForecast) -> Void
     ) async {

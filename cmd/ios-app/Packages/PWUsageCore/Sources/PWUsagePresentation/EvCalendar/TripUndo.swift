@@ -10,9 +10,10 @@ struct TripUndo {
     let key: String
     let action: PendingTripMutation
     var impact: TripCombinationImpact?
-    let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+    let deadline: ContinuousClock.Instant
 
-    init?(key: String, reversing mutation: PendingTripMutation) {
+    init?(key: String, reversing mutation: PendingTripMutation, at now: ContinuousClock.Instant) {
+        deadline = now.advanced(by: .seconds(8))
         self.key = key
         switch mutation {
         case .setExcluded(let value): action = .setExcluded(!value)
@@ -22,9 +23,9 @@ struct TripUndo {
     }
 }
 
-extension EvTripsModel {
+extension EvTripEditor {
     var undoMessage: String? {
-        guard let undo, undo.deadline > .now, !isWriting, isCurrent(),
+        guard let undo, undo.deadline > undoNow(), !isWriting, isCurrent(),
               let trip = trips.first(where: { $0.stableKey == undo.key && $0.skipReason == nil }) else { return nil }
         switch undo.action {
         case .setExcluded(let target) where trip.excluded != target:
@@ -38,4 +39,11 @@ extension EvTripsModel {
     }
 
     var undoDetail: String? { undoMessage == nil ? nil : undo?.impact?.detail }
+}
+
+/// Compare the same stops across validated forecasts. A charge between now and the
+/// outing changes its starting level, so ending levels alone can't measure savings.
+struct TripCombinationImpact {
+    let saved: Int
+    let detail: String?
 }
