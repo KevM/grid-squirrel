@@ -33,9 +33,9 @@ extension LoadTimingView {
         let notes = SmartShiftPass.verdict(onDevice.screen)?.notes ?? []
         let diagnostics = SmartShiftDiagnostics(
             siteId: site.id, app: .current, job: pass.job, now: pass.now,
-            balanceSourceTime: pass.balanceSourceTime, billingCycleEnd: pass.billingCycleEnd,
+            balanceSourceTime: pass.diagnostics.balanceSourceTime, billingCycleEnd: pass.billingCycleEnd,
             currencyCode: currencyCode, timeZone: timeZone, timing: pass.timing, evaluation: evaluation,
-            intervals: pass.intervals, context: pass.context,
+            intervals: pass.diagnostics.intervals, context: pass.diagnostics.context,
             forecastFetchedAt: coordinator.solar.fetchedAt)
         return SmartShiftDetailsSnapshot(
             jobID: pass.job.id,

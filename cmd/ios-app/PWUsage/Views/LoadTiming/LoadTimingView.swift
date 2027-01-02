@@ -95,14 +95,8 @@ struct LoadTimingView: View {
     var currencyCode: String { response?.currentBill.currency ?? "USD" }
     var timeZone: String { response?.site.timezone ?? "UTC" }
 
-    /// The Job on screen: this phone's pick, else the first. It reads the store alone, so a pick whose
-    /// Job someone else deleted falls back to the first Job.
-    static func shownJobID(store: LoadProfileStore) -> String? {
-        store.selectedProfileID.flatMap { store.profile(id: $0) }?.id ?? store.profiles.first?.id
-    }
-
     var selectedProfile: LoadProfile? {
-        Self.shownJobID(store: profileStore).flatMap { profileStore.profile(id: $0) }
+        SmartShiftJobMenu.shownJobID(store: profileStore).flatMap { profileStore.profile(id: $0) }
     }
 
     /// The answer is resolved once per body pass, outside any timeline, and the scroll views and their
@@ -163,7 +157,7 @@ struct LoadTimingView: View {
             carSheet = carSheet?.staying(jobIDs: ids)
             if let sheet = allTrips, !sheet.model.isOpen(forJobs: ids) { allTrips = nil }
         }
-        .onChange(of: Self.shownJobID(store: profileStore)) {
+        .onChange(of: SmartShiftJobMenu.shownJobID(store: profileStore)) {
             batteryEdit = nil
             previousTimeline = nil
             weekReturn = nil
@@ -197,8 +191,8 @@ struct LoadTimingView: View {
         }
         ToolbarItem(placement: .principal) {
             SmartShiftTitleMenu(
-                jobs: SmartShiftTitleMenu.items(jobs: profileStore.profiles, answers: menuAnswers),
-                selectedID: Self.shownJobID(store: profileStore),
+                jobs: SmartShiftJobMenu.items(jobs: profileStore.profiles, answers: menuAnswers),
+                selectedID: SmartShiftJobMenu.shownJobID(store: profileStore),
                 answerInBar: heroIsVisible ? nil : barAnswer.headline,
                 onSelect: selectJob,
                 onManage: { isProfileSheetPresented = true })
@@ -254,7 +248,7 @@ struct LoadTimingView: View {
             if selectedProfile?.kind == .car, evCalendar.api != nil {
                 Button("EV Calendars", systemImage: "calendar") { isCalendarSettingsPresented = true }
             }
-            Button(SmartShiftTitleMenu.manageTitle, systemImage: "gearshape") { isProfileSheetPresented = true }
+            Button(SmartShiftJobMenu.manageTitle, systemImage: "gearshape") { isProfileSheetPresented = true }
         } label: {
             Image(systemName: "ellipsis.circle")
                 .frame(minWidth: 44, minHeight: 44)

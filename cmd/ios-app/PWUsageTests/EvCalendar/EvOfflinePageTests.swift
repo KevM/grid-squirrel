@@ -6,7 +6,6 @@ import Testing
 extension EvForecastExpiryTests {
     // MARK: - Offline, the whole page answers
 
-    typealias Menu = SmartShiftTitleMenuTests
     static let pump = LoadProfile(id: "pump", name: "Pool pump", kind: .custom, energyKwh: 14, durationHours: 5.9)
 
     /// What the page shows for `job` with the coordinator's own forecast state, the way the view builds it.
@@ -17,7 +16,7 @@ extension EvForecastExpiryTests {
                   forecastFetchedAt: coordinator.solar.fetchedAt, now: now),
             usesAutomaticForecast: coordinator.solar.usesAutomaticForecast,
             automaticStatus: coordinator.solar.layoutStatus)
-        let priced = Menu.pricing(
+        let priced = SmartShiftJobFixtures.pricing(
             state: coordinator.evCalendar.forecast.state, forecast: availability, now: now).price(job)
         return SmartShiftPageContent.resolve(
             priced, refreshSettled: coordinator.refreshSettled, billUnavailable: false)

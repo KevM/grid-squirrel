@@ -5,38 +5,11 @@ import SwiftUI
 /// With one job it is plain text, with none it says "Smart Shift". Once the headline scrolls under the bar,
 /// the answer shows in small text under the name.
 struct SmartShiftTitleMenu: View {
-    struct Item: Equatable, Identifiable {
-        let id: String
-        let name: String
-        let symbol: String
-        /// The job's short answer ("Wed at 7:00 PM"); nil when it has none.
-        let answer: String?
-    }
-
-    nonisolated static let fallbackTitle = "Smart Shift"
-    nonisolated static let manageTitle = "Manage Jobs"
-
-    let jobs: [Item]
+    let jobs: [SmartShiftJobMenu.Item]
     let selectedID: String?
     var answerInBar: String?
     let onSelect: (String) -> Void
     let onManage: () -> Void
-
-    /// Items in the home's order, each with its job's `menuLine`.
-    nonisolated static func items(jobs: [LoadProfile], answers: [String: SmartShiftAnswer]) -> [Item] {
-        jobs.map { job in
-            Item(id: job.id, name: job.name, symbol: JobGlyphs.symbol(for: job), answer: answers[job.id]?.menuLine)
-        }
-    }
-
-    /// The title when it isn't a menu: the job's name for one job, "Smart Shift" for none; nil for a menu.
-    nonisolated static func plainTitle(jobs: [Item]) -> String? {
-        switch jobs.count {
-        case 0: fallbackTitle
-        case 1: jobs[0].name
-        default: nil
-        }
-    }
 
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.verticalSizeClass) private var verticalSize
@@ -45,11 +18,11 @@ struct SmartShiftTitleMenu: View {
         horizontalSize == .regular && verticalSize != .compact
     }
 
-    private var shown: Item? { jobs.first { $0.id == selectedID } ?? jobs.first }
+    private var shown: SmartShiftJobMenu.Item? { jobs.first { $0.id == selectedID } ?? jobs.first }
 
     var body: some View {
         Group {
-            if let title = Self.plainTitle(jobs: jobs) {
+            if let title = SmartShiftJobMenu.plainTitle(jobs: jobs) {
                 label(title, showsChevron: false)
             } else {
                 menu
@@ -79,13 +52,13 @@ struct SmartShiftTitleMenu: View {
             }
             .pickerStyle(.inline)
             Divider()
-            Button(Self.manageTitle, systemImage: "gearshape", action: onManage)
+            Button(SmartShiftJobMenu.manageTitle, systemImage: "gearshape", action: onManage)
         } label: {
-            label(shown?.name ?? Self.fallbackTitle, showsChevron: true)
+            label(shown?.name ?? SmartShiftJobMenu.fallbackTitle, showsChevron: true)
         }
         .buttonStyle(.plain)
         .tint(Color(uiColor: .label))
-        .accessibilityLabel(shown?.name ?? Self.fallbackTitle)
+        .accessibilityLabel(shown?.name ?? SmartShiftJobMenu.fallbackTitle)
         .accessibilityHint("Switches job")
     }
 

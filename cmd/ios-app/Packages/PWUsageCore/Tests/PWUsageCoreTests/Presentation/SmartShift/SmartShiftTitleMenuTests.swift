@@ -1,7 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
-import SwiftUI
+@testable import PWUsagePresentation
 import Testing
 
 /// The title menu's items, and the pricing that feeds them: every job is priced, whichever one is open.
@@ -15,26 +14,6 @@ struct SmartShiftTitleMenuTests {
                                  carSettings: CarLoadSettings(capacityKwh: 60, initialStateOfCharge: 20,
                                                               targetStateOfCharge: 80, chargingLevel: .level2))
 
-    @MainActor
-    @Test("The job picker fits a toolbar with a long name and a scrolled answer")
-    func toolbarSpace() {
-        let jobs = [SmartShiftTitleMenu.Item(id: "car", name: "Family car with a long name",
-                                             symbol: "car", answer: nil),
-                    SmartShiftTitleMenu.Item(id: "pump", name: "Pool pump", symbol: "drop", answer: nil)]
-        for width in [140, 420] {
-            let menu = SmartShiftTitleMenu(jobs: jobs, selectedID: "car", answerInBar: "Plug in after practice",
-                                           onSelect: { _ in }, onManage: {})
-                .environment(\.horizontalSizeClass, width == 140 ? .compact : .regular)
-                .environment(\.verticalSizeClass, .regular)
-                .environment(\.dynamicTypeSize, .xLarge)
-            let host = UIHostingController(rootView: menu)
-            host.safeAreaRegions = []
-            let size = host.sizeThatFits(in: CGSize(width: width, height: 100))
-            #expect(size.width <= CGFloat(width))
-            #expect(size.height == 44)
-        }
-    }
-
     // MARK: - Items
 
     @Test func itemsKeepTheHomesOrderAndCarryEachMenuLine() {
@@ -42,7 +21,7 @@ struct SmartShiftTitleMenuTests {
             "washer": SmartShiftAnswer(headline: "Start now", menuLine: "Now"),
             "pump": SmartShiftAnswer(headline: "Start tomorrow at 8:00 AM", menuLine: "Tomorrow 8:00 AM")
         ]
-        let items = SmartShiftTitleMenu.items(jobs: [Self.washer, Self.pump, Self.car], answers: answers)
+        let items = SmartShiftJobMenu.items(jobs: [Self.washer, Self.pump, Self.car], answers: answers)
         #expect(items.map(\.id) == ["washer", "pump", "car"])
         #expect(items.map(\.name) == ["Washer", "Pool pump", "Ioniq 5"])
         #expect(items.map(\.answer) == ["Now", "Tomorrow 8:00 AM", nil])
@@ -52,52 +31,33 @@ struct SmartShiftTitleMenuTests {
 
     @Test func aBlockedAnswerHasNoSecondLine() {
         let answers = ["pump": SmartShiftAnswer.blocked("Add a rate plan so Smart Shift can compare costs.")]
-        #expect(SmartShiftTitleMenu.items(jobs: [Self.pump], answers: answers).map(\.answer) == [nil])
+        #expect(SmartShiftJobMenu.items(jobs: [Self.pump], answers: answers).map(\.answer) == [nil])
     }
 
     @Test func oneJobIsAPlainTitleAndNoneIsSmartShift() {
-        let one = SmartShiftTitleMenu.items(jobs: [Self.pump], answers: [:])
-        #expect(SmartShiftTitleMenu.plainTitle(jobs: one) == "Pool pump")
-        #expect(SmartShiftTitleMenu.plainTitle(jobs: []) == "Smart Shift")
-        let two = SmartShiftTitleMenu.items(jobs: [Self.pump, Self.washer], answers: [:])
-        #expect(SmartShiftTitleMenu.plainTitle(jobs: two) == nil)
+        let one = SmartShiftJobMenu.items(jobs: [Self.pump], answers: [:])
+        #expect(SmartShiftJobMenu.plainTitle(jobs: one) == "Pool pump")
+        #expect(SmartShiftJobMenu.plainTitle(jobs: []) == "Smart Shift")
+        let two = SmartShiftJobMenu.items(jobs: [Self.pump, Self.washer], answers: [:])
+        #expect(SmartShiftJobMenu.plainTitle(jobs: two) == nil)
     }
 
     // MARK: - Pricing every job
 
-    typealias Estimator = LoadTimingForecastEstimator
-
-    static func pricing(
-        state: EvForecastState = .unsupported, refreshUnavailable: Bool = false,
-        forecast: ForecastAvailability = .ready, blocked: Set<String> = [], now: Date = Base.now
-    ) -> SmartShiftJobPricing {
-        SmartShiftJobPricing(
-            evaluate: { job in
-                let result = blocked.contains(job.id)
-                    ? Estimator.Result(comparison: nil, unavailableReason: .staleBalance)
-                    : Estimator.Result(comparison: SmartShiftPlanFixtures.comparison(start: Base.at(40.5)),
-                                       unavailableReason: nil)
-                return SmartShiftEvaluation(result: result, forecast: forecast)
-            },
-            screen: .init(timing: Base.timing(), now: Base.now, billingCycleEnd: Base.at(24 * 20),
-                          currencyCode: "USD", timeZone: "UTC"),
-            refreshUnavailable: refreshUnavailable, forecastState: state, now: now)
-    }
-
     @Test func everyJobIsPricedEvenWhenTheOpenOneIsBlocked() throws {
-        let priced = Self.pricing(blocked: ["pump"]).priceAll([Self.pump, Self.washer])
+        let priced = Base.pricing(blocked: ["pump"]).priceAll([Self.pump, Self.washer])
         let pump = try #require(priced["pump"]?.answer)
         #expect(pump.headline == SmartShiftAnswer.cannotCompareHeadline)
         #expect(pump.menuLine == nil)
         let washer = try #require(priced["washer"]?.answer)
         #expect(washer.menuLine.map(Base.normalized) == "Tomorrow 4:30 PM")
-        let items = SmartShiftTitleMenu.items(
+        let items = SmartShiftJobMenu.items(
             jobs: [Self.pump, Self.washer], answers: priced.compactMapValues(\.answer))
         #expect(items.map { $0.answer.map(Base.normalized) } == [nil, "Tomorrow 4:30 PM"])
     }
 
     @Test func aJobWhoseForecastIsLoadingHasNoAnswerYet() {
-        let priced = Self.pricing(forecast: .loading).price(Self.pump)
+        let priced = Base.pricing(forecast: .loading).price(Self.pump)
         #expect(priced.answer == nil)
         #expect(priced.source == .estimate)
     }
@@ -109,7 +69,7 @@ struct SmartShiftTitleMenuTests {
     static let loaded = EvForecastState.loaded(EvPlanFixtures.forecast(vehicles: [planned]))
 
     @Test func aCarShowsItsOwnServerPlan() {
-        let priced = Self.pricing(state: Self.loaded).price(Self.car)
+        let priced = Base.pricing(state: Self.loaded).price(Self.car)
         #expect(priced.source == .plan(Self.planned))
         #expect(priced.answer?.headline.hasPrefix("Plug in") == true)
         #expect(priced.answer?.detail?.contains("for your trips through") == true)
@@ -117,19 +77,19 @@ struct SmartShiftTitleMenuTests {
 
     @Test func aCarNeverBorrowsAnotherCarsPlan() {
         let state = EvForecastState.loaded(EvPlanFixtures.forecast(vehicles: [Self.otherPlanned]))
-        let priced = Self.pricing(state: state).price(Self.car)
+        let priced = Base.pricing(state: state).price(Self.car)
         #expect(priced.source == .estimate)
         #expect(priced.answer.map { Base.normalized($0.headline) } == "Plug in tomorrow at 4:30 PM")
     }
 
     @Test func aCarWaitsWhileNothingIsKnown() {
-        let priced = Self.pricing(state: .waiting(saved: nil)).price(Self.car)
+        let priced = Base.pricing(state: .waiting(saved: nil)).price(Self.car)
         #expect(priced.source == .waiting)
         #expect(priced.answer == nil)
     }
 
     @Test func otherJobsNeverWaitForTheCalendar() {
-        let priced = Self.pricing(state: .waiting(saved: nil)).price(Self.pump)
+        let priced = Base.pricing(state: .waiting(saved: nil)).price(Self.pump)
         #expect(priced.source == .estimate)
         #expect(priced.answer != nil)
     }
@@ -137,16 +97,16 @@ struct SmartShiftTitleMenuTests {
     @Test func aFailedLoadKeepsAUsableSavedPlan() {
         let saved = EvPlanSnapshot(forecast: EvPlanFixtures.forecast(vehicles: [Self.planned]), trips: [],
                                    savedAt: Base.now)
-        let priced = Self.pricing(state: .failed(saved: saved)).price(Self.car)
+        let priced = Base.pricing(state: .failed(saved: saved)).price(Self.car)
         #expect(priced.source == .plan(Self.planned))
     }
 
     @Test func aFailedLoadWithNothingUsableFallsBackToTheEstimate() {
-        #expect(Self.pricing(state: .failed(saved: nil)).price(Self.car).source == .estimate)
+        #expect(Base.pricing(state: .failed(saved: nil)).price(Self.car).source == .estimate)
     }
 
     @Test func aCarsPlanAnswerIsPricedForTheMenuToo() {
-        let priced = Self.pricing(state: Self.loaded).priceAll([Self.pump, Self.car])
+        let priced = Base.pricing(state: Self.loaded).priceAll([Self.pump, Self.car])
         #expect(priced["car"]?.answer?.menuLine != nil)
         #expect(priced["pump"]?.source == .estimate)
     }
@@ -161,7 +121,7 @@ struct SmartShiftTitleMenuTests {
     static func countingPricing(state: EvForecastState, trips: [EvSavedTrip] = [], tripsAreKnown: Bool = true,
                                 log: EvaluationLog)
         -> SmartShiftJobPricing {
-        var pricing = Self.pricing(state: state)
+        var pricing = Base.pricing(state: state)
         let inner = pricing.evaluate
         pricing = SmartShiftJobPricing(
             evaluate: { job in

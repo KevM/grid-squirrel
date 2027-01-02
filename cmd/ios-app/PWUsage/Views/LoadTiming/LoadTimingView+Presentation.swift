@@ -3,32 +3,6 @@ import PWUsageCore
 import SwiftUI
 
 extension LoadTimingView {
-    /// Everything one body pass worked out for the open job and the menu's other jobs.
-    struct SmartShiftPass {
-        let job: LoadProfile
-        let priced: SmartShiftPricedJob
-        /// Every job's answer, for the title menu.
-        let answers: [String: SmartShiftAnswer]
-        /// The estimate's screen; nil while a server plan answers, since the estimate wasn't run.
-        let screen: SmartShiftScreen?
-        /// This job's on-device estimate and screen, run now if the page didn't need them. The details sheet
-        /// asks, for its notes and diagnostics.
-        let onDevice: () -> (evaluation: SmartShiftEvaluation, screen: SmartShiftScreen)
-        let timing: LoadTiming
-        let now: Date
-        let billingCycleEnd: Date
-        /// What the pass was offered, kept so "Copy diagnostics" can record it.
-        let balanceSourceTime: Date?
-        let intervals: [SolarForecastInterval]?
-        let context: LoadTimingForecastEstimator.PlanningContext?
-
-        var verdict: SmartShiftVerdict? { screen.flatMap(Self.verdict) }
-
-        static func verdict(_ screen: SmartShiftScreen) -> SmartShiftVerdict? {
-            if case let .verdict(verdict) = screen.content { verdict } else { nil }
-        }
-    }
-
     /// One page for every job. Until the first answer is known it shows the loading page, never an estimate
     /// that is then swapped for a plan. Jobs that haven't loaded skip the evaluation. Every job's answer reaches
     /// the title menu whichever page shows, so the menu keeps its lines while the open job loads.
@@ -48,22 +22,20 @@ extension LoadTimingView {
         let scope = TimelineScope(job: pass?.job.id, site: coordinator.selectedSiteID,
                                   account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
                                   location: evCalendar.locationRevision)
-        let refreshing = waiting || content == .loading || profileStore.loadState == .loading
-        let canRetain = coordinator.canRequestAccountData && isSelected && !evCalendar.awaitingLocationForecast
-            && (ready == nil || refreshing)
-        let retained = canRetain ? batteryEdit ?? previousTimeline : nil
+        let transition = SmartShiftPageTransition(
+            waiting: waiting, content: content, jobs: profileStore.loadState, hasTimeline: ready != nil,
+            canRequest: coordinator.canRequestAccountData, isSelected: isSelected,
+            awaitingLocation: evCalendar.awaitingLocationForecast)
+        let refreshing = transition.refreshing
+        let retained = transition.canRetain ? batteryEdit ?? previousTimeline : nil
         let snapshot = retained?.snapshot(scope: scope, now: now, pending: refreshing)
         let editing = snapshot ?? timeline.editingSnapshot(request, now: now, checking: checking)
         let answer = snapshot == nil ? content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
             : retained?.answer
-        var answers = pass?.answers
-        if let pass, let answer { answers?[pass.job.id] = answer }
-        let route = SmartShiftScreenRoute.resolve(
-            jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
-            jobsLoading: profileStore.loadState == .loading && snapshot == nil,
-            hasJob: selectedProfile != nil,
-            pass: content.map { _ in answer == nil ? .waiting : .answered } ?? .missing,
-            billUnavailable: coordinator.bill.isUnavailable, timelinePending: waiting && editing == nil)
+        let answers = pass?.menuAnswers(displaying: answer)
+        let route = transition.route(
+            hasJob: selectedProfile != nil, hasSnapshot: snapshot != nil, editing: editing != nil,
+            hasAnswer: answer != nil, billUnavailable: coordinator.bill.isUnavailable)
         // Keep the request alive across the loading → page transition.
         return ZStack {
             switch route {
@@ -203,22 +175,9 @@ extension LoadTimingView {
             evaluate: evaluate, screen: screenInputs, refreshUnavailable: coordinator.bill.isUnavailable,
             forecastState: evCalendar.forecast.state, now: now, evTrips: evCalendar.trips,
             tripsAreKnown: evCalendar.tripsAreKnown, refreshFailed: evCalendar.forecast.refreshFailed)
-        let priced = pricing.priceAll(profileStore.profiles)
-        guard let selected = priced[job.id] else { return nil }
-        let refreshUnavailable = coordinator.bill.isUnavailable
-        func makeScreen(_ evaluation: SmartShiftEvaluation) -> SmartShiftScreen {
-            SmartShiftPresentation.make(
-                profile: job, result: evaluation.result, forecast: evaluation.forecast,
-                refreshUnavailable: refreshUnavailable, inputs: screenInputs)
-        }
-        let screen = selected.evaluation.map(makeScreen)
-        return SmartShiftPass(
-            job: job, priced: selected, answers: priced.compactMapValues(\.answer), screen: screen,
-            onDevice: {
-                let evaluation = selected.evaluation ?? evaluate(job)
-                return (evaluation, screen ?? makeScreen(evaluation))
-            },
-            timing: timing, now: now, billingCycleEnd: response.currentBill.cycleEnd,
-            balanceSourceTime: response.sources.energyDataThrough, intervals: intervals, context: context)
+        return SmartShiftPass.make(
+            job: job, jobs: profileStore.profiles, pricing: pricing,
+            diagnostics: .init(balanceSourceTime: response.sources.energyDataThrough,
+                               intervals: intervals, context: context))
     }
 }
