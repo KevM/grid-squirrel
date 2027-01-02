@@ -1,20 +1,19 @@
+import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import { isArchiveErasurePending } from './history-archive/paused-alias';
 import type { Importer } from './importer';
 import type { EnergySiteInfo, FleetProduct } from './tesla-fleet-contract';
 import type { TeslaClient } from './tesla-client';
 import { createTeslaClientForUser } from './tesla-client-factory';
 import { logEvent } from './observability';
-import { SiteMembershipJoinRepo, type HardwareMember } from './site-membership-join-repo';
+import * as joins from './site-membership';
 import { SiteRepo } from './site-repo';
 
 type LoginClient = Pick<TeslaClient, 'getEnergySiteInfo'>;
 type LoginImporter = Pick<Importer, 'ensureSite'>;
 
-function usable(member: HardwareMember): boolean {
+function usable(member: joins.HardwareMember): boolean {
     return member.is_active === true && Boolean(member.refresh_token)
-        && member.auth_status !== 'revoked'
-        && member.tesla_refresh_state !== 'uncertain'
-        && member.tesla_refresh_state !== 'reconnect_required';
+        && !requiresTeslaReconnect({ auth_status: member.auth_status, tesla_refresh_state: member.tesla_refresh_state ?? undefined });
 }
 
 /** Reconcile one successful getProducts result. Tesla calls finish before membership writes. */
@@ -22,7 +21,7 @@ export class SiteMembershipService {
     constructor(
         private client: LoginClient,
         private importer: LoginImporter,
-        private members = new SiteMembershipJoinRepo(),
+        private members = joins,
         private sites = new SiteRepo(),
         private clientForUser = createTeslaClientForUser,
     ) {}

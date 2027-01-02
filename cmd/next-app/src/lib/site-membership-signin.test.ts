@@ -10,15 +10,13 @@ vi.mock('./history-archive/bucket-guard', () => ({ isDevDatabase: async () => tr
 vi.mock('./tesla-client-factory', () => ({ createTeslaClientForUser: h.client }));
 vi.mock('./importer', () => ({ Importer: class {} }));
 vi.mock('./site-repo', () => ({ SiteRepo: class { suspendMember = h.suspend; } }));
-vi.mock('./site-membership-join-repo', () => ({
-    SiteMembershipJoinRepo: class {
-        membersForUser = async () => [{ site_id: 'omitted', tesla_energy_site_id: '10' }];
-        isPendingErasureId = async () => false;
-        membersForHardware = async () => [{
-            user_id: 'other', site_id: 'shared', tesla_energy_site_id: '20', is_active: true, refresh_token: 'fake',
-        }];
-        commitDecision = h.commit;
-    },
+vi.mock('./site-membership', () => ({
+    membersForUser: async () => [{ site_id: 'omitted', tesla_energy_site_id: '10' }],
+    isPendingErasureId: async () => false,
+    membersForHardware: async () => [{
+        user_id: 'other', site_id: 'shared', tesla_energy_site_id: '20', is_active: true, refresh_token: 'fake',
+    }],
+    commitDecision: h.commit,
 }));
 
 afterEach(() => {
