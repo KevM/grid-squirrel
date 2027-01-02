@@ -1,3 +1,4 @@
+import { setUserHistoryRetryAfter, historyRetryDueSql } from './history-maintenance';
 import { pool } from './db';
 import { formatSiteDate } from './date-utils';
 import { siteConnectionUserSql } from './site-outage-sql';
@@ -103,7 +104,7 @@ export class HistoryOnboardingRepo {
          WHERE ${claimable}
            AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= now())
            AND ${usableTeslaConnectionSql()}
-           AND (u.tesla_history_retry_after IS NULL OR u.tesla_history_retry_after <= now())
+           AND ${historyRetryDueSql('now()')}
          ORDER BY o.next_attempt_at NULLS FIRST, o.updated_at ASC
          LIMIT $3
          FOR UPDATE OF o SKIP LOCKED
@@ -284,13 +285,8 @@ export class HistoryOnboardingRepo {
     return toNullableDate(res.rows[0]?.tesla_history_retry_after);
   }
 
-  async setUserHistoryRetryAfter(userId: string, retryAt: Date): Promise<void> {
-    await pool.query(
-      `UPDATE "User"
-       SET tesla_history_retry_after = GREATEST(COALESCE(tesla_history_retry_after, $2::timestamptz), $2::timestamptz)
-       WHERE id = $1`,
-      [userId, retryAt],
-    );
+  setUserHistoryRetryAfter(userId: string, retryAt: Date) {
+    return setUserHistoryRetryAfter(pool, userId, retryAt);
   }
 
   async getStoredHistorySummary(siteId: string, timeZone: string): Promise<StoredHistorySummary> {
