@@ -1,5 +1,5 @@
 import CoreGraphics
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Trmnl editor sizing")
@@ -30,5 +30,14 @@ struct TrmnlEditorLayoutTests {
         #expect(layout.preview.width == 0)
         #expect(layout.nextButton.midX.isFinite)
         #expect(layout.previousButton.midX.isFinite)
+    }
+
+    @Test("A scaled document fills the same 5 by 3 frame used by both previews")
+    func displayCanvas() {
+        #expect(TrmnlDisplay.screenSize == CGSize(width: 800, height: 480))
+        #expect(TrmnlDisplay.scale(for: 400) == 0.5)
+        #expect(TrmnlDisplay.scale(for: 0) == 0)
+        let preview = TrmnlFullScreenLayout(container: CGSize(width: 424, height: 900)).preview
+        #expect(preview.height == TrmnlDisplay.screenSize.height * TrmnlDisplay.scale(for: preview.width))
     }
 }

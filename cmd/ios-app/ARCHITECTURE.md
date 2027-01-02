@@ -5,6 +5,9 @@
 - `Navigation/` — Tab definitions and `AppTabView`.
 - [`Features/EvCalendar/`](PWUsage/Features/EvCalendar/README.md) — EV Calendar state, screens,
   storage, notifications and integration. Simulator tests mirror it in `PWUsageTests/EvCalendar/`.
+- [Trmnl](Packages/PWUsageCore/Sources/PWUsagePresentation/Trmnl/) — Portable settings and editor
+  state, including preview caching and save ordering. The app supplies `MobileTrmnlAPI` implementations
+  and [platform views](PWUsage/Views/Trmnl/).
 - `Views/<Feature>/` — Feature screens, sheets, and feature-specific views.
 - `Views/Shared/` — Cross-feature primitives (`CardContainer`, `SectionTheme`, `View+PortableModifiers`, `Clipboard`, `AvailabilityBanner`, `EmptyCard`, `LoadingCard`, `EmptyStateScreen`).
 - `State/<Feature>/` — Feature coordinators/stores/actors.

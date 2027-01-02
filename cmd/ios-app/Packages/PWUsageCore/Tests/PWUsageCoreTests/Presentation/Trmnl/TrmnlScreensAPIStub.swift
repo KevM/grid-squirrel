@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// The editor's API calls run off the main actor, and a preview or save can still be on its way when

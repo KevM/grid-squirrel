@@ -19,15 +19,11 @@ struct TrmnlScreensEditorView: View {
             TrmnlFullScreenPreview(editor: editor) { isFullScreen = false }
         }
         .confirmationDialog(
-            TrmnlPresentation.deleteConfirmation(screenName: selectedName),
+            TrmnlPresentation.deleteConfirmation(screenName: editor.selectedScreen?.name ?? ""),
             isPresented: $isConfirmingDelete, titleVisibility: .visible
         ) {
             Button(TrmnlPresentation.deleteScreenTitle, role: .destructive) { editor.deleteSelectedScreen() }
         }
-    }
-
-    private var selectedName: String {
-        editor.screens.indices.contains(editor.selectedIndex) ? editor.screens[editor.selectedIndex].name : ""
     }
 
     /// The preview stays pinned above the controls, so it is in view while a switch below it is changed.
@@ -107,7 +103,7 @@ struct TrmnlScreensEditorView: View {
         Section(TrmnlPresentation.chartsHeader) {
             Toggle("Energy usage chart", isOn: flag(\.showEnergyChart))
             Toggle("Battery level", isOn: flag(\.showBatterySoc))
-            if selectedConfig?.showBatterySoc == true {
+            if editor.selectedScreen?.componentConfig.showBatterySoc == true {
                 Picker("Battery level display", selection: batteryMode) {
                     Text("Glyph").tag("glyph")
                     Text("Chart").tag("chart")
@@ -138,20 +134,15 @@ struct TrmnlScreensEditorView: View {
         }
     }
 
-    private var selectedConfig: TrmnlComponentConfig? {
-        guard editor.screens.indices.contains(editor.selectedIndex) else { return nil }
-        return editor.screens[editor.selectedIndex].componentConfig
-    }
-
     private func flag(_ keyPath: WritableKeyPath<TrmnlComponentConfig, Bool>) -> Binding<Bool> {
         Binding(
-            get: { selectedConfig?[keyPath: keyPath] ?? false },
+            get: { editor.selectedScreen?.componentConfig[keyPath: keyPath] ?? false },
             set: { value in editor.update { $0[keyPath: keyPath] = value } })
     }
 
     private var batteryMode: Binding<String> {
         Binding(
-            get: { selectedConfig?.batterySocMode ?? "chart" },
+            get: { editor.selectedScreen?.componentConfig.batterySocMode ?? "chart" },
             set: { value in editor.update { $0.batterySocMode = value } })
     }
 }

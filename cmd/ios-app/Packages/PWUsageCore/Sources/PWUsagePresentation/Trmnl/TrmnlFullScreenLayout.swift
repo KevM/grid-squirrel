@@ -34,11 +34,11 @@ struct TrmnlFullScreenLayout: Equatable {
         if isLandscape {
             let sideBar = max(safe.leading, safe.trailing) + 2 * gap + button
             let room = container.height - safe.top - safe.bottom - 2 * gap - landscapeStripSpace
-            width = min(container.width - 2 * sideBar, room * TrmnlPreview.aspectRatio)
+            width = min(container.width - 2 * sideBar, room * TrmnlDisplay.aspectRatio)
         } else {
             width = container.width - 2 * gap
         }
-        let size = CGSize(width: max(0, width), height: max(0, width / TrmnlPreview.aspectRatio))
+        let size = CGSize(width: max(0, width), height: max(0, width / TrmnlDisplay.aspectRatio))
         let originX = (container.width - size.width) / 2
         // Landscape stacks the preview and its strip from the top; portrait centers the preview in its bars.
         let originY = isLandscape ? safe.top + gap : (container.height - size.height) / 2

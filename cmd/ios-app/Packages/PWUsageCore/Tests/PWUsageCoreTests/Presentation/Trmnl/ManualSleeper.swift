@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsage
+@testable import PWUsagePresentation
 
 /// Stands in for the clock: a wait ends only when the test says so, or when the model cancels it.
 @MainActor

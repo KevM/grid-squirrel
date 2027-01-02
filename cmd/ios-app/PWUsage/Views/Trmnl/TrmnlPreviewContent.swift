@@ -25,6 +25,6 @@ struct TrmnlPreviewContent: View {
 extension View {
     func trmnlPlaceholderFrame() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)
-            .aspectRatio(TrmnlPreview.screenSize.width / TrmnlPreview.screenSize.height, contentMode: .fit)
+            .aspectRatio(TrmnlDisplay.aspectRatio, contentMode: .fit)
     }
 }

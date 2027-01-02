@@ -625,6 +625,11 @@ Each Live Activity owns a `BatteryHoldRegistrationQueue`. It serializes push-tok
 
 ### Trmnl editor
 
+[Trmnl presentation](Packages/PWUsageCore/Sources/PWUsagePresentation/Trmnl/) owns editor state,
+preview layout, display copy and the injected API protocol. [Native tests](Packages/PWUsageCore/Tests/PWUsageCoreTests/Presentation/Trmnl/)
+exercise it with controlled responses. The app supplies the network client and keeps SwiftUI,
+WebKit and orientation requests in [Views/Trmnl](PWUsage/Views/Trmnl/).
+
 `TrmnlScreenRotation` in PWUsageCore owns order, selection and device limits. The editor stages complete snapshots with `TrmnlScreenSaves`. Structural changes save immediately and settings edits wait for quiet. A device switch flushes its draft, including any undo made while a write was in progress.
 
 Inline and full-screen previews use the same screen IDs and renderer. Documents are reused by configuration within one editor. During an edit, only that screen's previous document can stand in for the new one. Closing the cover or leaving the screen restores the original orientation once.

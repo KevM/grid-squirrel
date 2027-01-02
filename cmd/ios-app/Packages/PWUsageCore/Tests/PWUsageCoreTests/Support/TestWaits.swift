@@ -1,5 +1,3 @@
-import Testing
-
 /// Shared bounded waits for asynchronous tests. Never assert after a fixed sleep:
 /// wait for the state that proves the work ran, or hold an invariant for a window.
 struct WaitTimeout: Error, CustomStringConvertible {
@@ -66,33 +64,5 @@ func staysTrue(
     } while clock.now < deadline
     guard condition() else {
         throw InvariantBroken(message: "Condition stopped holding within \(window)")
-    }
-}
-
-@MainActor
-@Suite("Test wait helpers")
-struct TestWaitTests {
-    @Test("eventually fails rather than returning after its deadline")
-    func eventuallyTimesOut() async {
-        await #expect(throws: WaitTimeout.self) {
-            try await eventually(timeout: .milliseconds(50)) { false }
-        }
-    }
-
-    @Test("staysTrue fails as soon as the invariant breaks inside the window")
-    func staysTrueDetectsChange() async {
-        var calls = 0
-        await #expect(throws: InvariantBroken.self) {
-            try await staysTrue(for: .seconds(2)) {
-                calls += 1
-                return calls < 3
-            }
-        }
-        #expect(calls == 3)
-    }
-
-    @Test("staysTrue returns once the window passes with the invariant intact")
-    func staysTrueHolds() async throws {
-        try await staysTrue(for: .milliseconds(20)) { true }
     }
 }

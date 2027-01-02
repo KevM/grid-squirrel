@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 
 /// API calls run off the main actor and can overlap, so the recorded state sits behind a lock.
 final class TrmnlSettingsAPIStub: MobileTrmnlAPI, @unchecked Sendable {
