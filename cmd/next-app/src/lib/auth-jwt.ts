@@ -136,8 +136,8 @@ export async function checkRefreshNeeded(token: string): Promise<string | null> 
                 return null;
             }
 
-            const userSites = await new SiteRepo().getSitesForUser(decoded.sub);
-            return signSiteToken(userSites.map(s => s.id), state.roles, decoded.sub, origin, state.sessionVersion, sid);
+            const siteIds = await new SiteRepo().getSiteIdsForUser(decoded.sub);
+            return signSiteToken(siteIds, state.roles, decoded.sub, origin, state.sessionVersion, sid);
         }
 
         return null;

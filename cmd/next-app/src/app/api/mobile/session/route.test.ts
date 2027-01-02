@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
   consume: vi.fn(),
   getById: vi.fn(),
-  getSitesForUser: vi.fn(),
+  getSiteIdsForUser: vi.fn(),
   signSiteToken: vi.fn(() => 'signed-site-token'),
 }));
 vi.mock('@/lib/mobile-login-handoff', () => ({
@@ -13,7 +13,7 @@ vi.mock('@/lib/mobile-login-handoff', () => ({
     attemptId.length > 0 && code.length === 43 && verifier.length >= 43 && state.length >= 22,
 }));
 vi.mock('@/lib/user-repo', () => ({ getById: mocks.getById }));
-vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = mocks.getSitesForUser; } }));
+vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSiteIdsForUser = mocks.getSiteIdsForUser; } }));
 vi.mock('@/lib/auth-jwt', () => ({ signSiteToken: mocks.signSiteToken, COOKIE_MAX_AGE_SECONDS: 604800 }));
 
 import { POST } from './route';
@@ -32,7 +32,7 @@ describe('POST /api/mobile/session', () => {
     vi.clearAllMocks();
     mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: ['site-1'], roles: ['user'], sessionVersion: 0 });
     mocks.getById.mockResolvedValue({ id: 'user-1', is_active: true, roles: ['user'] });
-    mocks.getSitesForUser.mockResolvedValue([{ id: 'site-1' }]);
+    mocks.getSiteIdsForUser.mockResolvedValue(['site-1']);
   });
 
   it('rejects a handoff whose session version was revoked after it was consumed', async () => {
@@ -46,7 +46,7 @@ describe('POST /api/mobile/session', () => {
 
   it('intersects an older handoff with current Home reads without adding new grants', async () => {
     mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: ['explicit', 'removed'], sessionVersion: 0 });
-    mocks.getSitesForUser.mockResolvedValue([{ id: 'explicit' }, { id: 'new' }]);
+    mocks.getSiteIdsForUser.mockResolvedValue(['explicit', 'new']);
     const response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {
       method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
     }));
@@ -56,7 +56,7 @@ describe('POST /api/mobile/session', () => {
 
   it('refuses a zero-site handoff that was not issued for a connect', async () => {
     mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: [], roles: ['user'], sessionVersion: 0, allowNoSites: false });
-    mocks.getSitesForUser.mockResolvedValue([]);
+    mocks.getSiteIdsForUser.mockResolvedValue([]);
     const response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {
       method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
     }));
@@ -65,7 +65,7 @@ describe('POST /api/mobile/session', () => {
 
   it('opens a zero-site session for a handoff issued for a connect', async () => {
     mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: [], roles: ['user'], sessionVersion: 0, allowNoSites: true });
-    mocks.getSitesForUser.mockResolvedValue([]);
+    mocks.getSiteIdsForUser.mockResolvedValue([]);
     const response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {
       method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
     }));
@@ -151,7 +151,7 @@ describe('POST /api/mobile/session', () => {
     expect(response.status).toBe(401);
 
     mocks.getById.mockResolvedValueOnce({ id: 'user-1', is_active: true, roles: ['user'] });
-    mocks.getSitesForUser.mockResolvedValueOnce([]);
+    mocks.getSiteIdsForUser.mockResolvedValueOnce([]);
     response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {
       method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
     }));

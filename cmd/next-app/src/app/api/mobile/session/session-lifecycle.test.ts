@@ -48,7 +48,7 @@ vi.mock('@/lib/user-repo', () => ({
 }));
 vi.mock('@/lib/site-repo', () => ({
   SiteRepo: class {
-    getSitesForUser = state.getSitesForUser;
+    async getSiteIdsForUser() { return [...state.siteIds]; }
     getSiteSummariesForUser = state.getSitesForUser;
   },
 }));

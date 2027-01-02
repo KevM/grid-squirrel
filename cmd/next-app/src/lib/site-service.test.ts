@@ -41,6 +41,7 @@ describe('SiteService Security', () => {
         getSites: vi.fn(async () => { throw new Error('all-sites loader must not be called'); }),
         getSitesByIds: vi.fn(async (ids: string[]) => siteTable.filter(site => ids.includes(site.id))),
         getSiteIdsForTeslaIds: vi.fn().mockResolvedValue(['12345']),
+        getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
         getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }])
     };
 
@@ -265,7 +266,7 @@ describe('SiteService Security', () => {
             const rejected = vi.spyOn(observability, 'logSessionRejection');
             mockTeslaClient.getProducts.mockClear();
             vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['stale-site'], roles: [], sub: 'u1' });
-            mockEnergyRepo.getSitesForUser.mockResolvedValue([{ id: 'current-site' }]);
+            mockEnergyRepo.getSiteIdsForUser.mockResolvedValue(['current-site']);
 
             const service = new SiteService({
                 teslaClient: mockTeslaClient as unknown as TeslaClient,
@@ -285,7 +286,7 @@ describe('SiteService Security', () => {
         it.each(['user', 'admin'])('requires membership for DB role %s', async role => {
             mockTeslaClient.getProducts.mockClear();
             vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['site-x'], roles: ['admin'], sub: 'u1' });
-            mockEnergyRepo.getSitesForUser.mockResolvedValue([{ id: 'site-x' }]);
+            mockEnergyRepo.getSiteIdsForUser.mockResolvedValue(['site-x']);
 
             const service = new SiteService({
                 teslaClient: mockTeslaClient as unknown as TeslaClient,
@@ -299,6 +300,7 @@ describe('SiteService Security', () => {
         });
 
         it('rejects old cookie issued before account recreation in both getAuthorizedSites and validateSiteAccess, while accepting fresh cookie', async () => {
+            mockEnergyRepo.getSiteIdsForUser.mockResolvedValue([mockSite.id]);
             mockEnergyRepo.getSitesForUser.mockResolvedValue([mockSite]);
             const recreatedAtSeconds = 2000.5;
 
@@ -399,7 +401,7 @@ describe('SiteService Security', () => {
         it('returns not-found when site does not exist in DB and ensureSite cannot create it', async () => {
             const mockSiteRepo = {
                 getSites: vi.fn(),
-                getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }]),
+                getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
                 getSite: vi.fn().mockResolvedValue(null) // site not found
             };
 
@@ -423,7 +425,7 @@ describe('SiteService Security', () => {
         it('returns needs-setup when site exists but energy repo has no data', async () => {
             const mockSiteRepo = {
                 getSites: vi.fn(),
-                getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }]),
+                getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
                 getSite: vi.fn().mockResolvedValue(mockSiteData)
             };
 
@@ -448,7 +450,7 @@ describe('SiteService Security', () => {
         it('returns auth-failure when ensureSite throws a 401 error and DB has no data', async () => {
             const mockSiteRepo = {
                 getSites: vi.fn(),
-                getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }]),
+                getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
                 getSite: vi.fn().mockResolvedValue(null) // missing in DB initially
             };
 
@@ -472,7 +474,7 @@ describe('SiteService Security', () => {
         it('returns ready status with full calculated data when site has data', async () => {
             const mockSiteRepo = {
                 getSites: vi.fn(),
-                getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }]),
+                getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
                 getSite: vi.fn().mockResolvedValue({
                     ...mockSiteData,
                     json: {
@@ -512,7 +514,7 @@ describe('SiteService Security', () => {
         describe('reads only what the selected tab shows', () => {
             const readySiteRepo = () => ({
                 getSites: vi.fn(),
-                getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }]),
+                getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
                 getSite: vi.fn().mockResolvedValue(mockSiteData)
             });
             const serviceFor = (siteRepo: ReturnType<typeof readySiteRepo>) => new SiteService({
@@ -620,7 +622,7 @@ describe('SiteService Security', () => {
                 const result = await service.loadSitePageData('12345', undefined, { view: 'history' });
                 expect(result.status).toBe('ready');
                 expect(verifyAccess).toHaveBeenCalledWith('12345');
-                expect(repo.getSitesForUser).not.toHaveBeenCalled();
+                expect(repo.getSiteIdsForUser).not.toHaveBeenCalled();
                 expect(repo.getSite).toHaveBeenCalledTimes(1);
                 expect(repo.getSite).toHaveBeenCalledWith('12345');
             });
@@ -629,7 +631,7 @@ describe('SiteService Security', () => {
         it('pins page recovery to the selected Tesla connection owner, not the legacy site owner', async () => {
             const mockSiteRepo = {
                 getSites: vi.fn(),
-                getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }]),
+                getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
                 getSite: vi.fn().mockResolvedValue({
                     ...mockSiteData, user_id: 'legacy-owner', token_owner_id: 'selected-member',
                     access_token: 'a', refresh_token: 'r', fleet_api_base_url: null
@@ -666,7 +668,7 @@ describe('SiteService Security', () => {
         it('builds the Tesla client with explicit empty credentials when the site row is missing', async () => {
             const mockSiteRepo = {
                 getSites: vi.fn(),
-                getSitesForUser: vi.fn().mockResolvedValue([{ id: '12345' }]),
+                getSiteIdsForUser: vi.fn().mockResolvedValue(['12345']),
                 getSite: vi.fn().mockResolvedValue(null)
             };
             mockImporter.ensureSite.mockResolvedValue(null);
