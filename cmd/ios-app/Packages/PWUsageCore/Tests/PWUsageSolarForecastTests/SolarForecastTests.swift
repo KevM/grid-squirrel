@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarForecast
 import Testing
 
 @Suite("Solar Forecast Aggregation Tests")

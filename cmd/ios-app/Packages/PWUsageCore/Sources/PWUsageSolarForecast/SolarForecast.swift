@@ -58,12 +58,12 @@ public enum SolarForecast {
         }
     }
 
-    static func hourFloor(_ date: Date) -> Date {
+    package static func hourFloor(_ date: Date) -> Date {
         Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
     }
 
     /// Integrates intervals into the UTC hours they cover completely.
-    static func utcHours(_ intervals: [SolarForecastInterval]) -> [HourEnergy] {
+    package static func utcHours(_ intervals: [SolarForecastInterval]) -> [HourEnergy] {
         guard let first = intervals.map(\.periodStart).min(),
               let last = intervals.map(\.periodEnd).max(),
               first.timeIntervalSince1970.isFinite, last.timeIntervalSince1970.isFinite else { return [] }

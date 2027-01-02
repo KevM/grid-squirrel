@@ -5,6 +5,8 @@ import PackageDescription
 let portableTargets: [Target] = [
     .target(name: "PWUsageCalendar", exclude: ["README.md"]),
     .target(name: "PWUsageSolarLayout", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
+    .target(name: "PWUsageSolarForecast", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
+    .testTarget(name: "PWUsageSolarForecastTests", dependencies: ["PWUsageSolarForecast"]),
     .target(name: "PWUsageSolarHealth", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
     .target(name: "SolarHealthTestSupport", dependencies: ["PWUsageSolarHealth"], path: "Tests/SolarHealthTestSupport"),
     .testTarget(
@@ -30,20 +32,24 @@ let package = Package(
 
 #if os(Linux)
     // Swift test filters still compile every suite. Omit unaffected targets on PRs.
-    switch Context.environment["PWUSAGE_SOLAR_SCOPE"] {
-    case "layout":
-        package.targets.removeAll { $0.name.contains("SolarHealth") }
-    case "health":
-        package.targets.removeAll { $0.name == "PWUsageSolarLayoutTests" }
-    default:
-        break
+    if let scope = Context.environment["PWUSAGE_SOLAR_SCOPE"], scope != "all" {
+        let suites = scope.split(separator: ",")
+        if !suites.contains("health") {
+            package.targets.removeAll { $0.name.contains("SolarHealth") }
+        }
+        if !suites.contains("forecast") {
+            package.targets.removeAll { $0.name.hasPrefix("PWUsageSolarForecast") }
+        }
+        if !suites.contains("layout") {
+            package.targets.removeAll { $0.name == "PWUsageSolarLayoutTests" }
+        }
     }
 #else
     package.products.append(.library(name: "PWUsageCore", targets: ["PWUsageCore"]))
     package.targets += [
         .target(
             name: "PWUsageCore",
-            dependencies: ["PWUsageSolarLayout", "PWUsageSolarHealth"],
+            dependencies: ["PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"],
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [
                 "Accounts/README.md",

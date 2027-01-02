@@ -86,7 +86,8 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | [`Savings`](Packages/PWUsageCore/Sources/PWUsageCore/Savings/README.md) | Savings report, scenarios, rate growth, payback |
 | [`SharedModels`](Packages/PWUsageCore/Sources/PWUsageCore/SharedModels/README.md) | Live dashboard and other cross-domain contracts, widget snapshot |
 | [`SiteCountry`](Packages/PWUsageCore/Sources/PWUsageCore/SiteCountry/README.md) | Site country from the saved home location |
-| [`SolarForecast`](Packages/PWUsageCore/Sources/PWUsageCore/SolarForecast/README.md) | Solar forecast providers, service, history, correction |
+| [`SolarForecast`](Packages/PWUsageCore/Sources/PWUsageCore/SolarForecast/README.md) | Solar forecast providers, service, cache and history |
+| [`PWUsageSolarForecast`](Packages/PWUsageCore/Sources/PWUsageSolarForecast/README.md) | Portable forecast intervals, weather conversion and correction |
 | [`SolarHealth`](Packages/PWUsageCore/Sources/PWUsageCore/SolarHealth/README.md) | Health cache, manual layout editing and comparison |
 | [`SolarLayout`](Packages/PWUsageCore/Sources/PWUsageCore/SolarLayout/README.md) | Layout record, onboarding checkpoints, server wire types and row mapping |
 | [`PWUsageSolarLayout`](Packages/PWUsageCore/Sources/PWUsageSolarLayout/README.md) | Portable detector, layout models and rules shared by Swift and the web Wasm bridge |

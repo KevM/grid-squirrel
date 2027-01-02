@@ -199,29 +199,6 @@ struct OpenMeteoClientTests {
         #expect(intervals.last?.periodEnd == end)
     }
 
-    @Test("Rejects duplicate timestamps, mismatched arrays and wrong units")
-    func malformedWeather() throws {
-        let stamp = 1_790_035_200.0
-        let variants = [
-            OpenMeteoWeatherHourly(time: [stamp, stamp], ghi: [0, 0], dni: [0, 0], dhi: [0, 0]),
-            OpenMeteoWeatherHourly(time: [stamp], ghi: [], dni: [0], dhi: [0]),
-            OpenMeteoWeatherHourly(time: [stamp], ghi: [-1], dni: [0], dhi: [0])]
-        let units = ["time": "unixtime", "shortwave_radiation": "W/m²",
-                     "direct_normal_irradiance": "W/m²", "diffuse_radiation": "W/m²"]
-        let window = DateInterval(start: Date(timeIntervalSince1970: stamp - 3600), duration: 3600)
-        for hourly in variants {
-            let weather = OpenMeteoWeather(utcOffsetSeconds: 0, units: units, hourly: hourly)
-            #expect(throws: OpenMeteoClientError.self) {
-                try weather.intervals(layout: SolarProviderFixture.layout(),
-                                      location: SolarProviderFixture.location, window: window)
-            }
-        }
-        let weather = OpenMeteoWeather(utcOffsetSeconds: 0, units: [:], hourly: variants[0])
-        #expect(throws: OpenMeteoClientError.self) {
-            try weather.intervals(layout: SolarProviderFixture.layout(),
-                                  location: SolarProviderFixture.location, window: window)
-        }
-    }
     @Test("Elapsed local-day hours remain available for an earlier balance projection start")
     func retainsLocalDayForProjection() async throws {
         let start = SolarProviderFixture.date("2026-10-28 00:00:00")

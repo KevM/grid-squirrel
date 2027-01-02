@@ -9,6 +9,29 @@ struct SolarForecastHistoryTests {
         accountScopeID: "account-a", siteID: "site-a", providerID: .openMeteo, fingerprint: "geometry-1"
     )
 
+    @Test("Half-hour local offsets train against UTC-hour buckets")
+    func kolkataBuckets() async {
+        let kolkata = TimeZone(identifier: "Asia/Kolkata") ?? .gmt
+        let clock = MutableSolarClock(Fixture.date("2026-10-29 12:00:00", in: kolkata))
+        let history = SolarForecastHistory(file: InMemorySolarFile(), clock: clock)
+        let identity = SolarForecastHistoryIdentity(
+            accountScopeID: "a", siteID: "s", providerID: .openMeteo, fingerprint: "f"
+        )
+        let localStart = Fixture.date("2026-10-28 09:00:00", in: kolkata)
+        await history.record(
+            identity: identity, intervals: Fixture.intervals(from: localStart, hours: 4, powerKw: 2, step: 1800),
+            fetchedAt: Fixture.date("2026-10-28 06:00:00", in: kolkata)
+        )
+        let past = await history.pastForecast(
+            identity: identity, cohort: .sameDay, from: localStart, to: localStart.addingTimeInterval(4 * 3600),
+            siteTimeZone: kolkata
+        )
+        // 09:00 IST is 03:30 UTC, so only the three UTC hours fully inside 09:00–13:00 IST count.
+        #expect(past.count == 3)
+        #expect(past.values.allSatisfy { $0 == 2000 })
+        #expect(past.keys.allSatisfy { Int($0.timeIntervalSince1970) % 3600 == 0 })
+    }
+
     private static func history(
         now: Date,
         file: InMemorySolarFile<[SolarForecastHistoryEntry]> = InMemorySolarFile()
