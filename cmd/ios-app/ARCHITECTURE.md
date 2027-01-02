@@ -87,7 +87,7 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | [`BillPricing`](Packages/PWUsageCore/Sources/PWUsageCore/BillPricing/README.md) | Bill outlook, rate plan editing, tariff storage and network contracts |
 | [`PWUsageBilling`](Packages/PWUsageCore/Sources/PWUsageBilling/README.md) | Billing cycles, energy flow days, tariff models, pricing and rate resolution |
 | [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Live and widget sparkline integration |
-| [`PWUsageDayChart`](Packages/PWUsageCore/Sources/PWUsageDayChart/README.md) | Day navigation, scoped history cache, chart points, forecast, axis, totals and gestures |
+| [`PWUsageDayChart`](Packages/PWUsageCore/Sources/PWUsageDayChart/README.md) | Day navigation, scoped history cache, screen state, chart display, sparklines, forecast, totals and gestures |
 | [`EvCalendar`](Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/README.md) | EV calendar contracts, efficiency unit conversion, local charge-nudge planner |
 | [`LoadTiming`](Packages/PWUsageCore/Sources/PWUsageCore/LoadTiming/README.md) | Smart Shift storage, sync, active projection and diagnostics |
 | [`PWUsageSmartShift`](Packages/PWUsageCore/Sources/PWUsageSmartShift/README.md) | Job rules, charging, tariff timelines, projection choice and estimator |

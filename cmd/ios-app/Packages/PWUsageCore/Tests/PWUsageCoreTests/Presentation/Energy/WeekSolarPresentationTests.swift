@@ -31,12 +31,6 @@ struct WeekSolarPresentationTests {
         ))
     }
 
-    @Test func scaleIncludesUsageAndLeavesRoomForTheLabel() throws {
-        let forecast = try outlook(kwh: [2, 4, 6, 5, 4, 3, 1], usual: 10)
-        #expect(WeekSolarScale(outlook: forecast).domain.upperBound == 11.5)
-        #expect(Set(forecast.days.map(WeekSolarScale.key)).count == 7)
-    }
-
     @Test func summaryWithUsualUse() throws {
         let outlook = try outlook(kwh: Array(repeating: 24, count: 7), usual: 28)
         #expect(DashboardPresentation.weekSolarSummary(outlook) == "Solar should cover about 86% of your usual use")

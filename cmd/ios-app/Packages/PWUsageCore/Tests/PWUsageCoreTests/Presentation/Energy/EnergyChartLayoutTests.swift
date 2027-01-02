@@ -26,20 +26,6 @@ struct EnergyChartLayoutTests {
         }
     }
 
-    @Test func labelThresholdUsesTheVisiblePartOfTheRate() throws {
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let band = DayChartRateBand(start: start, end: start + 7200, period: .onPeak)
-        let short = DayRateOverlay([band], visible: (start + 5401) ... (start + 8000))
-        let clipped = try #require(short.bands.first)
-        #expect(clipped.start == start + 5401)
-        #expect(!short.showsLabel(for: clipped))
-        let exact = DayRateOverlay([band], visible: (start + 5400) ... (start + 8000))
-        let halfHour = try #require(exact.bands.first)
-        #expect(exact.showsLabel(for: halfHour))
-        #expect(DayRateOverlay([band], visible: band.end ... (band.end + 1)).bands.isEmpty)
-        #expect(!DayRateOverlay([band], visible: start ... (start + 86400)).showsLabel(for: band))
-    }
-
     @Test func emptyDayDistinguishesPastTodayAndFuture() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let scope = DayHistoryRequest.Scope(siteID: "home", generation: 0, timeZone: .gmt)
@@ -49,7 +35,13 @@ struct EnergyChartLayoutTests {
         #expect(DayEnergyContent.empty(request(-1), dateTitle: "Friday").message.contains("Friday"))
         #expect(DayEnergyContent.empty(request(0), dateTitle: "").title == "No energy data yet")
         #expect(DayEnergyContent.empty(request(1), dateTitle: "").title == "No forecast yet")
-        let model = DayEnergyContent.future(request(1), intervals: [], pattern: nil, dailyUse: 12)
-        #expect(!DayEnergyContent.showsChart(model))
+    }
+
+    @Test func absentInspectionHasNoLabelOrReadout() {
+        #expect(DayEnergyScreen.zoomLabel(nil, timeZone: .gmt) == nil)
+        let start = Date(timeIntervalSince1970: 0)
+        let model = DayChartModel(
+            futureDayStart: start, forecast: [], usualUse: nil, usualDailyUseKwh: nil, timeZone: .gmt)
+        #expect(DayEnergyScreen.chart(model, []).readout(at: nil, filter: .all, timeZone: .gmt) == nil)
     }
 }

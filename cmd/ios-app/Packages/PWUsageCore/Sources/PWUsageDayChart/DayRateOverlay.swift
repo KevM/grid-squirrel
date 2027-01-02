@@ -1,12 +1,11 @@
 import Foundation
-import PWUsageCore
 
 /// Clip before deciding whether a label fits, including when zoomed across a rate boundary.
-struct DayRateOverlay {
-    let bands: [DayChartRateBand]
+public struct DayRateOverlay: Sendable {
+    public let bands: [DayChartRateBand]
     private let minimumLabelDuration: TimeInterval
 
-    init(_ rateBands: [DayChartRateBand], visible: ClosedRange<Date>) {
+    public init(_ rateBands: [DayChartRateBand], visible: ClosedRange<Date>) {
         minimumLabelDuration = max(1800, visible.upperBound.timeIntervalSince(visible.lowerBound) * 0.16)
         bands = rateBands.compactMap { band in
             let start = max(band.start, visible.lowerBound)
@@ -15,12 +14,12 @@ struct DayRateOverlay {
         }
     }
 
-    func showsLabel(for band: DayChartRateBand) -> Bool {
+    public func showsLabel(for band: DayChartRateBand) -> Bool {
         band.end.timeIntervalSince(band.start) >= minimumLabelDuration
     }
 
     /// Pricier periods shade darker, so peak stands out and off-peak stays nearly clear.
-    static func shade(_ period: TariffPeriodName) -> Double {
+    public static func shade(_ period: TariffPeriodName) -> Double {
         switch period {
         case .onPeak: 0.035
         case .partialPeak: 0.02
