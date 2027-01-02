@@ -1,4 +1,3 @@
-import BackgroundTasks
 import Foundation
 import os
 import PWUsageCore
@@ -101,5 +100,42 @@ enum SolarHistoryLegacyFixture {
         ]
         try JSONSerialization.data(withJSONObject: sitePayload)
             .write(to: folder.appendingPathComponent("\(scope.storageHash).json"))
+    }
+}
+
+protocol HistoryTestData {}
+
+extension HistoryTestData {
+    func response(day fetchedAt: Date, nextFrom: String?) -> SiteDaysResponse {
+        let start = ISO8601DateFormatter().date(from: "2026-01-01T00:00:00Z") ?? .distantPast
+        let data = SiteDayRecord(
+            day: "2026-01-01", dayStart: start, status: .complete, fetchedAt: fetchedAt,
+            solarWh: Array(repeating: 1, count: 288).map(Optional.some))
+        return SiteDaysResponse(timeZone: zone("UTC"), days: [data], nextFrom: nextFrom)
+    }
+    func historyDay(day: String, start: Date, fetchedAt: Date, slots: [Double]) -> SiteDayRecord {
+        SiteDayRecord(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt,
+                      solarWh: slots.map(Optional.some))
+    }
+    func historyDayWithSlots(
+        day: String,
+        start: Date,
+        fetchedAt: Date,
+        slots: [Double?]
+    ) -> SiteDayRecord {
+        SiteDayRecord(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt, solarWh: slots)
+    }
+    func date(_ value: String) -> Date {
+        ISO8601DateFormatter().date(from: value) ?? .distantPast
+    }
+    /// A first sync reads once from the UTC bootstrap, so it consumes exactly one response.
+    func initialResponses(_ response: SiteDaysResponse) -> [SiteDaysResponse] {
+        [response]
+    }
+    func temporaryFolder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+    func zone(_ identifier: String) -> TimeZone {
+        TimeZone(identifier: identifier) ?? .gmt
     }
 }

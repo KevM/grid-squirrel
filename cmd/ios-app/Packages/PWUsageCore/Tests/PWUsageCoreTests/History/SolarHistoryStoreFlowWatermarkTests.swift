@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsageHistory
 import Testing
 
 @Suite("Solar History Store flow watermark")

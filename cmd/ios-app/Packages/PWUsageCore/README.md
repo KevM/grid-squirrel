@@ -9,6 +9,14 @@ domain folder under `Sources/PWUsageCore/` has a README that says what it owns a
 lives. A new domain folder gets one too, listed in the target's `exclude` in `Package.swift` so
 SwiftPM does not warn about it.
 
+## Energy history on macOS
+
+[PWUsageHistory](Sources/PWUsageHistory/) is an internal SwiftPM target for the app's energy
+archive and sync code. It depends only on PWUsageCore. The app compiles these same sources
+directly. [History tests](Tests/PWUsageCoreTests/History/) can exercise internal queue tokens,
+migration and year files without exposing those details to the core library’s clients.
+On iOS, history writes use file protection until first unlock. On both platforms they are atomic.
+
 ## App presentation on macOS
 
 `Sources/PWUsagePresentation` is a separate target depending on `PWUsageCore`. It has no library

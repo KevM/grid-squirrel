@@ -1,10 +1,10 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsageHistory
 import Testing
 
 @Suite("Solar History Store")
-struct SolarHistoryStoreTests {
+struct SolarHistoryStoreTests: HistoryTestData {
     @Test("Pages use the same watermark and apply the five minute lag")
     func pagesUseStableWatermarkAndLag() async throws {
         let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
@@ -203,38 +203,5 @@ struct SolarHistoryStoreTests {
                 SiteDaysResponse(timeZone: zone("UTC"), days: [old, recent], nextFrom: nil))), now: now)
         #expect(try await store.lastDay(scope: scope) == "2026-10-31")
         #expect(try await store.samples(scope: scope).count == 288)
-    }
-
-    func response(day fetchedAt: Date, nextFrom: String?) -> SiteDaysResponse {
-        let start = ISO8601DateFormatter().date(from: "2026-01-01T00:00:00Z") ?? .distantPast
-        let data = SiteDayRecord(
-            day: "2026-01-01", dayStart: start, status: .complete, fetchedAt: fetchedAt,
-            solarWh: Array(repeating: 1, count: 288).map(Optional.some))
-        return SiteDaysResponse(timeZone: zone("UTC"), days: [data], nextFrom: nextFrom)
-    }
-    func historyDay(day: String, start: Date, fetchedAt: Date, slots: [Double]) -> SiteDayRecord {
-        SiteDayRecord(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt,
-                      solarWh: slots.map(Optional.some))
-    }
-    func historyDayWithSlots(
-        day: String,
-        start: Date,
-        fetchedAt: Date,
-        slots: [Double?]
-    ) -> SiteDayRecord {
-        SiteDayRecord(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt, solarWh: slots)
-    }
-    func date(_ value: String) -> Date {
-        ISO8601DateFormatter().date(from: value) ?? .distantPast
-    }
-    /// A first sync reads once from the UTC bootstrap, so it consumes exactly one response.
-    func initialResponses(_ response: SiteDaysResponse) -> [SiteDaysResponse] {
-        [response]
-    }
-    func temporaryFolder() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    }
-    func zone(_ identifier: String) -> TimeZone {
-        TimeZone(identifier: identifier) ?? .gmt
     }
 }

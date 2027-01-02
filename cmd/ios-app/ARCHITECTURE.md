@@ -54,6 +54,11 @@ Put tests under `Tests/PWUsageCoreTests/Presentation/` and import `PWUsagePresen
 Presentation state may use Observation with injected inputs. For example, the EV Calendar link
 checker accepts a feed reader so the app owns network access and native tests control responses.
 
+**Site energy history** is an internal app module in `Packages/PWUsageCore/Sources/PWUsageHistory`.
+It owns the shared archive, sync ordering and year-file imports. XcodeGen compiles the sources
+directly into the app. SwiftPM compiles them as a separate testable target depending only on
+`PWUsageCore`, so the store can stay internal. Account invalidation and transport stay in the app.
+
 **The app keeps** what needs the app:
 
 - views, framework-specific presentation and accessibility modifiers;

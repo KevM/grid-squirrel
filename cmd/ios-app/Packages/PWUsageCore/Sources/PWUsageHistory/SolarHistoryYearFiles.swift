@@ -34,17 +34,14 @@ struct SolarHistoryYearFiles {
         folderValues.isExcludedFromBackup = true
         var protectedFolder = folder
         try protectedFolder.setResourceValues(folderValues)
-        try fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: folder.path
-        )
+        try HistoryFileProtection.apply(to: folder, using: fileManager)
         let encoder = JSONEncoder()
         for year in state.dirtyYears.sorted() {
             guard let days = byYear[year] else { continue }
             let file = SolarHistoryYearFile(year: year, days: days.sorted { $0.dayStart < $1.dayStart })
             try encoder.encode(file).write(
                 to: folder.appendingPathComponent("\(year).json"),
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                options: HistoryFileProtection.writeOptions
             )
         }
         for url in try fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

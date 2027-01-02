@@ -7,7 +7,7 @@ The day energy screen and the chart behind the Home preview.
   (compact 2×2 metric totals that double as chart series toggles). In landscape it switches to a
   full-bleed canvas with `DayLandscapeTopBar` floating above the charts. The screen owns
   animations, the date picker, chart bindings and the SwiftUI task lifetime.
-- `DayEnergyBrowser` in `PWUsage/State/Day` owns selection and the clock. It requests historical
+- `DayEnergyBrowser` in `PWUsagePresentation/Energy` owns selection and the clock. It requests historical
   readings through `DashboardCoordinator.flowDay(for:timeZone:)` in the order planned by
   `DayHistory` in PWUsageCore. The selected day loads before adjacent days. A new selection
   cancels the old task, and only the current request can finish the loading indicator.
@@ -23,6 +23,9 @@ The day energy screen and the chart behind the Home preview.
 - `DayEnergyNavigation` in PWUsageCore holds the day-range rules: `nil` is today, past days are unbounded, and forward
   stops at `maxDaysAhead` (7) for the arrows, swipes and calendar picker. A future day that becomes
   today after midnight resolves to `nil` (live readings); past days never collapse to today.
+- `DayEnergyScreen` chooses the loading, empty or chart state for both orientations. It selects
+  live, historical or forecast input and applies rate bands for the displayed day. `DayChartDisplay`
+  handles chart visibility, selection, axes and the two disclosures. Gestures and bindings stay in SwiftUI.
 - `DayEnergyContent` builds the readings and forecast models and selects the empty message.
   `DayRateOverlay` clips price bands to the visible interval before deciding which labels fit.
   Both live in `PWUsagePresentation/Energy` with `WeekSolarScale`, the scale for the Home preview.

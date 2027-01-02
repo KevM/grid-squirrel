@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsageHistory
 
 /// Serves a fixed manifest and file bytes; records each download. Lock-guarded: calls can overlap.
 final class FakeDayYearFilesAPI: SiteDayYearFilesAPI, @unchecked Sendable {
