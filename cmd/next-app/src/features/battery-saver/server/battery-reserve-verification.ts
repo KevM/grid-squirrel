@@ -1,47 +1,18 @@
 import { BatteryHoldRepo, type ReserveCheck, type ReserveResult } from './battery-hold-repo';
-import { createSiteTeslaClient, isNotAppliedFailure } from './battery-hold-service';
+import { readReserveWithFailover, validReserve } from './reserve-access';
 import { checkIoDeadline, withIoDeadline } from '@/lib/io-deadline';
 import { logEvent } from '@/lib/observability';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
-import type { TeslaClient } from '@/lib/tesla-client';
-import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
-
-// Keep a healthy connection independent of fallback discovery, including during rollback.
-async function* reserveReaders(check: ReserveCheck, repo: BatteryHoldRepo) {
-  yield () => createSiteTeslaClient(check.site_id);
-  if (siteMembershipEnabled() || check.status === 'restored') {
-    const holdId = Number(check.id);
-    if (Number.isInteger(holdId) && holdId > 0) {
-      const candidates = await repo.getRestoreCandidates(holdId);
-      for (const memberId of candidates) {
-        yield () => createTeslaClientForSiteMember(check.site_id, memberId);
-      }
-    }
-  }
-}
+import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 
 async function readReserve(check: ReserveCheck, repo: BatteryHoldRepo): Promise<ReserveResult> {
-  for await (const make of reserveReaders(check, repo)) {
-    checkIoDeadline();
-    let client: TeslaClient | null;
-    try {
-      client = await make();
-    } catch (error) {
-      if (isNotAppliedFailure(error)) continue;
-      throw error;
-    }
-    if (!client) continue;
-    checkIoDeadline();
-    try {
-      const { backup_reserve_percent: reserve } = await client.getEnergySiteInfo(check.site_id);
-      if (!Number.isInteger(reserve) || reserve < 0 || reserve > 100) return 'invalid';
-      return reserve === check.expected ? 'confirmed' : 'mismatch';
-    } catch (error) {
-      if (isNotAppliedFailure(error)) continue;
-      throw error;
-    }
-  }
-  return 'unavailable';
+  const reserve = await readReserveWithFailover(check.site_id, () => createTeslaClientForSite(check.site_id), async () => {
+    if (!siteMembershipEnabled() && check.status !== 'restored') return [];
+    const holdId = Number(check.id);
+    return Number.isInteger(holdId) && holdId > 0 ? repo.getRestoreCandidates(holdId) : [];
+  });
+  if (!validReserve(reserve)) return 'invalid';
+  return reserve === check.expected ? 'confirmed' : 'mismatch';
 }
 
 // A mismatch could be a stale read or an intentional change. Never issue a write.
