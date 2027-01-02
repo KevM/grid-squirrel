@@ -1,3 +1,6 @@
+import { RESTORE_RETRY_MINUTES, type RestoreReason } from '../domain/restore-policy';
+import * as checks from './reserve-checks';
+import { usableTeslaConnectionSql } from '@/lib/tesla-refresh-outcome';
 import * as starts from './start-claims';
 import { startClaimKeySql } from './start-claim-key';
 import { pool } from '@/lib/db';
@@ -39,85 +42,19 @@ function mapRow(row: {
   };
 }
 
-interface RestoreHealth {
-  expired: number;
-  stale: number;
-  uncertain: number;
-  verificationLate: number;
-}
-
-export interface ReserveCheck {
-  id: string;
-  site_id: string;
-  status: 'active' | 'restored';
-  expected: number;
-  owner: string;
-  attempt: number;
-}
-
-export type ReserveResult = 'confirmed' | 'mismatch' | 'unavailable' | 'invalid';
-
-// A replacement can be on another site row representing the same Powerwall.
-export const RESERVE_CHECK_SUPERSEDED = `EXISTS (
-  SELECT 1 FROM "BatteryHold" newer
-  JOIN "Site" n ON n.id = newer.site_id JOIN "Site" s ON s.id = h.site_id
-  WHERE newer.id > h.id AND (n.id = s.id OR n.tesla_hardware_id = s.tesla_hardware_id)
-)`;
+export type { ReserveCheck, ReserveResult } from './reserve-checks';
 
 export class BatteryHoldRepo {
-  async claimReserveChecks(): Promise<ReserveCheck[]> {
-    const { rows } = await pool.query<ReserveCheck>(`
-      WITH obsolete AS (
-        SELECT h.id FROM "BatteryHold" h
-        WHERE h.verify_due_at <= now()
-          AND ((h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED})
-        FOR UPDATE OF h SKIP LOCKED
-      ), cleared AS (
-        UPDATE "BatteryHold" h SET verify_due_at = NULL, verify_owner = NULL
-        FROM obsolete WHERE h.id = obsolete.id
-      ), due AS (
-        SELECT h.id FROM "BatteryHold" h
-        WHERE h.verify_due_at <= now()
-          AND NOT ((h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED})
-        ORDER BY h.verify_due_at, h.id
-        LIMIT 3 FOR UPDATE OF h SKIP LOCKED
-      )
-      UPDATE "BatteryHold" h SET
-        verify_due_at = now() + interval '1 minute',
-        verify_owner = gen_random_uuid()
-      FROM due WHERE h.id = due.id
-      RETURNING h.id::text, h.site_id, h.status, h.verify_owner AS owner,
-        h.verify_attempts + 1 AS attempt,
-        CASE WHEN h.status = 'active' THEN h.target_reserve ELSE h.original_reserve END AS expected
-    `);
-    return rows;
+  claimReserveChecks() {
+    return checks.claimReserveChecks();
   }
 
-  async finishReserveCheck(check: ReserveCheck, result: ReserveResult): Promise<boolean> {
-    const saved = await pool.query(`
-      UPDATE "BatteryHold" h SET verify_owner = NULL, verify_result = $3,
-        verify_attempts = verify_attempts + 1,
-        verify_due_at = CASE WHEN $3 <> 'confirmed' AND verify_attempts < 2
-          THEN now() + interval '4 minutes' END
-      WHERE h.id = $1 AND verify_owner = $2::uuid AND NOT ${RESERVE_CHECK_SUPERSEDED}
-        AND (h.status = 'restored' OR h.restore_attempted_at IS NULL)
-    `, [check.id, check.owner, result]);
-    return saved.rowCount === 1;
+  finishReserveCheck(check: checks.ReserveCheck, result: checks.ReserveResult) {
+    return checks.finishReserveCheck(check, result);
   }
 
-  /** Read-only snapshot independent of the restore scheduler. Counts may overlap. */
-  async restoreHealth(): Promise<RestoreHealth> {
-    const { rows } = await pool.query<RestoreHealth>(`
-      SELECT
-        count(*) FILTER (WHERE safety_expires_at <= now() - interval '10 minutes')::int AS expired,
-        count(*) FILTER (WHERE COALESCE((monitoring->>'checked_at')::timestamptz, created_at)
-          <= now() - interval '15 minutes')::int AS stale,
-        count(*) FILTER (WHERE restore_attempted_at <= now() - interval '10 minutes')::int AS uncertain,
-        (SELECT count(*)::int FROM "BatteryHold"
-         WHERE verify_due_at <= now() - interval '10 minutes') AS "verificationLate"
-      FROM "BatteryHold" WHERE status = 'active'
-    `);
-    return rows[0];
+  restoreHealth() {
+    return checks.restoreHealth();
   }
 
   startsAllowed() {
@@ -130,10 +67,7 @@ export class BatteryHoldRepo {
       JOIN "Site" s ON s.id = h.site_id
       JOIN "SiteMember" m ON m.site_id = s.id
       JOIN "User" u ON u.id = m.user_id
-      WHERE h.id = $1 AND u.is_active = true AND NULLIF(u.refresh_token, '') IS NOT NULL
-        AND u.auth_status IS DISTINCT FROM 'revoked'
-        AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
-        AND u.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
+      WHERE h.id = $1 AND ${usableTeslaConnectionSql()}
       ORDER BY (m.access_suspended_at IS NOT NULL), COALESCE(m.commands_denied_at >= now() - interval '7 days', false) ASC,
         CASE WHEN m.user_id = $2 THEN 0
              WHEN m.user_id = h.started_by_user_id THEN 1
@@ -235,11 +169,11 @@ export class BatteryHoldRepo {
     return result.rows.length === 1;
   }
 
-  async recordRestoreAttempt(id: number, owner: string, reason: 'load_ended' | 'no_load_detected' | 'manual' | 'safety_timeout' | 'timer_elapsed'): Promise<boolean> {
+  async recordRestoreAttempt(id: number, owner: string, reason: RestoreReason): Promise<boolean> {
     const result = await pool.query(`UPDATE "BatteryHold" SET restore_attempted_at = clock_timestamp(), restore_reason = $3
       WHERE id = $1 AND status = 'active' AND processing_owner = $2::uuid
         AND processing_expires_at > clock_timestamp()
-        AND (restore_attempted_at IS NULL OR restore_attempted_at <= clock_timestamp() - interval '15 minutes')`, [id, owner, reason]);
+        AND (restore_attempted_at IS NULL OR restore_attempted_at <= clock_timestamp() - interval '${RESTORE_RETRY_MINUTES} minutes')`, [id, owner, reason]);
     return result.rowCount === 1;
   }
 
@@ -301,7 +235,7 @@ export class BatteryHoldRepo {
     [id, JSON.stringify(monitoring), monitoring.checked_at]);
   }
 
-  async markRestored(id: number, reason: 'load_ended' | 'no_load_detected' | 'manual' | 'safety_timeout' | 'timer_elapsed', owner?: string): Promise<boolean> {
+  async markRestored(id: number, reason: RestoreReason, owner?: string): Promise<boolean> {
     const result = await pool.query(`
       UPDATE "BatteryHold"
       SET status = 'restored', restore_reason = $2, restored_at = now()

@@ -1,3 +1,4 @@
+import { RESTORE_RETRY_MINUTES, type RestoreReason } from '../domain/restore-policy';
 import { randomUUID } from 'node:crypto';
 import { abortable, checkIoDeadline, withIoDeadline } from '@/lib/io-deadline';
 import { type TeslaClient, TeslaAuthError } from '@/lib/tesla-client';
@@ -20,7 +21,7 @@ export interface RestoreDeps {
   accountDeletion?: boolean;
   client: TeslaClient | null; repo: BatteryHoldRepo; siteId: string;
   actorUserId?: string;
-  reason: 'load_ended' | 'no_load_detected' | 'manual' | 'safety_timeout' | 'timer_elapsed';
+  reason: RestoreReason;
   expectedHoldId?: number;
   leaseOwner?: string;
 }
@@ -81,7 +82,7 @@ async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHol
       if (!await repo.markRestored(hold.id, reason, leaseOwner)) return { status: 'error', message: 'The hold claim expired.' };
       return { status: 'ok' };
     }
-    if (hold.restore_attempted_at && Date.now() - hold.restore_attempted_at.getTime() < 15 * 60000) {
+    if (hold.restore_attempted_at && Date.now() - hold.restore_attempted_at.getTime() < RESTORE_RETRY_MINUTES * 60000) {
       return { status: 'error', message: 'Previous restoration outcome is pending. Waiting before another command.' };
     }
   }
