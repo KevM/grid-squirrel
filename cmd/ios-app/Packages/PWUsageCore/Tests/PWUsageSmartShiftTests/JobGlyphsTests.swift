@@ -1,5 +1,5 @@
 import Foundation
-import PWUsageCore
+import PWUsageSmartShift
 import Testing
 
 @Suite("Job glyphs")

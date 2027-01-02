@@ -1,6 +1,7 @@
 # LoadTiming
 
-Smart Shift's engine: the Jobs and their store, car charge steps, the forecast estimator and its
+[PWUsageSmartShift](../../PWUsageSmartShift/README.md) owns the job definitions, charge steps and
+estimator. Core supplies the store and diagnostics. The engine combines forecast
 projections, `ActiveLoadTimingProjection` (active tariff label and active-period balance/marginal cost
 from tariffs, cycle bill, and today's flow delta), and `SmartShiftEvaluator`, which picks the projection (solar forecast, then grid history,
 then flat). The planner stops at a tariff name change because the next plan has a different billing
@@ -56,7 +57,7 @@ with the same job and plan fixtures as the app tests (`Support/SmartShiftJobFixt
 - `PWUsage/State/Home/DashboardCoordinator+LoadTiming.swift`: when a pass runs.
 
 **Tests:** `Tests/PWUsageCoreTests/LoadTiming/`. Shared fixtures: `Support/SmartShiftFixtures.swift`
-and `Support/SmartShiftScenario.swift`.
+and [portable scenarios](../../../Tests/PWUsageSmartShiftTests/SmartShiftScenario.swift).
 
 `JobRules` supplies native and Web charge edits, charger power and driving unit math.
 Keep it freestanding for Embedded Swift. See the [Web build instructions](../../../../../../next-app/README.md#shared-smart-shift-rules)

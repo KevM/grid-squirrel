@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSmartShift
 
 /// Versioned, fully serializable inputs. Keep the PRNG stable so seed reports remain replayable.
 struct SmartShiftScenario: Codable {

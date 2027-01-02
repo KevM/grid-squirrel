@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSmartShift
 import Testing
 
 /// Smart Shift trusts the forecast fully for days 1-3, then mixes it with the

@@ -16,6 +16,8 @@ let portableTargets: [Target] = [
     .target(name: "PWUsageSolarLayout", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
     .target(name: "PWUsageSolarForecast", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
     .testTarget(name: "PWUsageSolarForecastTests", dependencies: ["PWUsageSolarForecast"]),
+    .target(name: "PWUsageSmartShift", dependencies: ["PWUsageSolarForecast"], exclude: ["README.md"]),
+    .testTarget(name: "PWUsageSmartShiftTests", dependencies: ["PWUsageSmartShift"]),
     .target(name: "PWUsageSolarHealth", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
     .target(name: "SolarHealthTestSupport", dependencies: ["PWUsageSolarHealth"], path: "Tests/SolarHealthTestSupport"),
     .testTarget(
@@ -55,12 +57,18 @@ let package = Package(
         if !suites.contains("health") {
             package.targets.removeAll { $0.name.contains("SolarHealth") }
         }
+        if !suites.contains("shift") {
+            package.targets.removeAll { $0.name.hasPrefix("PWUsageSmartShift") }
+        }
         if !suites.contains("forecast") {
-            package.targets.removeAll { $0.name.hasPrefix("PWUsageSolarForecast") }
+            package.targets.removeAll { $0.name == "PWUsageSolarForecastTests" }
+            if !suites.contains("shift") {
+                package.targets.removeAll { $0.name == "PWUsageSolarForecast" }
+            }
         }
         if !suites.contains("layout") {
             package.targets.removeAll { $0.name == "PWUsageSolarLayoutTests" }
-            if !suites.contains("health"), !suites.contains("forecast") {
+            if !suites.contains("health"), !suites.contains("forecast"), !suites.contains("shift") {
                 package.targets.removeAll { $0.name == "PWUsageSolarLayout" }
             }
         }
@@ -71,7 +79,8 @@ let package = Package(
         .target(
             name: "PWUsageCore",
             dependencies: [
-                "PWUsageBilling", "PWUsageSavings", "PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"
+                "PWUsageBilling", "PWUsageSavings", "PWUsageSmartShift",
+                "PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"
             ],
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [

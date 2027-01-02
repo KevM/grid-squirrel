@@ -7,6 +7,7 @@ savings=false
 layout=false
 health=false
 forecast=false
+shift=false
 portable_only=true
 core=cmd/ios-app/Packages/PWUsageCore
 while IFS= read -r -d '' path; do
@@ -29,7 +30,8 @@ while IFS= read -r -d '' path; do
         "$core"/Sources/PWUsageSolarLayout/*)
             layout=true
             health=true
-            forecast=true ;;
+            forecast=true
+            shift=true ;;
         "$core"/Tests/PWUsageSolarLayoutTests/*)
             layout=true ;;
         "$core"/Sources/PWUsageSolarHealth/*|"$core"/Tests/PWUsageSolarHealthTests/*)
@@ -38,7 +40,12 @@ while IFS= read -r -d '' path; do
             # Shared with Apple cache and backtest suites.
             health=true
             portable_only=false ;;
-        "$core"/Sources/PWUsageSolarForecast/*|"$core"/Tests/PWUsageSolarForecastTests/*)
+        "$core"/Sources/PWUsageSmartShift/*|"$core"/Tests/PWUsageSmartShiftTests/*)
+            shift=true ;;
+        "$core"/Sources/PWUsageSolarForecast/*)
+            forecast=true
+            shift=true ;;
+        "$core"/Tests/PWUsageSolarForecastTests/*)
             forecast=true ;;
         *) portable_only=false ;;
     esac
@@ -50,6 +57,7 @@ if $health; then suites+=(health); fi
 if $forecast; then suites+=(forecast); fi
 if $billing; then suites+=(billing); fi
 if $savings; then suites+=(savings); fi
+if $shift; then suites+=(shift); fi
 if $all; then
     scope=all
 elif ((${#suites[@]} == 0)); then

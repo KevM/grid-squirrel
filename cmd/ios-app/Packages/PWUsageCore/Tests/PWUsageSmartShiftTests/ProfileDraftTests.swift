@@ -1,4 +1,4 @@
-@testable import PWUsageCore
+@testable import PWUsageSmartShift
 import Testing
 
 /// Swiping the job editor away used to discard edits silently. The editor now

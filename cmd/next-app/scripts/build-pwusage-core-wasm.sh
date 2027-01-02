@@ -43,12 +43,11 @@ mkdir -p "$build_dir/Sources/PWUsageCoreWasm"
 cp "$app_dir/wasm/PWUsageCoreBridge.swift" "$build_dir/Sources/PWUsageCoreWasm/"
 cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift}.swift "$core_dir"/../PWUsageBilling/*.swift \
    "$core_dir"/../PWUsageSavings/*.swift \
-   "$core_dir"/SharedModels/{BillOutlookModels,LoadTimingTimelineModels}.swift \
+   "$core_dir"/SharedModels/BillOutlookModels.swift \
    "$core_dir"/SolarLayout/SiteHistoryCheckpoints.swift "$core_dir"/../PWUsageSolarLayout/*.swift \
    "$core_dir"/../PWUsageCalendar/*.swift "$core_dir"/../PWUsageSolarHealth/*.swift \
    "$core_dir"/../PWUsageSolarForecast/*.swift \
-   "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,ChargeWindowRules,EnergyFlowProjection,JobGlyphs,JobRules,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
-   "$core_dir"/EvCalendar/CarDrivingUnits.swift \
+   "$core_dir"/../PWUsageSmartShift/*.swift \
    "$build_dir/Sources/PWUsageCoreWasm/"
 
 cat > "$build_dir/Package.swift" <<'SWIFT'

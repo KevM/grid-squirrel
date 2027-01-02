@@ -1,4 +1,4 @@
-@testable import PWUsageCore
+@testable import PWUsageSmartShift
 import Testing
 
 struct CarChargeSheetModelTests {
