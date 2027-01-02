@@ -39,6 +39,21 @@ struct SolarHealthPassTests {
             checkCancellation: {})
     }
 
+    @Test func snowfallExcludesTheLocalDayFromTheFit() throws {
+        let samples = Self.samples(SyntheticSolarSite(planes: Self.eastWest), years: 2025 ... 2025, dayRange: 1 ... 14)
+        let place = try Self.place(Self.eastWest)
+        let snowDay = "2025-06-07"
+        let baseline = try #require(Self.compute(samples, place).years.first)
+        #expect(baseline.dailyRatios.contains { $0.day == snowDay })
+
+        let result = try SolarHealthPass.compute(
+            samples: samples, place: place, context: .init(now: Self.now, snowDays: [snowDay]),
+            checkCancellation: {})
+        let fitted = try #require(result.years.first)
+        #expect(fitted.clearDays < baseline.clearDays)
+        #expect(!fitted.dailyRatios.contains { $0.day == snowDay })
+    }
+
     @Test func healthySiteGivesAFactorNearOneEveryYear() throws {
         let samples = Self.samples(SyntheticSolarSite(planes: Self.eastWest))
         let result = try Self.compute(
