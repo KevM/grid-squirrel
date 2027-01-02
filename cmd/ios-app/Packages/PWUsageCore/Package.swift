@@ -6,6 +6,13 @@ let portableTargets: [Target] = [
     .target(name: "PWUsageCalendar", exclude: ["README.md"]),
     .target(name: "PWUsageBilling", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
     .testTarget(name: "PWUsageBillingTests", dependencies: ["PWUsageBilling"]),
+    .target(name: "PWUsageSavings", dependencies: ["PWUsageBilling"], exclude: ["README.md"]),
+    .target(name: "SavingsTestSupport", dependencies: ["PWUsageBilling"], path: "Tests/SavingsTestSupport"),
+    .testTarget(
+        name: "PWUsageSavingsTests",
+        dependencies: ["PWUsageSavings", "SavingsTestSupport"],
+        resources: [.copy("Fixtures")]
+    ),
     .target(name: "PWUsageSolarLayout", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
     .target(name: "PWUsageSolarForecast", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
     .testTarget(name: "PWUsageSolarForecastTests", dependencies: ["PWUsageSolarForecast"]),
@@ -36,8 +43,14 @@ let package = Package(
     // Swift test filters still compile every suite. Omit unaffected targets on PRs.
     if let scope = Context.environment["PWUSAGE_PORTABLE_SCOPE"], scope != "all" {
         let suites = scope.split(separator: ",")
+        if !suites.contains("savings") {
+            package.targets.removeAll { $0.name.hasPrefix("PWUsageSavings") || $0.name == "SavingsTestSupport" }
+        }
         if !suites.contains("billing") {
-            package.targets.removeAll { $0.name.hasPrefix("PWUsageBilling") }
+            package.targets.removeAll { $0.name == "PWUsageBillingTests" }
+            if !suites.contains("savings") {
+                package.targets.removeAll { $0.name == "PWUsageBilling" }
+            }
         }
         if !suites.contains("health") {
             package.targets.removeAll { $0.name.contains("SolarHealth") }
@@ -57,7 +70,9 @@ let package = Package(
     package.targets += [
         .target(
             name: "PWUsageCore",
-            dependencies: ["PWUsageBilling", "PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"],
+            dependencies: [
+                "PWUsageBilling", "PWUsageSavings", "PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"
+            ],
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [
                 "Accounts/README.md",
@@ -82,7 +97,8 @@ let package = Package(
         .testTarget(
             name: "PWUsageCoreTests",
             dependencies: [
-                "PWUsageCore", "PWUsagePresentation", "PWUsageHistory", "PWUsageSolarHealth", "SolarHealthTestSupport"
+                "PWUsageCore", "PWUsagePresentation", "PWUsageHistory",
+                "PWUsageSolarHealth", "SolarHealthTestSupport", "PWUsageSavings", "SavingsTestSupport"
             ],
             resources: [
                 .copy("Fixtures")

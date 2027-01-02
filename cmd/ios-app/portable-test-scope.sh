@@ -3,6 +3,7 @@
 set -euo pipefail
 all=false
 billing=false
+savings=false
 layout=false
 health=false
 forecast=false
@@ -15,7 +16,15 @@ while IFS= read -r -d '' path; do
             portable_only=false ;;
         "$core"/Sources/PWUsageCalendar/*)
             all=true ;;
-        "$core"/Sources/PWUsageBilling/*|"$core"/Tests/PWUsageBillingTests/*)
+        "$core"/Sources/PWUsageSavings/*|"$core"/Tests/PWUsageSavingsTests/*)
+            savings=true ;;
+        "$core"/Tests/SavingsTestSupport/*)
+            savings=true
+            portable_only=false ;;
+        "$core"/Sources/PWUsageBilling/*)
+            billing=true
+            savings=true ;;
+        "$core"/Tests/PWUsageBillingTests/*)
             billing=true ;;
         "$core"/Sources/PWUsageSolarLayout/*)
             layout=true
@@ -40,6 +49,7 @@ if $layout; then suites+=(layout); fi
 if $health; then suites+=(health); fi
 if $forecast; then suites+=(forecast); fi
 if $billing; then suites+=(billing); fi
+if $savings; then suites+=(savings); fi
 if $all; then
     scope=all
 elif ((${#suites[@]} == 0)); then

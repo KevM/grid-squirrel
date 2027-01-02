@@ -123,7 +123,7 @@ public enum PaybackCalculator {
         }
     }
 
-    static func solarDecline(measuredAgingPercentPerYear: Double?) -> (rate: Double, measured: Bool) {
+    package static func solarDecline(measuredAgingPercentPerYear: Double?) -> (rate: Double, measured: Bool) {
         guard let perYear = measuredAgingPercentPerYear else { return (defaultSolarDecline, false) }
         let percent = min(max(-perYear, 0), maximumSolarDeclinePercent)
         return (percent / 100, true)

@@ -1,6 +1,6 @@
 # Savings
 
-The Savings and Payback calculations: the savings report against a fixed comparison plan, scenario
+[PWUsageSavings](../../PWUsageSavings/README.md) owns the calculations for the savings report against a fixed comparison plan, scenario
 flows, rate growth, and the payback projection for system costs. All six scenario
 costs use the intervals covered by both rate plans. The Wasm bridge runs the same
 calculator and can supply a measured solar aging rate for Payback.
@@ -11,6 +11,7 @@ calculator and can supply a measured solar aging rate for Payback.
 (`SavingsBatteryCarry`), and caches each `SavingsCycleResult` (`SavingsCycleResult.swift`; day statuses
 encode as calendar-day runs). Pricing in runs gives exactly the `compute` report.
 
+Core converts Solar Health confidence to a measured aging input.
 `SystemCostsDraft` applies installation and credit defaults, validates incentives and builds the write request.
 The app binds the form to `SystemCostsModel` in `PWUsage/State/Solar`.
 

@@ -42,7 +42,7 @@ trap 'rm -rf "$build_dir"' EXIT
 mkdir -p "$build_dir/Sources/PWUsageCoreWasm"
 cp "$app_dir/wasm/PWUsageCoreBridge.swift" "$build_dir/Sources/PWUsageCoreWasm/"
 cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift}.swift "$core_dir"/../PWUsageBilling/*.swift \
-   "$core_dir"/Savings/{PaybackCalculator,PaybackCalculator+Projection,RateGrowth,SavingsCalculator,SavingsCalculator+Runs,SavingsCycleResult,SavingsFigures,SavingsReport,SavingsScenarioFlows}.swift \
+   "$core_dir"/../PWUsageSavings/*.swift \
    "$core_dir"/SharedModels/{BillOutlookModels,LoadTimingTimelineModels}.swift \
    "$core_dir"/SolarLayout/SiteHistoryCheckpoints.swift "$core_dir"/../PWUsageSolarLayout/*.swift \
    "$core_dir"/../PWUsageCalendar/*.swift "$core_dir"/../PWUsageSolarHealth/*.swift \
