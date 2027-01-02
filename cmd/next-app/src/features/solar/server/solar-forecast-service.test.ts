@@ -488,12 +488,13 @@ describe('solar-forecast-service', () => {
     const expired = makeCacheRow(config, { fetchedAt: new Date('2026-11-28T04:00:00Z') });
     const recordDeferral = vi.fn().mockResolvedValue(undefined);
     const releaseLease = vi.fn().mockResolvedValue(undefined);
+    const getBySiteId = vi.fn().mockResolvedValue(layoutRow);
 
     const result = await getSolarForecastForSite(site, {
       now: new Date('2026-11-28T12:00:00Z'), // 8h old
       allowBlockingRefresh: true,
       deps: {
-        layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+        layoutRepo: { getBySiteId },
         ledger: {
           reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
           recordOpenMeteoDeferral: recordDeferral,
@@ -515,6 +516,7 @@ describe('solar-forecast-service', () => {
       },
     });
 
+    expect(getBySiteId).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ status: 'none' });
     expect(recordDeferral).toHaveBeenCalledWith(new Date('2026-11-28T13:00:00Z'));
     expect(releaseLease).toHaveBeenCalledTimes(1);
