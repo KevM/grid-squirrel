@@ -2,12 +2,8 @@ import { readTeslaPlan } from './tesla-tou-sync';
 import { createHash } from 'crypto';
 import { canonicalizeValue } from './review-hash';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import {
-  type ActiveActualPlan,
-  TariffNotFoundError,
-  type TariffTimelineRepo,
-  type SiteUtilityContextResult,
-} from './tariff-timeline-repo';
+import type * as timelineOps from './timeline-operations';
+import { type ActiveActualPlan, TariffNotFoundError, type SiteUtilityContextResult } from './timeline-operations';
 import { isTeslaConnectionRequired } from '@/lib/tesla-refresh-outcome';
 import { isTeslaAuthError, TeslaAuthError } from '@/lib/tesla-fleet-errors';
 import type { EnergySiteInfo, TariffV2 } from '@/lib/tesla-fleet-contract';
@@ -21,7 +17,7 @@ import type { TeslaSyncProblem } from '../contracts/tariff-contract';
 import { TeslaSyncUnavailableError, teslaRejection } from './tesla-sync-errors';
 
 interface PlanReads {
-  repo: Pick<TariffTimelineRepo, 'getSiteUtilityContext' | 'loadActiveActualPlan'>;
+  repo: Pick<typeof timelineOps, 'getSiteUtilityContext' | 'loadActiveActualPlan'>;
   now: () => Date;
 }
 

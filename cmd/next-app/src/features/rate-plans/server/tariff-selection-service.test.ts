@@ -40,12 +40,8 @@ import {
   previewTariffSelection,
 } from './tariff-selection-service';
 import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
-import {
-  TariffNotFoundError,
-  TariffSelectionConflictError,
-  TariffTimelineRepo,
-  UtilityChangedError,
-} from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
+import { TariffNotFoundError, TariffSelectionConflictError, UtilityChangedError } from './timeline-operations';
 import { compileSeasonsToParsedTariff, TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import type { TariffReviewPlanSnapshot, TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
@@ -182,7 +178,7 @@ describe('tariff-selection-service', () => {
       };
 
       const ratesEffectiveOn = vi.fn(async () => [rateTiered, ratePublished, unconvertible]);
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -240,7 +236,7 @@ describe('tariff-selection-service', () => {
       }))) as UrdbRate;
       (nullSellRate.energyratestructure![0]![0] as { rate: number; sell?: number | null }).sell = null as unknown as number;
 
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -271,7 +267,7 @@ describe('tariff-selection-service', () => {
     });
 
     it('rejects currency-incompatible sites and invalid effectiveDate query values', async () => {
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -308,7 +304,7 @@ describe('tariff-selection-service', () => {
   describe('previewTariffSelection', () => {
     it('resolves a public plan outside any DB lock and preserves replaced Tesla originals', async () => {
       const tesla = makeTeslaSnapshot(10, 'Tesla Rg2', 1, teslaSeasons);
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -375,7 +371,7 @@ describe('tariff-selection-service', () => {
     });
 
     it('rejects missing dates, malformed candidates, currency incompatibility, and reference restoration', async () => {
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -538,7 +534,7 @@ describe('tariff-selection-service', () => {
         return rate;
       });
 
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       const preview = await previewTariffSelection(
         'site-1',
         'user-1',
@@ -641,7 +637,7 @@ describe('tariff-selection-service', () => {
       const rateV1 = makePublishedRate({ energyratestructure: [[{ rate: 0.19, sell: 0.08 }]] });
       const rateV2 = makePublishedRate({ energyratestructure: [[{ rate: 0.24, sell: 0.08 }]] });
       const tesla = makeTeslaSnapshot(10, 'Tesla Plan', 1, teslaSeasons);
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
 
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'Wisconsin Electric Power Co',
@@ -777,7 +773,7 @@ describe('tariff-selection-service', () => {
         ])
       );
       const tesla = makeTeslaSnapshot(10, 'Tesla Plan', 1, teslaSeasons);
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
 
       // Step 1: Preview against Tesla
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
@@ -1067,7 +1063,7 @@ describe('tariff-selection-service', () => {
       );
       const teslaV1 = makeTeslaSnapshot(10, 'Tesla v1', 1, teslaSeasons);
       const teslaV2 = makeTeslaSnapshot(11, 'Tesla v2', 2, sampleSeasons);
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
 
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'Wisconsin Electric Power Co',
@@ -1558,7 +1554,7 @@ describe('tariff-selection-service', () => {
         urdbLabel: 'urdb-1',
       };
 
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'Wisconsin Electric Power Co',
         timezone: 'America/Chicago',
@@ -1647,7 +1643,7 @@ describe('tariff-selection-service', () => {
     });
 
     it('leaves actual reattribution untouched for reference-scope selections', async () => {
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: null,
         timezone: 'America/Chicago',
@@ -1718,7 +1714,7 @@ describe('tariff-selection-service', () => {
   });
 
   it('maps missing site to TariffNotFoundError, missing utility to UtilityChangedError, and URDB outage cleanly', async () => {
-    const repo = new TariffTimelineRepo();
+    const repo = { ...timelineOps };
     vi.spyOn(repo, 'getSiteUtilityContext').mockRejectedValueOnce(new TariffNotFoundError('Site not found'));
     await expect(
       previewTariffSelection(
@@ -1773,7 +1769,7 @@ describe('tariff-selection-service', () => {
 
   describe('additional edge cases: approximations, currency, utility mismatch, conversion conflicts, and name collisions', () => {
     it('explains base-tier fallback and $0 export fallback when no monthly usage or Tesla fallback exists', async () => {
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -1826,7 +1822,7 @@ describe('tariff-selection-service', () => {
     });
 
     it('rejects public candidates whose rate currency, utility, start date, or rates are invalid or unsupported', async () => {
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -1887,7 +1883,7 @@ describe('tariff-selection-service', () => {
     });
 
     it('rejects duplicate manual plan name in actual scope during preview and accepts utility alias resolution', async () => {
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'We Energies',
         timezone: 'America/Chicago',
@@ -1948,7 +1944,7 @@ describe('tariff-selection-service', () => {
 
     it('conflicts (409) when monthly usage conversion inputs change between preview and commit', async () => {
       const rate = makeTieredNonNetMeteringRate();
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'Wisconsin Electric Power Co',
         timezone: 'America/Chicago',
@@ -2028,7 +2024,7 @@ describe('tariff-selection-service', () => {
         { name: 'We Energies', timezone: 'America/Chicago', currency: 'USD', choice: 'owner' as const, rateCountry: 'CA', rateCountrySource: 'owner' as const, eligibility: 'outside_us' as const },
         { name: 'We Energies', timezone: 'America/Chicago', currency: 'USD', choice: 'auto' as const, rateCountry: null, rateCountrySource: null, eligibility: 'unknown' as const },
       ]) {
-        const repo = new TariffTimelineRepo();
+        const repo = { ...timelineOps };
         vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue(ctx);
         vi.spyOn(repo, 'loadSelectionTimelineSnapshot').mockResolvedValue({
           fallbackSellRate: 0.04,
@@ -2114,7 +2110,7 @@ describe('tariff-selection-service', () => {
 
     it('rejects with 409 when site rate-country eligibility changes between review and commit', async () => {
       const rate = makePublishedRate();
-      const repo = new TariffTimelineRepo();
+      const repo = { ...timelineOps };
       vi.spyOn(repo, 'getSiteUtilityContext').mockResolvedValue({
         name: 'Wisconsin Electric Power Co',
         timezone: 'America/Chicago',

@@ -7,7 +7,8 @@ import { json, readRatePlanWrite } from '@/app/api/site/[id]/rate-plan-request';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { scheduleReattribution } from '@/app/api/site/[id]/tariffs/after-reattribution';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     }
     try {
       const rateCountry = await withIoDeadline(10_000, () =>
-        new TariffTimelineRepo().getSiteRateCountry(siteId)
+        timelineOps.getSiteRateCountry(siteId)
       );
       return json(rateCountry, 200);
     } catch (error) {
@@ -47,7 +48,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
     try {
       const validated = validateSiteRateCountryInput(body);
       const result = await withIoDeadline(15_000, () =>
-        new TariffTimelineRepo().setSiteRateCountry(siteId, user.id, validated)
+        timelineOps.setSiteRateCountry(siteId, user.id, validated)
       );
       if (result.reattributionRange !== null) {
         scheduleReattribution(siteId);

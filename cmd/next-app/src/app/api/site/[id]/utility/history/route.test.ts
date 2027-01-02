@@ -29,13 +29,11 @@ vi.mock('@/lib/urdb/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/urdb/client')>(),
   ratesEffectiveOn: mocks.ratesEffectiveOn, defaultRates: mocks.defaultRates, rateByLabel: mocks.rateByLabel,
 }));
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => ({
-  ...await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>(),
-  TariffTimelineRepo: class {
-    getSiteUtilityContext = mocks.getSiteUtilityContext;
-    getRatePlanHistoryInputs = mocks.getRatePlanHistoryInputs;
-    saveRatePlanHistory = mocks.saveRatePlanHistory;
-  },
+vi.mock('@/features/rate-plans/server/timeline-operations', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/rate-plans/server/timeline-operations')>(),
+  getSiteUtilityContext: mocks.getSiteUtilityContext,
+  getRatePlanHistoryInputs: mocks.getRatePlanHistoryInputs,
+  saveRatePlanHistory: mocks.saveRatePlanHistory,
 }));
 
 import { GET, PUT } from './route';
@@ -172,7 +170,7 @@ describe('PUT /api/site/[id]/utility/history', () => {
     expect(await response.json()).toEqual({ error: 'That rate plan isn’t listed for your utility.' });
   });
   it('utilityChangedIsAConflict', async () => {
-    const { UtilityChangedError } = await import('@/features/rate-plans/server/tariff-timeline-repo');
+    const { UtilityChangedError } = await import('@/features/rate-plans/server/timeline-operations');
     mocks.saveRatePlanHistory.mockRejectedValueOnce(new UtilityChangedError('x'));
     const response = await PUT(put({ periods: [{ label: OPTION_B, from: '2025-06-01', to: '2026-04-27' }] }), context);
     expect(response.status).toBe(409);

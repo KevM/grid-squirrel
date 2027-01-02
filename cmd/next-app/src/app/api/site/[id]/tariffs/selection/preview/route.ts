@@ -5,7 +5,7 @@ import { PublicPlansIneligibleError, publicPlansIneligiblePayload } from '@/feat
 import { json, readRatePlanWrite } from '@/app/api/site/[id]/rate-plan-request';
 import { previewTariffSelection } from '@/features/rate-plans/server/tariff-selection-service';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError, UtilityChangedError } from '@/features/rate-plans/server/timeline-operations';
 import { UrdbUnavailableError } from '@/lib/urdb/client';
 
 export const dynamic = 'force-dynamic';

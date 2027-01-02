@@ -34,14 +34,14 @@ import { loadScopeSelectionSpans } from './selection-spans';
 import { applyTariffSelectionOnClient } from './apply-selection';
 import { commitSelection } from './selection-transaction';
 import { editPeriod } from './period-edit';
-import { TariffTimelineRepo } from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
 import { recomputeIsCurrentTariff } from './tariff-period-store';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import { buildTariffSelectionPreview } from './tariff-selection';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { PoolClient } from 'pg';
 
-describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
+describe('Timeline operations & recomputeIsCurrentTariff (unit)', () => {
   const clientQueries: Array<{ sql: string; params?: unknown[] }> = [];
   let clientQueryHandler: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount?: number }>;
 
@@ -353,7 +353,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
         return { rows: [] };
       });
 
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       const timeline = await repo.getTimeline('s1', null);
 
       expect(timeline.holidayDates).toContain('2019-07-04');
@@ -379,7 +379,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
         return { rows: [] };
       });
 
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       const timeline = await repo.getTimeline('s1', null);
 
       expect(timeline.holidayDates).toContain('2026-07-04');
@@ -454,7 +454,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const withBattery = await repo.getTimeline('s1', null);
     expect(withBattery.battery).toEqual({
       nameplateEnergyWh: 13500,
@@ -534,7 +534,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    const res = await new TariffTimelineRepo().getTimeline('s1', null);
+    const res = await timelineOps.getTimeline('s1', null);
     expect(res.systemCosts).toEqual({
       siteInstalled: '2023-11-14',
       solar: { installDate: '2023-11-14', price: 24000, taxCreditPercent: 30, incentives: 0 },
@@ -550,7 +550,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    const res = await new TariffTimelineRepo().getTimeline('s1', null);
+    const res = await timelineOps.getTimeline('s1', null);
     expect(res.systemCosts.solar).toBeNull();
     expect(res.systemCosts.powerwall).toBeNull();
   });
@@ -567,7 +567,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    await new TariffTimelineRepo().saveSystemCosts('s1', 'u1', {
+    await timelineOps.saveSystemCosts('s1', 'u1', {
       solar: { installDate: '2023-11-14', price: 24000, taxCreditPercent: 30, incentives: 0 },
       powerwall: null,
     });
@@ -1180,7 +1180,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const res = await repo.applySelection('s1', {
       scope: 'actual',
       effectiveFrom: '2025-01-01',
@@ -1432,7 +1432,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
   });
 
   it('suppresses US utility prompts on unknown sites and surfaces country confirmation and ineligible public warning', async () => {
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     mocks.queryMock.mockImplementation(async (sql: string) => {
       if (sql.includes('FROM "Site"')) {
         return {

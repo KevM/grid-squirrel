@@ -14,13 +14,11 @@ vi.mock('@/lib/auth-checks', () => ({
   verifySiteAccess: mocks.verifySiteAccess,
 }));
 
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/timeline-operations', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/timeline-operations')>();
   return {
     ...actual,
-    TariffTimelineRepo: class {
-      getTimeline = mocks.getTimeline;
-    },
+    getTimeline: mocks.getTimeline,
   };
 });
 

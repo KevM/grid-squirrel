@@ -4,7 +4,8 @@ import { assertSiteContextUsEligible } from '../../domain/rate-plan-eligibility'
 import type { FixedInput, ParsedPeriod } from '../../domain/urdb/history-periods';
 import { averageSell } from '../../domain/effective-period';
 import type { FixedComparisonWrite } from '../fixed-comparisons';
-import { TariffNotFoundError, TariffTimelineRepo } from '../tariff-timeline-repo';
+import * as timelineOps from '../timeline-operations';
+import { TariffNotFoundError } from '../timeline-operations';
 import { monthlyUsage } from './monthly-usage';
 import { memoisedApi } from './memoised-api';
 import { buildRatePlanHistory, mapWithConcurrency } from './history-candidates';
@@ -16,7 +17,7 @@ const HISTORY_DEADLINE_MS = 45_000;
 export class HistoryConflict extends Error {}
 
 async function loadHistoryContext(siteId: string) {
-  const repo = new TariffTimelineRepo();
+  const repo = timelineOps;
   const site = await repo.getSiteUtilityContext(siteId);
   if (!site) throw new TariffNotFoundError('Site not found');
   assertSiteContextUsEligible(site);

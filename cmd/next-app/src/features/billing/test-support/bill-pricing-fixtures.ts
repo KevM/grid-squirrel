@@ -202,7 +202,7 @@ export function buildBillPricingFixture(def: BillPricingFixtureCaseDef): BillPri
         });
     }
 
-    // Order periods DESC by effectiveFrom, periodId just like TariffTimelineRepo.getTimeline.
+    // Order periods DESC by effectiveFrom, periodId just like loadTimeline.
     periodRows.sort((a, b) => b.effective_from.localeCompare(a.effective_from) || b.period_id - a.period_id);
 
     const timeline = buildSiteTariffsTimelineResponse({

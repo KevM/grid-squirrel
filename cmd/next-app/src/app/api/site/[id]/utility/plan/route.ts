@@ -4,7 +4,8 @@ import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, observeRoute } from '@/lib/observability';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { TariffTimelineRepo, UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { UtilityChangedError } from '@/features/rate-plans/server/timeline-operations';
 import { ratesEffectiveOn } from '@/lib/urdb/client';
 import { urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
 import { urdbStartDate } from '@/features/rate-plans/domain/urdb/match';
@@ -25,7 +26,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
       if (Object.keys(input).length !== 1 || typeof input.label !== 'string' || !input.label) {
         return json({ error: 'Choose a valid plan.' }, 400);
       }
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       const site = await eligibleUtilitySite(repo, siteId);
       const utility = site.name;
       if (!utility) return json({ error: 'Choose a utility first.' }, 409);

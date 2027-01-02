@@ -16,7 +16,7 @@ import {
 import { evaluateSavingsIncremental, type SavingsCycleCache } from './solar-analysis-savings';
 import { refreshSolarAnalysisWeather, weatherLocation } from './solar-analysis-weather';
 import { SolarLayoutRepo } from './solar-layout-repo';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
 
 const MODEL_VERSION = 2;
 const RECHECK_SECONDS = 3600;
@@ -36,7 +36,7 @@ async function readInputs(siteId: string, now: Date) {
             WHERE s.id = $1 GROUP BY s.id, b.last_outcome
         `, [siteId]),
         new SolarLayoutRepo().getBySiteId(siteId),
-        new TariffTimelineRepo().getTimeline(siteId, null),
+        timelineOps.getTimeline(siteId, null),
     ]);
     const history = rows[0];
     if (!history) throw new Error('Missing solar analysis site');

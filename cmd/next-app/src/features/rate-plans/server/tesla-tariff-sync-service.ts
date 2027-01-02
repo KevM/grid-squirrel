@@ -6,10 +6,8 @@ import { pool as defaultPool } from '@/lib/db';
 import { Importer } from '@/lib/importer';
 import type { SiteTariffsTimelineResponse } from '@/features/rate-plans/contracts/tariff-contract';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import {
-  TariffNotFoundError,
-  TariffTimelineRepo,
-} from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
+import { TariffNotFoundError } from './timeline-operations';
 import { TeslaTariffSyncRepo, type TeslaSyncFinalStatus } from './tesla-tariff-sync-repo';
 import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 import { ioDelay, withIoDeadline } from '@/lib/io-deadline';
@@ -42,7 +40,7 @@ type SyncConnection = Pick<PoolClient, 'query' | 'release'>;
 
 export interface TeslaTariffSyncDeps {
   clientFor?: (siteId: string, userId: string) => Promise<TeslaClient | null>;
-  repo?: Pick<TariffTimelineRepo, 'getSiteUtilityContext' | 'getTimeline' | 'loadActiveActualPlan'>;
+  repo?: Pick<typeof timelineOps, 'getSiteUtilityContext' | 'getTimeline' | 'loadActiveActualPlan'>;
   syncRepo?: Pick<TeslaTariffSyncRepo, 'beginAttempt' | 'finishAttempt'>;
   connect?: () => Promise<SyncConnection>;
   importSite?: (client: TeslaClient, siteId: string) => Promise<void>;
@@ -56,7 +54,7 @@ function resolveDeps(deps: TeslaTariffSyncDeps = {}): ResolvedDeps {
   return {
     // A rate limit surfaces as an error (a failed sync before the write) instead of waiting out Tesla's retry-after.
     clientFor: deps.clientFor ?? ((siteId, userId) => createMemberCommandClient(siteId, userId, { rateLimit: 'surface' })),
-    repo: deps.repo ?? new TariffTimelineRepo(),
+    repo: deps.repo ?? timelineOps,
     syncRepo: deps.syncRepo ?? new TeslaTariffSyncRepo(),
     connect: deps.connect ?? (() => defaultPool.connect()),
     importSite: deps.importSite ?? (async (client, siteId) => {

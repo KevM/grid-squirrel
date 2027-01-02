@@ -24,7 +24,8 @@ import { STORED_TARIFF_CANDIDATES_SQL } from '@/lib/importer/stored-tariff-backf
 import { TariffRepo } from './tariff-repo';
 import { recomputeIsCurrentTariff } from './tariff-period-store';
 import { setFollowedReferenceLabelOnClient, type FixedComparisonWrite } from './fixed-comparisons';
-import { TariffSelectionConflictError, TariffTimelineRepo, UtilityChangedError } from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
+import { TariffSelectionConflictError, UtilityChangedError } from './timeline-operations';
 import {
   commitTariffSelection,
   listPublicUtilityPlansForSite,
@@ -44,7 +45,7 @@ vi.mock('@/lib/energy-repo-factory', () => ({
   createEnergyRepo: () => ({ getCycleAggregates: async () => [] }),
 }));
 
-describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync precedence (postgres)', () => {
+describe.skipIf(!safeActivityTestSocket)('Timeline operations & Tesla sync precedence (postgres)', () => {
   afterAll(async () => {
     if (local.database) await local.database.end();
   });
@@ -65,7 +66,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       INSERT INTO "TariffReferencePeriod" (site_id,tariff_id,effective_from)
         SELECT site_id,id,'2025-01-01' FROM "Tariff" WHERE version=1;
       INSERT INTO bill_line SELECT id,version*1000 FROM "Tariff"`);
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const bill = async () => {
       const dates = ['2025-12-31','2026-01-01'];
       const plans = await resolveTariffsForDates(db, 's1', dates);
@@ -126,7 +127,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       }],
     });
 
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     await periods.createPeriod('actual', 's1', 'u2', {
       name: 'Exact 2026',
       effectiveFrom: '2026-01-01',
@@ -165,7 +166,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
   });
   it('replays the selection provenance and site rate country migrations without changing data', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s-replay', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     await periods.createPeriod('actual', 's-replay', 'u1', {
       name: 'Replay Plan',
       effectiveFrom: '2025-01-01',
@@ -190,7 +191,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
   });
   it('marks the nearest earlier plan as active when today falls in a gap, like billing does', async () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s-gap', 'u1', 'America/Chicago', '{"currency":"USD"}')`);
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const input = (name: string) => ({
       name,
       effectiveFrom: '2024-01-01',
@@ -322,7 +323,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         schedules: [{ name: 'OFF_PEAK', buy_rate: 0.1, sell_rate: 0.03, from_day_of_week: 0, to_day_of_week: 6, from_hour: 0, from_minute: 0, to_hour: 24, to_minute: 0 }],
       }],
     });
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const tesla = (await repo.getTimeline('s3', 'u1')).periods.find(p => p.source === 'tesla')!;
     const to = '2099-12-31';
     await periods.updatePeriod('actual', 's3', 'u1', tesla.periodId, { effectiveTo: to });
@@ -432,7 +433,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       [refTariffId]
     );
 
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const client = await local.database.connect();
     try {
       const resolved = await resolveTariffForDate(client, 's7', '2026-06-15');
@@ -543,7 +544,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       [tariffId]
     );
 
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const manual = await periods.createPeriod('actual', 's-estimate-mutation', 'u1', {
       name: 'Owner Plan', effectiveFrom: '2025-01-01', effectiveTo: '2025-01-31',
       seasons: [{
@@ -619,7 +620,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
 
     const result = await runUrdbEstimatesForSite(siteId, api, new Date('2026-11-16T12:00:00Z'));
     const row = await local.database.query<{ status: string; urdb_utility: string | null }>(`SELECT status, urdb_utility FROM "SiteUtility" WHERE site_id = $1`, [siteId]);
-    const timeline = await new TariffTimelineRepo().getTimeline(siteId, 'u1');
+    const timeline = await timelineOps.getTimeline(siteId, 'u1');
 
     expect(result.status).toBe('ready');
     expect(row.rows[0]).toEqual({ status: 'ready', urdb_utility: null });
@@ -764,7 +765,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
 
   it('prefers the covering Tesla rate over preserved and newer versions for export credit', async () => {
     const db = local.database;
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const site = 's-export-credit';
     await db.query(`INSERT INTO "Site"(id, user_id, timezone, json) VALUES ($1, 'u1', 'UTC', '{}')`, [site]);
     const read = (date?: string) => repo.loadSitePublicConversionContext(site, date);
@@ -876,10 +877,10 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'We Energies', 'US', 'owner')`, [siteId]);
     await local.database.query(`INSERT INTO "SiteUtility"(site_id, urdb_utility, choice, urdb_plan_label, status) VALUES ($1, 'Wisconsin Electric Power Co', 'owner', 'picked', 'pending')`, [siteId]);
     await runUrdbEstimatesForSite(siteId, { ...chainApi([flatRate('picked', '2025-01-01', 0.2)]), defaultRates: async () => [flatRate('default', '2024-01-01', 0.15)] }, new Date('2026-11-16T12:00:00Z'));
-    const before = await new TariffTimelineRepo().getTimeline(siteId, 'u1');
+    const before = await timelineOps.getTimeline(siteId, 'u1');
     expect(before.periods.some(period => period.source === 'estimated')).toBe(true);
 
-    const timeline = await new TariffTimelineRepo().setSiteUtility(siteId, 'u1', { skipped: true });
+    const timeline = await timelineOps.setSiteUtility(siteId, 'u1', { skipped: true });
 
     expect(timeline.periods.filter(period => period.source === 'estimated')).toEqual([]);
     expect((timeline.referencePeriods ?? []).filter(period => period.source === 'estimated')).toEqual([]);
@@ -961,7 +962,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       await local.database.query(`INSERT INTO "TariffEffectivePeriod"(site_id, tariff_id, effective_from, effective_to, source) VALUES ($1, $2, $3, $4, 'estimated')`, [siteId, id, from, to]);
       await local.database.query(`INSERT INTO "TariffUrdbSource"(tariff_id, site_id, role, urdb_label, start_date, end_date, start_source) VALUES ($1, $2, 'estimated_actual', $3, $4, $5, 'urdb')`, [id, siteId, `rev-${from}`, from, to]);
     }
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const [first, second] = (await repo.getTimeline(siteId, 'u1')).periods.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
     await periods.updatePeriod('actual', siteId, 'u1', first!.periodId, { effectiveTo: '2023-12-31' });
     await periods.updatePeriod('actual', siteId, 'u1', second!.periodId, { effectiveFrom: '2024-01-01' });
@@ -996,7 +997,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     await local.database.query(`UPDATE "SiteUtility" SET status = 'ready', urdb_utility = 'Wisconsin Electric Power Co' WHERE site_id = $1`, [siteId]);
     await local.database.query(`INSERT INTO "TariffUrdbSource"(tariff_id, site_id, role, urdb_label, start_date, start_source, newer_urdb_label, newer_urdb_name, newer_urdb_start) VALUES ($1, $2, 'tesla_anchor', 'old', '2025-01-01', 'urdb', 'newer', 'Newer Plan', '2025-06-01')`, [ids[0], siteId]);
 
-    const timeline = await new TariffTimelineRepo().getTimeline(siteId, 'u1');
+    const timeline = await timelineOps.getTimeline(siteId, 'u1');
 
     expect(timeline.estimates?.teslaPlanOutOfDate).toBe(false);
     expect(timeline.estimates?.newerPlanName).toBeNull();
@@ -1019,7 +1020,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       await local.database.query(`INSERT INTO "TariffUrdbSource"(tariff_id, site_id, role, urdb_label, start_date, end_date, start_source) VALUES ($1, $2, 'estimated_actual', $3, $4, $5, 'urdb')`, [id, siteId, label, from, to]);
     }
 
-    const timeline = await new TariffTimelineRepo().getTimeline(siteId, 'u1');
+    const timeline = await timelineOps.getTimeline(siteId, 'u1');
 
     expect(timeline.estimates).toMatchObject({ newerPlanStart: '2025-06-01', newestRevisionStart: '2025-06-01', mayBeOutdated: true });
   });
@@ -1035,7 +1036,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     await local.database.query(`INSERT INTO "TariffEffectivePeriod"(site_id, tariff_id, effective_from, effective_to, source) VALUES ($1, $2, '2026-11-01', NULL, 'estimated')`, [siteId, id]);
     await local.database.query(`INSERT INTO "TariffUrdbSource"(tariff_id, site_id, role, urdb_label, start_date, start_source, revision_start) VALUES ($1, $2, 'estimated_actual', 'rev-2025', '2026-11-01', 'urdb', '2025-06-01')`, [id, siteId]);
 
-    const timeline = await new TariffTimelineRepo().getTimeline(siteId, 'u1');
+    const timeline = await timelineOps.getTimeline(siteId, 'u1');
 
     expect(timeline.estimates).toMatchObject({ newestRevisionStart: '2025-06-01', mayBeOutdated: true });
   });
@@ -1182,7 +1183,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
   it('manualPeriodWithOwnerHistoryReportsUrdbStartSource', async () => {
     const siteId = 's-owner-history-start';
     await local.database.query(`INSERT INTO "Site" VALUES ($1, 'u1', 'America/Chicago', '{}')`, [siteId]);
-    const repo = new TariffTimelineRepo();
+    const repo = timelineOps;
     const flat = (name: string): TariffPlanWriteInput => ({
       name, effectiveFrom: name === 'Plain' ? '2023-01-01' : '2024-01-01', effectiveTo: name === 'Plain' ? '2023-12-31' : '2024-12-31',
       seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12,
@@ -1220,7 +1221,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     await local.database.query(`UPDATE "SiteUtility" SET status = 'ready', urdb_utility = 'Wisconsin Electric Power Co' WHERE site_id = $1`, [siteId]);
     const today = siteLocalDateString(new Date(), 'America/Chicago');
 
-    const timeline = await new TariffTimelineRepo().getTimeline(siteId, 'u1');
+    const timeline = await timelineOps.getTimeline(siteId, 'u1');
 
     const through = addCalendarDays(today, -1);
     const days = (Date.parse(`${through}T00:00:00Z`) - Date.parse('2023-11-14T00:00:00Z')) / 86_400_000 + 1;
@@ -1232,7 +1233,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, installed) VALUES ($1, 'u1', 'America/Chicago', '{}', '2023-11-14T18:00:00Z')`, [siteId]);
     await local.database.query(`INSERT INTO "SiteUtility"(site_id, choice, status) VALUES ($1, 'skipped', 'ready')`, [siteId]);
 
-    const timeline = await new TariffTimelineRepo().getTimeline(siteId, 'u1');
+    const timeline = await timelineOps.getTimeline(siteId, 'u1');
 
     expect(timeline.estimates?.status).toBe('skipped');
     expect(timeline.estimates?.historyGuide).toBeNull();
@@ -1270,7 +1271,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-oakridge';
       await oakridgeSite(siteId);
 
-      const timeline = await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [
+      const timeline = await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [
         revision('a', '2023-11-14', '2023-12-31'), revision('b', '2024-01-01', '2025-05-31'), revision('c', '2025-06-01', '2026-04-27'),
       ], null);
 
@@ -1292,7 +1293,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-names';
       await oakridgeSite(siteId);
 
-      await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [
+      await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [
         revision('a', '2023-11-14', '2023-12-31', 'Residential Rg 2'), revision('b', '2024-01-01', '2026-04-27', 'Residential Rg 2'),
       ], null);
 
@@ -1302,7 +1303,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     it('saveSkipsDaysCoveredByManualPlans', async () => {
       const siteId = 's-save-skips-manual';
       await oakridgeSite(siteId);
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       await periods.createPeriod('actual', siteId, 'u1', { name: 'Owner Spring', effectiveFrom: '2024-03-01', effectiveTo: '2024-06-30', seasons: seasons(0.11) });
 
       await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2023-01-01', '2024-12-31', 'Residential Rg 1')], null);
@@ -1316,7 +1317,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-trusted-start';
       await oakridgeSite(siteId);
 
-      await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2025-01-01', '2026-10-31')], null);
+      await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2025-01-01', '2026-10-31')], null);
 
       expect((await spans(siteId)).map(row => [row.source, row.effective_from, row.effective_to])).toEqual([
         ['tesla', '2023-11-14', '2024-12-31'], ['manual', '2025-01-01', '2026-04-27'], ['tesla', '2026-04-28', null],
@@ -1327,7 +1328,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-owner-dated-tesla';
       await oakridgeSite(siteId);
       await local.database.query(`UPDATE "TariffEffectivePeriod" SET effective_from = '2026-01-01', updated_by_user_id = 'u1' WHERE site_id = $1 AND source = 'tesla'`, [siteId]);
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       expect((await repo.getTimeline(siteId, 'u1')).estimates?.historyGuide).toMatchObject({ historyStart: '2023-11-14', fillThrough: '2025-12-31', unconfirmedDays: 779 });
 
       await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2023-11-14', '2026-04-27')], null);
@@ -1343,7 +1344,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const teslaId = (await local.database.query<{ id: number }>(`SELECT id FROM "Tariff" WHERE site_id = $1 AND source = 'tesla'`, [siteId])).rows[0]!.id;
       await local.database.query(`INSERT INTO "TariffUrdbSource"(tariff_id, site_id, role, urdb_label, start_date, start_source) VALUES ($1, $2, 'tesla_anchor', 'anchor', '2026-01-10', 'urdb')`, [teslaId, siteId]);
 
-      await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2025-01-01', '2026-04-27')], null);
+      await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2025-01-01', '2026-04-27')], null);
 
       expect((await spans(siteId)).filter(row => row.source === 'manual').map(row => [row.effective_from, row.effective_to])).toEqual([['2025-01-01', '2026-01-09']]);
     });
@@ -1353,7 +1354,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       await oakridgeSite(siteId);
       await local.database.query(`DELETE FROM "SiteTariffReattribution" WHERE site_id = $1`, [siteId]);
 
-      await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [
+      await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [
         revision('a', '2023-11-14', '2023-12-31'), revision('b', '2024-01-01', '2025-05-31'), revision('c', '2025-06-01', '2026-04-27'),
       ], null);
 
@@ -1367,7 +1368,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       await oakridgeSite(siteId);
       const days = Array.from({ length: 50 }, (_, index) => addCalendarDays('2024-01-01', index));
 
-      await expect(new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, days.map(day => revision(day, day, day, `Plan ${day}`)), null))
+      await expect(timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, days.map(day => revision(day, day, day, `Plan ${day}`)), null))
         .rejects.toThrow('That’s more rate plan changes than we can save. Add the older ones in Rate Plans.');
 
       expect((await spans(siteId)).map(row => row.source)).toEqual(['tesla']);
@@ -1379,7 +1380,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-open-period';
       await oakridgeSite(siteId, 'none');
 
-      const timeline = await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('old', '2023-11-14', '2025-05-31')], 'open-label');
+      const timeline = await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('old', '2023-11-14', '2025-05-31')], 'open-label');
 
       const utility = await local.database.query(`SELECT urdb_plan_label, status, updated_by_user_id FROM "SiteUtility" WHERE site_id = $1`, [siteId]);
       expect(utility.rows).toEqual([{ urdb_plan_label: 'open-label', status: 'pending', updated_by_user_id: 'u1' }]);
@@ -1387,13 +1388,13 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       expect((await spans(siteId)).map(row => [row.source, row.effective_from, row.effective_to])).toEqual([['manual', '2023-11-14', '2025-05-31']]);
       // Once the estimate job has run, the open period counts as confirmed: the offer stays gone.
       await local.database.query(`UPDATE "SiteUtility" SET status = 'ready' WHERE site_id = $1`, [siteId]);
-      expect((await new TariffTimelineRepo().getTimeline(siteId, 'u1')).estimates?.historyGuide).toBeNull();
+      expect((await timelineOps.getTimeline(siteId, 'u1')).estimates?.historyGuide).toBeNull();
     });
 
     it('skippingTheUtilityKeepsOwnerHistorySources', async () => {
       const siteId = 's-save-then-skip';
       await oakridgeSite(siteId);
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], null);
       const tariffId = (await local.database.query(`SELECT id FROM "Tariff" WHERE site_id = $1 AND source = 'tesla'`, [siteId])).rows[0].id;
       await local.database.query(`INSERT INTO "TariffUrdbSource" (tariff_id, site_id, role, urdb_label, start_date, start_source) VALUES ($1, $2, 'tesla_anchor', 'anchor', '2023-11-14', 'urdb')`, [tariffId, siteId]);
@@ -1409,7 +1410,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-default-rate';
       await oakridgeSite(siteId, 'default');
 
-      await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('old', '2023-11-14', '2025-05-31')], 'open-label');
+      await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('old', '2023-11-14', '2025-05-31')], 'open-label');
 
       const utility = await local.database.query(`SELECT urdb_plan_label FROM "SiteUtility" WHERE site_id = $1`, [siteId]);
       expect(utility.rows).toEqual([{ urdb_plan_label: 'open-label' }]);
@@ -1419,7 +1420,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-open-with-tesla';
       await oakridgeSite(siteId);
 
-      await expect(new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'open-label'))
+      await expect(timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'open-label'))
         .rejects.toThrow(TariffValidationError);
       expect(await ownerHistory(siteId)).toEqual([]);
     });
@@ -1428,7 +1429,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       const siteId = 's-save-utility-changed';
       await oakridgeSite(siteId);
 
-      await expect(new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', 'Madison Gas & Electric Co', [revision('a', '2024-01-01', '2024-12-31')], null))
+      await expect(timelineOps.saveRatePlanHistory(siteId, 'u1', 'Madison Gas & Electric Co', [revision('a', '2024-01-01', '2024-12-31')], null))
         .rejects.toThrow(UtilityChangedError);
       expect(await ownerHistory(siteId)).toEqual([]);
       expect((await spans(siteId)).map(row => row.source)).toEqual(['tesla']);
@@ -1437,7 +1438,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     it('savedSpansAreEditableOwnerPlans', async () => {
       const siteId = 's-save-editable';
       await oakridgeSite(siteId);
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       const saved = await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31', 'Residential Rg 1')], null);
       const period = saved.periods.find(row => row.name === 'Residential Rg 1')!;
       expect(period.updatedBy).toEqual({ email: 'owner@example.com', isCurrentUser: true });
@@ -1467,7 +1468,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       it('writesClosedFixedAsOwnerReference', async () => {
         const siteId = 's-fixed-closed';
         await oakridgeSite(siteId);
-        await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], null,
+        await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], null,
           [publicFixed('fx', '2024-01-01', '2024-12-31')]);
         const owner = (await references(siteId)).filter(row => row.choice_kind === 'owner');
         expect(owner.map(row => [row.effective_from, row.effective_to, row.scope, row.name])).toEqual([['2024-01-01', '2024-12-31', 'reference', 'Fixed fx']]);
@@ -1476,7 +1477,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       it('openFixedLabelSetsFollowedLabel', async () => {
         const siteId = 's-fixed-open-label';
         await oakridgeSite(siteId, 'none');
-        await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open',
+        await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open',
           [publicFixed('fx', '2024-01-01', null)]);
         expect(await followed(siteId)).toEqual({ label: 'fx', from: '2024-01-01' });
         expect((await references(siteId)).filter(row => row.choice_kind === 'owner')).toEqual([]);
@@ -1485,7 +1486,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       it('followingALabelClearsOwnerReferenceOverTheOpenRange', async () => {
         const siteId = 's-fixed-open-clears';
         await oakridgeSite(siteId, 'none');
-        const repo = new TariffTimelineRepo();
+        const repo = timelineOps;
         await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open',
           [manualFixed('2023-11-14', null)]);
         expect((await references(siteId)).filter(row => row.choice_kind === 'owner')).toHaveLength(1);
@@ -1502,7 +1503,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       it('openFixedManualIsOwnerOpenEnded', async () => {
         const siteId = 's-fixed-open-manual';
         await oakridgeSite(siteId, 'none');
-        await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open',
+        await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open',
           [manualFixed('2024-01-01', null, 0.21)]);
         const owner = (await references(siteId)).filter(row => row.choice_kind === 'owner');
         expect(owner.map(row => [row.effective_from, row.effective_to, Number(row.buy)])).toEqual([['2024-01-01', null, 0.21]]);
@@ -1513,7 +1514,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         const siteId = 's-fixed-guide-moves';
         await oakridgeSite(siteId, 'none');
         const api = chainApi([flatRate('fx-2024', '2024-01-01', 0.12), flatRate('fx-2025', '2025-01-01', 0.13, 'fx-2024'), flatRate('fy-2025', '2025-01-01', 0.2)]);
-        const repo = new TariffTimelineRepo();
+        const repo = timelineOps;
         await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open', [publicFixed('fx-2024', '2024-01-01', null)]);
         await runUrdbEstimatesForSite(siteId, api, new Date('2026-11-16T18:00:00Z'));
         await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('b', '2025-01-01', '2025-06-30')], 'b-open', [publicFixed('fy-2025', '2025-01-01', null)]);
@@ -1526,7 +1527,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         await oakridgeSite(siteId, 'none');
         const defaults = [flatRate('default', '2023-01-01', 0.15)];
         const api = { ...chainApi([flatRate('fx-2024', '2024-01-01', 0.12)]), defaultRates: async () => defaults };
-        const repo = new TariffTimelineRepo();
+        const repo = timelineOps;
         await runUrdbEstimatesForSite(siteId, api, new Date('2026-11-16T18:00:00Z'));
         expect((await references(siteId)).some(row => row.name === 'Plan default' && row.effective_from <= '2023-12-01')).toBe(true);
         await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2023-12-01', '2024-12-31')], 'a-open', [publicFixed('fx-2024', '2023-12-01', null)]);
@@ -1542,10 +1543,10 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         const siteId = 's-fixed-utility-change';
         await oakridgeSite(siteId, 'none');
         await local.database.query(`UPDATE "SiteUtility" SET urdb_reference_label = 'fx', urdb_reference_from = '2025-01-01' WHERE site_id = $1`, [siteId]);
-        await new TariffTimelineRepo().setSiteUtility(siteId, 'u1', { name: 'Some Other Utility' });
+        await timelineOps.setSiteUtility(siteId, 'u1', { name: 'Some Other Utility' });
         expect(await followed(siteId)).toEqual({ label: null, from: null });
         await local.database.query(`UPDATE "SiteUtility" SET urdb_reference_label = 'fx', urdb_reference_from = '2025-01-01' WHERE site_id = $1`, [siteId]);
-        await new TariffTimelineRepo().setSiteUtility(siteId, 'u1', { skipped: true });
+        await timelineOps.setSiteUtility(siteId, 'u1', { skipped: true });
         expect(await followed(siteId)).toEqual({ label: null, from: null });
       });
 
@@ -1553,7 +1554,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         const siteId = 's-fixed-manual-clears-label';
         await oakridgeSite(siteId, 'none');
         await local.database.query(`UPDATE "SiteUtility" SET urdb_reference_label = 'old', urdb_reference_from = '2025-01-01' WHERE site_id = $1`, [siteId]);
-        await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open',
+        await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], 'a-open',
           [manualFixed('2024-06-01', null)]);
         expect(await followed(siteId)).toEqual({ label: null, from: null });
       });
@@ -1566,7 +1567,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
            status = 'ready', attempt_count = 3, next_check_at = '2026-11-20' WHERE site_id = $1`,
           [siteId]
         );
-        await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [
+        await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [
           revision('a', '2024-01-01', '2024-12-31'),
         ], null, [manualFixed('2024-01-01', null)]);
 
@@ -1578,7 +1579,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       it('absentFixedKeepsOwnerReferences', async () => {
         const siteId = 's-fixed-absent';
         await oakridgeSite(siteId);
-        const repo = new TariffTimelineRepo();
+        const repo = timelineOps;
         await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-06-30')], null, [manualFixed('2024-01-01', '2024-06-30')]);
         const owned = `SELECT id, tariff_id, effective_from::text, effective_to::text, source, selection_id FROM "TariffReferencePeriod" WHERE site_id = $1 AND source <> 'estimated' ORDER BY id`;
         const before = await local.database.query(owned, [siteId]);
@@ -1590,7 +1591,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       it('savesWithUncoveredFixedRange', async () => {
         const siteId = 's-fixed-uncovered';
         await oakridgeSite(siteId);
-        await new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], null);
+        await timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], null);
         expect((await spans(siteId)).filter(row => row.source === 'manual')).toHaveLength(1);
         expect(await references(siteId)).toEqual([]);
       });
@@ -1612,7 +1613,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
           { label: 'fx-2025', from: '2023-06-01' },
           { api, utilityName: UTILITY, timeZone: 'America/Chicago', today: '2026-11-16', convert: { medianMonthlyKwh: null, fallbackSellRate: 0 } }
         );
-        const repo = new TariffTimelineRepo();
+        const repo = timelineOps;
         const saved = await repo.saveRatePlanHistory(
           siteId, 'u1', UTILITY,
           [revision('a', '2023-06-01', '2024-12-31')], 'a-open',
@@ -1641,7 +1642,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         const ctx = { api, utilityName: UTILITY, timeZone: 'America/Chicago', today: '2026-11-16', convert: { medianMonthlyKwh: null, fallbackSellRate: 0 } };
         const actual = await expandHistoryPeriod({ label: 'act-2024', from: '2024-01-01', to: null }, ctx);
         const revisions = await expandFollowedHistoryPeriod({ label: 'fx-2024', from: '2024-01-01' }, { ...ctx, sellRateForDate: actualSellFallbackAt(actual, 0) });
-        const repo = new TariffTimelineRepo();
+        const repo = timelineOps;
         const sells = (timeline: { referencePeriods?: Array<{ seasons: TariffSeasonInput[] }> }) => timeline.referencePeriods?.map(row => row.seasons[0].weekdayPeriods[0].sellRate);
         const saved = await repo.saveRatePlanHistory(siteId, 'u1', UTILITY, [], 'act-2024', [{ kind: 'public', from: '2024-01-01', to: null, label: 'fx-2024', revisions }]);
         expect(sells(saved)).toEqual([0.05]);
@@ -1708,7 +1709,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         it('reviews and keeps the corresponding actual export price for each followed revision', async () => {
           const siteId = 's-editor-follow-export';
           await oakridgeSite(siteId, 'none');
-          const repo = new TariffTimelineRepo();
+          const repo = timelineOps;
           const manualSeasons = (sellRate: number) => seasons(0.4).map(season => ({
             ...season,
             weekdayPeriods: season.weekdayPeriods.map(window => ({ ...window, sellRate })),
@@ -1829,7 +1830,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
           await runUrdbEstimatesForSite(siteId, api, new Date('2026-11-16T18:00:00Z'));
           expect((await commitTariffSelection(siteId, 'u1', commitRequest, deps)).unchanged).toBe(true);
           // A utility change between the pre-lock read and the locked commit is refused even for a matching follow.
-          await expect(new TariffTimelineRepo().commitReviewedSelection(siteId, {
+          await expect(timelineOps.commitReviewedSelection(siteId, {
             userId: 'u1',
             commit: commitRequest,
             publicRate: { rate: rates[0], preLockUtilityName: 'Some Other Utility', medianMonthlyKwh: null },
@@ -2061,7 +2062,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       it('aFailingFixedWriteRollsBackTheActualRows', async () => {
         const siteId = 's-fixed-rollback';
         await oakridgeSite(siteId);
-        await expect(new TariffTimelineRepo().saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], null,
+        await expect(timelineOps.saveRatePlanHistory(siteId, 'u1', UTILITY, [revision('a', '2024-01-01', '2024-12-31')], null,
           [manualFixed('2024-01-01', '2024-12-31', 99)])).rejects.toThrow(TariffValidationError);
         expect((await spans(siteId)).map(row => row.source)).toEqual(['tesla']);
         expect(await ownerHistory(siteId)).toEqual([]);
@@ -2158,7 +2159,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'We Energies', 'US', 'owner')`, [siteId]);
       await local.database.query(`INSERT INTO "SiteUtility"(site_id, urdb_utility, choice, urdb_plan_label, status) VALUES ($1, 'Wisconsin Electric Power Co', 'owner', 'urdb-auto', 'pending')`, [siteId]);
 
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       await repo.applySelection(siteId, {
         scope: 'actual',
         effectiveFrom: '2025-01-01',
@@ -2237,7 +2238,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         [siteId, t1, t2]
       );
 
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       const firstOverride = await repo.applySelection(siteId, {
         scope: 'actual',
         effectiveFrom: '2025-01-01',
@@ -2318,7 +2319,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     it('binds verification strictly to content and dates, preserves audit history across splits, and avoids duplicate versions on unchanged saves', async () => {
       const siteId = 's-sel-verify-hash';
       await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility) VALUES ($1, 'u1', 'America/Chicago', '{}', 'We Energies')`, [siteId]);
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
 
       const first = await repo.applySelection(siteId, {
         scope: 'actual',
@@ -2439,7 +2440,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
 
       // Seed otherSiteId with an override so it owns a selectionId that must remain isolated from siteId.
       await tariffRepo.addTariffVersion(otherSiteId, flatTesla('Other Tesla', 0.25));
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       const otherCommit = await repo.applySelection(otherSiteId, {
         scope: 'actual',
         effectiveFrom: '2025-01-01',
@@ -2730,7 +2731,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         local.database.query(`UPDATE "Site" SET rate_country = 'US', rate_country_source = NULL WHERE id = $1`, [siteId])
       ).rejects.toThrow();
 
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       expect(await repo.getSiteRateCountry(siteId)).toEqual({
         countryCode: null,
         source: null,
@@ -2785,7 +2786,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         [unresolvedId]
       );
 
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       const timeline = await repo.getTimeline(unresolvedId, 'u1');
       expect(timeline.rateCountry).toMatchObject({
         countryCode: null,
@@ -2893,7 +2894,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
       )).rows[0]!.id;
 
       // Seed manual history, owner_history source, automatic estimated actual+reference coverage, and an explicit owner public selection overriding Tesla.
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       await periods.createPeriod('actual', siteId, 'u1', {
         name: 'Manual History 2024',
         effectiveFrom: '2024-01-01',
@@ -3072,7 +3073,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         [unknownSiteId, ownerRefSiteId]
       );
 
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
 
       // 1. An uncleaned automatic public estimate on an unknown site has hasIneligiblePublicSelection = false.
       const autoEstTariffId = (await local.database.query<{ id: number }>(

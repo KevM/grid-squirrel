@@ -11,7 +11,8 @@ import type {
 import { buildTariffSelectionPreview, type CandidateRevision, type ConversionInputsRecord } from './tariff-selection';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { TariffValidationError, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
+import { TariffNotFoundError } from './timeline-operations';
 import { monthlyUsage as defaultMonthlyUsage } from './urdb/monthly-usage';
 import { memoisedApi, type UrdbApi } from './urdb/memoised-api';
 import { buildResolvedPublicPlan } from './public-rate-conversion';
@@ -20,7 +21,7 @@ import { deriveRatePlanEligibility, type RatePlanEligibility } from '@/features/
 export interface TariffSelectionServiceDeps {
   now?: () => Date;
   repo?: Pick<
-    TariffTimelineRepo,
+    typeof timelineOps,
     | 'getSiteUtilityContext'
     | 'loadSitePublicConversionContext'
     | 'loadSelectionTimelineSnapshot'
@@ -45,7 +46,7 @@ function resolveServiceDeps(deps?: TariffSelectionServiceDeps) {
   const memo = memoisedApi();
   return {
     now: deps?.now ?? (() => new Date()),
-    repo: deps?.repo ?? new TariffTimelineRepo(),
+    repo: deps?.repo ?? timelineOps,
     urdb: deps?.urdb ?? memo,
     monthlyUsage: deps?.monthlyUsage ?? defaultMonthlyUsage,
   };

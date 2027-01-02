@@ -4,7 +4,8 @@ import { Importer } from '@/lib/importer';
 import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
@@ -33,8 +34,7 @@ export function POST(
       }
 
       const user = await getCurrentUser();
-      const repo = new TariffTimelineRepo();
-      const beforeTimeline = await repo.getTimeline(siteId, user?.id ?? null);
+      const beforeTimeline = await timelineOps.getTimeline(siteId, user?.id ?? null);
 
       const client = await createTeslaClientForSite(siteId);
       if (!client) {
@@ -47,7 +47,7 @@ export function POST(
         return json({ error: 'Couldn’t refresh your rate plan from Tesla.' }, 500);
       }
 
-      const timeline = await repo.getTimeline(siteId, user?.id ?? null);
+      const timeline = await timelineOps.getTimeline(siteId, user?.id ?? null);
       const updatedFromTesla =
         timeline.teslaSync.latestTariffId !== null &&
         timeline.teslaSync.latestTariffId !== beforeTimeline.teslaSync.latestTariffId;

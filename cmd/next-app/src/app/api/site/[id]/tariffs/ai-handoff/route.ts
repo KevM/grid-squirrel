@@ -8,7 +8,8 @@ import {
   LEGACY_AI_HANDOFF_SCHEMA,
 } from '@/features/rate-plans/contracts/ai-handoff';
 import { buildRatePlanAiHandoffMarkdown } from '@/features/rate-plans/presentation/ai-handoff-markdown';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
       return json({ error: 'Unauthorized' }, 401);
     }
     try {
-      const timeline = await new TariffTimelineRepo().getTimeline(siteId, user.id);
+      const timeline = await timelineOps.getTimeline(siteId, user.id);
       // Older iOS builds validate the original identifier locally before previewing.
       const legacyIos = req.headers.has(IOS_APP_VERSION_HEADER) && req.nextUrl.searchParams.get('schema') !== AI_HANDOFF_SCHEMA;
       const markdown = buildRatePlanAiHandoffMarkdown(

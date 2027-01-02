@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
 import { conditionalTimelineResponse } from '@/features/rate-plans/server/tariff-etag';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 
 export const dynamic = 'force-dynamic';
 // The background estimate can run for up to 40 seconds after the response.
@@ -21,7 +22,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
       return json({ error: 'Unauthorized' }, 401);
     }
     try {
-      const timeline = await new TariffTimelineRepo().getTimeline(siteId, user.id);
+      const timeline = await timelineOps.getTimeline(siteId, user.id);
       return conditionalTimelineResponse(req, timeline);
     } catch (error) {
       if (error instanceof TariffNotFoundError) return json({ error: error.message }, 404);

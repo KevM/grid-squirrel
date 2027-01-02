@@ -8,6 +8,10 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 
 [Period lists](components/RatePlanPeriods.tsx) place edit and gap actions on actual and comparison plans. [Plan details](components/RatePlanDetails.tsx) render source, verification, prices and schedules for both.
 
+## Timeline operations
+
+[Timeline operations](server/timeline-operations.ts) lists the server entry points. [Timeline reads](server/timeline-reads.ts) assemble history, conversion and handoff inputs. [Utility commands](server/utility-commands.ts), [selection commands](server/selection-commands.ts) and [system costs](server/save-system-costs.ts) return a fresh timeline after writes. Within the feature, import the underlying module directly to keep dependencies one-way.
+
 ## Restoring Tesla rates
 
 [Selection spans](server/selection-spans.ts) split a displayed plan at saved original boundaries.

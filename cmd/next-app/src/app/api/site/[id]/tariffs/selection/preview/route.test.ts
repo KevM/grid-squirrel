@@ -38,7 +38,7 @@ vi.mock('@/features/rate-plans/server/tariff-selection-service', async importOri
 import { POST } from './route';
 import { PublicPlansIneligibleError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError, UtilityChangedError } from '@/features/rate-plans/server/timeline-operations';
 import { UrdbUnavailableError } from '@/lib/urdb/client';
 
 const context = { params: Promise.resolve({ id: 'site-1' }) };

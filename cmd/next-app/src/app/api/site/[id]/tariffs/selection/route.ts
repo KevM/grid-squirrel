@@ -11,7 +11,7 @@ import {
   TariffNotFoundError,
   TariffSelectionConflictError,
   UtilityChangedError,
-} from '@/features/rate-plans/server/tariff-timeline-repo';
+} from '@/features/rate-plans/server/timeline-operations';
 import { UrdbUnavailableError } from '@/lib/urdb/client';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 

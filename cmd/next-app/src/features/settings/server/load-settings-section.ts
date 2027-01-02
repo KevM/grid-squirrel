@@ -1,4 +1,4 @@
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
 import { memberDevices } from '@/features/trmnl/server/trmnl-devices';
 import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import type { SiteSettingsSection } from '@/lib/site-settings';
@@ -16,7 +16,7 @@ export async function loadSettingsSection(
             return { ...empty, memberEmails: await new UserRepo().getSiteMemberEmails(siteId) };
         case 'billing': {
             const memberId = await getMemberId();
-            return { ...empty, tariffTimeline: await new TariffTimelineRepo().getTimeline(siteId, memberId ?? null) };
+            return { ...empty, tariffTimeline: await timelineOps.getTimeline(siteId, memberId ?? null) };
         }
         case 'connections': {
             const [rows, memberId] = await Promise.all([

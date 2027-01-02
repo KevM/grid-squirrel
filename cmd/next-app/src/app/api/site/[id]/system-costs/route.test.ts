@@ -30,18 +30,16 @@ vi.mock('@/lib/observability', () => ({
   errorFields: (err: unknown) => ({ errorName: err instanceof Error ? err.name : 'Error' }),
 }));
 
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/timeline-operations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/timeline-operations')>();
   return {
     ...actual,
-    TariffTimelineRepo: class {
-      saveSystemCosts = saveSystemCostsMock;
-    },
+    saveSystemCosts: saveSystemCostsMock,
   };
 });
 
 import { PUT } from './route';
-import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 
 const timelineStub = {
   version: 2 as const,

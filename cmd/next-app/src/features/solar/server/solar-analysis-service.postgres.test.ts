@@ -23,11 +23,9 @@ vi.mock('@/lib/history-archive/config', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/history-archive/config')>(),
     objectStoreFromEnv: () => h.objects,
 }));
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => {
-    const original = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
-    return { ...original, TariffTimelineRepo: class extends original.TariffTimelineRepo {
-        override async getTimeline() { return timeline; }
-    } };
+vi.mock('@/features/rate-plans/server/timeline-operations', async importOriginal => {
+    const original = await importOriginal<typeof import('@/features/rate-plans/server/timeline-operations')>();
+    return { ...original, getTimeline: async () => timeline };
 });
 vi.mock('./solar-layout-repo', () => ({ SolarLayoutRepo: class { getBySiteId = async () => null; } }));
 
