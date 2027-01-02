@@ -127,38 +127,17 @@ export async function checkRefreshNeeded(token: string): Promise<string | null> 
             const accountOps = await import('./user-repo');
             const { SiteRepo } = await import('./site-repo');
 
-            const userRepo = accountOps;
-            const user = await userRepo.getById(decoded.sub);
-
-            // Match accountOps.isActive() semantics (is_active === true): the
-            // column is a nullable BOOLEAN, so treat NULL/undefined as
-            // inactive too.
-            if (!user || user.is_active !== true) {
-                logSessionRejection(user ? 'inactive-account' : 'missing-account', decoded.sub);
-                return null;
-            }
-
-            // Refuse to refresh a session revoked by sign-out-everywhere (or any
-            // session_version bump). Legacy tokens without `sv` are treated as 0,
-            // so they refresh (and migrate to the current sv) only while the DB
-            // version is still 0. Once the version is bumped, old tokens are
-            // blocked here permanently — re-stamping the new sv here would
-            // auto-un-revoke a stolen/revoked session on its next refresh window.
-            const dbSessionVersion = user.session_version ?? 0;
-            const tokenSessionVersion = decoded.sv ?? 0;
-            if (tokenSessionVersion < dbSessionVersion) {
-                logSessionRejection('revoked-session', decoded.sub);
-                return null;
-            }
-
-            const createdAt = user.created_at ? new Date(user.created_at).getTime() / 1000 : null;
-            if (tokenPredatesAccount(origin, createdAt)) {
-                logSessionRejection('revoked-session', decoded.sub);
+            // Re-issuing at the current version is safe only after checking the
+            // original sign-in against the same account rules as a page request.
+            const state = await accountOps.getAuthState(decoded.sub);
+            const rejection = validateSessionAgainstAuthState({ ...decoded, sub: decoded.sub, orig_iat: origin }, state);
+            if (rejection || !state) {
+                logSessionRejection(rejection ?? 'missing-account', decoded.sub);
                 return null;
             }
 
             const userSites = await new SiteRepo().getSitesForUser(decoded.sub);
-            return signSiteToken(userSites.map(s => s.id), user.roles || [], decoded.sub, origin, dbSessionVersion, sid);
+            return signSiteToken(userSites.map(s => s.id), state.roles, decoded.sub, origin, state.sessionVersion, sid);
         }
 
         return null;

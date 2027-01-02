@@ -3,6 +3,7 @@
 Server-side account management and sign-in. The sign-in flow and its rules are in
 [`Authentication.md`](../../../../../Authentication.md).
 
+- [Session validation](validate-session.ts) checks the signed cookie, individual revocation and account state for both request helpers and SiteService. Refresh shares the account checks in [auth-jwt](../auth-jwt.ts).
 - [Session state](session-state.ts) handles active status, roles, session versions and sign-out everywhere. [Profile](profile.ts) reads account details without decrypting Tesla credentials.
 - [Tesla disconnection](disconnect-tesla.ts) locks the account and checks Battery Saver in the same transaction. [Connection status](connection-status.ts) records checks, regional hosts and outage recovery.
 - [Account lookup](account-lookup.ts) keeps confirmed sign-in email, Tesla email and Tesla subject queries separate. Gate and connection checks share a credential-free projection.
