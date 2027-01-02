@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -13,8 +13,10 @@ struct ConnectionsSettingsModelTests {
     func splitsAppsAndTokens() async {
         let model = ConnectionsSettingsModel(siteID: "s", api: FakeConnectionsAPI(connections: [app, token]))
         #expect(model.connections == .loading)
+        #expect(model.footer == "Loading connections…")
         await model.load()
         #expect(model.apps == [app])
+        #expect(model.footer == nil)
         #expect(model.tokens == [token])
     }
 
@@ -25,12 +27,37 @@ struct ConnectionsSettingsModelTests {
         let model = ConnectionsSettingsModel(siteID: "s", api: api)
         await model.load()
         #expect(model.connections == .failed)
+        #expect(model.footer == "Couldn’t load connections.")
         api.failure = nil
         await model.load()
         #expect(model.connections == .loaded([app]))
         api.failure = URLError(.timedOut)
         await model.load()
         #expect(model.connections == .loaded([app]))
+    }
+
+    @Test("Typing and submission share the same character limit, including emoji")
+    func nameLimit() async {
+        let api = FakeConnectionsAPI(connections: [])
+        let model = ConnectionsSettingsModel(siteID: "s", api: api)
+        await model.load()
+        let name = String(repeating: "a", count: 79) + "👩🏽‍💻"
+        model.tokenName = name + "x"
+        #expect(model.tokenName == name)
+        await model.createToken()
+        #expect(api.createdNames == [name])
+    }
+
+    @Test("Copy feedback belongs only to the most recent address or token")
+    func copyFeedback() {
+        let model = ConnectionsSettingsModel(siteID: "s", api: FakeConnectionsAPI(connections: []))
+        model.copied = .token(id: "old")
+        #expect(model.copyTitle(for: .token(id: "old")) == "Copied")
+        #expect(model.copyTitle(for: .token(id: "new")) == "Copy Token")
+        #expect(model.copyTitle(for: .mcpAddress) == "Copy Address")
+        model.copied = .mcpAddress
+        #expect(model.copyTitle(for: .mcpAddress) == "Copied")
+        #expect(model.copyTitle(for: .token(id: "old")) == "Copy Token")
     }
 
     @Test("A created token is listed first, shown once, and the name clears")

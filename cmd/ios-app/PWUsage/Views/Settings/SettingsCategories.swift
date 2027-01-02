@@ -1,15 +1,12 @@
 import SwiftUI
 
-enum SettingsNavigation: Equatable {
-    case list, appSidebar, split(CGFloat)
-
-    init(layout: TabLayout, placement: TabBarPlacement?) {
-        if placement == .sidebar {
-            self = .appSidebar
-        } else if placement == .topBar, layout != .compact {
-            self = .split(layout == .wide ? 320 : 300)
-        } else {
-            self = .list
+extension SettingsNavigation.Placement {
+    init?(_ placement: TabBarPlacement?) {
+        switch placement {
+        case .sidebar: self = .sidebar
+        case .topBar: self = .topBar
+        case .bottomBar: self = .bottomBar
+        default: return nil
         }
     }
 }
@@ -91,29 +88,5 @@ struct SettingsCategories: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-extension SettingsDestination {
-    /// The page shown beside the categories before one is chosen.
-    static let initial: Self = .utility
-
-    static func integration(hasConnections: Bool, hasTrmnl: Bool) -> Self? {
-        if hasConnections { return .connections }
-        return hasTrmnl ? .trmnl : nil
-    }
-
-    /// Keep launch options in the path while highlighting the parent category.
-    var category: Self {
-        if case .solarSystem = self { return .solarSystem() }
-        return self
-    }
-}
-
-extension Array where Element == SettingsDestination {
-    /// The split view renders the first destination as its root. Push only its children.
-    var detailPath: [Element] {
-        get { Array(dropFirst()) }
-        set { self = [first ?? .initial] + newValue }
     }
 }

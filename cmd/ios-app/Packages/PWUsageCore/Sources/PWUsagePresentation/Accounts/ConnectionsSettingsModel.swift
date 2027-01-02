@@ -22,7 +22,39 @@ final class ConnectionsSettingsModel {
 
     private(set) var shared: [String] = []
     private(set) var connections = Connections.loading
-    var tokenName = ""
+    var tokenName = "" {
+        didSet {
+            if tokenName.count > 80 { tokenName = String(tokenName.prefix(80)) }
+        }
+    }
+
+    enum CopyTarget: Equatable {
+        case mcpAddress
+        case token(id: String)
+
+        var title: String {
+            switch self {
+            case .mcpAddress: "Copy Address"
+            case .token: "Copy Token"
+            }
+        }
+    }
+
+    /// Keep only the identity of the copied value, never another copy of the secret.
+    var copied: CopyTarget?
+
+    func copyTitle(for target: CopyTarget) -> String {
+        copied == target ? "Copied" : target.title
+    }
+
+    var footer: String? {
+        switch connections {
+        case .loading: "Loading connections…"
+        case .failed: "Couldn’t load connections."
+        case .loaded: nil
+        }
+    }
+
     private(set) var createdToken: CreatedToken?
     private(set) var errorMessage: String?
     private(set) var isCreating = false

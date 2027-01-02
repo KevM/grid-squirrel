@@ -44,7 +44,7 @@ struct SettingsView: View {
 
     var body: some View {
         AdaptiveTab { layout in
-            let navigation = SettingsNavigation(layout: layout, placement: placement)
+            let navigation = SettingsNavigation(layout: layout, placement: SettingsNavigation.Placement(placement))
             if navigation == .list {
                 NavigationStack(path: $path) {
                     compactList
@@ -269,43 +269,6 @@ struct SettingsView: View {
         trmnlModel = model
         await model.reloadDevices()
     }
-}
-
-/// A launch belongs to the navigation path, so replacing the detail view on resize
-/// cannot replay it. Consuming an action must leave the path's identity unchanged.
-@MainActor
-final class SolarSystemLaunch: Hashable {
-    private var location: Bool
-    private var fullHistory: Bool
-
-    init(location: Bool, fullHistory: Bool) {
-        self.location = location
-        self.fullHistory = fullHistory
-    }
-
-    func takeLocation() -> Bool {
-        defer { location = false }
-        return location
-    }
-
-    func takeFullHistory() -> Bool {
-        defer { fullHistory = false }
-        return fullHistory
-    }
-
-    nonisolated static func == (lhs: SolarSystemLaunch, rhs: SolarSystemLaunch) -> Bool { lhs === rhs }
-    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
-}
-
-enum SettingsDestination: Hashable {
-    case utility
-    case solarSystem(SolarSystemLaunch? = nil)
-    case trmnl
-    case connections
-    case evCalendars
-    case account
-    case tesla
-    case about
 }
 
 #if DEBUG
