@@ -1,7 +1,8 @@
+import { clearUnprotectedUrdbSourcesOnClient } from './estimate-protection';
 import type { PoolClient } from 'pg';
 import { assertUsRatePlanEligibility, deriveRatePlanEligibility, UtilityChangedError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { clearUnprotectedUrdbSourcesOnClient, applyEstimatesOnClient } from './tariff-estimate-store';
+import { applyEstimatesOnClient } from './tariff-estimate-store';
 import { TariffNotFoundError } from './tariff-not-found';
 
 import { writeUtilityChange } from './utility-transaction';

@@ -32,58 +32,6 @@ export async function upsertUrdbEstimateSourceOnClient(
   );
 }
 
-export async function clearUnprotectedUrdbSourcesOnClient(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string
-): Promise<void> {
-  await client.query(
-    `UPDATE "TariffUrdbSource" u
-     SET is_current_estimate = FALSE
-     WHERE u.site_id = $1
-       AND u.role IN ('estimated_actual', 'estimated_reference')
-       AND u.is_current_estimate = TRUE
-       AND (
-         EXISTS (
-           SELECT 1 FROM "TariffSelection" s
-           WHERE s.tariff_id = u.tariff_id AND s.site_id = u.site_id AND s.choice_kind = 'owner'
-         )
-         OR EXISTS (
-           SELECT 1 FROM "TariffEffectivePeriod" p
-           WHERE p.tariff_id = u.tariff_id AND p.site_id = u.site_id AND p.updated_by_user_id IS NOT NULL
-         )
-         OR EXISTS (
-           SELECT 1 FROM "TariffReferencePeriod" rp
-           WHERE rp.tariff_id = u.tariff_id AND rp.site_id = u.site_id AND rp.updated_by_user_id IS NOT NULL
-         )
-       )`,
-    [siteId]
-  );
-
-  await client.query(
-    `DELETE FROM "TariffUrdbSource" u
-     WHERE u.site_id = $1
-       AND (
-         u.role = 'tesla_anchor'
-         OR (
-           u.role IN ('estimated_actual', 'estimated_reference')
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffSelection" s
-             WHERE s.tariff_id = u.tariff_id AND s.site_id = u.site_id AND s.choice_kind = 'owner'
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffEffectivePeriod" p
-             WHERE p.tariff_id = u.tariff_id AND p.site_id = u.site_id AND p.updated_by_user_id IS NOT NULL
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffReferencePeriod" rp
-             WHERE rp.tariff_id = u.tariff_id AND rp.site_id = u.site_id AND rp.updated_by_user_id IS NOT NULL
-           )
-         )
-       )`,
-    [siteId]
-  );
-}
-
 /**
  * Lays estimates into the days owner and Tesla spans leave uncovered. `reference` scope is for
  * reference plan edits: it leaves the actual timeline and `is_current` untouched.

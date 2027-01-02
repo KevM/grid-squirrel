@@ -1,58 +1,12 @@
-import type { PoolClient } from 'pg';
+import { clearUnprotectedUrdbSourcesOnClient, hasUnprotectedPublicStateOnClient } from './estimate-protection';
 import type { RateCountrySource, RatePlanEligibility } from '@/lib/db-types';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { deriveRatePlanEligibility, shouldApplyRateCountryWrite, validateSiteRateCountryInput } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { clearUnprotectedUrdbSourcesOnClient, applyEstimatesOnClient } from './tariff-estimate-store';
+import { applyEstimatesOnClient } from './tariff-estimate-store';
 import { TariffNotFoundError } from './tariff-not-found';
 
 import { writeUtilityChange } from './utility-transaction';
-
-async function hasUnprotectedPublicStateOnClient(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string
-): Promise<boolean> {
-  const res = await client.query<{ found: number }>(
-    `SELECT 1 AS found
-     FROM "TariffEffectivePeriod" p
-     LEFT JOIN "TariffSelection" sel ON sel.id = p.selection_id
-     WHERE p.site_id = $1 AND p.source = 'estimated'
-       AND p.updated_by_user_id IS NULL
-       AND COALESCE(sel.choice_kind, 'automatic') <> 'owner'
-     UNION ALL
-     SELECT 1 AS found
-     FROM "TariffReferencePeriod" rp
-     LEFT JOIN "TariffSelection" sel ON sel.id = rp.selection_id
-     WHERE rp.site_id = $1 AND rp.source = 'estimated'
-       AND rp.updated_by_user_id IS NULL
-       AND COALESCE(sel.choice_kind, 'automatic') <> 'owner'
-     UNION ALL
-     SELECT 1 AS found
-     FROM "TariffUrdbSource" u
-     WHERE u.site_id = $1
-       AND (
-         u.role = 'tesla_anchor'
-         OR (
-           u.role IN ('estimated_actual', 'estimated_reference')
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffSelection" s
-             WHERE s.tariff_id = u.tariff_id AND s.site_id = u.site_id AND s.choice_kind = 'owner'
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffEffectivePeriod" p
-             WHERE p.tariff_id = u.tariff_id AND p.site_id = u.site_id AND p.updated_by_user_id IS NOT NULL
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM "TariffReferencePeriod" rp
-             WHERE rp.tariff_id = u.tariff_id AND rp.site_id = u.site_id AND rp.updated_by_user_id IS NOT NULL
-           )
-         )
-       )
-     LIMIT 1`,
-    [siteId]
-  );
-  return (res.rowCount ?? 0) > 0;
-}
 
 export async function writeRateCountry(siteId: string, userId: string, rawInput: unknown) {
   const input = validateSiteRateCountryInput(rawInput);
