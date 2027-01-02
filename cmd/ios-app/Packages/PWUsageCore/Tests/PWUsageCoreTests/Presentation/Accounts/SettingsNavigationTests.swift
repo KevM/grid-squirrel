@@ -1,6 +1,4 @@
-@testable import PWUsage
-import PWUsageCore
-import SwiftUI
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Settings navigation")
@@ -54,13 +52,22 @@ struct SettingsNavigationTests {
     }
 
     @MainActor
-    @Test("Only Settings titles the page Utility; Bill still opens Rate Plans")
-    func utilityTitle() {
-        let site = MobileSite(id: "home", name: "Oakridge", utility: "Demo utility")
-        let actions = TariffTimelineActions.live(DashboardCoordinator(
-            siteID: "home", api: DashboardPreviewAPI(mode: .normal), timerInterval: nil))
-        let cycle = UtilityBillingCycle(day: 14, save: { _ in })
-        #expect(TariffSheet(site: site, actions: actions, billingCycle: cycle).title == "Utility")
-        #expect(TariffSheet(site: site, actions: actions).title == "Rate Plans")
+    @Test("Solar launch actions are independent, consumed once and preserve route identity")
+    func launchActions() {
+        let launch = SolarSystemLaunch(location: true, fullHistory: true)
+        let routes: Set<SettingsDestination> = [.solarSystem(launch)]
+        #expect(launch.takeLocation())
+        #expect(!launch.takeLocation())
+        #expect(launch.takeFullHistory())
+        #expect(!launch.takeFullHistory())
+        #expect(routes.contains(.solarSystem(launch)))
+        #expect(!routes.contains(.solarSystem(SolarSystemLaunch(location: false, fullHistory: false))))
+    }
+
+    @Test("Pushing into an empty split view retains the default root")
+    func emptyDetail() {
+        var path: [SettingsDestination] = []
+        path.detailPath.append(.tesla)
+        #expect(path == [.utility, .tesla])
     }
 }

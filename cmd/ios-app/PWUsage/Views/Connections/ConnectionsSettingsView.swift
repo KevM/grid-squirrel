@@ -25,14 +25,6 @@ struct ConnectionsSettingsView: View {
     }
 
     @State private var isConfirmingSignOutEverywhere = false
-    /// What was copied last, so its button can say so.
-    @State private var copied: CopiedValue?
-
-    /// A token is named by its id, so a newer token never shows the last one's "Copied".
-    private enum CopiedValue: Equatable {
-        case mcpAddress
-        case token(id: String)
-    }
 
     var body: some View {
         List {
@@ -80,8 +72,7 @@ struct ConnectionsSettingsView: View {
         } header: {
             Text("Apps & Data")
         } footer: {
-            if case .loading = model.connections { Text("Loading connections…") }
-            if case .failed = model.connections { Text("Couldn’t load connections.") }
+            if let footer = model.footer { Text(footer) }
         }
     }
 
@@ -96,7 +87,7 @@ struct ConnectionsSettingsView: View {
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
             }
-            Button(copied == .mcpAddress ? "Copied" : "Copy Address") { copy(address, as: .mcpAddress) }
+            Button(model.copyTitle(for: .mcpAddress)) { copy(address, as: .mcpAddress) }
                 .accessibilityLabel("Copy MCP server address")
             Link("Setup Steps", destination: ConnectionsPresentation.setupStepsURL(origin: model.origin))
         }
@@ -108,9 +99,6 @@ struct ConnectionsSettingsView: View {
                 .textInputAutocapitalization(.words)
                 .submitLabel(.done)
                 .onSubmit { Task { await model.createToken() } }
-                .onChange(of: model.tokenName) { _, name in
-                    if name.count > 80 { model.tokenName = String(name.prefix(80)) }
-                }
                 .accessibilityLabel("Integration name")
             ProminentActionButton(title: "Create Token", busyTitle: "Creating…", isBusy: model.isCreating,
                                   isEnabled: model.canCreateToken) {
@@ -128,7 +116,7 @@ struct ConnectionsSettingsView: View {
                 .font(.callout.monospaced())
                 .textSelection(.enabled)
         }
-        Button(copied == .token(id: token.id) ? "Copied" : "Copy Token") { copy(token.value, as: .token(id: token.id)) }
+        Button(model.copyTitle(for: .token(id: token.id))) { copy(token.value, as: .token(id: token.id)) }
     }
 
     private var tokenHelp: some View {
@@ -178,9 +166,9 @@ struct ConnectionsSettingsView: View {
         }
     }
 
-    private func copy(_ text: String, as value: CopiedValue) {
+    private func copy(_ text: String, as value: ConnectionsSettingsModel.CopyTarget) {
         Clipboard.copy(text)
-        copied = value
+        model.copied = value
     }
 }
 
