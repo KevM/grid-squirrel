@@ -1,3 +1,4 @@
+import { minuteRanges } from './day-window';
 import { MONTH_MAX_DAYS } from './season-calendar';
 import type { Tariff, TariffSchedule } from '@/lib/db-types';
 import type { ParsedSchedule, ParsedSeason, ParsedTariff } from '@/lib/importer/tariff-parser';
@@ -7,19 +8,13 @@ import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from 
 function toParsedSchedules(windows: TimePeriodWindowInput[], fromDow: number, toDow: number): ParsedSchedule[] {
   const out: ParsedSchedule[] = [];
   for (const w of windows) {
-    const startMin = w.fromHour * 60 + w.fromMinute;
-    const endMin = w.toHour * 60 + w.toMinute;
-    const schedule = {
-      name: w.touName, buy_rate: w.buyRate, sell_rate: w.sellRate,
-      from_day_of_week: fromDow, to_day_of_week: toDow,
-      from_hour: w.fromHour, from_minute: w.fromMinute, to_hour: w.toHour, to_minute: w.toMinute,
-    };
-    if (endMin > startMin) {
-      out.push(schedule);
-    } else {
-      // Persist a midnight crossing as two non-wrapping windows, omitting an empty second half.
-      out.push({ ...schedule, to_hour: 24, to_minute: 0 });
-      if (endMin > 0) out.push({ ...schedule, from_hour: 0, from_minute: 0 });
+    for (const [start, end] of minuteRanges(w, 'full')) {
+      out.push({
+        name: w.touName, buy_rate: w.buyRate, sell_rate: w.sellRate,
+        from_day_of_week: fromDow, to_day_of_week: toDow,
+        from_hour: Math.floor(start / 60), from_minute: start % 60,
+        to_hour: Math.floor(end / 60), to_minute: end % 60,
+      });
     }
   }
   return out;

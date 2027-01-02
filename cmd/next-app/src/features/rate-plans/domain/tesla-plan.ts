@@ -1,3 +1,4 @@
+import { minuteRanges, MINUTES_PER_DAY } from './day-window';
 import { roundRate } from './rate-precision';
 import { MONTH_MAX_DAYS, seasonDayIndexes } from './season-calendar';
 import type { TeslaRateAdjustment, TeslaSyncProblem } from '@/features/rate-plans/contracts/tariff-contract';
@@ -132,7 +133,6 @@ const PERIOD_DISPLAY_NAMES: Record<TariffPeriodName, string> = {
 
 const TESLA_CURRENCIES = ['USD', 'EUR', 'GBP'];
 const TESLA_ALL_GROUP = 'ALL';
-const MINUTES_PER_DAY = 1440;
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -192,14 +192,7 @@ function runsWhere(counts: number[], predicate: (count: number) => boolean): Arr
 function coverageCounts(windows: TimePeriodWindowInput[]): number[] {
   const counts = new Array<number>(MINUTES_PER_DAY).fill(0);
   for (const window of windows) {
-    const start = window.fromHour * 60 + window.fromMinute;
-    let end = window.toHour * 60 + window.toMinute;
-    if (end === 0 && start > 0) end = MINUTES_PER_DAY;
-    if (start === end) continue;
-    const spans: Array<[number, number]> = end > start
-      ? [[start, end]]
-      : [[start, MINUTES_PER_DAY], [0, end]];
-    for (const [from, to] of spans) {
+    for (const [from, to] of minuteRanges(window, 'empty')) {
       for (let minute = from; minute < to; minute++) counts[minute]++;
     }
   }

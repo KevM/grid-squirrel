@@ -1,3 +1,4 @@
+import { dayRanges } from './day-window';
 import { effectiveDateBounds, remainingPeriods } from './period-dates';
 import { MONTH_MAX_DAYS, seasonDayIndexes } from './season-calendar';
 import type { TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
@@ -132,15 +133,11 @@ function validateDaySlots(
     if (startSlot === endSlot && !isSingleAllDay) {
       throw new TariffValidationError(`${label} contains a zero-length period`);
     }
-    const span = isSingleAllDay
-      ? totalSlots
-      : (endSlot > startSlot ? endSlot - startSlot : (totalSlots - startSlot) + endSlot);
-    for (let offset = 0; offset < span; offset++) {
-      const idx = (startSlot + offset) % totalSlots;
-      if (seen[idx]) {
-        throw new TariffValidationError(`${label} contains overlapping rate periods`);
+    for (const [from, to] of dayRanges(startSlot, endSlot, totalSlots, 'full')) {
+      for (let idx = from; idx < to; idx++) {
+        if (seen[idx]) throw new TariffValidationError(`${label} contains overlapping rate periods`);
+        seen[idx] = true;
       }
-      seen[idx] = true;
     }
     return {
       touName: p.touName,
