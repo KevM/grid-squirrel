@@ -66,8 +66,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          PWUSAGE_ISOLATE_SOLAR: "1"
         run: |
-          mode="--release"
+          # Debug avoids whole-module optimization for ordinary PRs. Keep parity optimized.
+          mode="--debug"
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             mode="--full"
           else
@@ -101,7 +103,9 @@ jobs:
         run: ./cmd/ios-app/lint.sh
 
       - name: Test runner checks
-        run: ./test-run-tests.sh
+        run: |
+          ./test-run-core-tests.sh
+          ./test-run-tests.sh
 
       - name: Test release origin checks
         run: ruby ./release-origin-test.rb

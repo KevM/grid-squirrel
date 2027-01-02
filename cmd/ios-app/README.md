@@ -37,6 +37,11 @@ Run `./run-core-tests.sh` on macOS for core logic and portable presentation, inc
 bill, rate history, savings and payback formatting. For one suite, use
 `./run-core-tests.sh --filter DashboardPresentationTests`.
 
+Ordinary PRs build Core in Debug. Main, manual runs and solar parity PRs use optimized `--full`
+builds. CI runs solar layout and health tests separately to keep CPU-heavy fixtures from delaying
+asynchronous tests. To reproduce both passes on one build, run
+`PWUSAGE_ISOLATE_SOLAR=1 ./run-core-tests.sh --debug` or substitute `--full`.
+
 Run the iOS simulator tests with `./run-tests.sh`. Tests use Swift Testing (`import Testing`). It picks an iPhone 18 on the newest iOS runtime, or another iPhone when there is none, and stops the run after 10 minutes if Xcode hangs. Run the default suites with `./run-tests.sh`. Use `./run-tests.sh --quick` for an everyday sniff test that skips the slow suites in `quick-test-skips.txt`, or `./run-tests.sh --full` for an optimized build plus the opt-in year-fixture parity.
 
 CI runs the default Debug suite on the newest available iOS runtime on main. Branch runs prefer the newest available iOS 18 release and fall back to the newest runtime. Use `PWUSAGE_PREFER_MINIMUM_IOS=1 ./run-tests.sh` to reproduce that selection locally. A parallel macOS job runs PWUsageCore tests, lint, and script checks. It includes slow solar parity on main, manual runs, and PRs touching the solar paths listed in [iOS CI](../../.github/workflows/ios.yml).
