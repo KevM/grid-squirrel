@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { clipPeriod, spansOverlap, remainingPeriods, reviewPeriods } from './period-dates';
+import { containsPeriod, coversPeriodExactly, clipPeriod, spansOverlap, remainingPeriods, reviewPeriods } from './period-dates';
 
 const february = { effectiveFrom: '2024-02-01', effectiveTo: '2024-02-29' };
 
@@ -40,4 +40,17 @@ it('clips review boundaries and keeps a one-day remainder', () => {
   expect(reviewPeriods(february, [first, { ...last, effectiveTo: null }])).toEqual([
     { ...february, effectiveTo: first.effectiveTo }, last,
   ]);
+});
+
+it('requires contiguous inclusive dates, even with shuffled rows and an open end', () => {
+  const range = { ...february, effectiveTo: null };
+  const march = { effectiveFrom: '2024-03-01', effectiveTo: null };
+  expect(containsPeriod(range, march)).toBe(true);
+  expect(containsPeriod(february, range)).toBe(false);
+  expect(coversPeriodExactly(range, [march, february])).toBe(true);
+  expect(coversPeriodExactly(range, [february, march, march])).toBe(false);
+  expect(coversPeriodExactly(range, [february, { ...march, effectiveFrom: '2024-03-02' }])).toBe(false);
+  expect(coversPeriodExactly(range, [february, { ...march, effectiveFrom: '2024-02-29' }])).toBe(false);
+  expect(coversPeriodExactly(range, [february])).toBe(false);
+  expect(coversPeriodExactly(range, [])).toBe(false);
 });
