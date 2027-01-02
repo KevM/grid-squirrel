@@ -96,9 +96,8 @@ vi.mock('@/features/ev-calendar/server/vehicle-soc-repo', async () => {
     return {
         ...actual,
         VehicleSocRepo: class {
-            record = socRecordMock;
+            recordManualCharge = socRecordMock;
             dismissDetectedCharge = socDismissMock;
-            supersedeDriftSnapshotsAfter = socSupersedeDriftMock;
             confirmDetectedChargeAtomically = async (
                 siteId: string,
                 vehicleJobId: string,
@@ -383,6 +382,20 @@ describe('ev-calendar site API routes', () => {
         });
         expect(stopsRes.status).toBe(200);
         expect(getTransientMapStopsMock).toHaveBeenCalledWith('s1', '2026-12-08', expect.objectContaining({ repo: expect.anything() }));
+    });
+
+    it('records manual charge through the same anchor operation as a job edit', async () => {
+        socRecordMock.mockResolvedValue({ vehicleJobId: 'car1', socPct: 65 });
+        jobsListOrSeedMock.mockResolvedValue([]);
+        getForecastMock.mockResolvedValue(null);
+        const response = await POST_SOC(new NextRequest('https://example.test/api/site/s1/ev-calendar/soc', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'manual', vehicleJobId: 'car1', socPct: 65 }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(200);
+        expect(socRecordMock).toHaveBeenCalledWith('s1', 'car1', 65, expect.any(Date));
+        expect(socDismissMock).not.toHaveBeenCalled();
     });
 
     it('revalidates detected-charge confirmations server-side so stale client estimates cannot overwrite driving', async () => {

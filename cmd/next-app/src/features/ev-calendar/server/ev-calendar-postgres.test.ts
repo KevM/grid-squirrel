@@ -659,6 +659,40 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             INSERT INTO "SiteMember" (site_id,user_id) VALUES ('s1','u1')`);
     });
 
+    it('allows only one car to consume a detected charge and removes only its later drift', async () => {
+        const ended = new Date('2026-12-06T10:00:00Z');
+        const recordedAt = new Date('2026-12-06T11:00:00Z');
+        for (const job of ['ioniq', 'm3']) {
+            await soc.record('s1', job, { socPct: 30, source: 'estimated_drift', confidence: 'estimated', recordedAt: ended });
+        }
+        const resolveProposal = vi.fn(async () => ({ socPct: 85, chargeEndedAt: ended }));
+        const results = await Promise.all(['ioniq', 'm3'].map(job => soc.confirmDetectedChargeAtomically('s1', job, {
+            requestedChargeEndedAt: ended, recordedAt, resolveProposal,
+        })));
+        expect(results.filter(result => result.claimed)).toHaveLength(1);
+        expect(resolveProposal).toHaveBeenCalledOnce();
+        const rows = await pool.query('SELECT source FROM "VehicleSocSnapshot" ORDER BY source');
+        expect(rows.rows.map(row => row.source)).toEqual(['detected_charge', 'estimated_drift']);
+        expect(await soc.getDismissedChargeEndedAt('s1')).toEqual(ended);
+    });
+
+    it('rolls back a manual anchor when clearing drift fails', async () => {
+        const at = new Date('2026-12-06T10:00:00Z');
+        await soc.record('s1', 'ioniq', { socPct: 30, source: 'estimated_drift', confidence: 'estimated', recordedAt: at });
+        await pool.query(`CREATE FUNCTION reject_drift_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'cleanup failed'; END $$;
+            CREATE TRIGGER reject_cleanup BEFORE DELETE ON "VehicleSocSnapshot"
+            FOR EACH ROW EXECUTE FUNCTION reject_drift_cleanup()`);
+        try {
+            await expect(soc.recordManualCharge('s1', 'ioniq', 80, at)).rejects.toThrow('cleanup failed');
+            expect(await soc.latest('s1', 'ioniq')).toMatchObject({ socPct: 30 });
+        } finally {
+            await pool.query('DROP FUNCTION reject_drift_cleanup() CASCADE');
+        }
+        await soc.recordManualCharge('s1', 'ioniq', 80, at);
+        expect((await pool.query('SELECT source FROM "VehicleSocSnapshot"')).rows).toEqual([{ source: 'manual' }]);
+    });
+
     it('returns a dismissal without readings only when detecting charges', async () => {
         const ended = new Date('2026-12-01T00:00:00Z');
         await soc.dismissDetectedCharge('s1', ended);

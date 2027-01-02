@@ -58,7 +58,6 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             }
 
             const vehicleJobId = body.vehicleJobId.trim();
-            const source = body.action === 'confirm_charge' ? 'detected_charge' : 'manual';
             const now = new Date();
             const chargeEndedAt = body.action === 'confirm_charge' && typeof body.chargeEndedAt === 'string'
                 ? new Date(body.chargeEndedAt)
@@ -119,14 +118,8 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 snapshot = confirmed.snapshot;
                 effectiveSocPct = confirmed.socPct;
             } else {
-                snapshot = await socRepo.record(siteId, vehicleJobId, {
-                    socPct: effectiveSocPct,
-                    source,
-                    confidence: 'anchored',
-                    recordedAt: now,
-                });
+                snapshot = await socRepo.recordManualCharge(siteId, vehicleJobId, effectiveSocPct, now);
                 if (!snapshot) return json({ error: 'Electric car job not found.' }, 404);
-                await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, now);
             }
 
             // Sync quick-edit current charge slider to the confirmed/manual percentage.

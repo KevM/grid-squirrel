@@ -50,12 +50,7 @@ export async function syncEvCalendarAfterJobChange(params: {
             || (patch?.carSettings !== undefined
                 && previousJob?.carSettings?.initialStateOfCharge !== updatedJob.carSettings.initialStateOfCharge);
         if (manualSocEdited) {
-            await socRepo.record(siteId, updatedJob.id, {
-                socPct: updatedJob.carSettings.initialStateOfCharge,
-                source: 'manual',
-                confidence: 'anchored',
-                recordedAt: now,
-            });
+            await socRepo.recordManualCharge(siteId, updatedJob.id, updatedJob.carSettings.initialStateOfCharge, now);
         } else if (
             previousJob?.kind === 'car'
             && previousJob.carSettings
