@@ -33,10 +33,8 @@ vi.mock('./account-deletion-repo', () => {
     class ActiveBatterySaverError extends Error {}
     return {
         ActiveBatterySaverError,
-        AccountDeletionRepo: class {
-            getSitesForDeletion = mocks.getSitesForDeletion;
-            deleteAccount = mocks.repoDelete;
-        },
+        getSitesForDeletion: mocks.getSitesForDeletion,
+        deleteAccount: mocks.repoDelete,
     };
 });
 vi.mock('@/lib/history-archive/post-delete-sweep', () => ({ verifyAfterAccountDeletion: mocks.sweep }));

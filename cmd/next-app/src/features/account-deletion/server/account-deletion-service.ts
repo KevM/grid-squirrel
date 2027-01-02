@@ -1,5 +1,6 @@
 import { isSafeDeletionSelection } from '@/features/account-deletion/contracts/deletion';
-import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
+import * as accountRemoval from './account-deletion-repo';
+import { ActiveBatterySaverError } from './account-deletion-repo';
 import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { createSiteTeslaClient, restoreBattery, type RestoreResult } from '@/features/battery-saver/server/battery-hold-service';
 import { accountFingerprint, logEvent } from '@/lib/observability';
@@ -26,7 +27,7 @@ export type AccountDeletionResult =
     | { status: 'battery_saver_pending' };
 
 export async function getAccountDeletionSites(userId: string): Promise<AccountDeletionSite[]> {
-    const overview = await new AccountDeletionRepo().getSitesForDeletion(userId, 'customer');
+    const overview = await accountRemoval.getSitesForDeletion(userId, 'customer');
     return overview.map(site => ({
         id: site.id,
         name: site.name,
@@ -53,7 +54,6 @@ async function restoreSiteBatterySaver(siteId: string, userId: string, repo: typ
 export async function deleteAccount(userId: string, legacySelection?: unknown): Promise<AccountDeletionResult> {
     if (!isSafeDeletionSelection(legacySelection)) throw new Error('Invalid deletion selection');
     const accountId = accountFingerprint(userId);
-    const deletionRepo = new AccountDeletionRepo();
     const siteRepo = new SiteRepo();
     const holdRepo = holdStore;
 
@@ -66,7 +66,7 @@ export async function deleteAccount(userId: string, legacySelection?: unknown): 
     let deletedSiteIds: string[];
     let survivingSiteIds: string[];
     try {
-        for (const site of await deletionRepo.getSitesForDeletion(userId)) {
+        for (const site of await accountRemoval.getSitesForDeletion(userId)) {
             if (site.activeHoldOriginalReserve === null) continue;
             if (site.hasOtherUsableMember) continue;
             const restore = await restoreSiteBatterySaver(site.id, userId, holdRepo);
@@ -80,7 +80,7 @@ export async function deleteAccount(userId: string, legacySelection?: unknown): 
             }
         }
 
-        const result = await deletionRepo.deleteAccount(userId);
+        const result = await accountRemoval.deleteAccount(userId);
         if (result === 'awaiting_readback') {
             blocked('awaiting_readback');
             return { status: 'battery_saver_pending' };
