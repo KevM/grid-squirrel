@@ -58,6 +58,7 @@ Server-side account management and sign-in. The sign-in flow and its rules are i
   refusal copy (`connectRefusalMessage`). No DB or framework imports. A signed-in inactive account throws.
 - `accounts-flag.ts`: `accountsSignInEnabled()`, true only when `ACCOUNTS_SIGN_IN` is `on`; read on every call.
   When off, `/api/auth/email/*` answer 404.
+- [Email requests](email-request.ts) share origin checks and response headers. [Start](start-email-request.ts) chooses the callback cookie by purpose. [Verification](verify-email-request.ts) limits attempts before parsing proof. Routes own session checks and account changes.
 - `email-sign-in-service.ts`: `startEmailChallenge` validates the address, checks the per-IP and then
   per-address send limits (IP first, so one IP cannot spend a victim address's budget past its own
   quota), creates the challenge and sends the email. A suppressed or failed send still reports
