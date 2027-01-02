@@ -1,24 +1,17 @@
+import * as lookup from './accounts/account-lookup';
+import * as directory from './accounts/directory';
+import type { UserWithSites } from './accounts/directory';
+export type { UserWithSites } from './accounts/directory';
 import * as login from './accounts/tesla-login';
 import * as grants from './tesla-grant-queries';
-import { decryptUserTokens } from './tesla-credential-storage';
-import { billingColumnSql } from './utility-service-billing';
-import { readableMembersSql } from './home-membership-access';
-import { memberLabel, type MemberIdentity } from './member-identity';
 import { ActiveBatterySaverError, lockBatterySaverSites } from '@/features/battery-saver/server/battery-saver-guard';
-import { type TeslaConnectionState } from './tesla-refresh-outcome';
 import { cache } from 'react';
-import { pool, User, Site } from './db';
-import { latestStoredSampleSql } from './latest-stored-sample-sql';
+import { pool, User } from './db';
 import { normalizeFleetBaseUrl } from './tesla-region';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { siteAuthRestoredSql, siteConnectionUserSql } from './site-outage-sql';
 
 export type { MemberConnectSession, AttachFirstTeslaLoginResult } from './accounts/tesla-login';
-
-export interface UserWithSites extends User {
-    sites: Site[];
-    has_trmnl_integration?: boolean;
-}
 
 export interface UserAuthState {
     isActive: boolean;
@@ -73,36 +66,12 @@ export class UserRepo {
         return result.rows[0]?.connection_client ?? null;
     }
 
-    /** Tesla connection metadata for reauthentication checks, without reading or decrypting credentials. */
-    async getTeslaConnectionState(userId: string): Promise<(TeslaConnectionState & { has_refresh_token: boolean }) | null> {
-        const res = await pool.query(`
-            SELECT is_active, auth_status, tesla_refresh_state, refresh_lock_expires,
-                   tesla_refresh_retry_after,
-                   (refresh_token IS NOT NULL AND refresh_token <> '') AS has_refresh_token
-            FROM "User" WHERE id = $1
-        `, [userId]);
-        return res.rows.length ? res.rows[0] as TeslaConnectionState & { has_refresh_token: boolean } : null;
+    getTeslaConnectionState(userId: string) {
+        return lookup.getTeslaConnectionState(userId);
     }
 
-    /** The accounts gate's view of a user: Tesla connection metadata plus email and Tesla-login bindings. */
-    async getGateState(userId: string): Promise<(TeslaConnectionState & {
-        has_refresh_token: boolean;
-        email_verified: boolean;
-        has_tesla_subject: boolean;
-    }) | null> {
-        const res = await pool.query(`
-            SELECT is_active, auth_status, tesla_refresh_state, refresh_lock_expires,
-                   tesla_refresh_retry_after,
-                   (refresh_token IS NOT NULL AND refresh_token <> '') AS has_refresh_token,
-                   email_verified_at IS NOT NULL AS email_verified,
-                   tesla_subject IS NOT NULL AS has_tesla_subject
-            FROM "User" WHERE id = $1
-        `, [userId]);
-        return res.rows.length ? res.rows[0] as TeslaConnectionState & {
-            has_refresh_token: boolean;
-            email_verified: boolean;
-            has_tesla_subject: boolean;
-        } : null;
+    getGateState(userId: string) {
+        return lookup.getGateState(userId);
     }
 
     /**
@@ -122,82 +91,24 @@ export class UserRepo {
         };
     }
 
-    async getById(userId: string): Promise<User | null> {
-        const res = await pool.query('SELECT * FROM "User" WHERE id = $1', [userId]);
-        if (res.rows.length === 0) return null;
-        return decryptUserTokens(res.rows[0] as User, userId);
+    getById(userId: string) {
+        return lookup.lookupAccount('id', userId);
     }
 
-    /** The account whose Tesla-supplied email matches (`idx_user_tesla_email_lower` keeps it unique). */
-    async getByTeslaEmail(email: string): Promise<User | null> {
-        const res = await pool.query('SELECT * FROM "User" WHERE LOWER(tesla_email) = LOWER($1) ORDER BY id LIMIT 1', [email]);
-        if (res.rows.length === 0) return null;
-        const user = res.rows[0] as User;
-        return decryptUserTokens(user, user.id);
+    getByTeslaEmail(email: string) {
+        return lookup.lookupAccount('teslaEmail', email);
     }
 
-    /** The account that owns a confirmed email: `User.email` set and verified. */
-    async getByConfirmedEmail(email: string): Promise<User | null> {
-        const res = await pool.query(
-            'SELECT * FROM "User" WHERE LOWER(email) = LOWER($1) AND email_verified_at IS NOT NULL ORDER BY id LIMIT 1',
-            [email]);
-        if (res.rows.length === 0) return null;
-        const user = res.rows[0] as User;
-        return decryptUserTokens(user, user.id);
+    getByConfirmedEmail(email: string) {
+        return lookup.lookupAccount('confirmedEmail', email);
     }
 
-    /** The account bound to a Tesla subject (`User.tesla_subject`), if any. */
-    async getByTeslaSubject(subject: string): Promise<User | null> {
-        const res = await pool.query('SELECT * FROM "User" WHERE tesla_subject = $1', [subject]);
-        if (res.rows.length === 0) return null;
-        const user = res.rows[0] as User;
-        return decryptUserTokens(user, user.id);
+    getByTeslaSubject(subject: string) {
+        return lookup.lookupAccount('teslaSubject', subject);
     }
 
-    async getAllUsers(options: { includeTokens?: boolean } = {}): Promise<UserWithSites[]> {
-        const tokenCols = options.includeTokens ? ', u.access_token, u.refresh_token' : '';
-        const access = siteMembershipEnabled()
-            ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id)'
-            : 's.user_id = u.id';
-        // Fetch users and check for Trmnl integration in a single query using subquery (efficiently handles the join logic)
-        const userRes = await pool.query(`
-            SELECT u.id, COALESCE(u.email, u.tesla_email) AS email, u.tesla_email, u.tesla_subject, u.roles, u.is_active, u.auth_status, u.tesla_refresh_state, u.tesla_refresh_started_at, u.last_checked_at, u.auth_lost_at, u.auth_restored_at, u.created_at${tokenCols},
-            (NULLIF(u.refresh_token, '') IS NOT NULL) AS has_refresh_token,
-            EXISTS (
-                SELECT 1
-                FROM "TrmnlInstallation" ti
-                JOIN "Site" s ON s.id = ti.site_id
-                WHERE ${access}
-            ) as has_trmnl_integration,
-            (
-                SELECT MAX(${latestStoredSampleSql('s.id')}) FROM "Site" s WHERE ${access}
-            ) as last_data_import
-            FROM "User" u
-            ORDER BY last_data_import DESC NULLS LAST, u.is_active DESC
-        `);
-        const users = (userRes.rows as (User & { has_trmnl_integration: boolean; last_data_import: string | null; has_refresh_token: boolean })[])
-            .map(user => decryptUserTokens(user, user.id));
-
-        // Fetch all sites (optimization: fetch all and map in memory instead of N+1 queries)
-        // We also strip tokens from Site results here
-        const siteRes = await pool.query(siteMembershipEnabled()
-            ? `SELECT s.id, m.user_id, s.name, s.utility, s.updated, s.installed, s.timezone, ${billingColumnSql('billing_start_day', 's')}, s.timezone_display_mode
-               FROM "Site" s JOIN "SiteMember" m ON m.site_id = s.id`
-            : `SELECT id, user_id, name, utility, updated, installed, timezone, ${billingColumnSql('billing_start_day')}, timezone_display_mode FROM "Site"`);
-        const sites = siteRes.rows as Site[];
-
-        // Map sites to users
-        const usersWithSites: UserWithSites[] = users.map(user => {
-            const userSites = sites.filter(s => s.user_id === user.id);
-            return {
-                ...user,
-                sites: userSites,
-                has_trmnl_integration: user.has_trmnl_integration,
-                last_data_import: user.last_data_import
-            };
-        });
-
-        return usersWithSites;
+    getAllUsers(options: { includeTokens?: boolean } = {}) {
+        return directory.getAllUsers(options);
     }
 
     async rememberMemberName(userId: string, name: string): Promise<void> {
@@ -207,17 +118,8 @@ export class UserRepo {
         );
     }
 
-    /** Display names and masked addresses for the shared home. */
-    async getSiteMemberEmails(siteId: string): Promise<string[]> {
-        if (!siteMembershipEnabled()) return [];
-        const { rows } = await pool.query<MemberIdentity>(`
-            SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
-            FROM "User" u
-            JOIN ${readableMembersSql()} m ON m.user_id = u.id
-            WHERE m.site_id = $1 AND m.access_suspended_at IS NULL AND u.is_active
-            ORDER BY lower(COALESCE(u.email, u.tesla_email)), u.id
-        `, [siteId]);
-        return rows.map(memberLabel);
+    getSiteMemberEmails(siteId: string) {
+        return directory.getSiteMemberEmails(siteId);
     }
 
     // === Commands ===
