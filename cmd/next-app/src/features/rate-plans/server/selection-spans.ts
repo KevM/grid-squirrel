@@ -4,7 +4,7 @@ import type { TariffSelectionScope } from '@/lib/db-types';
 import { type ExistingTimelineSpanInput } from './tariff-selection';
 import type { TariffRestorationOriginalRef, TariffReviewPlanSnapshot } from '@/features/rate-plans/contracts/tariff-contract';
 import { addCalendarDays } from '@/lib/calendar-day';
-import { buildSnapshotFromRow, type PeriodQueryRow } from './timeline-response';
+import { buildSnapshotFromRow, type PeriodQueryRow } from './period-row';
 import { hydrateTariffs } from './tariff-graph';
 import { clipPeriod } from '../domain/period-dates';
 
