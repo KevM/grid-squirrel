@@ -10,6 +10,19 @@ enum TariffSheetTests {
 @MainActor
 @Suite("Tariff authorization")
 struct TariffAuthorizationTests {
+    @Test("The dashboard forwards a reconnect requirement raised during command verification")
+    func reconnectDuringVerification() async {
+        let api = TariffTestAPI()
+        let dashboard = DashboardCoordinator(siteID: "a", api: api, timerInterval: nil)
+        dashboard.verifyCommandAccess = { [weak dashboard] _ in
+            dashboard?.requiresTeslaReconnect = true
+        }
+        await #expect(throws: CancellationError.self) {
+            try await dashboard.commitTeslaSync(fingerprint: "reviewed")
+        }
+        #expect(api.commits.isEmpty)
+    }
+
     @Test("Preview is read-only and a failed commit is sent exactly once with the reviewed fingerprint")
     func reviewedSync() async {
         let api = TariffTestAPI()
