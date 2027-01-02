@@ -11,46 +11,33 @@ extension DashboardView {
         .accessibilityIdentifier("home.live")
     }
 
-    /// The flow and validated charge both the Live card and the bar's scoreboard show.
-    func liveReadings(now: Date) -> (flow: DashboardPresentation.PowerFlow, charge: Double?)? {
+    func liveReadings(now: Date) -> HomeLiveReadings? {
         guard let power else { return nil }
-        let flow = DashboardPresentation.powerFlow(.init(
-            solarPower: power.live.solarPower, loadPower: power.live.loadPower,
-            batteryPower: power.live.batteryPower, gridPower: power.live.gridPower,
-            sourceTime: power.sources.liveStatusAt,
-            isUnavailable: coordinator.livePowerIsUnavailable), now: now)
-        let charge = MobileLivePowerResponse.validatedStateOfCharge(
-            power.stateOfCharge, takenAt: power.sources.stateOfChargeAt, now: now
-        )
-        return (flow, charge)
+        return HomeLiveReadings(power: power, unavailable: coordinator.livePowerIsUnavailable,
+                                verified: coordinator.sessionVerified, now: now)
     }
 
     func liveScoreboard(now: Date) -> DashboardPresentation.LiveScoreboard? {
-        guard coordinator.sessionVerified, !coordinator.livePowerNeedsConnection,
-              livePhase(at: now) == .loaded else { return nil }
-        return liveReadings(now: now).flatMap {
-            DashboardPresentation.liveScoreboard(flow: $0.flow, stateOfCharge: $0.charge)
-        }
+        liveReadings(now: now)?.scoreboard(needsConnection: coordinator.livePowerNeedsConnection,
+                                           phase: livePhase(at: now))
     }
 
     private func liveSection(now: Date) -> some View {
-        let livePowerIsCurrent = coordinator.sessionVerified && !coordinator.livePowerIsUnavailable && power.map {
-            DashboardPresentation.liveFreshnessNotice($0.sources.liveStatusAt, now: now) == nil
-        } == true
+        let readings = liveReadings(now: now)
         let isLoaded = livePhase(at: now) == .loaded
         return VStack(alignment: .leading, spacing: 12) {
             sectionHeading(coordinator.sessionVerified ? "Live power" : "Last recorded power")
             Group {
                 if showsConnectionCard {
                     LiveConnectionCard()
-                } else if isLoaded, let power, let readings = liveReadings(now: now) {
+                } else if isLoaded, let power, let readings {
                     StatusCard {
                         VStack(alignment: .leading, spacing: 18) {
-                            batteryHeader(power: power, charge: readings.charge, isCurrent: livePowerIsCurrent)
+                            batteryHeader(power: power, charge: readings.charge, isCurrent: readings.isCurrent)
                             Divider()
                             LivePowerFlowCards(
                                 flow: readings.flow,
-                                sparklines: liveSparklines(power: power, isCurrent: livePowerIsCurrent)
+                                sparklines: liveSparklines(power: power, isCurrent: readings.isCurrent)
                             )
                         }
                     }

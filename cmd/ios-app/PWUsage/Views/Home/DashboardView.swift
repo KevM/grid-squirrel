@@ -144,63 +144,19 @@ struct DashboardView: View {
     @ViewBuilder private var staleNotice: some View {
         // Reads `clock` only to redraw each minute: it pauses in the background, so
         // after a raise it lags, and fresh readings would look like future ones.
-        if coordinator.refreshSettled, !showsConnectionCard, let message = refreshNoticeMessage {
+        if coordinator.refreshSettled, !showsConnectionCard, let message = refreshNotice.banner {
             AvailabilityBanner(message: message, symbol: "clock.badge.exclamationmark")
         }
     }
 
-    private var historyRefreshStatus: MobileHistoryRefreshStatus? {
-        coordinator.todayHistoryRefreshStatus
-    }
-
-    private var refreshNoticeMessage: String? {
-        if let message = historyOutcomeMessage {
-            return message
-        }
-        if DashboardPresentation.homeNeedsRefresh(
-            readingTimes, energySources: energyReadingTimes, awaitingEnergy: historyRefreshStatus == .awaitingData,
-            now: max(clock, .now)
-        ) {
-            return "Some readings are over an hour old or unavailable. Pull down to refresh."
-        }
-        return nil
-    }
-
-    private var readingTimes: [Date?] {
-        var dates: [Date?] = []
-        if let power {
-            dates.append(power.sources.liveStatusAt)
-            dates.append(power.sources.stateOfChargeAt)
-        } else if coordinator.livePowerIsUnavailable {
-            dates.append(nil)
-        }
-        if today == nil, coordinator.today.isUnavailable { dates.append(nil) }
-        if bill == nil, coordinator.bill.isUnavailable { dates.append(nil) }
-        return dates
-    }
-
-    private var energyReadingTimes: [Date?] {
-        var dates: [Date?] = []
-        if today != nil {
-            let todayThrough = todaySummary?.energyDataThrough
-            dates.append(todayThrough)
-            if let timing = coordinator.loadTimingProjection(at: max(clock, .now)).activeLoadTiming {
-                dates.append(timing.energyDataThrough ?? todayThrough)
-            }
-        }
-        if let bill { dates.append(bill.sources.energyDataThrough) }
-        return dates
-    }
-
-    private var historyOutcomeMessage: String? {
-        DashboardPresentation.historyRefreshMessage(
-            historyRefreshStatus, isUnavailable: coordinator.today.isUnavailable,
-            energySources: energyReadingTimes, now: max(clock, .now)
+    private var refreshNotice: HomeRefreshNotice {
+        let now = max(clock, .now)
+        return HomeRefreshNotice(
+            power: power?.sources, powerUnavailable: coordinator.livePowerIsUnavailable,
+            today: coordinator.today, todayThrough: todaySummary?.energyDataThrough,
+            timing: coordinator.loadTimingProjection(at: now).activeLoadTiming,
+            bill: coordinator.bill, status: coordinator.todayHistoryRefreshStatus, now: now
         )
-    }
-
-    private var missingEnergyMessage: String {
-        historyOutcomeMessage ?? "Today’s totals will appear after the first energy sample is recorded."
     }
 
     var showsConnectionCard: Bool { coordinator.sessionVerified && coordinator.livePowerNeedsConnection }
@@ -246,7 +202,7 @@ struct DashboardView: View {
                 }
             }
         } else {
-            EmptyCard(symbol: "chart.bar", title: "No energy data yet", message: missingEnergyMessage)
+            EmptyCard(symbol: "chart.bar", title: "No energy data yet", message: refreshNotice.missingEnergy)
         }
     }
 

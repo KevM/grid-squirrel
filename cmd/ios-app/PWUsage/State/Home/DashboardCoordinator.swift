@@ -4,17 +4,7 @@ import PWUsageCore
 
 @MainActor
 final class DashboardCoordinator: ObservableObject {
-    /// What asked for a refresh, for both endpoints. Every call site must state
-    /// which one it is, because only an explicit request bypasses the
-    /// elapsed-time cadences: both of the first two also skip the live cadence,
-    /// not just the bill's. Only `.userGesture`, a person asking, also makes the
-    /// server import today's history; the app asking for itself uses
-    /// `.automaticRecovery`.
-    enum RefreshTrigger {
-        case userGesture, automaticRecovery, screenAppearance, scheduled
-
-        var skipsCadence: Bool { self == .userGesture || self == .automaticRecovery }
-    }
+    typealias RefreshTrigger = DashboardRefreshTrigger
 
     @Published var selectedSiteID: String
     @Published var today = DashboardEndpointState<SiteTodayState>()
