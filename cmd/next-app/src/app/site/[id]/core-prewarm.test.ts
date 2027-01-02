@@ -7,6 +7,7 @@ beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
     vi.stubEnv('NEXT_PHASE', undefined);
+    vi.stubEnv('PWUSAGE_WASM_BACKGROUND', undefined);
     vi.stubEnv('PWUSAGE_WASM_EARLY', '1');
 });
 afterEach(() => {
@@ -14,9 +15,10 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-it.each(['disabled', 'build'])('skips speculative work when %s', async mode => {
+it.each(['disabled', 'build', 'background'])('skips speculative work when %s', async mode => {
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     if (mode === 'build') vi.stubEnv('NEXT_PHASE', 'phase-production-build');
+    else if (mode === 'background') vi.stubEnv('PWUSAGE_WASM_BACKGROUND', '1');
     else vi.stubEnv('PWUSAGE_WASM_EARLY', undefined);
     (await import('./core-prewarm')).reportCorePrewarm();
     expect(ensure).not.toHaveBeenCalled();

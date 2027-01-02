@@ -106,6 +106,16 @@ raw Swift build. On Vercel, check `bill-pricing.wasm.initialized` for
 the failed stage before a CDN retry. Set `PWUSAGE_WASM_BROTLI=off` and redeploy
 to bypass decompression if cold requests regress.
 
+Set `PWUSAGE_WASM_BACKGROUND=1` at runtime to start Core on the first authorized
+site visit to any tab, including History and Settings. This takes precedence over
+`PWUSAGE_WASM_EARLY`. Next.js `after` keeps the existing promise alive after the
+response within the route timeout. Later requests benefit only on the same runtime.
+Compare `bill-pricing.wasm.initialized` with subsequent `page.completed` events by
+deployment and runtimeId. Check Vercel function duration and CPU alongside TTFB.
+Watch for `site.wasm.background-failed` (loader failure) and
+`site.wasm.background-unavailable` (registration failed) in runtime logs.
+Unset both warmup flags and redeploy to restore tab-specific loading.
+
 For a separate site-page experiment, set `PWUSAGE_WASM_EARLY=1` at runtime.
 The site page starts Core without waiting when its server module loads. This may
 happen on the first request, including History, Settings or signed-out visits.
