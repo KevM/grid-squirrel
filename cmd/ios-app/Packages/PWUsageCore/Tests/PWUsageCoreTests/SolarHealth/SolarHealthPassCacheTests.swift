@@ -1,12 +1,37 @@
 import Foundation
 @testable import PWUsageCore
+import SolarHealthTestSupport
 import Testing
 
 /// What the health pass recomputes and what it takes from the cache.
 @Suite("Solar health pass cache")
 struct SolarHealthPassCacheTests {
-    private static let planes = SolarHealthPassTests.eastWest
-    private static let scope = SolarHealthPassTests.scope
+    private static let scope = SolarForecastSiteScope(accountScopeID: "health-account", siteID: "health-site")
+    private static let planes = [SolarHealthPlane.face(90, kw: 3), .face(270, kw: 3)]
+    /// 2026-11-12: 2024 and 2025 are completed years, 2026 is the current one.
+    private static let now = Date(timeIntervalSince1970: 1_794_000_000)
+
+    private static func folder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("health-\(UUID().uuidString)")
+    }
+
+    private static func place(
+        _ planes: [SolarHealthPlane], layout: ManualSolarLayout? = nil, site: SyntheticSolarSite? = nil
+    ) throws -> SolarHealthYearFit.Place {
+        let reference = try #require(SolarHealthReference(manual: layout ?? manualLayout(for: planes), detected: nil))
+        let site = site ?? SyntheticSolarSite(planes: planes)
+        return SolarHealthYearFit.Place(
+            reference: reference, latitude: site.latitude, longitude: site.longitude, timeZone: site.timeZone)
+    }
+
+    private static func compute(
+        _ samples: [(timestamp: Date, solarWh: Double)], _ place: SolarHealthYearFit.Place,
+        cache: SolarHealthCache, now: Date = Self.now
+    ) throws -> SolarHealthResult {
+        try SolarHealthPass.compute(
+            samples: samples, place: place, context: SolarHealthPass.Context(scope: scope, cache: cache, now: now),
+            checkCancellation: {})
+    }
 
     private static let sharedSamples: [(timestamp: Date, solarWh: Double)] = {
         let site = SyntheticSolarSite(planes: planes)
@@ -21,27 +46,27 @@ struct SolarHealthPassCacheTests {
     private static func samples() -> [(timestamp: Date, solarWh: Double)] { sharedSamples }
 
     @Test func aNormalRunRecomputesOnlyTheCurrentYear() throws {
-        let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
+        let cache = SolarHealthCache(directory: Self.folder())
         let samples = Self.samples()
-        let place = try SolarHealthPassTests.place(Self.planes)
-        let first = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        let place = try Self.place(Self.planes)
+        let first = try Self.compute(samples, place, cache: cache)
         #expect(first.recomputedYears == [2025, 2026])
-        let second = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        let second = try Self.compute(samples, place, cache: cache)
         #expect(second.recomputedYears == [2026])
         #expect(second.years == first.years)
     }
 
     @Test func snowfallInvalidatesTheCompletedYearAndExcludesTheLocalDay() throws {
-        let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
+        let cache = SolarHealthCache(directory: Self.folder())
         let samples = Self.samples()
-        let place = try SolarHealthPassTests.place(Self.planes)
-        let baseline = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        let place = try Self.place(Self.planes)
+        let baseline = try Self.compute(samples, place, cache: cache)
         let snowDay = "2025-06-07"
         let firstYear = try #require(baseline.years.first)
         #expect(firstYear.dailyRatios.contains { $0.day == snowDay })
 
         let context = SolarHealthPass.Context(
-            scope: Self.scope, cache: cache, now: SolarHealthPassTests.now, snowDays: [snowDay])
+            scope: Self.scope, cache: cache, now: Self.now, snowDays: [snowDay])
         let result = try SolarHealthPass.compute(
             samples: samples, place: place, context: context, checkCancellation: {})
         let fitted = try #require(result.years.first)
@@ -56,65 +81,65 @@ struct SolarHealthPassCacheTests {
     }
 
     @Test func changingTheManualLayoutRecomputesEveryYear() throws {
-        let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
+        let cache = SolarHealthCache(directory: Self.folder())
         let samples = Self.samples()
-        _ = try SolarHealthPassTests.compute(samples, SolarHealthPassTests.place(Self.planes), cache: cache)
+        _ = try Self.compute(samples, Self.place(Self.planes), cache: cache)
         let changed = [SolarHealthPlane.face(90, kw: 3), .face(270, kw: 3.4)]
-        let result = try SolarHealthPassTests.compute(samples, SolarHealthPassTests.place(changed), cache: cache)
+        let result = try Self.compute(samples, Self.place(changed), cache: cache)
         #expect(result.recomputedYears == [2025, 2026])
     }
 
     @Test func changingTheLocationRecomputesEveryYear() throws {
-        let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
+        let cache = SolarHealthCache(directory: Self.folder())
         let samples = Self.samples()
-        let place = try SolarHealthPassTests.place(Self.planes)
-        _ = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        let place = try Self.place(Self.planes)
+        _ = try Self.compute(samples, place, cache: cache)
         let moved = SolarHealthYearFit.Place(
             reference: place.reference, latitude: place.latitude + 0.5, longitude: place.longitude,
             timeZone: place.timeZone)
-        let result = try SolarHealthPassTests.compute(samples, moved, cache: cache)
+        let result = try Self.compute(samples, moved, cache: cache)
         #expect(result.recomputedYears == [2025, 2026])
     }
 
     @Test func moreHistoryInACompletedYearRecomputesIt() throws {
-        let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
+        let cache = SolarHealthCache(directory: Self.folder())
         let samples = Self.samples()
-        let place = try SolarHealthPassTests.place(Self.planes)
+        let place = try Self.place(Self.planes)
         // Loading older history fills in the first days of June 2025.
         let partial = samples.filter { $0.timestamp >= Date(timeIntervalSince1970: 1_749_100_000) }
-        _ = try SolarHealthPassTests.compute(partial, place, cache: cache)
-        let full = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        _ = try Self.compute(partial, place, cache: cache)
+        let full = try Self.compute(samples, place, cache: cache)
         #expect(full.recomputedYears.contains(2025))
     }
 
     @Test func editingASampleValueInACompletedYearRecomputesIt() throws {
-        let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
+        let cache = SolarHealthCache(directory: Self.folder())
         let samples = Self.samples()
-        let place = try SolarHealthPassTests.place(Self.planes)
-        _ = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        let place = try Self.place(Self.planes)
+        _ = try Self.compute(samples, place, cache: cache)
         var corrected = samples
         let mid = corrected.count / 4
         corrected[mid] = (corrected[mid].timestamp, corrected[mid].solarWh + 25)
-        let result = try SolarHealthPassTests.compute(corrected, place, cache: cache)
+        let result = try Self.compute(corrected, place, cache: cache)
         #expect(result.recomputedYears == [2025, 2026])
     }
 
     @Test func aDamagedCacheFileIsRecomputedNotTrusted() throws {
-        let folder = SolarHealthPassTests.folder()
+        let folder = Self.folder()
         let cache = SolarHealthCache(directory: folder)
         let samples = Self.samples()
-        let place = try SolarHealthPassTests.place(Self.planes)
-        _ = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        let place = try Self.place(Self.planes)
+        _ = try Self.compute(samples, place, cache: cache)
         let site = folder.appendingPathComponent(Self.scope.storageHash)
         let file = site.appendingPathComponent("2025.json")
         try Data("not json".utf8).write(to: file)
-        let result = try SolarHealthPassTests.compute(samples, place, cache: cache)
+        let result = try Self.compute(samples, place, cache: cache)
         #expect(result.recomputedYears.contains(2025))
         #expect(cache.year(2025, scope: Self.scope) != nil)
     }
 
     @Test func cachedYearsKeepShadeHorizonsThatAreInfinite() throws {
-        let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
+        let cache = SolarHealthCache(directory: Self.folder())
         let mask = SolarShadeMap(
             ShadeMask(horizon: [-.infinity, 12.5], hotBins: [ShadeHotBin(azimuth: 20, elevation: 5)]))
         let year = SolarHealthYear(
@@ -130,11 +155,25 @@ struct SolarHealthPassCacheTests {
         struct Stop: Error {}
         #expect(throws: Stop.self) {
             try SolarHealthPass.compute(
-                samples: Self.samples(), place: SolarHealthPassTests.place(Self.planes),
+                samples: Self.samples(), place: Self.place(Self.planes),
                 context: SolarHealthPass.Context(
-                    scope: Self.scope, cache: SolarHealthCache(directory: SolarHealthPassTests.folder()),
-                    now: SolarHealthPassTests.now),
+                    scope: Self.scope, cache: SolarHealthCache(directory: Self.folder()),
+                    now: Self.now),
                 checkCancellation: { throw Stop() })
         }
+    }
+
+    private static func reference(_ planes: [SolarHealthPlane]) throws -> SolarHealthReference {
+        try #require(SolarHealthReference(manual: manualLayout(for: planes), detected: nil))
+    }
+
+    @Test func theKeyChangesWithAnyFaceOrInstallDate() throws {
+        let base = try Self.reference([.face(90), .face(270)])
+        #expect(base.key == (try Self.reference([.face(90), .face(270)])).key)
+        #expect(base.key != (try Self.reference([.face(90), .face(270, kw: 3.5)])).key)
+        #expect(base.key != (try Self.reference([.face(90), .face(271)])).key)
+        let dated = manualLayout(
+            for: Self.planes, installDates: [nil, Date(timeIntervalSince1970: 1_700_000_000)])
+        #expect(base.key != (try #require(SolarHealthReference(manual: dated, detected: nil))).key)
     }
 }

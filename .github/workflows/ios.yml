@@ -30,20 +30,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  solar-layout:
-    name: Solar layout tests (Linux)
+  solar-tests:
+    name: Solar package tests (Linux)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    container: swift:6.4.3-noble
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run detector and year fixtures
-        working-directory: cmd/ios-app/Packages/PWUsageCore
-        env:
-          PWUSAGE_SOLAR_SLOW_PARITY: "1"
-        run: swift test -c release
+        with:
+          # Compare the PR merge result to its first parent, including deleted files.
+          fetch-depth: 2
+      - name: Run affected portable tests
+        run: |
+          ./cmd/ios-app/test-solar-test-scope.sh
+          scope=all
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            if git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/paths"; then
+              scope=$(./cmd/ios-app/solar-test-scope.sh < "$RUNNER_TEMP/paths")
+            fi
+          fi
+          echo "Linux solar suites: $scope" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$scope" == none ]]; then exit 0; fi
+          docker run --rm -v "$PWD/cmd/ios-app/Packages/PWUsageCore:/core" -w /core \
+            -e PWUSAGE_SOLAR_SCOPE="$scope" -e PWUSAGE_SOLAR_SLOW_PARITY=1 \
+            swift:6.4.3-noble swift test -c release
 
   core-tests:
     name: Run Core Package Tests (macOS)
@@ -79,7 +90,7 @@ jobs:
 
       - name: Run PWUsageCore Tests
         env:
-          # Linux runs the detector on every PR. Main and manual runs also verify it on Apple.
+          # Linux runs affected portable suites. Keep integration and cache coverage on macOS.
           PWUSAGE_SOLAR_TESTS_ON_LINUX: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}

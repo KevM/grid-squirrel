@@ -20,17 +20,27 @@ public enum SolarHealthPass {
             self.init(now: now, snowDays: snowDays, cache: nil)
         }
 
-        init(now: Date, snowDays: Set<String>, cache: YearCache?) {
+        package init(now: Date, snowDays: Set<String>, cache: YearCache?) {
             self.now = now
             self.snowDays = snowDays
             self.cache = cache
         }
     }
 
-    struct YearCache: Sendable {
+    package struct YearCache: Sendable {
         let key: @Sendable (SolarHealthYearFit.Place, [(timestamp: Date, solarWh: Double)]) -> String
         let read: @Sendable (Int) -> SolarHealthYear?
         let store: @Sendable (SolarHealthYear) throws -> Void
+
+        package init(
+            key: @escaping @Sendable (SolarHealthYearFit.Place, [(timestamp: Date, solarWh: Double)]) -> String,
+            read: @escaping @Sendable (Int) -> SolarHealthYear?,
+            store: @escaping @Sendable (SolarHealthYear) throws -> Void
+        ) {
+            self.key = key
+            self.read = read
+            self.store = store
+        }
     }
 
     /// The pass over `samples` (ascending). A completed year is read from `cache` when its key

@@ -1,5 +1,6 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarHealth
+import SolarHealthTestSupport
 import Testing
 
 @Suite("Solar health reference and fit")
@@ -49,16 +50,6 @@ struct SolarHealthReferenceTests {
         #expect(try Self.reference([.face(180, tilt: 20), .face(185, tilt: 35)]).directions.count == 1)
         #expect(try Self.reference([.face(350), .face(10)]).directions.count == 1)
         #expect(try Self.reference([.face(100), .face(190), .face(280)]).directions.count == 3)
-    }
-
-    @Test func theKeyChangesWithAnyFaceOrInstallDate() throws {
-        let base = try Self.reference([.face(90), .face(270)])
-        #expect(base.key == (try Self.reference([.face(90), .face(270)])).key)
-        #expect(base.key != (try Self.reference([.face(90), .face(270, kw: 3.5)])).key)
-        #expect(base.key != (try Self.reference([.face(90), .face(271)])).key)
-        let dated = manualLayout(
-            for: SolarHealthPlaneSet.eastWest, installDates: [nil, Date(timeIntervalSince1970: 1_700_000_000)])
-        #expect(base.key != (try #require(SolarHealthReference(manual: dated, detected: nil))).key)
     }
 
     @Test func seasonsFollowTheHemisphere() {

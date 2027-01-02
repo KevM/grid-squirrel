@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarHealth
 import Testing
 
 @Suite("Solar Health Wasm parity")

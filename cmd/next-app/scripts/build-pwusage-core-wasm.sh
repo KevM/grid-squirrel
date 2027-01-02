@@ -41,11 +41,11 @@ trap 'rm -rf "$build_dir"' EXIT
 
 mkdir -p "$build_dir/Sources/PWUsageCoreWasm"
 cp "$app_dir/wasm/PWUsageCoreBridge.swift" "$build_dir/Sources/PWUsageCoreWasm/"
-cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingAnchor,BillingCycle,RatePeriodResolver,RatePlanCalendarDays}.swift \
+cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingAnchor,BillingCycle,RatePeriodResolver}.swift \
    "$core_dir"/Savings/{PaybackCalculator,PaybackCalculator+Projection,RateGrowth,SavingsCalculator,SavingsCalculator+Runs,SavingsCycleResult,SavingsFigures,SavingsReport,SavingsScenarioFlows}.swift \
-   "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,SiteCalendar,SolarHealthWeather,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
+   "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
    "$core_dir"/SolarLayout/SiteHistoryCheckpoints.swift "$core_dir"/../PWUsageSolarLayout/*.swift \
-   "$core_dir"/SolarHealth/{OpenMeteoArrayModel,ManualSolarLayout,ManualSolarLayout+Model,SolarHealthBaseline,SolarHealthBaseline+Score,SolarHealthClassifier,SolarHealthClassifier+Aging,SolarHealthClassifier+Rules,SolarHealthFindings,SolarHealthFit,SolarHealthPass,SolarHealthReference,SolarHealthYear,SolarHealthYearFit,SolarHealthYearFit+Reference}.swift \
+   "$core_dir"/../PWUsageCalendar/*.swift "$core_dir"/../PWUsageSolarHealth/*.swift \
    "$core_dir"/SolarForecast/{OpenMeteoClientError,OpenMeteoWeather,SolarForecast,SolarForecastCorrection}.swift \
    "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,ChargeWindowRules,EnergyFlowProjection,JobGlyphs,JobRules,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
    "$core_dir"/EvCalendar/CarDrivingUnits.swift \

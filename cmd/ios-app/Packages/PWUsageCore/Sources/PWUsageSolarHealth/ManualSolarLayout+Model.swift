@@ -69,7 +69,7 @@ extension ManualSolarLayout {
 
     /// Uses every configured system for the operational forecast. Install dates affect Solar Health's
     /// historical reference. The default geometry and inverter treatment match the web forecast.
-    func forecastLayout(detected: DetectedSolarLayout?, manualSetAt: Date?) -> SolarLayout? {
+    package func forecastLayout(detected: DetectedSolarLayout?, manualSetAt: Date?) -> SolarLayout? {
         let fallback = detected?.planes.max { ForecastLayoutRules.prefers($1.dcKwp, over: $0.dcKwp) }
         guard let planes = Self.planes(
             for: systems, azimuth: fallback?.azimuth ?? ForecastLayoutRules.defaultAzimuth,

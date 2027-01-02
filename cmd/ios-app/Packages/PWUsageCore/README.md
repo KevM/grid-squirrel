@@ -9,12 +9,20 @@ domain folder under `Sources/PWUsageCore/` has a README that says what it owns a
 lives. A new domain folder gets one too, listed in the target's `exclude` in `Package.swift` so
 SwiftPM does not warn about it.
 
-## Solar layout on Linux and Apple
+## Solar tests on Linux and Apple
 
-[PWUsageSolarLayout](Sources/PWUsageSolarLayout/README.md) has no app dependencies.
-Linux builds just this target and its tests. PRs run its detector and year fixtures on Linux,
-while macOS retains layout integration, Solar Health and the other Core tests. Main and manual
-runs also exercise the detector on macOS. Local Mac runs include it by default.
+[Health](Sources/PWUsageSolarHealth/README.md) depends on [Layout](Sources/PWUsageSolarLayout/README.md),
+which depends on [Calendar](Sources/PWUsageCalendar/). Core re-exports the portable models to app and widget.
+Apple builds keep the CryptoKit cache and integration tests.
+
+On ready PRs [solar-test-scope.sh](../../solar-test-scope.sh) selects Linux suites before pulling Swift.
+Health changes run Health. Layout or calendar source changes run both. Test and fixture changes run
+their owning suite. Package or workflow changes run both. Unrelated changes skip the Linux build.
+Update the selector and [its tests](../../test-solar-test-scope.sh) when changing dependencies.
+Main and manual runs exercise both suites on Linux and macOS.
+
+Run `PWUSAGE_SOLAR_SLOW_PARITY=1 swift test -c release` here on Linux. Set
+`PWUSAGE_SOLAR_SCOPE=health` or `PWUSAGE_SOLAR_SCOPE=layout` for a single suite.
 
 ## Energy history on macOS
 

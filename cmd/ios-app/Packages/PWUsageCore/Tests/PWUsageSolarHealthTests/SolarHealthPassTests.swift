@@ -1,18 +1,14 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarHealth
+import SolarHealthTestSupport
 import Testing
 
 /// The health pass on synthetic production whose truth is known.
 @Suite("Solar health pass")
 struct SolarHealthPassTests {
-    static let scope = SolarForecastSiteScope(accountScopeID: "health-account", siteID: "health-site")
     static let eastWest = [SolarHealthPlane.face(90, kw: 3), .face(270, kw: 3)]
     /// 2026-11-12: 2024 and 2025 are completed years, 2026 is the current one.
     static let now = Date(timeIntervalSince1970: 1_794_000_000)
-
-    static func folder() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("health-\(UUID().uuidString)")
-    }
 
     static func samples(
         _ site: SyntheticSolarSite, years: ClosedRange<Int> = 2024 ... 2026,
@@ -36,17 +32,17 @@ struct SolarHealthPassTests {
 
     static func compute(
         _ samples: [(timestamp: Date, solarWh: Double)], _ place: SolarHealthYearFit.Place,
-        cache: SolarHealthCache, now: Date = Self.now
+        now: Date = Self.now
     ) throws -> SolarHealthResult {
         try SolarHealthPass.compute(
-            samples: samples, place: place, context: SolarHealthPass.Context(scope: scope, cache: cache, now: now),
+            samples: samples, place: place, context: SolarHealthPass.Context(now: now),
             checkCancellation: {})
     }
 
     @Test func healthySiteGivesAFactorNearOneEveryYear() throws {
         let samples = Self.samples(SyntheticSolarSite(planes: Self.eastWest))
         let result = try Self.compute(
-            samples, Self.place(Self.eastWest), cache: SolarHealthCache(directory: Self.folder()))
+            samples, Self.place(Self.eastWest))
         #expect(result.years.map(\.year) == [2024, 2025, 2026])
         for year in result.years {
             let capacity = try #require(year.capacity, "\(year.year) capacity")
@@ -61,7 +57,7 @@ struct SolarHealthPassTests {
         site.planes = [.face(90, kw: 3), .face(270, kw: 3 * 0.88)]
         let samples = Self.samples(site, years: 2025 ... 2025)
         let result = try Self.compute(
-            samples, Self.place(Self.eastWest, site: site), cache: SolarHealthCache(directory: Self.folder()))
+            samples, Self.place(Self.eastWest, site: site))
         let directions = try #require(result.years.first?.capacity?.directions)
         #expect(directions.count == 2)
         #expect(abs(directions[0].azimuth - 90) < 1)
@@ -73,7 +69,7 @@ struct SolarHealthPassTests {
         let south = [SolarHealthPlane.face(180, tilt: 20, kw: 3), .face(185, tilt: 35, kw: 2)]
         let samples = Self.samples(SyntheticSolarSite(planes: south), years: 2025 ... 2025)
         let result = try Self.compute(
-            samples, Self.place(south), cache: SolarHealthCache(directory: Self.folder()))
+            samples, Self.place(south))
         let capacity = try #require(result.years.first?.capacity)
         #expect(capacity.directions.count == 1)
         #expect(abs(capacity.directions[0].factor - capacity.site) < 1e-9)
@@ -84,7 +80,7 @@ struct SolarHealthPassTests {
         var site = SyntheticSolarSite(planes: Self.eastWest)
         site.capacity = { year, _ in year == 2025 ? 0.9 : 1 }
         let result = try Self.compute(
-            Self.samples(site), Self.place(Self.eastWest), cache: SolarHealthCache(directory: Self.folder()))
+            Self.samples(site), Self.place(Self.eastWest))
         let factors = result.years.compactMap { $0.capacity?.site }
         #expect(factors.count == 3)
         #expect(abs(factors[0] - 1) < 0.02)
@@ -97,8 +93,7 @@ struct SolarHealthPassTests {
         site.capacity = { _, month in month == 7 ? 0.93 : 1 }
         let samples = Self.samples(site, years: 2025 ... 2025, monthRange: 6 ... 7, dayRange: 1 ... 28)
         let result = try Self.compute(
-            samples, Self.place(Self.eastWest),
-            cache: SolarHealthCache(directory: Self.folder()))
+            samples, Self.place(Self.eastWest))
         let months = try #require(result.years.first?.months)
         #expect(months.count == 2)
         let july = try #require(months.first { $0.month == 7 })
@@ -120,7 +115,7 @@ struct SolarHealthPassTests {
                 from: DateComponents(year: 2025, month: 10, day: 1),
                 through: DateComponents(year: 2025, month: 10, day: 16))
         let result = try Self.compute(
-            samples, Self.place(Self.eastWest, site: site), cache: SolarHealthCache(directory: Self.folder()))
+            samples, Self.place(Self.eastWest, site: site))
         let shade = try #require(result.years.first?.shade)
         let summer = try #require(shade.first { $0.season == .summer })
         let autumn = try #require(shade.first { $0.season == .autumn })
@@ -135,7 +130,7 @@ struct SolarHealthPassTests {
         site.dayScale = { dirtyDays.contains($0) ? 0.94 : 1.0 }
         let samples = Self.samples(site, years: 2025 ... 2025, monthRange: 6 ... 6, dayRange: 1 ... 18)
         let result = try Self.compute(
-            samples, Self.place(Self.eastWest, site: site), cache: SolarHealthCache(directory: Self.folder()))
+            samples, Self.place(Self.eastWest, site: site))
         let ratios = try #require(result.years.first?.dailyRatios)
         let dirty = ratios.filter { dirtyDays.contains($0.day) }
         #expect(dirty.count == dirtyDays.count)
@@ -163,7 +158,7 @@ struct SolarHealthPassTests {
         let layout = manualLayout(
             for: Self.eastWest, installDates: [Date(timeIntervalSince1970: 1_700_000_000), stepDate])
         let result = try Self.compute(
-            samples, Self.place(Self.eastWest, layout: layout), cache: SolarHealthCache(directory: Self.folder()))
+            samples, Self.place(Self.eastWest, layout: layout))
         for year in result.years {
             let factor = try #require(year.capacity?.site, "\(year.year) capacity")
             #expect(abs(factor - 1) < 0.03, "\(year.year) factor \(factor)")
@@ -189,7 +184,7 @@ struct SolarHealthPassTests {
         let reference = try #require(SolarHealthReference(manual: nil, detected: detected))
         let place = SolarHealthYearFit.Place(
             reference: reference, latitude: site.latitude, longitude: site.longitude, timeZone: site.timeZone)
-        let result = try Self.compute(samples, place, cache: SolarHealthCache(directory: Self.folder()))
+        let result = try Self.compute(samples, place)
         #expect(result.reference.source == .detected)
         #expect(abs(result.referenceScale - 1.5) < 0.04)
         let year2024 = try #require(result.years.first { $0.year == 2024 }?.capacity?.site)
@@ -248,7 +243,7 @@ struct SolarHealthPassBudgetTests {
         let place = try SolarHealthPassTests.place(SolarHealthPassTests.eastWest, site: site)
         let started = ProcessInfo.processInfo.systemUptime
         let result = try SolarHealthPassTests.compute(
-            samples, place, cache: SolarHealthCache(directory: SolarHealthPassTests.folder()))
+            samples, place)
         let seconds = ProcessInfo.processInfo.systemUptime - started
         print(String(format: "SOLAR_HEALTH_10Y_TIMING %.2f s", seconds))
         #expect(result.years.count == 10)

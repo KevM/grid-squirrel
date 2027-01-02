@@ -1,5 +1,6 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarHealth
+import SolarHealthTestSupport
 import Testing
 
 extension SolarHealthBaselineTests {

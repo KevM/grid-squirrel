@@ -1,15 +1,11 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarHealth
+import SolarHealthTestSupport
 import Testing
 
 @Suite("Solar health classification end-to-end")
 struct SolarHealthClassifierPassTests {
     private static let south = [SolarHealthPlane.face(180, tilt: 25, kw: 5)]
-    private static let scope = SolarForecastSiteScope(accountScopeID: "test-account", siteID: "site-1")
-
-    private static func folder() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("solar-health-\(UUID().uuidString)")
-    }
 
     private static func runPass(
         site: SyntheticSolarSite,
@@ -21,7 +17,7 @@ struct SolarHealthClassifierPassTests {
         let reference = try #require(SolarHealthReference(manual: manual, detected: nil))
         let timeZone = try #require(TimeZone(identifier: "America/Chicago"))
         let place = SolarHealthYearFit.Place(reference: reference, latitude: 43.4, longitude: -87.9, timeZone: timeZone)
-        let context = SolarHealthPass.Context(scope: scope, cache: SolarHealthCache(directory: folder()), now: now)
+        let context = SolarHealthPass.Context(now: now)
         let result = try SolarHealthPass.compute(
             samples: samples, place: place, context: context, checkCancellation: {})
         return (result, manual)

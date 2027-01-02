@@ -19,7 +19,7 @@ Wire contracts and value types more than one domain or target uses:
   settled-year day files (`SiteDayYearFiles.swift`, the client half of
   `cmd/next-app/src/lib/day-year-files-contract.ts`) and the `Gzip` inflater they need (Apple platforms only),
   energy flow days, `TodayEnergySummary`, day totals, Bill Outlook, load timing timeline models, and
-  [SiteTimeZone](../../PWUsageSolarLayout/SiteTimeZone.swift), re-exported from PWUsageSolarLayout for Apple, Linux and Wasm builds.
+  [SiteTimeZone](../../PWUsageCalendar/SiteTimeZone.swift), re-exported from PWUsageCalendar for Apple, Linux and Wasm builds.
   Load timing segments carry the billing tariff name when the server supplies it. Older cached
   timelines without that field still decode.
 - Today's Energy snapshot (the widget's data, with its local `SiteDayRecord` projection, flow day, and solar forecast

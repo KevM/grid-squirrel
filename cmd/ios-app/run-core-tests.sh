@@ -35,9 +35,9 @@ while (($# > 0)); do
 done
 
 cmd=(swift test --package-path Packages/PWUsageCore -c "$config")
-# Keep layout integration and Solar Health in Core. Only the standalone suite moves to Linux.
+# Keep layout integration and health cache tests on Apple platforms.
 if [[ "${PWUSAGE_SOLAR_TESTS_ON_LINUX:-}" == 1 ]]; then
-    cmd+=(--skip 'PWUsageSolarLayoutTests\.')
+    cmd+=(--skip 'PWUsageSolar(Layout|Health)Tests\.')
 fi
 if ((${#extra_args[@]} > 0)); then
     cmd+=("${extra_args[@]}")

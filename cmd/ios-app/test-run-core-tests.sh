@@ -17,7 +17,7 @@ check_split() {
     local mode=$1 config=$2 parity=$3
     local prefix="$parity test --package-path Packages/PWUsageCore -c $config"
     if [[ "${PWUSAGE_SOLAR_TESTS_ON_LINUX:-}" == 1 ]]; then
-        prefix+=' --skip PWUsageSolarLayoutTests\.'
+        prefix+=' --skip PWUsageSolar(Layout|Health)Tests\.'
     fi
     ./run-core-tests.sh "$mode" >"$sandbox/actual"
     diff -u - "$sandbox/actual" <<EXPECTED
@@ -28,7 +28,7 @@ EXPECTED
 
 check_split --debug debug 0
 check_split --full release 1
-# On PRs, exclude only the Linux test module from both macOS passes.
+# On PRs, exclude only the Linux test modules from both macOS passes.
 PWUSAGE_SOLAR_TESTS_ON_LINUX=1 check_split --debug debug 0
 PWUSAGE_SOLAR_TESTS_ON_LINUX=1 check_split --full release 1
 [[ "$(./run-core-tests.sh --filter UtilityPickerModelTests)" == \
