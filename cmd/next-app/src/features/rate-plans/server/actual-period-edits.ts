@@ -1,7 +1,7 @@
+import { createOwnerPeriod } from './period-create';
 import { preparePeriodPatch, recordPeriodSelection, replacePeriod } from './period-patch';
 import { affectedHistory } from '../domain/affected-history';
 import type { PoolClient } from 'pg';
-import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import {
   enqueueReattributionOnClient,
@@ -10,26 +10,17 @@ import {
 } from './tariff-reattribution-queue';
 import { addCalendarDays } from '@/lib/calendar-day';
 import {
-  compileSeasonsToParsedTariff,
-  computeSpanMutations,
   TariffValidationError,
-  validateTariffPlanInput,
-  type NewSpanRow,
   type TariffPlanWriteInput,
 } from '@/features/rate-plans/domain/tariff-timeline';
-import { insertTariffGraph } from './tariff-graph';
 import { loadExistingSpans, applySpanMutationPlan, healVacatedIntervalWithTesla } from './tariff-period-store';
 import { applyEstimatesOnClient } from './tariff-estimate-store';
-import { assertPlanNameAvailable } from './tariff-names';
-import { insertTariffSelectionOnClient } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';
 import { maxEnd, minDate } from '../domain/period-dates';
 import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient } from './tariff-restoration';
 import {
   editPeriod,
   assertCanDeletePeriod,
-  assertPeriodLimit,
-  assertLegacyMutationPreservesProtectedSpans,
 } from './period-edit';
 
 async function queueAffectedHistory(
@@ -48,43 +39,7 @@ export async function createManualPeriod(
   input: TariffPlanWriteInput
 ) {
   const { createdPeriodId, newTariffId, validated, reattribution, queued } = await editPeriod(siteId, async (client, today) => {
-    const validated = validateTariffPlanInput(input, today);
-    await assertPlanNameAvailable(client, siteId, validated.name, null);
-
-    const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-    const newHash = tariffContentHash(parsed);
-    const newTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-
-    const existing = await loadExistingSpans(client, siteId);
-    assertLegacyMutationPreservesProtectedSpans(existing, validated.effectiveFrom, validated.effectiveTo);
-    const replacedOriginals = await collectReplacedOriginalsOnClient(client, existing, validated.effectiveFrom, validated.effectiveTo);
-    const selectionId = await insertTariffSelectionOnClient(client, {
-      siteId,
-      scope: 'actual',
-      tariffId: newTariffId,
-      effectiveFrom: validated.effectiveFrom,
-      effectiveTo: validated.effectiveTo,
-      source: 'manual',
-      choiceKind: 'owner',
-      candidateKind: 'manual',
-      selectedByUserId: userId,
-      exportRateProvenance: 'manual',
-      selectedContentHash: newHash,
-    });
-    await storeSelectionOriginalsOnClient(client, siteId, 'actual', selectionId, replacedOriginals);
-
-    const incoming: NewSpanRow = {
-      tariffId: newTariffId,
-      source: 'manual',
-      effectiveFrom: validated.effectiveFrom,
-      effectiveTo: validated.effectiveTo,
-      updatedByUserId: userId,
-      ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-    };
-    const plan = computeSpanMutations(existing, incoming);
-    assertPeriodLimit(existing, plan);
-    const inserted = await applySpanMutationPlan(client, siteId, plan);
-    const createdPeriodId = inserted.at(-1)?.id ?? 0;
+    const { createdPeriodId, newTariffId, validated } = await createOwnerPeriod(client, 'actual', siteId, userId, today, input);
     const estimateChanges = (await applyEstimatesOnClient(client, siteId, today)).changed;
     // The site now has a rate plan: rerun the estimate job so the actual timeline is built from it.
     await client.query(`UPDATE "SiteUtility" SET status = 'pending', next_check_at = NULL, updated_at = clock_timestamp() WHERE site_id = $1 AND status = 'needs_plan'`, [siteId]);
