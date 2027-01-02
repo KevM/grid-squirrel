@@ -3,7 +3,7 @@ import PWUsageCore
 
 extension DashboardCoordinator: MembershipDashboard {}
 
-extension PWUsageAppModel: HomeMembershipSession {
+extension PWUsageAppModel {
     func fetchSessionSites() async throws -> [MobileSite] {
         try await api.fetchSites()
     }
