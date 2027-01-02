@@ -26,7 +26,7 @@ struct EvCalendarMarker: View {
             Image(systemName: "circle.fill")
                 .font(.caption2)
                 .foregroundStyle(EvCalendarColor(calendar).tint)
-                .accessibilityLabel("Calendar, \(EvCalendarSettingsView.displayName(calendar))")
+                .accessibilityLabel("Calendar, \(EvCalendarRowContent.displayName(calendar))")
         }
     }
 }

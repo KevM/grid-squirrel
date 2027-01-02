@@ -23,6 +23,10 @@ eligibility here and exercise the sheet route in `PWUsageTests`.
 [Account tests](Tests/PWUsageCoreTests/Presentation/Accounts/) exercise sign-in and settings with
 injected clients. The app tests cover preference storage, HTTP requests and SwiftUI layout.
 
+[EV Calendar presentation](Sources/PWUsagePresentation/EvCalendar/) includes the observable link
+checker. Its feed reader is injected, so [native tests](Tests/PWUsageCoreTests/Presentation/EvCalendar/)
+exercise the same state transitions as the app while the URL session stays in the app.
+
 ## Conventions
 
 - **Public API is what the app uses.** Mark a type and the members the app reads, calls or builds
