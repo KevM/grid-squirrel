@@ -1,26 +1,18 @@
+import { json, rejectEmailRequest } from '@/lib/accounts/email-request';
+import { readEmailProof } from '@/lib/accounts/verify-email-request';
 import { NextRequest, NextResponse } from 'next/server';
 import { confirmEmailForAccount } from '@/lib/accounts/account-for-email';
 import { accountEmailOrigin } from '@/lib/accounts/account-email-origin';
-import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { clearEmailCallbackCookie, EMAIL_CHANGE_CALLBACK_COOKIE, savedEmailCallback } from '@/lib/accounts/email-callback-cookie';
 import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
-import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
 import { buildEmailChangedNotice } from '@/lib/accounts/sign-in-email';
 import { getCurrentSession } from '@/lib/auth-checks';
-import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
 import { normalizeEmailAddress } from '@/lib/email/email-config';
 import { sendEmail } from '@/lib/email/send-email';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
 import { safeCallbackPath } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
-
-const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
-
-function json(body: Record<string, unknown>, status = 200): NextResponse {
-    return NextResponse.json(body, { status, headers: NO_STORE });
-}
 
 /** Best effort: the change is already made, so a failed notice is logged and not reported. */
 async function notifyPreviousAddress(previousEmail: string, appUrl: string): Promise<void> {
@@ -40,8 +32,8 @@ async function notifyPreviousAddress(previousEmail: string, appUrl: string): Pro
  * same account; anything else reads as `expired`.
  */
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
-    if (!accountsSignInEnabled()) return new NextResponse(null, { status: 404 });
-    if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
+    const denied = rejectEmailRequest(request);
+    if (denied) return denied;
 
     const appUrl = accountEmailOrigin(request);
     if (!appUrl) return json({ error: 'temporarily_unavailable' }, 503);
@@ -49,24 +41,9 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     const session = await getCurrentSession();
     if (!session) return json({ error: 'unauthorized' }, 401);
 
-    const limit = await checkAuthRateLimit('verify_per_ip', requestIp(request));
-    if (!limit.allowed) {
-        if (limit.reason === 'unavailable') return json({ error: 'temporarily_unavailable' }, 503);
-        return json({ error: 'retry_later', reason: 'rate_limited', retryAfter: new Date(Date.now() + limit.retryAfterSeconds * 1000).toISOString() }, 429);
-    }
-
-    let body: unknown;
-    try {
-        body = await request.json();
-    } catch {
-        body = null;
-    }
-    const parsed = parseChallengeProof(body);
-    if (!parsed) {
-        logEvent('warn', 'auth.email.change-failed', { proof: 'unknown', reason: 'invalid' });
-        return json({ error: 'invalid' }, 400);
-    }
-    const { challengeId, proof } = parsed;
+    const parsed = await readEmailProof(request, 'auth.email.change-failed');
+    if (parsed instanceof NextResponse) return parsed;
+    const { challengeId, proof, body } = parsed;
     const account = accountFingerprint(session.id);
 
     const consumed = await consumeEmailChallenge(challengeId, proof, 'email_change', session.id);

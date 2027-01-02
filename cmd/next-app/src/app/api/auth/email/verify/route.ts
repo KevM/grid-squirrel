@@ -1,13 +1,11 @@
+import { json, rejectEmailRequest } from '@/lib/accounts/email-request';
+import { readEmailProof } from '@/lib/accounts/verify-email-request';
 import { NextRequest, NextResponse } from 'next/server';
 import { accountForConfirmedEmail } from '@/lib/accounts/account-for-email';
-import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
 import { passkeysAvailable } from '@/lib/accounts/webauthn-config';
 import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
-import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
-import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
 import { clearEmailCallbackCookie, savedEmailCallback, SIGN_IN_CALLBACK_COOKIE } from '@/lib/accounts/email-callback-cookie';
 import { PASSKEY_OFFER_COOKIE } from '@/lib/accounts/passkey-offer-cookie';
 import { UserRepo } from '@/lib/user-repo';
@@ -17,12 +15,6 @@ export const dynamic = 'force-dynamic';
 
 /** Reasons after which the challenge can never succeed, so the saved callback has no use. */
 const TERMINAL_REASONS: ReadonlySet<string> = new Set(['expired', 'too_many_attempts', 'used']);
-const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
-
-function json(body: Record<string, unknown>, status = 200): NextResponse {
-    return NextResponse.json(body, { status, headers: NO_STORE });
-}
-
 function clearCallbackCookie(request: NextRequest, response: NextResponse): NextResponse {
     return clearEmailCallbackCookie(response, request, SIGN_IN_CALLBACK_COOKIE);
 }
@@ -44,26 +36,11 @@ async function shouldOfferPasskey(request: NextRequest, userId: string): Promise
  * Reasons are reported as stored, except `unknown`, which reads as `expired` so an id probe learns nothing.
  */
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
-    if (!accountsSignInEnabled()) return new NextResponse(null, { status: 404 });
-    if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
+    const denied = rejectEmailRequest(request);
+    if (denied) return denied;
 
-    const limit = await checkAuthRateLimit('verify_per_ip', requestIp(request));
-    if (!limit.allowed) {
-        if (limit.reason === 'unavailable') return json({ error: 'temporarily_unavailable' }, 503);
-        return json({ error: 'retry_later', reason: 'rate_limited', retryAfter: new Date(Date.now() + limit.retryAfterSeconds * 1000).toISOString() }, 429);
-    }
-
-    let body: unknown;
-    try {
-        body = await request.json();
-    } catch {
-        body = null;
-    }
-    const parsed = parseChallengeProof(body);
-    if (!parsed) {
-        logEvent('warn', 'auth.email.verify-failed', { proof: 'unknown', reason: 'invalid' });
-        return json({ error: 'invalid' }, 400);
-    }
+    const parsed = await readEmailProof(request, 'auth.email.verify-failed');
+    if (parsed instanceof NextResponse) return parsed;
     const { challengeId, proof } = parsed;
 
     const consumed = await consumeEmailChallenge(challengeId, proof, 'sign_in');
