@@ -2,7 +2,7 @@
 
 Grid Squirrel (code name PWUsage).
 
-[Account presentation](Packages/PWUsageCore/Sources/PWUsagePresentation/Accounts/) owns Settings routing, one-shot Solar System launches, passkey preferences and the Connections model. SwiftUI maps tab placement and handles navigation, clipboard writes and local sign-out.
+[Account presentation](Packages/PWUsageCore/Sources/PWUsagePresentation/Accounts/) owns sign-in gate ordering, session routing, Settings routing, one-shot Solar System launches, passkey preferences and the Connections model. SwiftUI maps tab placement and handles navigation, clipboard writes and local sign-out.
 
 Settings → Connections groups Tesla Powerwall under Energy Systems, Trmnl under Displays, and AI assistants and billing tokens under Apps & Data. Tesla Powerwall shows connection status, homes and reconnect or disconnect actions. Account holds email, passkeys, sign-out and deletion. Demo mode shows Trmnl directly in Settings.
 

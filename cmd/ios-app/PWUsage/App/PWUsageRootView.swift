@@ -83,7 +83,7 @@ struct PWUsageRootView: View {
             signedOutScreen
         case .signedIn:
             if let coordinator = model.coordinator,
-               let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
+               let site = model.screenState.home(among: model.sites, selectedID: model.selectedSiteID) {
                 if coordinator.requiresSignIn {
                     connectingScreen
                 } else {
