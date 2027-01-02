@@ -3,31 +3,23 @@ import SwiftUI
 /// Each Home card's phase, and the invisible placeholders that keep a waiting
 /// card the size of the loaded one.
 extension DashboardView {
-    private static func status<Response>(_ state: DashboardEndpointState<Response>) -> HomeEndpointStatus {
-        HomeEndpointStatus(hasResponse: state.response != nil, wait: state.freshReadingWait)
-    }
-
     func livePhase(at now: Date) -> HomeCardPhase {
-        HomeLoadingPresentation.phase(Self.status(coordinator.power), now: now)
+        coordinator.power.cardPhase(at: now)
     }
 
     func summaryPhase(at now: Date) -> HomeCardPhase {
-        HomeLoadingPresentation.phase(Self.status(coordinator.today), now: now)
+        coordinator.today.cardPhase(at: now)
     }
 
     func smartShiftPhase(at now: Date) -> HomeCardPhase {
-        guard coordinator.canFetchTariffs, coordinator.activeTariffTimeline == nil else {
-            return summaryPhase(at: now)
-        }
-        return HomeLoadingPresentation.combinedPhase(
-            Self.status(coordinator.today),
-            Self.status(coordinator.tariffs),
-            now: now
+        HomeLoadingPresentation.smartShiftPhase(
+            today: coordinator.today.cardStatus, tariffs: coordinator.tariffs.cardStatus,
+            canFetch: coordinator.canFetchTariffs, hasTimeline: coordinator.activeTariffTimeline != nil, now: now
         )
     }
 
     func billPhase(at now: Date) -> HomeCardPhase {
-        HomeLoadingPresentation.phase(Self.status(coordinator.bill), now: now)
+        coordinator.bill.cardPhase(at: now)
     }
 
     var cardTransition: AnyTransition {
@@ -96,17 +88,10 @@ extension DashboardView {
 
     var smartShiftDetail: String? {
         let now = coordinator.now()
-        var details: [String] = []
-        if let next = coordinator.todayRateBands.first(where: { $0.start > now }),
-           let zone = coordinator.knownSiteTimeZone {
-            let time = next.start.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
-            let remaining = (now ..< next.start).formatted(.components(style: .abbreviated, fields: [.hour, .minute]))
-            details.append("\(next.period.displayName) at \(time) · in \(remaining)")
-        }
-        if let hold = BatteryHoldAccessoryModel(state: coordinator.batteryHold, now: now) {
-            details.append(hold.title)
-        }
-        return details.isEmpty ? nil : details.joined(separator: "\n")
+        return HomeLoadingPresentation.smartShiftDetail(
+            bands: coordinator.todayRateBands, zone: coordinator.knownSiteTimeZone,
+            holdTitle: BatteryHoldAccessoryModel(state: coordinator.batteryHold, now: now)?.title, now: now
+        )
     }
 
     func smartShiftCardContent(_ summary: DashboardPresentation.LoadTimingSummary) -> some View {

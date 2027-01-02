@@ -2,7 +2,7 @@ import Foundation
 
 /// Decide when to price a bill independently of the transport and the dashboard's published state.
 struct BillRefreshPolicy {
-    typealias Trigger = DashboardCoordinator.RefreshTrigger
+    typealias Trigger = DashboardRefreshTrigger
     static let forecastRefreshAge: TimeInterval = 20 * 60
     static let minimumInterval: TimeInterval = 5 * 60
     private static let scheduledInterval: TimeInterval = 30 * 60

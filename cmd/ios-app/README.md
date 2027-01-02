@@ -222,6 +222,8 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 ## Dashboard lifecycle
 
 `DashboardCoordinator+Lifecycle` manages foreground entry, access restoration and request teardown.
+Home loading, freshness, history validators, bill cadence and refresh notices live in
+`PWUsagePresentation/Home` alongside the scheduler. The app owns lifecycle and persistence.
 `DashboardRefreshScheduler` shares endpoint requests and coalesces follow-up work per home. A newer
 request during a history read queues one more pass. A site change, offline suspension or sign-out
 cancels that work and discards pending passes without touching a replacement home's requests.
