@@ -38,8 +38,8 @@ struct SolarSetupProgressModelTests {
     /// Activates, waits for the first read, then watches until the loop sleeps.
     func watch(_ model: SolarSetupProgressModel, _ ticker: ProgressTicker, api: FakeSolarSetupAPI)
         async throws {
-        model.activate(scope: scope)
-        try await eventually { model.status != nil }
+        await model.activate(scope: scope).value
+        try #require(model.status != nil)
         #expect(await api.count("fetch") == 1)
         model.setWatching(true)
         try await eventually { ticker.sleeps.count == 1 }
@@ -82,13 +82,13 @@ struct SolarSetupProgressModelTests {
     @Test func noLoopWhenNotWatching() async throws {
         let api = FakeSolarSetupAPI(next: try loading())
         let (model, ticker) = make(api)
-        model.activate(scope: scope)
-        try await eventually { model.status != nil }
+        await model.activate(scope: scope).value
+        try #require(model.status != nil)
         try await staysTrue { ticker.sleeps.isEmpty }
         #expect(await api.count("fetch") == 1)
         #expect(await api.count("nudge") == 0)
         // A fresh copy is not read again within five minutes.
-        model.activate(scope: scope)
+        await model.activate(scope: scope).value
         try await staysTrue { ticker.sleeps.isEmpty }
         #expect(await api.count("fetch") == 1)
         model.stop()
@@ -173,8 +173,8 @@ struct SolarSetupProgressModelTests {
     @Test func restartCallsServer() async throws {
         let api = FakeSolarSetupAPI(next: try loading())
         let (model, _) = make(api)
-        model.activate(scope: scope)
-        try await eventually { model.status != nil }
+        await model.activate(scope: scope).value
+        try #require(model.status != nil)
         model.restart()
         try await eventuallyAsync { await api.count("restart") == 1 }
         model.stop()
@@ -183,12 +183,13 @@ struct SolarSetupProgressModelTests {
     @Test func stoppingClearsTheStatusAndASiteChangeDropsTheOldOne() async throws {
         let api = FakeSolarSetupAPI(next: try loading())
         let (model, _) = make(api)
-        model.activate(scope: scope)
-        try await eventually { model.status?.scope == scope }
+        await model.activate(scope: scope).value
+        try #require(model.status?.scope == scope)
         let other = SolarForecastSiteScope(accountScopeID: "acct", siteID: "other")
-        model.activate(scope: other)
+        let nextRead = model.activate(scope: other)
         #expect(model.status == nil)
-        try await eventually { model.status?.scope == other }
+        await nextRead.value
+        #expect(model.status?.scope == other)
         model.stop()
         #expect(model.status == nil)
     }

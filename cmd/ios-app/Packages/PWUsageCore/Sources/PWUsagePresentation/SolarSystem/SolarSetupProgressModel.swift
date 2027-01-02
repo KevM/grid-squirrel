@@ -44,17 +44,20 @@ final class SolarSetupProgressModel {
     }
 
     /// Foreground or a site change: show the cached copy, then read it unless it is fresh.
-    func activate(scope: SolarForecastSiteScope) {
+    /// The returned task finishes after the initial read, independently of the watch loop.
+    @discardableResult
+    func activate(scope: SolarForecastSiteScope) -> Task<Void, Never> {
         if self.scope != scope {
             reset()
             self.scope = scope
         }
         let generation = generation
-        Task {
+        let initialRead = Task {
             await reload(generation)
             await refresh(maxAge: Self.readMaxAge, generation: generation)
         }
         startLoop()
+        return initialRead
     }
 
     /// Solar System or the banner is on screen, in the foreground.
