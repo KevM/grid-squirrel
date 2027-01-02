@@ -24,7 +24,11 @@ struct SolarAnalysisStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try excludeFromBackup(directory)
         let url = file(for: scope)
-        try encoder.encode(snapshot).write(to: url, options: [.atomic, .completeFileProtection])
+        var options: Data.WritingOptions = .atomic
+        #if os(iOS)
+            options.insert(.completeFileProtection)
+        #endif
+        try encoder.encode(snapshot).write(to: url, options: options)
         try excludeFromBackup(url)
     }
 

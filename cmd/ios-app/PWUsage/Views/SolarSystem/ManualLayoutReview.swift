@@ -9,30 +9,24 @@ struct ManualLayoutReview: View {
     let isSaving: Bool
     let onSave: () async -> Void
 
-    private var flags: [ManualLayoutFlag] {
-        ManualLayoutComparison.flags(manual: layout, detected: detected, on: .now)
-    }
-
     var body: some View {
+        let review = ManualLayoutSummary(layout: layout, detected: detected, now: .now)
         List {
             Section("You entered") {
-                LabeledContent("Total size", value: SolarSystemFormatting.kilowatts(layout.nameplateKw(on: .now)))
-                ForEach(layout.systems) { system in
-                    ForEach(system.faces) { face in entered(face) }
+                LabeledContent("Total size", value: review.size)
+                ForEach(review.faces) { face in
+                    LabeledContent(face.size, value: face.direction)
                 }
             }
-            if let detected, detected.status == .detected {
+            if let production = review.production {
                 Section("Found from your production") {
-                    LabeledContent("Production implies", value: SolarSystemFormatting.kilowatts(
-                        detected.planes.reduce(0) { $0 + $1.effectiveKw }))
-                    ForEach(Array(detected.planes.enumerated()), id: \.offset) { _, plane in
-                        LabeledContent(
-                            SolarSystemFormatting.direction(plane.azimuth),
-                            value: "\(Int(plane.tilt.rounded()))° tilt")
+                    LabeledContent("Production implies", value: production.size)
+                    ForEach(Array(production.planes.enumerated()), id: \.offset) { _, plane in
+                        LabeledContent(plane.direction, value: plane.tilt)
                     }
                 }
             }
-            differencesSection
+            differencesSection(review.differences)
         }
         .navigationTitle("Review")
         .inlineNavigationTitle()
@@ -50,25 +44,21 @@ struct ManualLayoutReview: View {
         .background(.bar)
     }
 
-    private func entered(_ face: ManualSolarFace) -> some View {
-        let direction = face.azimuthDegrees.map(SolarSystemFormatting.direction) ?? "Direction found"
-        return LabeledContent(
-            SolarSystemFormatting.panelSize(face), value: direction)
-    }
-
-    @ViewBuilder private var differencesSection: some View {
+    private func differencesSection(_ differences: [String]) -> some View {
         Section {
-            if flags.isEmpty {
+            if differences.isEmpty {
                 Text("What you entered matches what was found.")
             } else {
-                ForEach(Array(flags.enumerated()), id: \.offset) { _, flag in
-                    Text(SolarSystemFormatting.message(for: flag))
+                ForEach(Array(differences.enumerated()), id: \.offset) { _, message in
+                    Text(message)
                 }
             }
         } header: {
             Text("Differences")
         } footer: {
-            if !flags.isEmpty { Text("You can still save. These only point at what might be worth a second look.") }
+            if !differences.isEmpty {
+                Text("You can still save. These only point at what might be worth a second look.")
+            }
         }
     }
 }

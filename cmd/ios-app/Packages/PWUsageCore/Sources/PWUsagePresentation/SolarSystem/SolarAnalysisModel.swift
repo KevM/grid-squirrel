@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import PWUsageCore
 
+protocol SolarAnalysisAPI: Sendable {
+    func fetchSolarAnalysis(siteID: String) async throws -> SolarAnalysisSnapshot?
+}
+
 enum SolarAnalysisState: Equatable {
     case pending
     case failed
@@ -18,6 +22,7 @@ enum SolarAnalysisState: Equatable {
 @MainActor
 @Observable
 final class SolarAnalysisModel {
+    static let seenKeyPrefix = "solarHealthSeenFindings."
     private let api: (any SolarAnalysisAPI)?
     private let store: SolarAnalysisStore
     private let defaults: UserDefaults
@@ -137,6 +142,6 @@ final class SolarAnalysisModel {
     }
 
     private var seenKey: String? {
-        scope.map { SolarHealthModel.seenKeyPrefix + $0.storageHash }
+        scope.map { Self.seenKeyPrefix + $0.storageHash }
     }
 }

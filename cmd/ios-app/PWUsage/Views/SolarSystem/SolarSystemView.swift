@@ -36,9 +36,15 @@ struct SolarSystemView: View {
 
     private var record: SolarLayoutRecord? { session.scope == scope ? session.record : nil }
 
-    private var stored: (location: SolarHomeLocation?, layout: SolarLayout?)? {
-        guard case .enabled(let location, let layout, _)? = coordinator.solar.layoutStatus else { return nil }
-        return (location, layout)
+    private var system: SolarSystemDisplay {
+        SolarSystemDisplay(status: status, response: coordinator.solar.layoutStatus)
+    }
+
+    private var finances: SolarSystemFinances {
+        SolarSystemFinances(
+            timeline: coordinator.savingsTimeline, bill: coordinator.bill.response,
+            snapshot: analysisSnapshot, usesServer: coordinator.solarAnalysis.usesServer,
+            savings: coordinator.savings)
     }
 
     var body: some View {
@@ -101,15 +107,15 @@ struct SolarSystemView: View {
             }
         case .findings:
             if let report = healthReport {
-                SolarHealthFindingsSheet(report: report, context: inspectionContext(layout: activeLayout))
+                SolarHealthFindingsSheet(report: report, context: inspectionContext(layout: system.layout))
             }
         case .systemCosts(let origin):
             SystemCostsForm(
                 costs: coordinator.savingsTimeline?.systemCosts,
-                batteryStartDay: batteryStartDay,
-                hasPowerwall: hasPowerwall,
-                timeZone: siteTimeZone,
-                currency: currency
+                batteryStartDay: finances.batteryStartDay,
+                hasPowerwall: finances.hasPowerwall,
+                timeZone: finances.timeZone,
+                currency: finances.currency
             ) { request in
                 guard isCurrent(origin) else { return "The selected home changed." }
                 return await coordinator.saveSystemCosts(request)
@@ -128,37 +134,9 @@ struct SolarSystemView: View {
         origin == scope && coordinator.selectedSiteID == origin.siteID
     }
 
-    /// The savings timeline's zone first, so the payback section matches the savings math; then the bill's zone.
-    private var siteTimeZone: TimeZone {
-        let identifier = coordinator.savingsTimeline?.timezone ?? coordinator.bill.response?.site.timezone ?? ""
-        return TimeZone(identifier: identifier) ?? .current
-    }
-
-    private var currency: String {
-        analysisSnapshot?.currency ?? coordinator.savingsTimeline?.currency
-            ?? coordinator.bill.response?.currentBill.currency ?? "USD"
-    }
-
-    /// The Powerwall's first day of battery flow, from the savings report.
-    private var batteryStartDay: String? {
-        if coordinator.solarAnalysis.usesServer { return analysisSnapshot?.savings?.batteryStartDay }
-        guard case .ready(let report) = coordinator.savings else { return nil }
-        return report.batteryStartDay
-    }
-
-    private var hasPowerwall: Bool {
-        coordinator.savingsTimeline?.battery != nil
-            || batteryStartDay != nil
-            || coordinator.savingsTimeline?.systemCosts?.powerwall != nil
-    }
-
-    private var activeLayout: SolarLayout? {
-        status != nil ? status?.layout : stored?.layout
-    }
-
     private func content(_ presentation: SiteHistoryPresentation) -> some View {
         // The status's own layout honors the Debug "Ignore Existing Layout" setting.
-        let layout = activeLayout
+        let layout = system.layout
         return ScrollViewReader { proxy in
             list(presentation, layout: layout)
                 // The screen keeps its place between visits, and an owed reveal plays only once.
@@ -185,8 +163,7 @@ struct SolarSystemView: View {
                         input: SolarSystemSceneInput(
                             status: status, layout: layout, isWaiting: presentation.phase == .waiting,
                             manualLayout: record?.manualLayout, healthOverlay: overlay, now: .now),
-                        summary: status == nil && layout != nil
-                            ? layout.map(SiteHistoryPresentation.describe) ?? "" : presentation.accessibilitySummary,
+                        summary: system.summary(presentation),
                         onRevealSeen: onRevealSeen)
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 0))
                         .id(Self.visualID)
@@ -201,7 +178,7 @@ struct SolarSystemView: View {
                 }
             } else if coordinator.solar.layoutStatus == nil {
                 Section { Text("Checking solar forecast availability…") }
-            } else if stored == nil {
+            } else if !system.hasStoredSystem {
                 Section { Text("Solar forecasting isn’t available for this site yet.") }
             }
             fullHistorySection
@@ -211,45 +188,32 @@ struct SolarSystemView: View {
                 onShowFindings: { destination = .findings },
                 onEditLayout: { destination = .panels(scope) }
             )
-            if stored != nil || status != nil { locationSection }
+            if system.showsLocation { locationSection }
             #if DEBUG
                 if let debugActions { SiteHistoryDebugSection(actions: debugActions) }
             #endif
         }
     }
 
-    /// Nil until the rate plan timeline loads.
-    private var hasRatePlans: Bool? { coordinator.savingsTimeline.map { !$0.periods.isEmpty } }
-
     private var savingsSection: some View {
         SolarSystemSavingsSection(
             state: coordinator.presentedSavings(),
-            currency: currency,
-            hasRatePlans: hasRatePlans,
+            currency: finances.currency,
+            hasRatePlans: finances.hasRatePlans,
             onOpenRatePlans: {
-                let entry = SavingsPresentation.ratePlansEntry(hasRatePlans: hasRatePlans)
+                let entry = SavingsPresentation.ratePlansEntry(hasRatePlans: finances.hasRatePlans)
                 destination = .ratePlans(startsAdding: entry.startsAdding, scrollTo: entry.startsAdding ? nil : .today)
             },
             onCaveatAction: routeCaveat,
             estimatePrompt: RateEstimatesPresentation.prompt(coordinator.savingsTimeline?.estimates),
             estimateUtilityName: coordinator.savingsTimeline?.estimates?.utilityName,
             onChooseEstimateSetup: { destination = .rateEstimates($0) },
-            fixedPlanNote: RateEstimatesPresentation.fixedPlanMayBeOutdatedNote(
-                coordinator.savingsTimeline?.estimates,
-                referencePeriods: coordinator.savingsTimeline?.referencePeriods ?? [],
-                periods: coordinator.savingsTimeline?.periods ?? []
-            ),
-            historyCoverage: historyCoverage,
-            timeZone: siteTimeZone,
+            fixedPlanNote: finances.fixedPlanNote,
+            historyCoverage: finances.coverage(fullHistory?.access),
+            timeZone: finances.timeZone,
             computedAt: analysisSnapshot?.computedAt,
             onHistoryAction: runHistoryAction
         )
-    }
-
-    private var historyCoverage: SavingsHistoryCoverage {
-        if let snapshot = analysisSnapshot { return SavingsHistoryCoverage(snapshot: snapshot) }
-        guard case .ready(let report) = coordinator.savings else { return .complete }
-        return SavingsHistoryCoverage(firstStoredDay: report.firstStoredDay, fullHistory: fullHistory?.access)
     }
 
     func runHistoryAction(_ action: FullHistoryPresentation.Action) {
@@ -273,11 +237,11 @@ struct SolarSystemView: View {
             state: coordinator.presentedSavings(),
             costs: coordinator.savingsTimeline?.systemCosts,
             change: solarHealth?.report?.changeOverTime,
-            currency: currency,
-            timeZone: siteTimeZone,
+            currency: finances.currency,
+            timeZone: finances.timeZone,
             onEditCosts: { destination = .systemCosts(scope) },
             onCaveatAction: routeCaveat,
-            historyCoverage: historyCoverage,
+            historyCoverage: finances.coverage(fullHistory?.access),
             computedAt: analysisSnapshot?.computedAt,
             onHistoryAction: runHistoryAction
         )
@@ -333,61 +297,36 @@ struct SolarSystemView: View {
 
     // MARK: - Home location
 
-    private var location: SolarHomeLocation? { stored?.location }
-
     private func inspectionContext(layout: SolarLayout?) -> SolarHouseInspectionContext {
         SolarHouseInspectionContext(
             layout: layout,
             manualLayout: record?.manualLayout,
             result: healthInspection,
-            latitude: location?.latitude ?? status?.latitude ?? 40.0,
-            longitude: location?.longitude ?? 0.0)
+            latitude: system.latitude,
+            longitude: system.longitude)
     }
 
     private var houseHealthOverlay: SolarHouseHealthOverlay? {
         guard healthReport != nil || healthInspection != nil else { return nil }
-        let latitude = location?.latitude ?? status?.latitude ?? 40.0
+        let latitude = system.latitude
         return SolarHouseHealthOverlay(
             report: healthReport,
             result: healthInspection,
             state: SolarHouseHealthState(latitude: latitude),
             latitude: latitude,
-            longitude: location?.longitude ?? 0.0)
+            longitude: system.longitude)
     }
 
     private var locationSection: some View {
         Section {
-            LabeledContent("Home location", value: locationValue)
+            LabeledContent("Home location", value: system.locationValue)
             if let outcome { SolarLocationOutcomeView(outcome: outcome) }
-            Button(locationButtonTitle) { destination = .location }
+            Button(system.locationButtonTitle) { destination = .location }
         } header: {
             Text("Home Location")
         } footer: {
             Text("We use this location for panel direction, solar forecasts and optional EV trip planning. "
                 + "Everyone with access to your home sees the location rounded to about 1 km.")
-        }
-    }
-
-    /// The coordinator's record when it has one, else the status's (read from the same record).
-    private var locationState: SiteHistoryStatus.LocationState {
-        if let source = location?.source { return source.isExact ? .exact : .estimated }
-        return status?.location ?? .none
-    }
-
-    private var locationValue: String {
-        switch locationState {
-        case .none: "Not set"
-        case .estimated: "Estimated"
-        case .exact: "Provided"
-        }
-    }
-
-    /// A location action is always available, so a declined or failed attempt can be retried.
-    private var locationButtonTitle: String {
-        switch locationState {
-        case .none: "Add Location"
-        case .estimated: "Set Home Location"
-        case .exact: "Update Home Location"
         }
     }
 }

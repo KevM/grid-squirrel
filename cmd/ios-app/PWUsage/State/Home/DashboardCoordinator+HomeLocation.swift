@@ -1,19 +1,6 @@
 import Foundation
 import PWUsageCore
 
-enum SolarLocationShareResult: Equatable {
-    case shared
-    case denied
-    case restricted
-    case unavailable
-    case failed
-    /// The originating screen is no longer current. A submitted save may have completed.
-    case cancelled
-
-    /// Only a permission the user can change in Settings gets the Open Settings button.
-    var offersOpenSettings: Bool { self == .denied || self == .restricted }
-}
-
 extension DashboardCoordinator {
     func isCurrentSession(siteID: String, generation: Int) -> Bool {
         generation == siteGeneration && siteID == selectedSiteID && canRequestAccountData

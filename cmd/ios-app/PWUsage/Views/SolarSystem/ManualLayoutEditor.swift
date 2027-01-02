@@ -188,6 +188,10 @@ private struct ManualFaceFields: View {
         }
     }
 
+    private var display: ManualFaceDisplay {
+        ManualFaceDisplay(face: face, number: number, detected: detected)
+    }
+
     private var header: some View {
         Button {
             withAnimation { isExpanded.toggle() }
@@ -197,10 +201,10 @@ private struct ManualFaceFields: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                Text(face.label ?? "Face \(number)").font(.subheadline.weight(.semibold))
+                Text(display.title).font(.subheadline.weight(.semibold))
                 Spacer()
                 // Red when a value is out of range, so it shows even with the face collapsed.
-                Text(face.isValid ? "\(face.panelCount) × \(Int(face.panelWatts.rounded())) W" : "Needs a fix")
+                Text(display.summary)
                     .font(.subheadline)
                     .foregroundStyle(face.isValid ? Color.secondary : Color.red)
             }
@@ -221,20 +225,10 @@ private struct ManualFaceFields: View {
             TextField("Watts", value: $face.panelWatts, format: .number.grouping(.never))
         }
         numberRow("Direction (°)", field: .azimuth(face.id), invalid: .azimuth) {
-            TextField(hint(\.azimuth), value: $face.azimuthDegrees, format: .number.grouping(.never))
+            TextField(display.hint(\.azimuth), value: $face.azimuthDegrees, format: .number.grouping(.never))
         }
         numberRow("Tilt (°)", field: .tilt(face.id), invalid: .tilt) {
-            TextField(hint(\.tilt), value: $face.tiltDegrees, format: .number.grouping(.never))
-        }
-    }
-
-    /// What an invalid value of each field should say.
-    private static func message(for field: ManualSolarFace.Field) -> String {
-        switch field {
-        case .panelCount: "Enter 1 to 1,000 panels."
-        case .panelWatts: "Panel watts are between 50 and 1,000."
-        case .azimuth: "Direction is 0 to 360°. South is 180°."
-        case .tilt: "Tilt is 0 to 90°. Flat is 0°."
+            TextField(display.hint(\.tilt), value: $face.tiltDegrees, format: .number.grouping(.never))
         }
     }
 
@@ -247,14 +241,8 @@ private struct ManualFaceFields: View {
     ) -> some View {
         ManualNumberRow(
             title: title, field: field, focus: focus,
-            error: face.invalidFields.contains(invalid) ? Self.message(for: invalid) : nil, content: content)
+            error: display.error(for: invalid), content: content)
             .listRowInsets(Self.fieldInsets)
-    }
-
-    /// The detected value for a face, shown where the field is empty.
-    private func hint(_ value: KeyPath<DetectedSolarLayout.Plane, Double>) -> String {
-        guard let plane = detected?.planes.max(by: { $0.dcKwp < $1.dcKwp }) else { return "Optional" }
-        return "Found: \(Int(plane[keyPath: value].rounded()))"
     }
 }
 

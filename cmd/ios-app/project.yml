@@ -182,6 +182,7 @@ targets:
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftJobFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/ManualSolarLayoutFixtures.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SolarAnalysisStub.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TariffTimelineFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/FixedComparisonFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-system.json
