@@ -1,16 +1,34 @@
-import { setUserHistoryRetryAfter, historyRetryDueSql } from './history-maintenance';
+import { setUserHistoryRetryAfter } from './history-maintenance';
 import { pool } from './db';
 import { formatSiteDate } from './date-utils';
 import { siteConnectionUserSql } from './site-outage-sql';
-import { usableTeslaConnectionSql } from './tesla-refresh-outcome';
+import * as claims from './history-onboarding-claims';
 import type {
   OnboardingPauseReason, SaveOnboardingProgressInput, SiteHistoryOnboardingRow, StoredHistorySummary,
 } from '@/features/solar/contracts/history-onboarding';
 import { mapRow, toNullableDate, type RawOnboardingRow } from './history-onboarding-row';
 
-// The interactive caller checks backoff before requesting a specific site.
-// Cron also checks deadlines and connection health inside its selection query.
-const claimable = "(o.status = 'active' OR (o.status = 'running' AND o.lock_expires_at < now()))";
+// Restart clears detection unconditionally. Location edits do so only when
+// the layout was invalidated ($2). The checked range and day count are separate.
+const detectionDefaults = {
+  last_assessed_checked_days: "0",
+  detected_targets: "NULL",
+  sorted_checked_days: "NULL",
+  producing_days: "NULL",
+  clear_days: "NULL",
+  last_outlook: "NULL",
+  day_ledger_first_day: "NULL",
+  day_ledger_types: "''",
+  checkpoint_ran_at: "NULL",
+  checkpoint_azimuth_range_90: "NULL",
+} satisfies Partial<Record<keyof RawOnboardingRow, string>>;
+
+function resetDetectionSql(whenLayoutCleared: boolean) {
+  return Object.entries(detectionDefaults).map(([column, value]) => whenLayoutCleared
+    ? `${column} = CASE WHEN $2 THEN ${value} ELSE ${column} END`
+    : `${column} = ${value}`
+  ).join(',\n           ');
+}
 
 const resumePaused = `status = 'active',
            pause_reason = NULL,
@@ -51,17 +69,8 @@ export class HistoryOnboardingRepo {
          checked_until = EXCLUDED.checked_until,
          oldest_checked = EXCLUDED.oldest_checked,
          history_start = NULL,
-         last_assessed_checked_days = 0,
-         detected_targets = NULL,
-         sorted_checked_days = NULL,
-         producing_days = NULL,
-         clear_days = NULL,
-         last_outlook = NULL,
+         ${resetDetectionSql(false)},
          days_with_data = 0,
-         day_ledger_first_day = NULL,
-         day_ledger_types = '',
-         checkpoint_ran_at = NULL,
-         checkpoint_azimuth_range_90 = NULL,
          failures = 0,
          next_attempt_at = NULL,
          wait_reason = NULL,
@@ -74,58 +83,12 @@ export class HistoryOnboardingRepo {
     return mapRow(res.rows[0]);
   }
 
-  async claimLease(siteId: string, lockId: string, leaseSeconds: number): Promise<SiteHistoryOnboardingRow | null> {
-    const res = await pool.query<RawOnboardingRow>(
-      `UPDATE "SiteHistoryOnboarding" o
-       SET status = 'running',
-           lock_id = $2,
-           lock_expires_at = now() + make_interval(secs => $3),
-           updated_at = now()
-       WHERE site_id = $1
-         AND ${claimable}
-       RETURNING *`,
-      [siteId, lockId, leaseSeconds],
-    );
-    return res.rows[0] ? mapRow(res.rows[0]) : null;
+  claimLease(siteId: string, lockId: string, leaseSeconds: number) {
+    return claims.claimLease(siteId, lockId, leaseSeconds);
   }
 
-  async claimNextDue(
-    lockId: string,
-    leaseSeconds: number,
-    limit: number,
-  ): Promise<Array<SiteHistoryOnboardingRow & { connectionUserId: string }>> {
-    const connUserSql = siteConnectionUserSql();
-    const res = await pool.query<RawOnboardingRow & { connection_user_id: string }>(
-      `WITH candidate AS (
-         SELECT o.site_id, ${connUserSql} AS connection_user_id
-         FROM "SiteHistoryOnboarding" o
-         JOIN "Site" s ON s.id = o.site_id
-         JOIN "User" u ON u.id = ${connUserSql}
-         WHERE ${claimable}
-           AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= now())
-           AND ${usableTeslaConnectionSql()}
-           AND ${historyRetryDueSql('now()')}
-         ORDER BY o.next_attempt_at NULLS FIRST, o.updated_at ASC
-         LIMIT $3
-         FOR UPDATE OF o SKIP LOCKED
-       ),
-       claimed AS (
-         UPDATE "SiteHistoryOnboarding" o
-         SET status = 'running',
-             lock_id = $1,
-             lock_expires_at = now() + make_interval(secs => $2),
-             updated_at = now()
-         FROM candidate c
-         WHERE o.site_id = c.site_id
-         RETURNING o.*, c.connection_user_id
-       )
-       SELECT * FROM claimed`,
-      [lockId, leaseSeconds, limit],
-    );
-    return res.rows.map(row => ({
-      ...mapRow(row),
-      connectionUserId: row.connection_user_id,
-    }));
+  claimNextDue(lockId: string, leaseSeconds: number, limit: number) {
+    return claims.claimNextDue(lockId, leaseSeconds, limit);
   }
 
   async saveProgress(
@@ -249,16 +212,7 @@ export class HistoryOnboardingRepo {
            failures = CASE WHEN status = 'finished' THEN 0 ELSE failures END,
            next_attempt_at = CASE WHEN status = 'finished' THEN NULL ELSE next_attempt_at END,
            wait_reason = CASE WHEN status = 'finished' THEN NULL ELSE wait_reason END,
-           last_assessed_checked_days = CASE WHEN $2 THEN 0 ELSE last_assessed_checked_days END,
-           detected_targets = CASE WHEN $2 THEN NULL ELSE detected_targets END,
-           sorted_checked_days = CASE WHEN $2 THEN NULL ELSE sorted_checked_days END,
-           producing_days = CASE WHEN $2 THEN NULL ELSE producing_days END,
-           clear_days = CASE WHEN $2 THEN NULL ELSE clear_days END,
-           last_outlook = CASE WHEN $2 THEN NULL ELSE last_outlook END,
-           day_ledger_first_day = CASE WHEN $2 THEN NULL ELSE day_ledger_first_day END,
-           day_ledger_types = CASE WHEN $2 THEN '' ELSE day_ledger_types END,
-           checkpoint_ran_at = CASE WHEN $2 THEN NULL ELSE checkpoint_ran_at END,
-           checkpoint_azimuth_range_90 = CASE WHEN $2 THEN NULL ELSE checkpoint_azimuth_range_90 END,
+           ${resetDetectionSql(true)},
            updated_at = now()
        WHERE site_id = $1
          AND (
