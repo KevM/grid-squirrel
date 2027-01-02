@@ -1,3 +1,4 @@
+import { startClaimKeySql } from '@/features/battery-saver/server/start-claim-key';
 import { pool } from './db';
 import { retainedMembersSql } from './home-membership-access';
 import { LISTED_HOLD_REPLACEMENT, LISTED_PAUSED_HARDWARE, PAUSED_SITE_IDS } from './history-archive/paused-alias';
@@ -287,7 +288,7 @@ export class SiteMembershipLifecycle {
                   AND NOT EXISTS (SELECT 1 FROM ${retainedMembersSql('orphan-purge')} m WHERE m.site_id = s.id)
                   AND NOT EXISTS (
                       SELECT 1 FROM "BatteryHoldStartClaim" c
-                      WHERE c.claim_key = COALESCE(s.tesla_hardware_id, 'site:' || s.id)
+                      WHERE c.claim_key = ${startClaimKeySql('s')}
                         AND c.expires_at > clock_timestamp()
                   )
                 ORDER BY s.id
