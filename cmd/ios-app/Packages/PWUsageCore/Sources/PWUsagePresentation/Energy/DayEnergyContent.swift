@@ -8,25 +8,6 @@ enum DayEnergyContent {
         let message: String
     }
 
-    static func future(
-        _ request: DayHistoryRequest, intervals: [SolarForecastInterval],
-        pattern: LoadTimingForecastEstimator.PlanningContext?, dailyUse: Double?
-    ) -> DayChartModel {
-        DayChartModel(futureDayStart: request.day, forecast: intervals, usualUse: pattern,
-                      usualDailyUseKwh: dailyUse, timeZone: request.scope.timeZone)
-    }
-
-    static func readings(
-        _ request: DayHistoryRequest, day: EnergyFlowDay, intervals: [SolarForecastInterval], now: Date
-    ) -> DayChartModel {
-        DayChartModel(day: day, forecast: request.isToday ? intervals : [], now: now, timeZone: request.scope.timeZone)
-    }
-
-    static func showsChart(_ model: DayChartModel) -> Bool {
-        if model.isFuture { return model.expectedTotals != nil && !model.forecast.isEmpty }
-        return model.hasReadings
-    }
-
     static func empty(_ request: DayHistoryRequest, dateTitle: @autoclosure () -> String) -> EmptyState {
         if request.isFuture {
             return EmptyState(symbol: "sun.max", title: "No forecast yet",

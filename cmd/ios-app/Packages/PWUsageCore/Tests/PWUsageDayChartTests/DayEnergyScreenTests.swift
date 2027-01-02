@@ -1,6 +1,5 @@
 import Foundation
-import PWUsageCore
-@testable import PWUsagePresentation
+import PWUsageDayChart
 import Testing
 
 struct DayEnergyScreenTests {
@@ -38,7 +37,6 @@ struct DayEnergyScreenTests {
         }
         #expect(bands == [band])
         #expect(loaded.measuredTotals == model.totals)
-        #expect(loaded.readout(at: nil, filter: .all, timeZone: .gmt) == nil)
     }
 
     @Test("Today and tomorrow cannot reuse yesterday’s live readings", arguments: [0, 1])
@@ -56,11 +54,26 @@ struct DayEnergyScreenTests {
         #expect(screen.measuredTotals == nil)
     }
 
+    @Test func futureWithoutForecastNeverReadsLiveOrTariffData() {
+        let request = DayHistoryRequest(scope: scope, selection: now + 86400, now: now)
+        func unexpected<T>(_ value: T) -> T {
+            Issue.record("A forecast must not read current or historical data")
+            return value
+        }
+        let screen = DayEnergyScreen(
+            request: request, history: DayHistory(), live: unexpected(nil), intervals: [],
+            pattern: nil, dailyUse: 12, todayBands: unexpected([]), historicalBands: { _ in unexpected([]) }, now: now
+        )
+        guard case .empty = screen else {
+            Issue.record("Usual use alone cannot supply a solar forecast")
+            return
+        }
+    }
+
     @Test("Only forward dragging at the forecast limit meets resistance")
     func navigation() {
         #expect(DayEnergyScreen.swipeOffset(-100, canStepForward: false) == -20)
         #expect(DayEnergyScreen.swipeOffset(-100, canStepForward: true) == -100)
         #expect(DayEnergyScreen.swipeOffset(100, canStepForward: false) == 100)
-        #expect(DayEnergyScreen.zoomLabel(nil, timeZone: .gmt) == nil)
     }
 }

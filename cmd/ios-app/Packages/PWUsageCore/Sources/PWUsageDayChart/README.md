@@ -14,18 +14,23 @@ and `expectedTotals` (solar kWh, and use kWh from that usual daily use or the pa
 tomorrow through day +7 (each day shaded by Smart Shift's forecast weight, incomplete days flagged)
 and compares them with usual daily use. `UsualDailyUse` is that usual daily use: the median home kWh
 of the last 28 complete days from on-device history, nil under seven days. The iOS Home preview, Live
-power card, Today so far card and day screen render these. Nothing here fetches data or formats text.
+power card, Today so far card and day screen render these. The app supplies data and localized labels.
 
 `DayEnergyNavigation` defines local calendar bounds. `DayHistoryRequest` selects live,
 historical or forecast dates. `DayHistory` plans the active and adjacent historical reads,
 rejects stale completions and retains up to 15 recently used days for one site session and
 time zone. `PWUsagePresentation/Energy/DayEnergyBrowser.swift` schedules reads through a closure
-supplied by the app. Its screen and chart display types choose the data and visible series.
+supplied by the app. Here, `DayEnergyScreen` chooses live, cached or forecast data and `DayChartDisplay` resolves
+selection, chart visibility and scales. `DayRateOverlay` clips tariff bands before fitting labels.
+`WeekSolarScale` and `EnergyBalanceAxis` share chart scale rules across screens.
+
+`PowerSparklines` normalizes recent and day-long flows, forecast overlays and battery charge.
+`SparklineLivePower` supplies instantaneous watts independently of the app's network response.
 
 `DayChartDrag` locks a drag to scrubbing, panning or day navigation. `DayChartFilter` shares
 series visibility across the Home chart and both Day layouts. `DayChartRuns` leaves gaps for
 missing points. Chart coordinate conversion and animation stay in `PWUsage/Views/Day`.
-The presentation target owns display calculations in `Energy/` and card layout and freshness
+The presentation target owns localized readouts and accessibility summaries in `Energy/` and card layout and freshness
 in `Home/`. Their tests run under `Tests/PWUsageCoreTests/Presentation/`.
 
 [Portable tests](../../Tests/PWUsageDayChartTests/) cover these calculations. Billing supplies

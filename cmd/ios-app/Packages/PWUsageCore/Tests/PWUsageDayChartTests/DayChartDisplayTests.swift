@@ -1,6 +1,5 @@
 import Foundation
-import PWUsageCore
-@testable import PWUsagePresentation
+import PWUsageDayChart
 import Testing
 
 struct DayChartDisplayTests {

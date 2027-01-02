@@ -34,6 +34,15 @@ struct WeekSolarOutlookTests {
     /// Wednesday 2026-12-12 10:00 Chicago; tomorrow is 2026-12-13.
     private static let now = local(2026, 12, 12, 10)
 
+    @Test func scaleIncludesUsageAndLeavesRoomForTheLabel() throws {
+        let intervals = Self.hourly(from: Self.local(2026, 12, 13), to: Self.local(2026, 12, 20), kilowatts: 0.25)
+        let forecast = try #require(WeekSolarOutlook(
+            intervals: intervals, usualDailyUseKwh: 10, timeZone: Self.chicago, now: Self.now
+        ))
+        #expect(WeekSolarScale(outlook: forecast).domain.upperBound == 11.5)
+        #expect(Set(forecast.days.map(WeekSolarScale.key)).count == 7)
+    }
+
     @Test("Sums tomorrow through day +7, one entry per local day")
     func sevenDaysFromTomorrow() throws {
         let intervals = Self.hourly(from: Self.local(2026, 12, 12), to: Self.local(2026, 12, 20), kilowatts: 1)

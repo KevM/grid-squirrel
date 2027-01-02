@@ -1,4 +1,4 @@
-@testable import PWUsagePresentation
+import PWUsageDayChart
 import Testing
 
 struct EnergyBalanceAxisTests {
