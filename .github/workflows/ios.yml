@@ -39,6 +39,7 @@ jobs:
       mac_scope: ${{ steps.paths.outputs.mac_scope }}
       scope: ${{ steps.paths.outputs.scope }}
       portable_only: ${{ steps.paths.outputs.portable_only }}
+      core_mode: ${{ steps.paths.outputs.core_mode }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,7 +65,7 @@ jobs:
               mac_scope=$(./cmd/ios-app/mac-test-scope.sh < "$RUNNER_TEMP/paths")
             fi
           else
-            printf 'scope=all\nportable_only=false\n' > "$RUNNER_TEMP/plan"
+            printf 'scope=all\nportable_only=false\ncore_mode=full\n' > "$RUNNER_TEMP/plan"
           fi
           echo "mac_scope=$mac_scope" >> "$RUNNER_TEMP/plan"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan" >> "$GITHUB_STEP_SUMMARY"
@@ -123,24 +124,13 @@ jobs:
         env:
           # Linux runs affected portable suites. Keep integration and cache coverage on macOS.
           PWUSAGE_PORTABLE_TESTS_ON_LINUX: ${{ github.event_name == 'pull_request' && '1' || '0' }}
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          CORE_MODE: ${{ needs.plan.outputs.core_mode }}
           PWUSAGE_ISOLATE_SOLAR: "1"
         run: |
-          # Debug avoids whole-module optimization for ordinary PRs. Keep parity optimized.
-          mode="--debug"
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            mode="--full"
-          else
-            if ! diff_out="$(git diff --name-only "origin/${BASE_REF}...HEAD" -- \
-              Packages/PWUsageCore/Sources/PWUsageCore/SolarLayout \
-              Packages/PWUsageCore/Sources/PWUsageCore/SolarHealth \
-              Packages/PWUsageCore/Tests/PWUsageCoreTests/SolarLayout \
-              Packages/PWUsageCore/Tests/PWUsageCoreTests/SolarHealth)"; then
-              mode="--full"
-            elif [[ -n "$diff_out" ]]; then
-              mode="--full"
-            fi
+          mode="--full"
+          if [[ "$CORE_MODE" == debug ]]; then
+            mode="--debug"
+            export PWUSAGE_COMPACT_SOLAR_CACHE=1
           fi
           trap 'echo "Core $mode · build and tests ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
           ./run-core-tests.sh "$mode"

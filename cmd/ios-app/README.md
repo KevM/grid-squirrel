@@ -38,11 +38,18 @@ bill, rate history, savings and payback formatting. For one suite, use
 `./run-core-tests.sh --filter DashboardPresentationTests`.
 
 PRs confined to portable targets run only the affected Linux suites in iOS CI. Main and manual
-runs retain Swift lint, Core and simulator coverage. Other PRs build Core in Debug on macOS. Main, manual runs and changes to solar integration
-code use optimized `--full` builds. [Portable suites](Packages/PWUsageCore/README.md#portable-tests-on-linux-and-apple)
+runs retain Swift lint, Core and simulator coverage. Ordinary PRs use Debug and set
+`PWUSAGE_COMPACT_SOLAR_CACHE=1` to exercise the real disk cache with five readings across two
+years. Main, manual runs and Mac jobs affected by solar layout, health or cache changes use
+optimized `--full` builds with the complete synthetic history. [Portable suites](Packages/PWUsageCore/README.md#portable-tests-on-linux-and-apple)
 run on Linux when affected. macOS runs solar tests separately to keep CPU-heavy fixtures from delaying
-asynchronous tests. To reproduce both passes on one build, run
-`PWUSAGE_ISOLATE_SOLAR=1 ./run-core-tests.sh --debug` or substitute `--full`.
+asynchronous tests. Reproduce an ordinary Mac PR run from this directory with
+
+```sh
+PWUSAGE_ISOLATE_SOLAR=1 PWUSAGE_PORTABLE_TESTS_ON_LINUX=1 PWUSAGE_COMPACT_SOLAR_CACHE=1 ./run-core-tests.sh --debug
+```
+
+For main, use `PWUSAGE_ISOLATE_SOLAR=1 ./run-core-tests.sh --full`.
 
 Run the iOS simulator tests with `./run-tests.sh`. Tests use Swift Testing (`import Testing`). It picks an iPhone 18 on the newest iOS runtime, or another iPhone when there is none, and stops the run after 10 minutes if Xcode hangs. Run the default suites with `./run-tests.sh`. Use `./run-tests.sh --quick` for an everyday sniff test that skips the slow suites in `quick-test-skips.txt`, or `./run-tests.sh --full` for an optimized build plus the opt-in year-fixture parity.
 

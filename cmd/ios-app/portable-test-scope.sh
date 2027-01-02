@@ -2,6 +2,8 @@
 # Read the entire PR from git diff --no-renames --name-only -z, including both sides of moves.
 set -euo pipefail
 all=false
+core_mode=debug
+has_paths=false
 billing=false
 savings=false
 layout=false
@@ -12,6 +14,8 @@ day=false
 portable_only=true
 core=cmd/ios-app/Packages/PWUsageCore
 while IFS= read -r -d '' path; do
+    [[ -n "$path" ]] || continue
+    has_paths=true
     case "$path" in
         .github/workflows/ios.yml|cmd/ios-app/*portable-test-scope.sh|"$core"/Package.*)
             all=true
@@ -56,6 +60,12 @@ while IFS= read -r -d '' path; do
             day=true ;;
         "$core"/Tests/PWUsageSolarForecastTests/*)
             forecast=true ;;
+        "$core"/Sources/PWUsageCore/SolarHealth/*|"$core"/Sources/PWUsageCore/SolarLayout/*|\
+        "$core"/Sources/PWUsageCore/SharedModels/SolarForecastSiteScope.swift|\
+        "$core"/Tests/PWUsageCoreTests/SolarHealth/*|"$core"/Tests/PWUsageCoreTests/SolarLayout/*|\
+        cmd/ios-app/*run-core-tests.sh)
+            core_mode=full
+            portable_only=false ;;
         *) portable_only=false ;;
     esac
 done
@@ -77,4 +87,8 @@ else
     IFS=,
     scope="${suites[*]}"
 fi
-printf 'scope=%s\nportable_only=%s\n' "$scope" "$portable_only"
+# A mixed PR can touch the portable fit or its shared fixtures alongside Apple code.
+if $all || $health || $layout || ! $has_paths; then
+    core_mode=full
+fi
+printf 'scope=%s\nportable_only=%s\ncore_mode=%s\n' "$scope" "$portable_only" "$core_mode"
