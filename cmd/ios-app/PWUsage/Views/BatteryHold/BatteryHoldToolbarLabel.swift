@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 /// A compact control glyph; the percentage is the hold reserve, not live charge.

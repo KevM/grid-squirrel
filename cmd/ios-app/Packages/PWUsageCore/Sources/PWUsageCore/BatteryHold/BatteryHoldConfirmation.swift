@@ -1,7 +1,5 @@
-import PWUsageCore
-
 /// Confirmed server state the dashboard reports, for the selected site.
-enum BatteryHoldConfirmation {
+public enum BatteryHoldConfirmation: Sendable {
     /// A database read of the site's hold status.
     case refreshed(BatteryHoldResponse)
     /// The person confirmed a start in this app and the server accepted it.

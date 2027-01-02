@@ -14,9 +14,8 @@ public struct BatteryHoldResponse: Decodable, Equatable, Sendable {
         notice = try container.decode(BatteryHold?.self, forKey: .notice)
     }
 
-    public func validating(siteID: String) throws -> Self {
-        _ = try hold?.validating(siteID: siteID, status: .active)
-        _ = try notice?.validating(siteID: siteID, status: .cancelled)
-        return self
+    package func isValid(siteID: String) -> Bool {
+        (hold?.isValid(siteID: siteID, status: .active) ?? true)
+            && (notice?.isValid(siteID: siteID, status: .cancelled) ?? true)
     }
 }

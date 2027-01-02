@@ -16,6 +16,9 @@ check none false full cmd/ios-app/PWUsage/App.swift "$core/Sources/PWUsageCore/S
 check all false full .github/workflows/ios.yml
 check all false full cmd/ios-app/portable-test-scope.sh
 check all false full "$core/Package.swift"
+check battery true debug "$core/Sources/PWUsageCore/BatteryHold/BatteryHold.swift"
+check battery true debug "$core/Tests/PWUsageBatterySaverTests/TransitionTests.swift"
+check battery false debug "$core/Sources/PWUsageCore/BatteryHold/BatteryHold.swift" "$core/Sources/PWUsageCore/SharedModels/BatteryHoldValidation.swift"
 check all true full "$core/Sources/PWUsageCalendar/SiteCalendar.swift"
 check layout,health,forecast,shift,day true full "$core/Sources/PWUsageSolarLayout/LayoutFit.swift"
 check layout true full "$core/Tests/PWUsageSolarLayoutTests/Fixtures/day.json"

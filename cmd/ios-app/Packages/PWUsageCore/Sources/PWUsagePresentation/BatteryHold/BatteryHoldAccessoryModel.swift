@@ -1,4 +1,5 @@
 import Foundation
+import PWUsageCore
 
 /// What the Smart Shift tab's bottom accessory says while Battery Saver is on: the level it holds the battery at.
 struct BatteryHoldAccessoryModel: Equatable {

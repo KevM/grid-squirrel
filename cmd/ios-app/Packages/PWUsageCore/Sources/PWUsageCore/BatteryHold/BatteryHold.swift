@@ -41,14 +41,14 @@ public struct BatteryHold: Decodable, Equatable, Sendable {
         case cancelledObservedReserve = "cancelled_observed_reserve"
     }
 
-    public func validating(siteID: String, status: Status) throws -> Self {
+    package func isValid(siteID: String, status: Status) -> Bool {
         guard self.siteID == siteID, self.status == status, id > 0,
               (0 ... 100).contains(originalReserve), (0 ... 100).contains(targetReserve),
               targetReserve <= 80 || targetReserve == 100,
               safetyExpiresAt > createdAt,
               cancelledObservedReserve.map({ (0 ... 100).contains($0) }) ?? true else {
-            throw PWUsageAPIError.invalidResponse
+            return false
         }
-        return self
+        return true
     }
 }
