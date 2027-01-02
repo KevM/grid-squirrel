@@ -134,11 +134,7 @@ struct LoadTimingView: View {
         .task(id: expiryWatch) { await watchPlanExpiry() }
         .task(id: tripsLoadKey) {
             guard tripsLoadKey != nil else { return }
-            await evCalendar.refreshTripsIfNeeded(force: false)
-            // The wait outlives a switch to another job, which may have no map to fetch stops for.
-            guard !Task.isCancelled else { return }
-            // The stops wait for the trips: they are fetched for the planned ones.
-            await evCalendar.refreshMapStopsIfNeeded(force: false)
+            await evCalendar.refreshTripsAndMapStopsIfNeeded()
         }
         // Stops follow the planned trips while the page is open (a trip excluded in the sheet, say), through the
         // same gate as everywhere else rather than a forced fetch.
@@ -261,8 +257,7 @@ struct LoadTimingView: View {
     func refreshAll() async {
         await coordinator.loadTimingDetailRefreshed()
         if tripsLoadKey != nil {
-            await evCalendar.refreshTripsIfNeeded(force: true)
-            await evCalendar.refreshMapStopsIfNeeded(force: true)
+            await evCalendar.refreshTripsAndMapStopsIfNeeded(force: true)
         }
         await coordinator.batteryHoldModel.refresh()
         await profileStore.refresh()
@@ -290,10 +285,8 @@ struct LoadTimingView: View {
 
     /// Set while a car with a calendar is on screen in the selected tab, so trips load only when they are
     /// shown. It changes with the plan, which fetches them again.
-    var tripsLoadKey: String? {
-        guard isSelected, let job = selectedProfile, job.kind == .car,
-              let forecast = evCalendar.forecast.live, forecast.hasCalendars else { return nil }
-        return "\(job.id):\(forecast.generatedAt)"
+    var tripsLoadKey: EvCalendarModel.TripLoadKey? {
+        evCalendar.tripLoadKey(selected: isSelected, profile: selectedProfile)
     }
 
     /// True while any sheet this screen presents is up. An alert can't show over one, so a failed write

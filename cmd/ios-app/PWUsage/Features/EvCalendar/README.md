@@ -1,12 +1,13 @@
 # EV Calendar
 
-Start with `EvCalendarModel`. The dashboard supplies the API, clock, account and selected home.
-It reports session changes and checks access when the feature needs it. Views that stay open
+Start with `EvCalendarSession` in `PWUsagePresentation/EvCalendar`. The app’s `EvCalendarModel`
+supplies the plan store and device reminders. The dashboard supplies the API, clock, account and
+selected home. It reports session changes and checks access when the feature needs it. Views that stay open
 across a home switch must check the session generation as well as the home ID before applying edits.
 
 | Folder | Responsibility |
 | --- | --- |
-| EvCalendarModel+Forecast | Session validation, plan persistence and reminder integration |
+| EvCalendarModel | Device storage and notification adapters for the calendar session |
 | Trips | All Trips UI, MapKit routes and timeline impact for undo |
 | Map | WeatherKit adapter for the rounded destination supplied by the calendar |
 | Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
@@ -25,7 +26,7 @@ for a missing weather location.
 
 `PWUsagePresentation/EvCalendar/EvForecastModel` owns shared requests, expiry, cooldown and Smart Shift prompts.
 `PWUsageHistory/EvPlanStore` owns protected snapshots, saved choices and location markers.
-The model extensions coordinate these parts. A calendar sync includes both the forecast and its trips.
+The native session coordinates these parts. A calendar sync includes both the forecast and its trips.
 A failed session check keeps offline readings while cancelling network work. A changed location hides
 old distances until a fresh forecast validates them. Sign-out clears the in-memory plan and reminders.
 Only a live forecast may drive a detected-charge prompt or schedule a reminder.

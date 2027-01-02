@@ -1,7 +1,17 @@
 import PWUsageCore
 
-extension EvCalendarModel: EvCalendarListForecast {
+extension EvCalendarSession: EvCalendarListForecast {
+    func verifiedGeneration(for siteID: String) -> Int? {
+        guard canRequestAccountData, siteID == selectedSiteID else { return nil }
+        return siteGeneration
+    }
+
     var syncedSubscriptions: [EvCalendarSubscription] { forecast.live?.subscriptions ?? [] }
+
+    func refreshSettingsTrips(_ model: EvCalendarSettingsModel) async {
+        model.adoptSyncStatus(from: syncedSubscriptions)
+        await refreshTripsIfNeeded(force: false)
+    }
 
     func makeSettingsModel(siteID: String, generation: Int) -> EvCalendarSettingsModel {
         EvCalendarSettingsModel(

@@ -1,17 +1,6 @@
 import Foundation
 import PWUsageCore
 
-@MainActor
-protocol EvCalendarAPI: EvForecastReading, EvCalendarSettingsAPI, EvTripEditing, EvMapStopReading {
-    func confirmDetectedEvCharge(
-        siteID: String,
-        vehicleJobID: String,
-        socPct: Double,
-        chargeEndedAt: String
-    ) async throws -> EvChargeConfirmation
-    func dismissDetectedEvCharge(siteID: String, chargeEndedAt: String) async throws -> EvCalendarForecast
-}
-
 extension PWUsageAPI {
     func fetchEvCalendarForecast(siteID: String, syncIfStale: Bool) async throws -> EvCalendarForecast {
         let query = syncIfStale ? [] : [URLQueryItem(name: "sync", value: "0")]

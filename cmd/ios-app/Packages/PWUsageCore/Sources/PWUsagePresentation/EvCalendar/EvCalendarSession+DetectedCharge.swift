@@ -1,7 +1,7 @@
 import Foundation
 import PWUsageCore
 
-extension EvCalendarModel {
+extension EvCalendarSession {
     @discardableResult
     func confirmCharge(
         vehicleJobID: String, socPct: Double, chargeEndedAt: String, profileStore: LoadProfileStore? = nil
