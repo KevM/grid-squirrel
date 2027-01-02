@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { pool } from '../db';
 import { normalizeEmailAddress } from '../email/email-config';
-import { UserRepo } from '../user-repo';
+import * as accountOps from '../user-repo';
 import { accountsSignInEnabled } from './accounts-flag';
 import { foldEmptyAccount, getConnectAccountSummary } from './account-fold';
 
@@ -31,7 +31,7 @@ function isUniqueViolation(error: unknown): boolean {
  * unverified address would block the new account's insert with a unique violation.
  */
 async function matchExistingOnce(email: string): Promise<AccountForEmail | null> {
-    const confirmed = await new UserRepo().getByConfirmedEmail(email);
+    const confirmed = await accountOps.getByConfirmedEmail(email);
     if (confirmed) return { userId: confirmed.id, match: confirmed.is_active === true ? 'confirmed_email' : 'inactive' };
     const { rows } = await pool.query<{ id: string; match: 'inactive' | 'tesla_email' }>(`
         WITH candidate AS (

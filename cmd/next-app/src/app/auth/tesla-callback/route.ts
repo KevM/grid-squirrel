@@ -7,7 +7,7 @@ import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { clearConnectNotice, setConnectNotice, type ConnectRefusalNotice } from '@/lib/accounts/connect-notice-cookie';
 import { getContinuingSession } from '@/lib/auth-checks';
 import { claimMobileConnectTicket, type TicketSession } from '@/lib/accounts/mobile-connect-ticket-repo';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 import { isSecureRequest } from '@/lib/request-security';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -235,7 +235,7 @@ async function handleGET(request: NextRequest) {
 
     const eligibleMember = connectingFrom?.confirmedEmail && !connectingFrom.isEmpty
         && process.env.HOME_MEMBER_TESLA_CONNECT === 'on'
-        && await new UserRepo().canAttachFirstTeslaLogin(connectingFrom.id);
+        && await accountOps.canAttachFirstTeslaLogin(connectingFrom.id);
     const memberSession = eligibleMember ? mobileConnect ?? await getContinuingSession() : null;
     const authService = new TeslaAuthService();
     let result: Awaited<ReturnType<TeslaAuthService['handleTeslaCallback']>>;

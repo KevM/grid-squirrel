@@ -7,7 +7,7 @@ import { isTeslaAuthError } from '../tesla-fleet-errors';
 import { EnergyRepo } from '../energy-repo';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { SiteRepo } from '../site-repo';
-import { UserRepo } from '../user-repo';
+import * as accountOps from '../user-repo';
 import type { EnergyDataRow } from './energy-transformer';
 import { selectWindows, splitAtSiteMidnight, auditDays, type DateWindow } from './import-planner';
 import { addDaysInSiteTimezone, getSiteMidnight } from '../date-utils';
@@ -27,14 +27,12 @@ export type DayRecordStore = Pick<CompactHistoryStore, 'writeDay' | 'getDayRecor
 export class Importer {
     private client: TeslaClient;
     private siteRepo: SiteRepo;
-    private userRepo: UserRepo;
     private dayStore?: DayRecordStore;
 
     constructor(client: TeslaClient, dayStore?: DayRecordStore) {
         this.client = client;
         this.dayStore = dayStore;
         this.siteRepo = new SiteRepo();
-        this.userRepo = new UserRepo();
     }
 
     /**
@@ -140,7 +138,7 @@ export class Importer {
     private async fetchDay(site: SiteWithTariffs, start: Date) {
         try {
             const day = await fetchDayForWrite(this, site, start);
-            if (day.rows.length > 0 && site.user_id) await this.userRepo.updateLastChecked(site.user_id);
+            if (day.rows.length > 0 && site.user_id) await accountOps.updateLastChecked(site.user_id);
             return day;
         } catch (err: unknown) {
             await this.revokeOnAuthError(site, err);
@@ -176,7 +174,7 @@ export class Importer {
     }
 
     ensureSite(siteId: string, createdByUserId?: string, teslaId = siteId) {
-        return ensureSite(this.client, this.siteRepo, this.userRepo, siteId, createdByUserId, teslaId);
+        return ensureSite(this.client, this.siteRepo, accountOps, siteId, createdByUserId, teslaId);
     }
 
     async auditRange(siteId: string, start: Date, end: Date) {

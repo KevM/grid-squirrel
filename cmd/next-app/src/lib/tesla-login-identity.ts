@@ -2,7 +2,7 @@ import type { checkCallbackToken } from './tesla-id-token';
 import { TeslaRegionError } from './tesla-fleet-errors';
 import type { TeslaClient } from './tesla-client';
 import type { TeslaUserInfo } from './tesla-fleet-contract';
-import type { UserRepo } from './user-repo';
+import type * as accountOps from './user-repo';
 import { accountFingerprint, logEvent } from './observability';
 
 type CheckedToken = Extract<Awaited<ReturnType<typeof checkCallbackToken>>, { status: 'checked' }>;
@@ -38,7 +38,7 @@ function mayAdoptAccountByEmail(
 // Only the profile and account lookups are available here. No credential or membership writes.
 export async function resolveLoginIdentity(
     client: Pick<TeslaClient, 'getUserInfo'>,
-    userRepo: Pick<UserRepo, 'getByTeslaSubject' | 'getByTeslaEmail'>,
+    userRepo: Pick<typeof accountOps, 'getByTeslaSubject' | 'getByTeslaEmail'>,
     { decoded, signatureVerified }: CheckedToken,
 ) {
     let userInfo: TeslaUserInfo | null = null;

@@ -23,7 +23,7 @@ import { SiteRepo } from './site-repo';
 import { reconcileDueMemberships } from './site-membership-daily';
 import { createTeslaClientForSite } from './tesla-client-factory';
 import * as observability from './observability';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import { RETIRED_ACCOUNTS_SQL } from './email/reconnect-audiences';
 import * as joins from './site-membership';
 import { mergeEmptyDuplicateSite } from './site-merge';
@@ -200,8 +200,8 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       { account_id: 'u2', role: 'member', basis: 'tesla', candidate_access: true },
     ]);
     await local.database.query(`DELETE FROM "SiteMember" WHERE site_id='third' AND user_id='u1'`);
-    expect(await new UserRepo().getTokensForSiteMember('third', 'u1', true)).toBeNull();
-    expect(await new UserRepo().getTokensForSiteMember('third', 'u2', true)).toBeTruthy();
+    expect(await accountOps.getTokensForSiteMember('third', 'u1', true)).toBeNull();
+    expect(await accountOps.getTokensForSiteMember('third', 'u2', true)).toBeTruthy();
     expect((await local.database.query(`SELECT legacy_access, candidate_access FROM home_membership_comparison
       WHERE site_id='third' AND account_id='u1'`)).rows).toEqual([{ legacy_access: false, candidate_access: true }]);
   });
@@ -221,7 +221,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect((await sites.getSiteSummariesForUser('u1')).map(s => s.id)).toEqual(['saved']);
       await db.query(`DELETE FROM "SiteMember" WHERE site_id='saved'`);
       expect(await sites.getSiteSummariesForUser('u1')).toMatchObject([{ id: 'saved', readOnly: true }]);
-      expect(await new UserRepo().getTokensForSiteMember('saved', 'u1', true)).toBeNull();
+      expect(await accountOps.getTokensForSiteMember('saved', 'u1', true)).toBeNull();
       await db.query(`INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
         SELECT home_id,account_id FROM "HomeMembership" WHERE account_id='u1' AND basis='explicit'`);
       expect(await sites.getSiteSummariesForUser('u1')).toEqual([]);
@@ -355,7 +355,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('loads the connection grant and the pinned member’s current Tesla ID together', async () => {
-    const users = new UserRepo();
+    const users = accountOps;
     const sites = new SiteRepo();
     const first = await users.getTokensForSite('s1');
     expect(first?.user_id).toBe('u1');
@@ -368,7 +368,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it.each(['shadow', 'system'])('compares selected and pinned mappings without trusting drift in %s mode', async mode => {
-    const users = new UserRepo();
+    const users = accountOps;
     const db = local.database;
     const events = vi.spyOn(observability, 'logEvent').mockImplementation(() => {});
     vi.stubEnv('SYSTEM_CONNECTION_READS', mode);
@@ -440,7 +440,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     vi.stubEnv('SYSTEM_CONNECTION_READS', 'system');
     await db.query('ALTER TABLE "SystemConnection" RENAME TO unavailable');
     try {
-      expect(await new UserRepo().getTokensForSiteMember('s1', 'u1')).toMatchObject({ tesla_energy_site_id: 's1' });
+      expect(await accountOps.getTokensForSiteMember('s1', 'u1')).toMatchObject({ tesla_energy_site_id: 's1' });
       expect(events.mock.calls).toEqual([['warn', 'site.connection.unavailable', { mode: 'system', lookup: 'pinned' }]]);
     } finally {
       await db.query('ALTER TABLE unavailable RENAME TO "SystemConnection"');
@@ -450,7 +450,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('blocks new commands but preserves restoration for suspended and paused homes', async () => {
-    const users = new UserRepo();
+    const users = accountOps;
     const db = local.database;
     const eligible = async (command: boolean) => Boolean(await users.getTokensForSiteMember('s1', 'u1', command));
     try {
@@ -557,7 +557,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(row.tesla_connection_user_id).toBe('u2');
       expect(row.connection_lost_at).toBeInstanceOf(Date);
       expect(row.connection_restored_at).toBeInstanceOf(Date);
-      expect(await new UserRepo().getAuthRestoredAtForSite('s1')).toEqual(row.connection_restored_at);
+      expect(await accountOps.getAuthRestoredAtForSite('s1')).toEqual(row.connection_restored_at);
       expect(await sites.repairConnection('s1')).toBeNull();
     } finally {
       vi.unstubAllEnvs();
@@ -567,7 +567,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   it('keeps Home data and account-specific resource IDs through failover and a stale re-invite', async () => {
     const db = local.database;
     const sites = new SiteRepo();
-    const users = new UserRepo();
+    const users = accountOps;
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     try {
       await db.query(`CREATE TABLE "Tariff" (id text PRIMARY KEY, site_id text REFERENCES "Site"(id) ON DELETE CASCADE);
@@ -667,7 +667,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     try {
       const db = local.database;
-      const users = new UserRepo();
+      const users = accountOps;
       const count = async () => (await users.getSiteMemberEmails('s1')).length;
       await db.query(`INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('s1','u2','other')`);
       expect(await count()).toBe(2);
@@ -1310,7 +1310,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       for (const mode of ['home', 'compat']) {
         vi.stubEnv('HOME_MEMBERSHIP_READS', mode);
         expect(await visible()).toMatchObject({ id: 's1', readOnly: true });
-        expect(await new UserRepo().getTokensForSiteMember('s1', 'u2', true)).toBeNull();
+        expect(await accountOps.getTokensForSiteMember('s1', 'u2', true)).toBeNull();
         await db.query(`UPDATE "HomeMembership" SET suspended_at=now() WHERE basis='explicit'`);
         expect(await visible()).toBeUndefined();
         await db.query(`UPDATE "HomeMembership" SET suspended_at=NULL WHERE basis='explicit'`);
@@ -1340,8 +1340,8 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(await sites.getSiteSummariesForUser('u1')).toMatchObject([{ id: 's1', readOnly: false }]);
       await db.query(`UPDATE "HomeMembership" SET verified_until=now() WHERE account_id='u1'`);
       expect(await sites.getSiteSummariesForUser('u1')).toEqual([]);
-      expect(await new UserRepo().getTokensForSiteMember('s1', 'u1', true)).toBeNull();
-      expect(await new UserRepo().getTokensForSiteMember('s1', 'u1')).toBeTruthy();
+      expect(await accountOps.getTokensForSiteMember('s1', 'u1', true)).toBeNull();
+      expect(await accountOps.getTokensForSiteMember('s1', 'u1')).toBeTruthy();
       vi.stubEnv('HOME_MEMBERSHIP_READS', 'compat');
       expect(await sites.getSiteSummariesForUser('u1')).toHaveLength(1);
       await db.query(`INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
@@ -1775,7 +1775,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   it.each([true, false])('keeps an overdue restore tied to the original home across a re-invite (hardware known %s)', async known => {
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
     await local.database.query(`UPDATE "Site" SET tesla_hardware_id='unrelated' WHERE id='s2'`);
-    const users = new UserRepo();
+    const users = accountOps;
     const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
       parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() - 12 * 60_000), startedByUserId: 'u1' });
     const service = new SiteMembershipService({

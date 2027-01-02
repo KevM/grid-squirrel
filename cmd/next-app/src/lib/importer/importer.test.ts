@@ -57,11 +57,7 @@ vi.mock('../site-repo', () => {
     return { SiteRepo };
 });
 vi.mock('../user-repo', () => {
-    class UserRepo {
-        updateLastChecked = vi.fn();
-        updateUserStatus = vi.fn();
-    }
-    return { UserRepo };
+    return { updateLastChecked: vi.fn(), updateUserStatus: vi.fn() };
 });
 vi.mock('../tesla-client');
 vi.mock('../import-lock', async importOriginal => {

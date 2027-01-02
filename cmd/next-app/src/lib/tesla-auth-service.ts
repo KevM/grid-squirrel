@@ -4,7 +4,8 @@ import type jwt from 'jsonwebtoken';
 import { checkCallbackToken } from './tesla-id-token';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { SiteRepo } from './site-repo';
-import { UserRepo, type MemberConnectSession } from './user-repo';
+import * as accountOps from './user-repo';
+import { type MemberConnectSession } from './user-repo';
 import { TeslaClient } from './tesla-client';
 import type { TeslaClientConfig } from './tesla-fleet-transport';
 import { TeslaRegionError } from './tesla-fleet-errors';
@@ -60,7 +61,9 @@ export type TeslaCallbackResult =
     | LoginSitesResult;
 
 export interface TeslaAuthServiceDeps {
-    userRepo?: UserRepo;
+    userRepo?: Pick<typeof accountOps,
+        'getTokens' | 'getById' | 'getByTeslaEmail' | 'getByTeslaSubject' | 'canAttachFirstTeslaLogin'
+        | 'attachFirstTeslaLogin' | 'upsertOnTeslaAuth' | 'setFleetApiBaseUrl'>;
     siteRepo?: SiteRepo;
     teslaTokenRepo?: TeslaTokenRepo;
     teslaClientCreator?: (config: TeslaClientConfig) => TeslaClient;
@@ -90,7 +93,7 @@ export class TeslaAuthService {
         if (checked.status !== 'checked') return checked;
 
         // Setup Repos / services
-        const userRepo = this.deps.userRepo || new UserRepo();
+        const userRepo = this.deps.userRepo || accountOps;
         const siteRepo = this.deps.siteRepo || new SiteRepo();
 
         const refreshIdentity: { userId?: string } = {};

@@ -11,7 +11,7 @@ import { resolveReauthReason } from '@/lib/reauth';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { accountFingerprint, logEvent, observePage } from '@/lib/observability';
 import { parseTeslaAppId } from '@/lib/tesla-apps';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 import { BRAND_NAME } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ export default observePage('/account-delete', async function AccountDeletePage()
 
     const [sites, account] = await Promise.all([
         getAccountDeletionSites(user.id),
-        new UserRepo().getAccountDetails(user.id),
+        accountOps.getAccountDetails(user.id),
     ]);
     if (!account) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;
     const email = account.email?.trim() || account.tesla_email?.trim();

@@ -21,7 +21,7 @@ import { getCurrentUser, getDefaultSiteId, isUserAdmin } from '@/lib/auth-checks
 import { BRAND_NAME } from '@/lib/brand';
 import { logSessionRejection, observePage } from '@/lib/observability';
 import { resolveReauthReason } from '@/lib/reauth';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 import { safeCallbackPath } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
@@ -45,7 +45,7 @@ export default observePage('/account', async function AccountPage({ searchParams
 
     const callback = safeCallbackPath(params?.callback) ?? undefined;
     const currentUser = await getCurrentUser();
-    const user = currentUser ? await new UserRepo().getAccountDetails(currentUser.id) : null;
+    const user = currentUser ? await accountOps.getAccountDetails(currentUser.id) : null;
     if (!user) {
         return (
             <PageShell maxWidth="md">

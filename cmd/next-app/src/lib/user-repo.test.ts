@@ -14,12 +14,12 @@ vi.mock('./db', () => ({
     }
 }));
 
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import { latestStoredSampleSql } from './latest-stored-sample-sql';
 import { TeslaAuthError } from './tesla-fleet-errors';
 import { decryptToken, encryptToken, isEncryptedToken, tokenFingerprint } from './token-crypto';
 
-describe('UserRepo admin ordering', () => {
+describe('Account directory admin ordering', () => {
     beforeEach(() => {
         queryMock.mockReset();
     });
@@ -29,7 +29,7 @@ describe('UserRepo admin ordering', () => {
             .mockResolvedValueOnce({ rows: [] })
             .mockResolvedValueOnce({ rows: [] });
 
-        const repo = new UserRepo();
+        const repo = accountOps;
         await repo.getAllUsers();
 
         expect(queryMock).toHaveBeenNthCalledWith(
@@ -43,7 +43,7 @@ describe('UserRepo admin ordering', () => {
             .mockResolvedValueOnce({ rows: [] })
             .mockResolvedValueOnce({ rows: [] });
 
-        await new UserRepo().getAllUsers();
+        await accountOps.getAllUsers();
 
         const [sql] = queryMock.mock.calls[0] as [string];
         expect(sql).toContain(`SELECT MAX(${latestStoredSampleSql('s.id')}) FROM "Site" s WHERE s.user_id = u.id`);
@@ -57,7 +57,7 @@ describe('UserRepo admin ordering', () => {
                 { id: 'home', user_id: 'owner' },
                 { id: 'home', user_id: 'invited' },
             ] });
-            const users = await new UserRepo().getAllUsers();
+            const users = await accountOps.getAllUsers();
             expect(users.map(user => user.sites.map(site => site.id))).toEqual([['home'], ['home']]);
             expect(queryMock.mock.calls[0][0]).toContain('"SiteMember" m');
             expect(queryMock.mock.calls[1][0]).toContain('JOIN "SiteMember" m ON m.site_id = s.id');
@@ -72,7 +72,7 @@ describe('UserRepo admin ordering', () => {
             { id: 'second', user_id: 'a' }, { id: 'shared', user_id: 'b' },
             { id: 'unassigned', user_id: null }, { id: 'first', user_id: 'a' },
         ] });
-        const users = await new UserRepo().getAllUsers();
+        const users = await accountOps.getAllUsers();
         expect(users.map(user => user.sites.map(site => site.id))).toEqual([['shared'], ['second', 'first'], []]);
         expect(queryMock.mock.calls[0][0]).not.toContain('u.access_token');
         expect(queryMock).toHaveBeenCalledTimes(2);
@@ -86,7 +86,7 @@ describe('UserRepo admin ordering', () => {
                 { email: 'sam@example.com' },
             ] });
 
-            await expect(new UserRepo().getSiteMemberEmails('home')).resolves.toEqual([
+            await expect(accountOps.getSiteMemberEmails('home')).resolves.toEqual([
                 'a***@e***',
                 's***@e***',
             ]);
@@ -102,7 +102,7 @@ describe('UserRepo admin ordering', () => {
     it('does not query member emails before the cutover', async () => {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'false');
         try {
-            await expect(new UserRepo().getSiteMemberEmails('home')).resolves.toEqual([]);
+            await expect(accountOps.getSiteMemberEmails('home')).resolves.toEqual([]);
             expect(queryMock).not.toHaveBeenCalled();
         } finally {
             vi.unstubAllEnvs();
@@ -110,18 +110,18 @@ describe('UserRepo admin ordering', () => {
     });
 });
 
-describe('UserRepo email synchronization', () => {
+describe('Account email synchronization', () => {
     beforeEach(() => {
         queryMock.mockReset();
     });
 
     it('has no way to write User.email outside the confirmation flow', () => {
-        expect('updateUserEmail' in new UserRepo()).toBe(false);
+        expect('updateUserEmail' in accountOps).toBe(false);
     });
 
     it('getByTeslaEmail queries user by lowercased tesla_email column', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', tesla_email: 'test@example.com' }] });
-        const repo = new UserRepo();
+        const repo = accountOps;
         const user = await repo.getByTeslaEmail('TEST@example.com');
         expect(user).toEqual({ id: 'user-123', tesla_email: 'test@example.com' });
         expect(queryMock).toHaveBeenCalledWith(
@@ -132,7 +132,7 @@ describe('UserRepo email synchronization', () => {
 
     it('getByConfirmedEmail only matches a verified email', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', email: 'me@example.com' }] });
-        const user = await new UserRepo().getByConfirmedEmail('ME@example.com');
+        const user = await accountOps.getByConfirmedEmail('ME@example.com');
         expect(user).toEqual({ id: 'user-123', email: 'me@example.com' });
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('LOWER(email) = LOWER($1) AND email_verified_at IS NOT NULL'),
@@ -148,7 +148,7 @@ describe('Tesla system connection rollout', () => {
     it.each([undefined, 'legacy', 'unexpected'])('does not query the mirror when configured as %s', async mode => {
         vi.stubEnv('SYSTEM_CONNECTION_READS', mode);
         queryMock.mockResolvedValue({ rows: [] });
-        const repo = new UserRepo();
+        const repo = accountOps;
         await repo.getTokensForSite('s1');
         await repo.getTokensForSiteMember('s1', 'u1', true);
         for (const [sql] of queryMock.mock.calls) expect(sql).not.toContain('SystemConnection');
@@ -158,12 +158,12 @@ describe('Tesla system connection rollout', () => {
         vi.stubEnv('SYSTEM_CONNECTION_READS', 'system');
         const cancelled = Object.assign(new Error('cancelled'), { code: '57014' });
         queryMock.mockRejectedValue(cancelled);
-        await expect(new UserRepo().getTokensForSite('s1')).rejects.toBe(cancelled);
+        await expect(accountOps.getTokensForSite('s1')).rejects.toBe(cancelled);
         expect(queryMock).toHaveBeenCalledTimes(1);
     });
 });
 
-describe('UserRepo class methods (folded from module functions)', () => {
+describe('Account operations', () => {
     beforeEach(() => {
         queryMock.mockReset();
     });
@@ -172,7 +172,7 @@ describe('UserRepo class methods (folded from module functions)', () => {
         queryMock.mockResolvedValueOnce({
             rows: [{ access_token: 'a', refresh_token: 'r' }]
         });
-        const repo = new UserRepo();
+        const repo = accountOps;
         const result = await repo.getTokens('u1');
         expect(result).toEqual({ access_token: 'a', refresh_token: 'r' });
         expect(queryMock).toHaveBeenCalledWith(
@@ -185,7 +185,7 @@ describe('UserRepo class methods (folded from module functions)', () => {
         queryMock.mockResolvedValueOnce({
             rows: [{ access_token: encryptToken('a', 'access_token', 'u1'), refresh_token: encryptToken('r', 'refresh_token', 'u1') }]
         });
-        const repo = new UserRepo();
+        const repo = accountOps;
         expect(await repo.getTokens('u1')).toEqual({ access_token: 'a', refresh_token: 'r' });
         queryMock.mockResolvedValueOnce({ rows: [{ access_token: 'legacy-a', refresh_token: 'legacy-r' }] });
         expect(await repo.getTokens('u1')).toEqual({ access_token: 'legacy-a', refresh_token: 'legacy-r' });
@@ -195,7 +195,7 @@ describe('UserRepo class methods (folded from module functions)', () => {
         queryMock.mockResolvedValueOnce({
             rows: [{ access_token: encryptToken('a', 'access_token', 'u1'), refresh_token: encryptToken('r', 'refresh_token', 'u1'), user_id: 'u1' }]
         });
-        const result = await new UserRepo().getTokensForSite('site-1');
+        const result = await accountOps.getTokensForSite('site-1');
         expect(result?.access_token).toBe('a');
         expect(result?.refresh_token).toBe('r');
     });
@@ -204,16 +204,16 @@ describe('UserRepo class methods (folded from module functions)', () => {
         queryMock.mockResolvedValueOnce({
             rows: [{ access_token: encryptToken('a', 'access_token', 'u2'), refresh_token: encryptToken('r', 'refresh_token', 'u2'), tesla_energy_site_id: 'tesla-9' }]
         });
-        const result = await new UserRepo().getTokensForSiteMember('site-1', 'u2');
+        const result = await accountOps.getTokensForSiteMember('site-1', 'u2');
         expect(result).toMatchObject({ access_token: 'a', refresh_token: 'r', tesla_energy_site_id: 'tesla-9' });
         queryMock.mockResolvedValueOnce({ rows: [] });
-        expect(await new UserRepo().getTokensForSiteMember('site-1', 'u3')).toBeNull();
+        expect(await accountOps.getTokensForSiteMember('site-1', 'u3')).toBeNull();
     });
 
     it('getById and getByTeslaEmail decrypt tokens on the row', async () => {
         const row = () => ({ id: 'u1', access_token: encryptToken('a', 'access_token', 'u1'), refresh_token: encryptToken('r', 'refresh_token', 'u1') });
         queryMock.mockResolvedValueOnce({ rows: [row()] }).mockResolvedValueOnce({ rows: [row()] });
-        const repo = new UserRepo();
+        const repo = accountOps;
         expect((await repo.getById('u1'))?.refresh_token).toBe('r');
         expect((await repo.getByTeslaEmail('a@b.c'))?.access_token).toBe('a');
     });
@@ -222,7 +222,7 @@ describe('UserRepo class methods (folded from module functions)', () => {
         queryMock.mockResolvedValueOnce({
             rows: [{ access_token: 'a', refresh_token: 'r', user_id: 'u1' }]
         });
-        const repo = new UserRepo();
+        const repo = accountOps;
         const result = await repo.getTokensForSite('site-1');
         expect(result?.user_id).toBe('u1');
         expect(queryMock.mock.calls[0][0]).toContain('FROM "User" u');
@@ -233,18 +233,18 @@ describe('UserRepo class methods (folded from module functions)', () => {
 
     it('isActive returns true when is_active is true', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ is_active: true }] });
-        const repo = new UserRepo();
+        const repo = accountOps;
         expect(await repo.isActive('u1')).toBe(true);
     });
 
     it('isActive returns false when no row found', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new UserRepo();
+        const repo = accountOps;
         expect(await repo.isActive('missing')).toBe(false);
     });
 });
 
-describe('UserRepo new commands', () => {
+describe('Account commands', () => {
     beforeEach(() => {
         queryMock.mockReset();
     });
@@ -253,7 +253,7 @@ describe('UserRepo new commands', () => {
         queryMock.mockResolvedValueOnce({
             rows: [{ id: 'u1', email: 'a@b.c', roles: ['admin'], is_active: true }]
         });
-        const repo = new UserRepo();
+        const repo = accountOps;
         const result = await repo.getById('u1');
         expect(result?.email).toBe('a@b.c');
         expect(queryMock).toHaveBeenCalledWith(
@@ -264,13 +264,13 @@ describe('UserRepo new commands', () => {
 
     it('getById returns null when not found', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new UserRepo();
+        const repo = accountOps;
         expect(await repo.getById('nope')).toBeNull();
     });
 
     it('upsertOnTeslaAuth issues INSERT ... ON CONFLICT', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new UserRepo();
+        const repo = accountOps;
         const expiresAt = Date.now() + 3600_000;
         await repo.upsertOnTeslaAuth({
             userId: 'u1',
@@ -433,7 +433,7 @@ describe('UserVerification.verifyUserStatus', () => {
 });
 
 
-describe('UserRepo Fleet API base URL', () => {
+describe('Account Fleet API base URL', () => {
     const EU = 'https://fleet-api.prd.eu.vn.cloud.tesla.com';
 
     beforeEach(() => {
@@ -442,7 +442,7 @@ describe('UserRepo Fleet API base URL', () => {
     });
 
     it('stores an allowlisted host', async () => {
-        await new UserRepo().setFleetApiBaseUrl('user-1', `${EU}/`);
+        await accountOps.setFleetApiBaseUrl('user-1', `${EU}/`);
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('SET fleet_api_base_url = $1'),
             [EU, 'user-1']
@@ -450,12 +450,12 @@ describe('UserRepo Fleet API base URL', () => {
     });
 
     it('never stores an unrecognized host', async () => {
-        await new UserRepo().setFleetApiBaseUrl('user-1', 'https://evil.example.com');
+        await accountOps.setFleetApiBaseUrl('user-1', 'https://evil.example.com');
         expect(queryMock).not.toHaveBeenCalled();
     });
 
     it('records the host on Tesla login, keeping the old one when unknown', async () => {
-        const repo = new UserRepo();
+        const repo = accountOps;
         const base = { userId: 'u', teslaEmail: null, accessToken: 'a', refreshToken: 'r', tokenExpiresAt: 1, connectionClient: 'tesla:pwusage' as const };
 
         await repo.upsertOnTeslaAuth({ ...base, fleetApiBaseUrl: EU });
@@ -467,7 +467,7 @@ describe('UserRepo Fleet API base URL', () => {
     });
 
     it('returns the stored host with tokens', async () => {
-        const repo = new UserRepo();
+        const repo = accountOps;
         await repo.getTokens('u');
         await repo.getTokensForSite('s');
         expect(queryMock.mock.calls[0][0]).toContain('fleet_api_base_url');
@@ -475,14 +475,14 @@ describe('UserRepo Fleet API base URL', () => {
     });
 });
 
-describe('UserRepo.signOutEverywhere', () => {
+describe('accountOps.signOutEverywhere', () => {
     beforeEach(() => {
         queryMock.mockReset();
     });
 
     it('bumps session_version, expires account changes and disconnects apps in one statement', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ revoked_grants: 2 }] });
-        const result = await new UserRepo().signOutEverywhere('user-1');
+        const result = await accountOps.signOutEverywhere('user-1');
 
         expect(result).toEqual({ disconnectedApps: 2 });
         expect(queryMock).toHaveBeenCalledTimes(1);
@@ -506,7 +506,7 @@ describe('UserVerification.verifyAllUserStatuses', () => {
     });
 
     it('leaves accounts that must reconnect or are inactive alone: no check, no events, no pause', async () => {
-        const repo = new UserRepo();
+        const repo = accountOps;
         vi.spyOn(repo, 'getAllUsers').mockResolvedValue([
             account('revoked', { auth_status: 'revoked', tesla_refresh_state: 'reconnect_required' }),
             account('reconnect', { auth_status: 'active', tesla_refresh_state: 'reconnect_required' }),
@@ -524,7 +524,7 @@ describe('UserVerification.verifyAllUserStatuses', () => {
     });
 
     it('still checks a stale active account and a troubled one that can be checked', async () => {
-        const repo = new UserRepo();
+        const repo = accountOps;
         vi.spyOn(repo, 'getAllUsers').mockResolvedValue([
             account('stale'),
             account('no-token', { auth_status: 'no_token' }),

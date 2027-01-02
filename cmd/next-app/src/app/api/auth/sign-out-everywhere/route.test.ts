@@ -10,9 +10,7 @@ vi.mock('@/lib/auth-checks', () => ({
   getCurrentUser: mocks.getCurrentUser,
 }));
 vi.mock('@/lib/user-repo', () => ({
-  UserRepo: class {
-    signOutEverywhere = mocks.signOutEverywhere;
-  },
+  signOutEverywhere: mocks.signOutEverywhere,
 }));
 
 import { POST } from './route';

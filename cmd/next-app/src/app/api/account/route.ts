@@ -4,7 +4,7 @@ import { getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute } from '@/lib/observability';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { SiteRepo } from '@/lib/site-repo';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +35,7 @@ export const GET = observeRoute('/api/account', async () => {
     if (!accountsSignInEnabled()) return notFound();
     const user = await getCurrentUser();
     if (!user) return json({ error: 'unauthorized' }, 401);
-    const repo = new UserRepo();
+    const repo = accountOps;
     const [details, gate] = await Promise.all([repo.getAccountDetails(user.id), repo.getGateState(user.id)]);
     if (!details || !gate?.is_active) return json({ error: 'unauthorized' }, 401);
 

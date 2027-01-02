@@ -21,9 +21,7 @@ vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: mocks.isSessionR
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
 
 vi.mock('./user-repo', () => ({
-    UserRepo: class {
-        getAuthState = mocks.getAuthState;
-    },
+    getAuthState: mocks.getAuthState,
 }));
 
 vi.mock('./site-repo', () => ({

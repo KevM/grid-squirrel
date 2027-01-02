@@ -2,7 +2,7 @@ import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
 import { memberDevices } from '@/features/trmnl/server/trmnl-devices';
 import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
 import type { SiteSettingsSection } from '@/lib/site-settings';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 
 /** Called after site access succeeds. Only Connections and Billing need the viewer. */
 export async function loadSettingsSection(
@@ -13,7 +13,7 @@ export async function loadSettingsSection(
     const empty = { memberEmails: [], devices: [], tariffTimeline: null };
     switch (section) {
         case 'people':
-            return { ...empty, memberEmails: await new UserRepo().getSiteMemberEmails(siteId) };
+            return { ...empty, memberEmails: await accountOps.getSiteMemberEmails(siteId) };
         case 'billing': {
             const memberId = await getMemberId();
             return { ...empty, tariffTimeline: await timelineOps.getTimeline(siteId, memberId ?? null) };

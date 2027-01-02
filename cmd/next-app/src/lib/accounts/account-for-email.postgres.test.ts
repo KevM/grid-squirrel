@@ -14,7 +14,7 @@ import { accountForConfirmedEmail, confirmEmailForAccount } from './account-for-
 import { reconcileDueMemberships } from '../site-membership-daily';
 import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { SiteRepo } from '../site-repo';
-import { UserRepo } from '../user-repo';
+import * as accountOps from '../user-repo';
 
 // Run with npm run test:compact -- src/lib/accounts/account-for-email.postgres.test.ts.
 // The runner creates a private local cluster; no .env or production DB is used.
@@ -152,7 +152,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         // Both calls look up the address before either inserts, so the second insert hits 23505
         // and the retry must find the first call's account. The barrier holds each INSERT until
         // both calls have reached it; the lookups are real queries on the shared client.
-        const lookup = vi.spyOn(UserRepo.prototype, 'getByConfirmedEmail');
+        const lookup = vi.spyOn(accountOps, 'getByConfirmedEmail');
         let inserts = 0;
         let releaseInserts = (): void => {};
         const bothAtInsert = new Promise<void>(resolve => { releaseInserts = resolve; });
@@ -267,7 +267,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
     it('getAllUsers lists email-only accounts for the admin dashboard', async () => {
         await pool.query(`INSERT INTO "User" (id, refresh_token, auth_status) VALUES ('u1', 'refresh-u1', 'active')`);
         const { userId: solo } = await accountForConfirmedEmail('solo@example.com');
-        const accounts = await new UserRepo().getAllUsers();
+        const accounts = await accountOps.getAllUsers();
         expect(accounts.map(account => account.id).sort()).toEqual(['u1', solo].sort());
         expect(accounts.find(account => account.id === solo)).toMatchObject({ email: 'solo@example.com', has_refresh_token: false });
     });

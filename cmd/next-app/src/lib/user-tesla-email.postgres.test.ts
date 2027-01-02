@@ -8,7 +8,7 @@ const syncLogin = vi.hoisted(() => vi.fn());
 vi.mock('./site-membership-service', () => ({ SiteMembershipService: class { syncLogin = syncLogin; } }));
 
 import { TeslaAuthService, type TeslaCallbackParams } from './tesla-auth-service';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import type { SiteRepo } from './site-repo';
 import type { TeslaClient } from './tesla-client';
 
@@ -27,7 +27,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.tesla_email agai
 
     /** A verified Tesla login for `sub` whose profile email is `email`. */
     const login = (sub: string, email: string) => new TeslaAuthService({
-        userRepo: new UserRepo(),
+        userRepo: accountOps,
         siteRepo: siteRepo as unknown as SiteRepo,
         teslaClientCreator: () => ({
             resolveRegion: vi.fn(),
@@ -127,8 +127,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.tesla_email agai
     it('getByConfirmedEmail ignores an unverified email', async () => {
         await pool.query(migration);
         await pool.query(`INSERT INTO "User" (id, email) VALUES ('u1', 'typed@example.com')`);
-        expect(await new UserRepo().getByConfirmedEmail('typed@example.com')).toBeNull();
+        expect(await accountOps.getByConfirmedEmail('typed@example.com')).toBeNull();
         await pool.query(`UPDATE "User" SET email_verified_at = now() WHERE id = 'u1'`);
-        expect((await new UserRepo().getByConfirmedEmail('TYPED@example.com'))?.id).toBe('u1');
+        expect((await accountOps.getByConfirmedEmail('TYPED@example.com'))?.id).toBe('u1');
     });
 });

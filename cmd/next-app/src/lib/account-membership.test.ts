@@ -23,9 +23,7 @@ vi.mock('./auth-jwt', () => ({
     validateSessionAgainstAuthState: () => null,
 }));
 vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: () => fixture.revoked }));
-vi.mock('./user-repo', () => ({ UserRepo: class {
-    getAuthState() { return { roles: ['user'], sessionVersion: 0, isActive: true }; }
-} }));
+vi.mock('./user-repo', () => ({ getAuthState() { return { roles: ['user'], sessionVersion: 0, isActive: true }; } }));
 vi.mock('./site-repo', () => ({ SiteRepo: class {
     getSite() { return { id: 'home' }; }
     getSiteSummariesForUser(id: string) {

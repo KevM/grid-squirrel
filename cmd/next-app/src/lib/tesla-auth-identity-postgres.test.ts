@@ -10,7 +10,7 @@ vi.mock('./site-membership-service', () => ({ SiteMembershipService: class { syn
 
 import { KidNotFoundError } from './tesla-signing-keys';
 import { TeslaAuthService, type TeslaCallbackParams } from './tesla-auth-service';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import type { SiteRepo } from './site-repo';
 import type { TeslaClient } from './tesla-client';
 import { decryptToken, encryptToken, tokenFingerprint } from './token-crypto';
@@ -34,7 +34,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         getProducts: vi.fn(async () => [{ energy_site_id: 98765, resource_type: 'battery' }]),
     };
 
-    const login = (repo: UserRepo, sub: string, options: Partial<TeslaCallbackParams> = {}) => new TeslaAuthService({
+    const login = (repo: typeof accountOps, sub: string, options: Partial<TeslaCallbackParams> = {}) => new TeslaAuthService({
         userRepo: repo,
         siteRepo: siteRepo as unknown as SiteRepo,
         teslaClientCreator: () => teslaClient as unknown as TeslaClient,
@@ -106,7 +106,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     };
 
     describe('invite-first connect', () => {
-        const connect = () => login(new UserRepo(), 'fresh', {
+        const connect = () => login(accountOps, 'fresh', {
             createAccount: false,
             attachToMember: { userId: 'invitee', sessionVersion: 0, sessionId: 'sid', originalIat: Math.floor(Date.now() / 1000) },
             beforePersist: async target => target.userId === 'invitee' && target.accountExists,
@@ -126,7 +126,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         });
         it('never redirects credentials to a concurrent owner after the initial lookup', async () => {
             await pool.query(`UPDATE "User" SET tesla_subject='fresh' WHERE id='admin-sub'`);
-            const repo = new UserRepo();
+            const repo = accountOps;
             vi.spyOn(repo, 'getByTeslaSubject').mockResolvedValueOnce(null);
             const before = await storedRows();
             expect(await login(repo, 'fresh', {
@@ -194,7 +194,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         });
         it('still refuses under lock when membership is revoked after the Fleet product check', async () => {
             const before = await storedRows();
-            const result = await login(new UserRepo(), 'fresh', {
+            const result = await login(accountOps, 'fresh', {
                 createAccount: false,
                 attachToMember: { userId: 'invitee', sessionVersion: 0, sessionId: 'sid', originalIat: Math.floor(Date.now() / 1000) },
                 beforePersist: async () => {
@@ -255,12 +255,12 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     });
 
     it('rejects another subject found by the ordinary email lookup', async () => {
-        expect(await login(new UserRepo(), 'other-sub')).toEqual({ status: 'identity-conflict' });
+        expect(await login(accountOps, 'other-sub')).toEqual({ status: 'identity-conflict' });
         await expectAdminIntact();
     });
 
     it('rejects another subject when the email unique index fires on the upsert', async () => {
-        const repo = new UserRepo();
+        const repo = accountOps;
         // The pre-upsert lookup misses (the race window); the real index then
         // rejects the insert and the retry lookup finds the admin row.
         vi.spyOn(repo, 'getByTeslaEmail').mockResolvedValueOnce(null);
@@ -271,7 +271,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     it('still migrates a legacy email-keyed account to a verified login', async () => {
         await pool.query('TRUNCATE "User" CASCADE');
         await pool.query(`INSERT INTO "User" (id, tesla_email) VALUES ('shared@example.com', 'shared@example.com')`);
-        const result = await login(new UserRepo(), 'new-sub');
+        const result = await login(accountOps, 'new-sub');
         expect(result).toMatchObject({ status: 'success', userId: 'shared@example.com' });
         const [row] = await storedRows();
         expect(decryptToken(row.refresh_token, 'refresh_token', row.id)).toBe('refresh-new-sub');
@@ -284,7 +284,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
             await pool.query('TRUNCATE "SiteMember"');
             await pool.query(`INSERT INTO "User" (id, tesla_email, roles) VALUES ($1, $1, ARRAY['admin'])`, [legacyId]);
             await pool.query(`INSERT INTO "SiteMember" (site_id, user_id, role) VALUES ('98765', $1, 'owner')`, [legacyId]);
-            expect(await login(new UserRepo(), 'sub-a')).toMatchObject({ status: 'success', userId: legacyId });
+            expect(await login(accountOps, 'sub-a')).toMatchObject({ status: 'success', userId: legacyId });
             vi.clearAllMocks();
         });
 
@@ -305,26 +305,26 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         });
 
         it('rejects subject B presenting the same email', async () => {
-            expect(await login(new UserRepo(), 'sub-b')).toEqual({ status: 'identity-conflict' });
+            expect(await login(accountOps, 'sub-b')).toEqual({ status: 'identity-conflict' });
             await expectAIntact();
         });
 
         it('rejects subject B when the email unique index fires on the upsert', async () => {
-            const repo = new UserRepo();
+            const repo = accountOps;
             vi.spyOn(repo, 'getByTeslaEmail').mockResolvedValueOnce(null);
             expect(await login(repo, 'sub-b')).toEqual({ status: 'identity-conflict' });
             await expectAIntact();
         });
 
         it('still lets A sign in again', async () => {
-            expect(await login(new UserRepo(), 'sub-a')).toMatchObject({ status: 'success', userId: legacyId });
+            expect(await login(accountOps, 'sub-a')).toMatchObject({ status: 'success', userId: legacyId });
         });
     });
 
     describe('an unbound legacy admin account and a login Fleet confirms only by email', () => {
         const legacyId = 'shared@example.com';
         /** Unknown signing key; Fleet user info returns only the email. */
-        const emailOnlyLogin = (repo: UserRepo) => {
+        const emailOnlyLogin = (repo: typeof accountOps) => {
             vi.spyOn(jwt, 'decode').mockReturnValue({
                 iss: 'https://auth.tesla.com/oauth2/v3', aud: process.env.DEV_TESLA_CLIENT_ID,
                 exp: Math.floor(Date.now() / 1000) + 3600, nonce: 'nonce', sub: 'unconfirmed-sub',
@@ -368,12 +368,12 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         };
 
         it('refuses to adopt it and leaves it unbound', async () => {
-            expect(await emailOnlyLogin(new UserRepo())).toEqual({ status: 'identity-conflict' });
+            expect(await emailOnlyLogin(accountOps)).toEqual({ status: 'identity-conflict' });
             await expectLegacyIntact();
         });
 
         it('refuses on the unique-violation retry', async () => {
-            const repo = new UserRepo();
+            const repo = accountOps;
             // Both pre-write lookups miss (the race window), so the insert reaches the email index.
             vi.spyOn(repo, 'getByTeslaEmail').mockResolvedValueOnce(null);
             vi.spyOn(repo, 'getById').mockResolvedValueOnce(null);
@@ -382,7 +382,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         });
 
         it('cannot be overwritten by an upsert that has no trusted subject', async () => {
-            expect(await new UserRepo().upsertOnTeslaAuth({
+            expect(await accountOps.upsertOnTeslaAuth({
                 userId: legacyId, teslaEmail: legacyId, accessToken: 'access-intruder',
                 refreshToken: 'refresh-intruder', tokenExpiresAt: Date.now(), teslaSubject: null,
                 connectionClient: 'tesla:pwusage',

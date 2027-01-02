@@ -37,15 +37,13 @@ vi.mock('@/lib/mobile-login-handoff', () => ({
   isValidMobileLoginExchangeParameters: () => true,
 }));
 vi.mock('@/lib/user-repo', () => ({
-  UserRepo: class {
-    getById = state.getById;
-    isActive = async () => state.active;
-    getAuthState = async () => ({
-      isActive: state.active,
-      sessionVersion: state.sessionVersion ?? 0,
-      roles: ['user'],
-    });
-  },
+  getById: state.getById,
+  isActive: async () => state.active,
+  getAuthState: async () => ({
+    isActive: state.active,
+    sessionVersion: state.sessionVersion ?? 0,
+    roles: ['user'],
+  }),
   isUserActive: async () => state.active,
 }));
 vi.mock('@/lib/site-repo', () => ({

@@ -4,11 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const { query, connect } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn() }));
 vi.mock('./db', () => ({ pool: { query, connect } }));
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 
 describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla against PostgreSQL', () => {
     let pool: Pool;
-    const repo = new UserRepo();
+    const repo = accountOps;
     const readUser = async () => (await pool.query('SELECT * FROM "User" WHERE id = $1', ['user-1'])).rows[0];
 
     beforeAll(async () => {

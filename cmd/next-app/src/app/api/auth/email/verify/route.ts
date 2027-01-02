@@ -8,7 +8,7 @@ import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
 import { clearEmailCallbackCookie, savedEmailCallback, SIGN_IN_CALLBACK_COOKIE } from '@/lib/accounts/email-callback-cookie';
 import { PASSKEY_OFFER_COOKIE } from '@/lib/accounts/passkey-offer-cookie';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 import { issueWebSession } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
@@ -65,7 +65,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         return clearCallbackCookie(request, json({ error: 'temporarily_unavailable' }, 503));
     }
     const { userId, match } = account;
-    if (match === 'inactive' || !(await new UserRepo().isActive(userId))) {
+    if (match === 'inactive' || !(await accountOps.isActive(userId))) {
         logEvent('warn', 'auth.email.verify-failed', {
             purpose: consumed.purpose, proof: proof.kind, reason: 'inactive_account', account: accountFingerprint(userId),
         });

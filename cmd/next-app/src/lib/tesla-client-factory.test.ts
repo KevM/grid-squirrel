@@ -9,10 +9,10 @@ import {
 } from './tesla-client-factory';
 import { TeslaClient } from './tesla-client';
 
-const mockGetTokensForSite = vi.fn();
-const mockGetTokensForSiteMember = vi.fn();
-const mockGetTokens = vi.fn();
-const mockSetFleetApiBaseUrl = vi.fn();
+const mockGetTokensForSite = vi.hoisted(() => vi.fn());
+const mockGetTokensForSiteMember = vi.hoisted(() => vi.fn());
+const mockGetTokens = vi.hoisted(() => vi.fn());
+const mockSetFleetApiBaseUrl = vi.hoisted(() => vi.fn());
 const mockUserRefresh = vi.fn();
 const mockRepairConnection = vi.fn();
 const mockLogEvent = vi.hoisted(() => vi.fn());
@@ -22,14 +22,10 @@ vi.mock('./observability', () => ({ logEvent: mockLogEvent }));
 
 vi.mock('./user-repo', () => {
     return {
-        UserRepo: function UserRepo() {
-            return {
-                getTokensForSite: mockGetTokensForSite,
-                getTokensForSiteMember: mockGetTokensForSiteMember,
-                getTokens: mockGetTokens,
-                setFleetApiBaseUrl: mockSetFleetApiBaseUrl
-            };
-        }
+        getTokensForSite: mockGetTokensForSite,
+        getTokensForSiteMember: mockGetTokensForSiteMember,
+        getTokens: mockGetTokens,
+        setFleetApiBaseUrl: mockSetFleetApiBaseUrl
     };
 });
 

@@ -1,7 +1,7 @@
 import { assertTeslaConnection, requiresTeslaReconnect, TeslaConnectionRequiredError } from './tesla-refresh-outcome';
 import { TeslaClient } from './tesla-client';
 import type { TeslaClientConfig } from './tesla-fleet-transport';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import { SiteRepo } from './site-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { siteMembershipEnabled } from './site-membership-flag';
@@ -17,12 +17,12 @@ export interface TeslaClientFactoryOptions {
 
 /** Store a regional Fleet host Tesla pointed this user at (best effort; see TeslaClient). */
 function recordFleetBaseUrl(userId: string) {
-    return (baseUrl: string) => new UserRepo().setFleetApiBaseUrl(userId, baseUrl);
+    return (baseUrl: string) => accountOps.setFleetApiBaseUrl(userId, baseUrl);
 }
 
 /** Gate a Fleet request on the account's connection and hand back its stored credentials. */
 async function currentTeslaConnection(userId: string) {
-    const current = await new UserRepo().getTokens(userId);
+    const current = await accountOps.getTokens(userId);
     assertTeslaConnection(current);
     return current;
 }
@@ -33,10 +33,10 @@ async function currentTeslaConnection(userId: string) {
  * reader sees the repaired connection rather than a reconnect prompt a healthy member makes untrue.
  */
 export async function getSiteConnectionTokens(siteId: string) {
-    let tokens = await new UserRepo().getTokensForSite(siteId);
+    let tokens = await accountOps.getTokensForSite(siteId);
     if (siteMembershipEnabled() && (!tokens?.refresh_token || tokens.is_active !== true || requiresTeslaReconnect(tokens))) {
         await new SiteRepo().repairConnection(siteId);
-        tokens = await new UserRepo().getTokensForSite(siteId);
+        tokens = await accountOps.getTokensForSite(siteId);
     }
     return tokens;
 }
@@ -62,7 +62,7 @@ export async function createTeslaClientForSiteMember(
     userId: string,
     options?: TeslaClientFactoryOptions
 ): Promise<TeslaClient | null> {
-    const tokens = await new UserRepo().getTokensForSiteMember(siteId, userId);
+    const tokens = await accountOps.getTokensForSiteMember(siteId, userId);
     if (!tokens?.refresh_token) return null;
     return createPinnedMemberClient(siteId, userId, tokens, options);
 }
@@ -72,7 +72,7 @@ export async function createTeslaClientForSiteMember(
 export async function createMemberCommandClient(
     siteId: string, userId: string, options?: TeslaClientFactoryOptions,
 ): Promise<TeslaClient | null> {
-    const member = await new UserRepo().getTokensForSiteMember(siteId, userId, true);
+    const member = await accountOps.getTokensForSiteMember(siteId, userId, true);
     if (!member?.tesla_energy_site_id || !member.refresh_token || member.is_active !== true ||
         requiresTeslaReconnect(member)) return null;
     return createPinnedMemberClient(siteId, userId, member, options, member.tesla_energy_site_id);
@@ -92,7 +92,7 @@ function createPinnedMemberClient(
     return new TeslaClient({
         accessToken: tokens.access_token || 'expired',
         beforeRequest: async () => {
-            const users = new UserRepo();
+            const users = accountOps;
             const current = commandSiteId
                 ? await users.getTokensForSiteMember(siteId, userId, true)
                 : await users.getTokensForSiteMember(siteId, userId);
@@ -126,7 +126,7 @@ export async function createTeslaClientForUser(
     userId: string,
     options?: TeslaClientFactoryOptions
 ): Promise<TeslaClient | null> {
-    const userTokens = await new UserRepo().getTokens(userId);
+    const userTokens = await accountOps.getTokens(userId);
     if (!userTokens?.refresh_token) {
         return null;
     }

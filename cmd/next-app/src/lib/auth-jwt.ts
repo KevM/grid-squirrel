@@ -124,13 +124,13 @@ export async function checkRefreshNeeded(token: string): Promise<string | null> 
             const { isSessionRevoked } = await import('./session-revocation-repo');
             const sid = sessionId(decoded, token);
             if (await isSessionRevoked(sid)) return null;
-            const { UserRepo } = await import('./user-repo');
+            const accountOps = await import('./user-repo');
             const { SiteRepo } = await import('./site-repo');
 
-            const userRepo = new UserRepo();
+            const userRepo = accountOps;
             const user = await userRepo.getById(decoded.sub);
 
-            // Match UserRepo.isActive() semantics (is_active === true): the
+            // Match accountOps.isActive() semantics (is_active === true): the
             // column is a nullable BOOLEAN, so treat NULL/undefined as
             // inactive too.
             if (!user || user.is_active !== true) {

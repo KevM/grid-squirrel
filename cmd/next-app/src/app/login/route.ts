@@ -11,7 +11,7 @@ import { isSecureRequest } from '@/lib/request-security';
 import { consentTeslaApp, teslaAppClientId, type TeslaAppId } from '@/lib/tesla-apps';
 import { buildTeslaAuthorizeUrl } from '@/lib/tesla-authorize-url';
 import { peekMobileConnectTicket } from '@/lib/accounts/mobile-connect-ticket-repo';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 import { logEvent, observeRoute } from '@/lib/observability';
 import {
   LOGIN_ATTEMPT_SECONDS, MAX_LOGIN_ATTEMPTS, isAttemptCookie, isLoginPrefetch,
@@ -105,7 +105,7 @@ async function handleGET(request: NextRequest) {
     const claim = await peekMobileConnectTicket(connectTicket);
     let rejection: 'unknown' | 'used' | 'expired' | 'stale_session' | undefined = claim.ok ? undefined : claim.reason;
     if (claim.ok) {
-      const auth = await new UserRepo().getAuthState(claim.userId);
+      const auth = await accountOps.getAuthState(claim.userId);
       if (!auth?.isActive || auth.sessionVersion !== claim.sessionVersion) rejection = 'stale_session';
       else mobileConnectTicket = connectTicket;
     }
