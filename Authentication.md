@@ -222,7 +222,7 @@ total is a deliberate bound on how long we will verify against a key set we
 cannot currently refresh, not an accident of configuration; stale use is logged
 loudly.
 
-There is a degraded path (`tesla-id-token.ts` and `tesla-auth-service.ts`) that completes login when
+There is a degraded path (`tesla-id-token.ts` and `tesla-login-identity.ts`) that completes login when
 `jwks-rsa` reports `SigningKeyNotFoundError`: it bypasses signature verification
 and validates the claims plus an authenticated TLS `getUserInfo` call instead.
 An unreachable or rate-limited endpoint must never map to that error; those fail
@@ -327,7 +327,7 @@ missing value never falls back to the other column.
   mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
 - **Identity check (step 0).** Done on beta on 2026-12-14: Tesla gives an account the same
   `sub` in both apps, so a new-app login lands in the existing account. Had it differed,
-  `mayAdoptAccountByEmail` / `reconcileAccount` (`src/lib/tesla-auth-service.ts`) would
+  `mayAdoptAccountByEmail` / `reconcileAccount` (`src/lib/tesla-login-identity.ts`) would
   refuse it as an identity conflict. `scripts/compare-tesla-identity.ts` still compares two
   ID tokens (`sub equal`, `email equal`, never the values) if this needs rechecking. See `DesignDecisions.md`
   "Two Tesla apps, lazy migration".
@@ -362,7 +362,7 @@ on the unknown-signing-key path, when Fleet user info confirmed it (`sub`/`id`
 or `vault_uuid`). An unconfirmed `sub` is never used to find, adopt or bind an
 account. The ordinary lookup, the unknown-signing-key path and the
 unique-violation retry all resolve the account the same way
-(`reconcileAccount` / `mayAdoptAccountByEmail` in `tesla-auth-service.ts`):
+(`reconcileAccount` / `mayAdoptAccountByEmail` in [login identity](cmd/next-app/src/lib/tesla-login-identity.ts)):
 - The account bound to the trusted subject wins, even if the Tesla email changed.
 - Otherwise the account that owns the email is adopted only by a login with a
   trusted subject, and only if it is unbound and either a legacy row keyed by an
