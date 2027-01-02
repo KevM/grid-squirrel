@@ -1,24 +1,23 @@
 import { withTransaction } from '@/lib/pg-transaction';
-import { projectTariffSchedule } from '../domain/tariff-schedules';
+import { loadActiveActualPlanOnClient, type ActiveActualPlan } from './active-actual-plan';
+import { getSiteUtilityContext, getSiteRateCountry, getSiteUtility, type SiteUtilityContextResult } from './site-utility-reads';
 import { commitSelection } from './selection-transaction';
 import { applyHandoff, type HandoffInput } from './apply-handoff';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
-import type { RateCountrySource, RatePlanEligibility, Tariff, TariffSelectionScope, TariffSource } from '@/lib/db-types';
+import type { Tariff, TariffSelectionScope } from '@/lib/db-types';
 import { loadSiteSellFallbackOnClient, loadTeslaFallbackTariff } from './tesla-rate-fallback';
 import { SYSTEM_COST_COMPONENTS, type SystemCostsInput } from '@/lib/system-costs';
 import { SiteRepo } from '@/lib/site-repo';
 import { loadHistoryWindow, type HistoryWindow } from '@/features/rate-plans/server/urdb/history-window';
 import type { ExpandedRevision } from '@/features/rate-plans/server/urdb/history-expand';
-import { type FollowedReferencePlan, type ExistingTimelineSpanInput } from './tariff-selection';
-import type { SiteRateCountryDTO, SiteTariffsTimelineResponse, TariffSeasonInput, TariffSelectionRequest } from '@/features/rate-plans/contracts/tariff-contract';
-import { deriveRatePlanEligibility, PublicPlansIneligibleError, UtilityChangedError } from '@/features/rate-plans/domain/rate-plan-eligibility';
+import { type ExistingTimelineSpanInput } from './tariff-selection';
+import type { SiteRateCountryDTO, SiteTariffsTimelineResponse, TariffSelectionRequest } from '@/features/rate-plans/contracts/tariff-contract';
+import { PublicPlansIneligibleError, UtilityChangedError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
-import { toIsoOrNull } from './period-row';
-import { hydrateTariffs } from './tariff-graph';
 import { TariffNotFoundError } from './tariff-not-found';
-import { loadScopePeriodRows, loadScopeSelectionSpans } from './selection-spans';
+import { loadScopeSelectionSpans } from './selection-spans';
 import { applyTariffSelectionOnClient, type ApplyTariffSelectionResult, type ApplyTariffSelectionInput } from './apply-selection';
 import { type FixedComparisonWrite } from './fixed-comparisons';
 
@@ -45,54 +44,8 @@ export { PublicPlansIneligibleError, UtilityChangedError };
 
 export { TariffNotFoundError };
 
-export interface SiteUtilityContextResult {
-  name: string | null;
-  timezone: string;
-  currency?: string;
-  choice?: 'auto' | 'owner' | 'skipped' | null;
-  followedReference?: FollowedReferencePlan;
-  rateCountry?: string | null;
-  rateCountrySource?: RateCountrySource | null;
-  rateCountryUpdatedAt?: string | null;
-  eligibility?: RatePlanEligibility;
-}
-
-/** The actual plan that covers a date, with the fields the Sync to Tesla service needs. */
-export interface ActiveActualPlan {
-  tariffId: number;
-  selectionId: number | null;
-  source: TariffSource;
-  name: string;
-  seasons: TariffSeasonInput[];
-  /** True when the plan has rules for specific weekdays that `seasons` (Monday and Saturday) cannot show. */
-  daySpecific: boolean;
-}
-
-/**
- * The actual plan covering `today`, or null when none covers it (no fallback to a neighbouring plan).
- * Read through `client` when the caller holds the Site lock.
- */
-export async function loadActiveActualPlanOnClient(
-  client: Pick<PoolClient, 'query'>,
-  siteId: string,
-  today: string
-): Promise<ActiveActualPlan | null> {
-  const rows = await loadScopePeriodRows(client, siteId, 'actual');
-  const row = rows.find(r =>
-    r.effective_from.slice(0, 10) <= today && (r.effective_to === null || r.effective_to.slice(0, 10) >= today)
-  );
-  if (!row) return null;
-  const tariffId = Number(row.tariff_id);
-  const tariff = (await hydrateTariffs(client, [tariffId])).get(tariffId);
-  if (!tariff) return null;
-  return {
-    tariffId,
-    selectionId: row.selection_id === null || row.selection_id === undefined ? null : Number(row.selection_id),
-    source: row.source,
-    name: row.name || 'Rate Plan',
-    ...projectTariffSchedule(tariff),
-  };
-}
+export { loadActiveActualPlanOnClient, type ActiveActualPlan };
+export type { SiteUtilityContextResult };
 
 export class TariffTimelineRepo {
   /** See loadActiveActualPlanOnClient. Reads from the pool unless a client is given. */
@@ -105,66 +58,11 @@ export class TariffTimelineRepo {
   }
 
   async getSiteUtilityContext(siteId: string): Promise<SiteUtilityContextResult | null> {
-    const result = await pool.query<{
-      name: string | null;
-      timezone: string;
-      currency: string;
-      choice: 'auto' | 'owner' | 'skipped' | null;
-      urdb_reference_label: string | null;
-      urdb_reference_from: string | null;
-      rate_country: string | null;
-      rate_country_source: RateCountrySource | null;
-      rate_country_updated_at: Date | string | null;
-    }>(
-      `SELECT u.urdb_utility AS name,
-              s.timezone,
-              COALESCE(s.json -> 'tariff_content_v2' ->> 'currency', s.json ->> 'currency', 'USD') AS currency,
-              u.choice,
-              u.urdb_reference_label,
-              u.urdb_reference_from::text AS urdb_reference_from,
-              s.rate_country,
-              s.rate_country_source,
-              s.rate_country_updated_at
-       FROM "Site" s
-       LEFT JOIN "SiteUtility" u ON u.site_id = s.id
-       WHERE s.id = $1`,
-      [siteId]
-    );
-    const row = result.rows[0];
-    if (!row) return null;
-    const rateCountry = row.rate_country ?? null;
-    return {
-      name: row.name,
-      timezone: row.timezone,
-      currency: row.currency,
-      choice: row.choice,
-      followedReference: { label: row.urdb_reference_label ?? null, from: row.urdb_reference_from ?? null },
-      rateCountry,
-      rateCountrySource: row.rate_country_source ?? null,
-      rateCountryUpdatedAt: toIsoOrNull(row.rate_country_updated_at),
-      eligibility: deriveRatePlanEligibility(rateCountry),
-    };
+    return getSiteUtilityContext(siteId);
   }
 
   async getSiteRateCountry(siteId: string): Promise<SiteRateCountryDTO> {
-    const res = await pool.query<{
-      rate_country: string | null;
-      rate_country_source: RateCountrySource | null;
-      rate_country_updated_at: Date | string | null;
-    }>(
-      `SELECT rate_country, rate_country_source, rate_country_updated_at
-       FROM "Site" WHERE id = $1`,
-      [siteId]
-    );
-    const row = res.rows[0];
-    if (!row) throw new TariffNotFoundError('Site not found');
-    const countryCode = row.rate_country ?? null;
-    return {
-      countryCode,
-      source: countryCode ? (row.rate_country_source ?? null) : null,
-      updatedAt: toIsoOrNull(row.rate_country_updated_at),
-      eligibility: deriveRatePlanEligibility(countryCode),
-    };
+    return getSiteRateCountry(siteId);
   }
 
   async setSiteRateCountry(
@@ -204,8 +102,7 @@ export class TariffTimelineRepo {
   }
 
   async getSiteUtility(siteId: string): Promise<string | null> {
-    const result = await pool.query<{ urdb_utility: string | null }>('SELECT urdb_utility FROM "SiteUtility" WHERE site_id = $1', [siteId]);
-    return result.rows[0]?.urdb_utility ?? null;
+    return getSiteUtility(siteId);
   }
 
   async setSiteUtility(siteId: string, userId: string, input: { name: string } | { skipped: true }): Promise<SiteTariffsTimelineResponse> {

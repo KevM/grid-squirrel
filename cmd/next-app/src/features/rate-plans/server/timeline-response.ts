@@ -17,7 +17,7 @@ import type {
   TeslaSyncUnavailableDbReason,
 } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TeslaSyncAttempt } from './tesla-tariff-sync-repo';
-import { deriveRatePlanEligibility } from '@/features/rate-plans/domain/rate-plan-eligibility';
+import { rateCountryResponse } from './rate-country-response';
 import { isProtectedSpan } from '@/features/rate-plans/domain/tariff-timeline';
 import { teslaPlansMatch } from '../domain/tesla-plan';
 import { pickActivePeriodForDate } from '../domain/effective-period';
@@ -175,17 +175,14 @@ export function buildSiteTariffsTimelineResponse(
 
   let rateCountryDTO: SiteRateCountryDTO | undefined;
   if (rateCountry !== undefined) {
-    const eligibility = deriveRatePlanEligibility(rateCountry);
+    const country = rateCountryResponse(rateCountry, rateCountrySource, rateCountryUpdatedAt);
     const hasIneligiblePublicSelection =
-      eligibility !== 'us' &&
+      country.eligibility !== 'us' &&
       [...periods, ...referencePeriods].some(
         p => p.source === 'estimated' && (p.choiceKind === 'owner' || p.updatedBy !== null)
       );
     rateCountryDTO = {
-      countryCode: rateCountry ?? null,
-      source: rateCountry ? (rateCountrySource ?? null) : null,
-      updatedAt: toIsoOrNull(rateCountryUpdatedAt),
-      eligibility,
+      ...country,
       hasIneligiblePublicSelection,
     };
   }

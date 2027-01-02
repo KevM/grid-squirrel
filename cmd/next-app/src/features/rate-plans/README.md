@@ -17,6 +17,8 @@ Preserve the distinction between the selection that replaced a plan and the orig
 
 ## History and selection
 
+[Utility reads](server/site-utility-reads.ts) load the site’s utility and rate country. The country endpoint and timeline use [one response mapping](server/rate-country-response.ts). [Active actual plan](server/active-actual-plan.ts) requires coverage on the requested date for Tesla sync. A gap cannot borrow a neighbouring plan here.
+
 - [Schedule rows](server/schedule-row.ts) share rate inheritance and numeric conversions between billing and version reads. [Reattribution status](server/reattribution-status.ts) formats queue dates and hides idle jobs from both timeline and status responses.
 - [Timeline reads](server/load-timeline.ts) fetch the latest Tesla version and its upgrade notice together. [Selection audit](server/selection-audit.ts) joins originals and viewer-specific verifications by selection ID.
 - [Effective period selection](domain/effective-period.ts) selects the covering plan, then the nearest prior or earliest plan for gaps. Billing, display and export-rate comparisons share this choice. [Tariff date reads](server/tariff-date-reads.ts) load missing versions once for history, projections and repricing. They are independent of the editing repository. [Timeline response assembly](server/timeline-response.ts) assembles the response. [Period rows](server/period-row.ts) resolve ownership, dates and bill verification for both timeline periods and review snapshots.
