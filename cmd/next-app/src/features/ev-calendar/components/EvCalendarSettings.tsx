@@ -1,6 +1,7 @@
 'use client';
 
-import { changeSubscription, failure, loadSettings, removeIgnored, type CalendarSettings } from './settings-client';
+import { SubscriptionFields, emptySubscription } from './SubscriptionFields';
+import { type SubscriptionDraft, changeSubscription, failure, loadSettings, removeIgnored, type CalendarSettings } from './settings-client';
 import { syncCalendar } from './forecast-client';
 import { CALENDAR_SHARING_NOTICE } from '../presentation/sharing-notice';
 import { useEffect, useId, useState, type FormEvent } from 'react';
@@ -14,6 +15,10 @@ interface EvCalendarSettingsProps {
 }
 
 export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
+    return <SiteCalendarSettings key={siteId} siteId={siteId} />;
+}
+
+function SiteCalendarSettings({ siteId }: EvCalendarSettingsProps) {
     const [shared, setShared] = useState<CalendarSettings['shared']>();
     const [subscriptions, setSubscriptions] = useState<CalendarSubscription[] | null>(null);
     const [ignoredLocations, setIgnoredLocations] = useState<IgnoredLocation[]>([]);
@@ -21,15 +26,9 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
     const [error, setError] = useState<string | null>(null);
     const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-    const [label, setLabel] = useState('');
+    const [draft, setDraft] = useState(emptySubscription);
     const [url, setUrl] = useState('');
-    const [taggedOnly, setTaggedOnly] = useState(false);
-    const [maxRoundTripMiles, setMaxRoundTripMiles] = useState('300');
-
-    const [editingId, setEditingId] = useState<string | null>(null);
-    const [editLabel, setEditLabel] = useState('');
-    const [editTaggedOnly, setEditTaggedOnly] = useState(false);
-    const [editMaxMiles, setEditMaxMiles] = useState('300');
+    const [editing, setEditing] = useState<{ id: string; fields: SubscriptionDraft } | null>(null);
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
     const fieldId = useId();
@@ -89,29 +88,25 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
         event.preventDefault();
         return run('POST', async () => {
             setSubscriptions(await changeSubscription(siteId, {
-                method: 'POST', url, fields: { label, taggedOnly, maxRoundTripMiles },
+                method: 'POST', url, fields: draft,
             }));
-            setLabel('');
+            setDraft(emptySubscription);
             setUrl('');
-            setTaggedOnly(false);
-            setMaxRoundTripMiles('300');
             setStatusMessage('Calendar added.');
         });
     };
 
     const startEditing = (sub: CalendarSubscription) => {
-        setEditingId(sub.id);
-        setEditLabel(sub.label);
-        setEditTaggedOnly(sub.taggedOnly);
-        setEditMaxMiles(String(sub.maxRoundTripMiles));
+        setEditing({
+            id: sub.id,
+            fields: { label: sub.label, taggedOnly: sub.taggedOnly, maxRoundTripMiles: String(sub.maxRoundTripMiles) },
+        });
     };
 
-    const handleSaveEdit = (id: string) => run('PATCH', async () => {
-        setSubscriptions(await changeSubscription(siteId, {
-            method: 'PATCH', id,
-            fields: { label: editLabel, taggedOnly: editTaggedOnly, maxRoundTripMiles: editMaxMiles },
-        }));
-        setEditingId(null);
+    const handleSaveEdit = () => run('PATCH', async () => {
+        if (!editing) return;
+        setSubscriptions(await changeSubscription(siteId, { method: 'PATCH', ...editing }));
+        setEditing(null);
         setStatusMessage('Calendar updated.');
     });
 
@@ -176,45 +171,15 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                         <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                             {subscriptions.map(sub => (
                                 <li key={sub.id} className="space-y-2 p-3">
-                                    {editingId === sub.id ? (
+                                    {editing?.id === sub.id ? (
                                         <div className="space-y-3">
-                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                                <div>
-                                                    <Label htmlFor={`${fieldId}-edit-label-${sub.id}`}>Calendar name</Label>
-                                                    <Input
-                                                        id={`${fieldId}-edit-label-${sub.id}`}
-                                                        value={editLabel}
-                                                        maxLength={80}
-                                                        onChange={e => setEditLabel(e.target.value)}
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <Label htmlFor={`${fieldId}-edit-miles-${sub.id}`}>Max round trip (mi)</Label>
-                                                    <Input
-                                                        id={`${fieldId}-edit-miles-${sub.id}`}
-                                                        type="number"
-                                                        min={1}
-                                                        max={2000}
-                                                        value={editMaxMiles}
-                                                        onChange={e => setEditMaxMiles(e.target.value)}
-                                                    />
-                                                </div>
-                                            </div>
-                                            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                                                <input
-                                                    tabIndex={0}
-                                                    type="checkbox"
-                                                    checked={editTaggedOnly}
-                                                    onChange={e => setEditTaggedOnly(e.target.checked)}
-                                                    className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                                                />
-                                                Only count events with a matching #tag
-                                            </label>
+                                            <SubscriptionFields mode="edit" value={editing.fields}
+                                                onChange={fields => setEditing({ id: sub.id, fields })} />
                                             <div className="flex gap-2">
-                                                <Button type="button" size="sm" disabled={busy} onClick={() => void handleSaveEdit(sub.id)}>
+                                                <Button type="button" size="sm" disabled={busy} onClick={() => void handleSaveEdit()}>
                                                     Save
                                                 </Button>
-                                                <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setEditingId(null)}>
+                                                <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setEditing(null)}>
                                                     Cancel
                                                 </Button>
                                             </div>
@@ -261,54 +226,20 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                         <p className="text-sm text-muted-foreground">
                             {CALENDAR_SHARING_NOTICE} Apple Maps uses your saved home location and event locations to estimate drives.
                         </p>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <SubscriptionFields mode="create" value={draft} onChange={setDraft}>
                             <div>
-                                <Label htmlFor={`${fieldId}-label`}>Name</Label>
+                                <Label htmlFor={`${fieldId}-url`}>Calendar `.ics` URL</Label>
                                 <Input
-                                    id={`${fieldId}-label`}
+                                    id={`${fieldId}-url`}
+                                    type="url"
                                     required
-                                    maxLength={80}
-                                    placeholder="Family Calendar"
-                                    value={label}
-                                    onChange={e => setLabel(e.target.value)}
+                                    placeholder="https:// or webcal://"
+                                    value={url}
+                                    onChange={e => setUrl(e.target.value)}
                                 />
                             </div>
-                            <div>
-                                <Label htmlFor={`${fieldId}-miles`}>Max round-trip limit (mi)</Label>
-                                <Input
-                                    id={`${fieldId}-miles`}
-                                    type="number"
-                                    min={10}
-                                    max={2000}
-                                    step={10}
-                                    required
-                                    value={maxRoundTripMiles}
-                                    onChange={e => setMaxRoundTripMiles(e.target.value)}
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <Label htmlFor={`${fieldId}-url`}>Calendar `.ics` URL</Label>
-                            <Input
-                                id={`${fieldId}-url`}
-                                type="url"
-                                required
-                                placeholder="https:// or webcal://"
-                                value={url}
-                                onChange={e => setUrl(e.target.value)}
-                            />
-                        </div>
-                        <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                            <input
-                                tabIndex={0}
-                                type="checkbox"
-                                checked={taggedOnly}
-                                onChange={e => setTaggedOnly(e.target.checked)}
-                                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                            />
-                            Only count events with a matching #tag
-                        </label>
-                        <Button type="submit" disabled={busy || !label.trim() || !url.trim()}>
+                        </SubscriptionFields>
+                        <Button type="submit" disabled={busy || !draft.label.trim() || !url.trim()}>
                             {busy ? 'Adding…' : 'Add Calendar'}
                         </Button>
                     </form>
