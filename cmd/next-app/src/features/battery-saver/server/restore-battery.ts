@@ -1,7 +1,8 @@
 import { RESTORE_RETRY_MINUTES, type RestoreReason } from '../domain/restore-policy';
 import { randomUUID } from 'node:crypto';
 import { abortable, checkIoDeadline, withIoDeadline } from '@/lib/io-deadline';
-import { type TeslaClient, TeslaAuthError } from '@/lib/tesla-client';
+import type { TeslaClient } from '@/lib/tesla-client';
+import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
 import { logEvent } from '@/lib/observability';

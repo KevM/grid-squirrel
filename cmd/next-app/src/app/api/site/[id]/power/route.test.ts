@@ -136,7 +136,7 @@ describe('GET /api/site/[id]/power', () => {
 
     it('maps thrown Tesla auth errors to 409 and unexpected errors to 500', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        const { TeslaAuthError } = await import('@/lib/tesla-client');
+        const { TeslaAuthError } = await import('@/lib/tesla-fleet-errors');
 
         refreshMock.mockRejectedValueOnce(new TeslaAuthError('Unauthorized', 401));
         const authRes = await callPower('site-a');

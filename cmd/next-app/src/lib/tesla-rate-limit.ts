@@ -1,3 +1,5 @@
+import { TeslaRateLimitError } from './tesla-fleet-errors';
+
 const RATE_LIMIT_MAX_RETRIES = 2;
 const RATE_LIMIT_DEFAULT_DELAY_MS = 1000;
 const RATE_LIMIT_MAX_DELAY_MS = 60_000;
@@ -43,19 +45,6 @@ function parseRetryDeadline(header: string | null, now: number): { retryAt: Date
     }
     if (waitMs === null) return { retryAt: new Date(now + RATE_LIMIT_FALLBACK_WAIT_MS), source: 'fallback' };
     return { retryAt: new Date(now + Math.min(waitMs, RATE_LIMIT_MAX_WAIT_MS)), source: 'header' };
-}
-
-/** Tesla answered 429. `retryAt` is when Tesla allows the next request. */
-export class TeslaRateLimitError extends Error {
-    readonly retryAt: Date;
-    readonly retryAfterSource: 'header' | 'fallback';
-
-    constructor(retryAt: Date, retryAfterSource: 'header' | 'fallback') {
-        super(`Tesla API Error: 429 rate limited until ${retryAt.toISOString()}`);
-        this.name = 'TeslaRateLimitError';
-        this.retryAt = retryAt;
-        this.retryAfterSource = retryAfterSource;
-    }
 }
 
 // Interactive requests tolerate fractional delays. Scheduled callers need a strict

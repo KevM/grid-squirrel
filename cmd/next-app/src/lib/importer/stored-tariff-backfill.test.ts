@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { TariffV2 } from '../tesla-client';
+import type { TariffV2 } from '../tesla-fleet-contract';
 import { parseTariffContent, type ParsedTariff } from './tariff-parser';
 import { backfillStoredTariffs, type StoredTariffSite } from './stored-tariff-backfill';
 

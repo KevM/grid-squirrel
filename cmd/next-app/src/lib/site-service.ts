@@ -1,7 +1,9 @@
 import { isSessionRevoked } from './session-revocation-repo';
 import { assertTeslaConnection, isTeslaConnectionRequired } from './tesla-refresh-outcome';
 import type { Site } from './db';
-import { TeslaClient, TeslaClientConfig, isTeslaAuthError } from './tesla-client';
+import { TeslaClient } from './tesla-client';
+import type { TeslaClientConfig } from './tesla-fleet-transport';
+import { isTeslaAuthError } from './tesla-fleet-errors';
 import { SiteRepo } from './site-repo';
 import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
 import { UserRepo, UserAuthState } from './user-repo';

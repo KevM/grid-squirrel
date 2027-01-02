@@ -7,7 +7,7 @@ import {
 } from './history-onboarding-service';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import type { SiteWithTariffs } from '@/lib/db';
-import { TeslaRateLimitError } from '@/lib/tesla-client';
+import { TeslaRateLimitError } from '@/lib/tesla-fleet-errors';
 import { TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 import { evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
 

@@ -9,13 +9,9 @@ import {
   type SiteUtilityContextResult,
 } from './tariff-timeline-repo';
 import { isTeslaConnectionRequired } from '@/lib/tesla-refresh-outcome';
-import {
-  isTeslaAuthError,
-  TeslaAuthError,
-  type EnergySiteInfo,
-  type TariffV2,
-  type TeslaClient,
-} from '@/lib/tesla-client';
+import { isTeslaAuthError, TeslaAuthError } from '@/lib/tesla-fleet-errors';
+import type { EnergySiteInfo, TariffV2 } from '@/lib/tesla-fleet-contract';
+import type { TeslaClient } from '@/lib/tesla-client';
 import {
   buildTeslaTariff,
   teslaPlansMatch,

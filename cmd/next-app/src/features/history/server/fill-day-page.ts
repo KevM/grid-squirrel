@@ -9,7 +9,7 @@ import { isFullHistoryEnabled } from '@/features/full-history/server/opt-in';
 import { FULL_HISTORY_FREE_FILL_DAYS } from '@/features/full-history/contracts/history-access-contract';
 import { SiteRepo } from '@/lib/site-repo';
 import { siteHistoryStart } from '@/lib/site-history-start';
-import { TeslaRateLimitError } from '@/lib/tesla-client';
+import { TeslaRateLimitError } from '@/lib/tesla-fleet-errors';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import { dayRecordJson } from '@/lib/day-records';
 import { setRequestMetrics } from '@/lib/observability';

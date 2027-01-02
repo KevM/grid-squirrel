@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SiteMembershipService } from './site-membership-service';
-import type { FleetProduct, TeslaClient } from './tesla-client';
+import type { FleetProduct } from './tesla-fleet-contract';
+import type { TeslaClient } from './tesla-client';
 import type { SiteMembershipJoinRepo } from './site-membership-join-repo';
 import type { SiteRepo } from './site-repo';
 import type { Importer } from './importer';

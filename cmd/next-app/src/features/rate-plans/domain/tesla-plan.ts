@@ -3,7 +3,7 @@ import { roundRate } from './rate-precision';
 import { MONTH_MAX_DAYS, seasonDayIndexes } from './season-calendar';
 import type { TeslaRateAdjustment, TeslaSyncProblem } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
-import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from '@/lib/tesla-client';
+import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from '@/lib/tesla-fleet-contract';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
 
 export interface TeslaPlanMatchOptions {

@@ -4,7 +4,8 @@ import { isArchiveErasurePending } from './history-archive/paused-alias';
 import { SiteMembershipService } from './site-membership-service';
 import { Importer } from './importer';
 import { accountFingerprint, errorFields, logEvent } from './observability';
-import type { TeslaClient, FleetProduct } from './tesla-client';
+import type { TeslaClient } from './tesla-client';
+import type { FleetProduct } from './tesla-fleet-contract';
 import type { SiteRepo } from './site-repo';
 
 export type LoginSitesResult =

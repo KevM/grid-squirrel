@@ -6,7 +6,7 @@ import { selectBatteryReading } from '@/features/trmnl/domain/battery-reading';
 import { displayBill } from '@/features/trmnl/presentation/display-bill';
 import { aggregateUsage } from '@/features/trmnl/domain/tou-aggregation';
 import type { SiteWithTariffs } from '@/lib/db-types';
-import type { EnergySiteLiveStatus } from '@/lib/tesla-client';
+import type { EnergySiteLiveStatus } from '@/lib/tesla-fleet-contract';
 import type { TrmnlComponentConfig } from '../domain/trmnl-component-config';
 import type { RenderContext } from '../presentation/types';
 import type { DisplayData } from './load-display';

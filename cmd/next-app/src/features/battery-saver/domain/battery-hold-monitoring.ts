@@ -1,6 +1,6 @@
 import type { BatteryHold } from '@/lib/db-types';
 import { holdBaselineW, type PowerSample, type RestoreDecision } from './battery-hold-detection';
-import type { EnergySiteLiveStatus } from '@/lib/tesla-client';
+import type { EnergySiteLiveStatus } from '@/lib/tesla-fleet-contract';
 
 /** The live_status fields a hold check reads: current charge and home load, and when Tesla measured them. */
 export type HoldLiveStatus = Pick<EnergySiteLiveStatus, 'percentage_charged' | 'load_power' | 'timestamp'>;

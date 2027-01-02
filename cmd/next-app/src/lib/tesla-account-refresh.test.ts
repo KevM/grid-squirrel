@@ -23,7 +23,7 @@ vi.mock('./tesla-auth', async importOriginal => ({
 vi.mock('./observability', () => ({ logEvent, flushLogEvents: vi.fn() }));
 
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { isTeslaAuthError } from './tesla-client';
+import { isTeslaAuthError } from './tesla-fleet-errors';
 import { checkIoDeadline, withIoDeadline, IoDeadlineError, ioSignal } from './io-deadline';
 
 const original = { access_token: 'access-A', refresh_token: 'refresh-A', connection_client: 'tesla:pwusage' };

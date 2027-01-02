@@ -1,7 +1,7 @@
 import { Schedule } from '../schedule';
 import { describe, it, expect, vi } from 'vitest';
 import { historyContext, transformEnergyPoints, TransformContext } from './energy-transformer';
-import { EnergyHistoryEntry, SoeHistoryEntry } from '../tesla-client';
+import type { EnergyHistoryEntry, SoeHistoryEntry } from '../tesla-fleet-contract';
 
 function makeEntry(overrides: Partial<EnergyHistoryEntry> = {}): EnergyHistoryEntry {
     return {

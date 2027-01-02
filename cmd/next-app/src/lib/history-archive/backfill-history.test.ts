@@ -4,7 +4,7 @@ import { formatSiteDate, parseSiteLocalDateToMidnight } from '../date-utils';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import type { TeslaClient } from '../tesla-client';
-import { TeslaRateLimitError } from '../tesla-client';
+import { TeslaRateLimitError } from '../tesla-fleet-errors';
 import {
   BACKLOG_MAX_DAYS, EMPTY_RUN_STOP_DAYS, MAX_REVISITS, SITE_MAX_TESLA_DAYS, START_OFFSET_DAYS, runBackfillPass,
   type BackfillProgress, type BackfillSite, type BackfillStore, type BackfillTesla,

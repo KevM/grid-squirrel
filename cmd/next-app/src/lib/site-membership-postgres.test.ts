@@ -27,7 +27,7 @@ import { UserRepo } from './user-repo';
 import { RETIRED_ACCOUNTS_SQL } from './email/reconnect-audiences';
 import { SiteMembershipJoinRepo } from './site-membership-join-repo';
 import { mergeEmptyDuplicateSite } from './site-merge';
-import type { EnergySiteInfo, FleetProduct } from './tesla-client';
+import type { EnergySiteInfo, FleetProduct } from './tesla-fleet-contract';
 
 const socket = process.env.SITE_MEMBERSHIP_TEST_SOCKET;
 const safeSocket = socket && /^\/(?:private\/)?tmp\/site-membership-pg-[a-zA-Z0-9]+$/.test(socket);

@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../db', () => ({ pool: { query: vi.fn(), connect: vi.fn() } }));
 
 import { Importer } from './index';
-import type { EnergyHistoryEntry, TeslaClient } from '../tesla-client';
+import type { EnergyHistoryEntry } from '../tesla-fleet-contract';
+import type { TeslaClient } from '../tesla-client';
 import type { SiteWithTariffs } from '../db';
 
 function entry(timestamp: string): EnergyHistoryEntry {

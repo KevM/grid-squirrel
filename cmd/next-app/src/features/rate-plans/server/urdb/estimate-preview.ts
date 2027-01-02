@@ -8,7 +8,7 @@ import { loadExistingSpans } from '@/features/rate-plans/server/tariff-period-st
 import { addCalendarDays, siteLocalDateString } from '@/lib/calendar-day';
 import { compileSeasonsToParsedTariff, isProtectedSpan, validateTariffPlanInput } from '@/features/rate-plans/domain/tariff-timeline';
 import { parseTariffContent, tariffContentHash, type ParsedTariff } from '@/lib/importer/tariff-parser';
-import type { TariffV2 } from '@/lib/tesla-client';
+import type { TariffV2 } from '@/lib/tesla-fleet-contract';
 import { layoutTimeline } from '@/features/rate-plans/domain/tariff-estimates';
 import { urdbRateToSeasons } from '@/features/rate-plans/domain/urdb/convert';
 import {

@@ -18,7 +18,7 @@ vi.mock('./observability', async (importOriginal) => ({
 
 vi.mock('./history-archive/bucket-guard', () => ({ isDevDatabase: async () => true }));
 import { reconcileDueMemberships, reconcilePreviewSignIn } from './site-membership-daily';
-import { TeslaApiError } from './tesla-client';
+import { TeslaApiError } from './tesla-fleet-errors';
 import { accountFingerprint } from './observability';
 
 const farFuture = () => Date.now() + 10 * 60_000;

@@ -9,7 +9,9 @@ vi.mock('jwks-rsa');
 import { UserRepo } from './user-repo';
 import { SiteRepo } from './site-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { TeslaClient, TeslaRegionError, type TeslaClientConfig } from './tesla-client';
+import { TeslaClient } from './tesla-client';
+import { TeslaRegionError } from './tesla-fleet-errors';
+import type { TeslaClientConfig } from './tesla-fleet-transport';
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 
 const mockSharedSyncLogin = vi.hoisted(() => vi.fn());

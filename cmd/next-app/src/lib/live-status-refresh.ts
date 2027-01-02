@@ -1,7 +1,7 @@
 import { SiteRefreshRepo } from './site-refresh-repo';
 import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import { withIoDeadline } from './io-deadline';
-import type { EnergySiteLiveStatus } from './tesla-client';
+import type { EnergySiteLiveStatus } from './tesla-fleet-contract';
 import { createTeslaClientForSite, getSiteConnectionTokens } from './tesla-client-factory';
 import { getRefreshState, refreshFailure } from './refresh-state';
 

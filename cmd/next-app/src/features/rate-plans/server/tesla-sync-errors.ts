@@ -1,5 +1,5 @@
 import { isTeslaConnectionRequired } from '@/lib/tesla-refresh-outcome';
-import { isTeslaAuthError, TeslaAuthError, TeslaRateLimitError } from '@/lib/tesla-client';
+import { isTeslaAuthError, TeslaAuthError, TeslaRateLimitError } from '@/lib/tesla-fleet-errors';
 import type { TeslaSyncFinalStatus } from './tesla-tariff-sync-repo';
 
 export type TeslaSyncUnavailableReason =

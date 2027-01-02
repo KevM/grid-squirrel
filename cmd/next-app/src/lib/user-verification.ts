@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { User, Site } from './db';
 import { accountFingerprint, flushLogEvents, logEvent } from './observability';
-import { type TeslaClient, isTeslaAuthError } from './tesla-client';
+import type { TeslaClient } from './tesla-client';
+import { isTeslaAuthError } from './tesla-fleet-errors';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from './tesla-refresh-outcome';
 import { UserRepo, isNeverTeslaAccount } from './user-repo';
 import { verificationStore } from './user-verification-store';

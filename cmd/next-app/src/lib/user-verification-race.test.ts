@@ -5,7 +5,8 @@ const { query, logEvent } = vi.hoisted(() => ({ query: vi.fn(), logEvent: vi.fn(
 vi.mock('./db', () => ({ pool: { query } }));
 vi.mock('./observability', async original => ({ ...await original<typeof import('./observability')>(), logEvent, flushLogEvents: vi.fn() }));
 
-import { TeslaAuthError, type EnergySiteLiveStatus } from './tesla-client';
+import { TeslaAuthError } from './tesla-fleet-errors';
+import type { EnergySiteLiveStatus } from './tesla-fleet-contract';
 
 const liveStatus: EnergySiteLiveStatus = {
     percentage_charged: 50, solar_power: 0, backup_capable: true,

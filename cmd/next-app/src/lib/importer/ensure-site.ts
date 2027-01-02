@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { EnergySiteInfo, TeslaClient } from '../tesla-client';
+import type { EnergySiteInfo } from '../tesla-fleet-contract';
+import type { TeslaClient } from '../tesla-client';
 import type { SiteRepo } from '../site-repo';
 import type { UserRepo } from '../user-repo';
 import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';

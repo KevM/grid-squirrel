@@ -95,7 +95,7 @@ export default async function UsagePage({ params, searchParams }: {
         end = getNextCycleStart(site.billing_start_day, start, site.timezone);
     }
 
-    const siteJson = site.json as import('@/lib/tesla-client').EnergySiteInfo | null;
+    const siteJson = site.json as import('@/lib/tesla-fleet-contract').EnergySiteInfo | null;
     const currencySymbol = billCurrencySymbol(siteJson?.tariff_content_v2?.currency);
 
     const billing = await readBillingAvailability(()=>repo.getUsageByTOU(id, start, end),[]);

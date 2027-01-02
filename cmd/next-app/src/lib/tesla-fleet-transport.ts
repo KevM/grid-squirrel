@@ -1,7 +1,5 @@
 import { fleetRedirect, readFleetResponse } from './tesla-fleet-response';
 import { fleetRetryDelay } from './tesla-rate-limit';
-export { TeslaApiError, TeslaAuthError, TeslaRegionError, isTeslaAuthError } from './tesla-fleet-response';
-export { TeslaRateLimitError, RATE_LIMIT_FALLBACK_WAIT_MS } from './tesla-rate-limit';
 import { IoDeadlineError, withIoDeadline, ioSignal, checkIoDeadline, abortable, ioDelay } from './io-deadline';
 import {
     DEFAULT_FLEET_BASE_URL,

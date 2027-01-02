@@ -10,6 +10,8 @@ Grid Squirrel helps Powerwall owners track energy use and solar production, esti
 
 [Today refresh](src/lib/today-refresh.ts) gates history imports on sample availability. [Live status refresh](src/lib/live-status-refresh.ts) owns power cache fallback and cross-instance claims. Both use [refresh state](src/lib/refresh-state.ts) for per-site throttles and failure classification.
 
+[Fleet data contracts](src/lib/tesla-fleet-contract.ts) define the product, site, tariff and history payloads. Import them as types. [Fleet errors](src/lib/tesla-fleet-errors.ts) classify failures without loading the request client. Use [TeslaClient](src/lib/tesla-client.ts) for endpoint calls.
+
 [Fleet transport](src/lib/tesla-fleet-transport.ts) owns per-request retry budgets and credential refresh. [Fleet responses](src/lib/tesla-fleet-response.ts) classify errors and regional redirects. [Rate limiting](src/lib/tesla-rate-limit.ts) distinguishes short in-process waits from deadlines passed to scheduled work.
 
 For authentication alerts and independent uptime checks see the [observability runbook](../../docs/operations/observability.md#auth-abuse-and-production-health).

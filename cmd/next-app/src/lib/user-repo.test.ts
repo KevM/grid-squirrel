@@ -16,7 +16,7 @@ vi.mock('./db', () => ({
 
 import { UserRepo } from './user-repo';
 import { latestStoredSampleSql } from './latest-stored-sample-sql';
-import { TeslaAuthError } from './tesla-client';
+import { TeslaAuthError } from './tesla-fleet-errors';
 import { decryptToken, encryptToken, isEncryptedToken, tokenFingerprint } from './token-crypto';
 
 describe('UserRepo admin ordering', () => {

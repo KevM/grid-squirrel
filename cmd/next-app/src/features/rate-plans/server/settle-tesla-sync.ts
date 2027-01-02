@@ -1,4 +1,4 @@
-import type { EnergySiteInfo, TariffV2 } from '@/lib/tesla-client';
+import type { EnergySiteInfo, TariffV2 } from '@/lib/tesla-fleet-contract';
 import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 import { teslaPlansMatch } from '../domain/tesla-plan';
 import { readTeslaPlan } from './tesla-tou-sync';

@@ -4,7 +4,7 @@ import { pool } from './db';
 import { logEvent } from './observability';
 import { homeReadMode } from './home-membership-access';
 import { SiteRepo } from './site-repo';
-import type { EnergySiteInfo } from './tesla-client';
+import type { EnergySiteInfo } from './tesla-fleet-contract';
 
 export interface HardwareMember {
     site_id: string;

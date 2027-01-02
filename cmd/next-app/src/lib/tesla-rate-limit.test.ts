@@ -1,5 +1,6 @@
+import { TeslaRateLimitError } from './tesla-fleet-errors';
 import { describe, expect, it } from 'vitest';
-import { fleetRetryDelay, TeslaRateLimitError } from './tesla-rate-limit';
+import { fleetRetryDelay } from './tesla-rate-limit';
 
 describe('Fleet retry budget', () => {
     const now = Date.UTC(2026, 0, 1);

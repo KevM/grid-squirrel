@@ -1,4 +1,4 @@
-import { TeslaAuthError } from '@/lib/tesla-client';
+import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { TeslaConnectionRequiredError, TeslaRefreshBackoffError, TeslaRefreshError } from '@/lib/tesla-refresh-outcome';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeTargetReserve, parkBattery, restoreBattery, START_COMMAND_DEADLINE_MS, START_LEASE_MS, type ParkDeps } from './battery-hold-service';

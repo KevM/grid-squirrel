@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BatteryHoldRepo, ReserveCheck } from './battery-hold-repo';
-import { TeslaAuthError } from '@/lib/tesla-client';
+import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 
 const mocks = vi.hoisted(() => ({

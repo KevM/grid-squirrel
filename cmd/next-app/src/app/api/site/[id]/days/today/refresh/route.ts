@@ -14,7 +14,7 @@ import { logEvent, observeRoute, setLogContext, setRequestMetrics } from '@/lib/
 import { CompactHistoryStore, type DayVersion } from '@/lib/energy-history/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
 import { SiteRepo } from '@/lib/site-repo';
-import { isTeslaAuthError } from '@/lib/tesla-client';
+import { isTeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { isTeslaConnectionRequired } from '@/lib/tesla-refresh-outcome';
 import { refreshTodayData, type RefreshTodayResult } from '@/lib/today-refresh';
 import {

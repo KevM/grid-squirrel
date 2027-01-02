@@ -3,7 +3,7 @@ import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { withRequestContext } from '@/lib/request-context';
 import { buildSitePowerResponse } from '@/lib/site-power-response';
-import { isTeslaAuthError } from '@/lib/tesla-client';
+import { isTeslaAuthError } from '@/lib/tesla-fleet-errors';
 
 export const dynamic = 'force-dynamic';
 

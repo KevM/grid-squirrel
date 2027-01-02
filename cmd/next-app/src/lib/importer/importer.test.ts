@@ -5,7 +5,8 @@ vi.mock('../energy-repo-factory',()=>({createEnergyRepo:()=>coverage.repo}));
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Importer } from './index';
-import { EnergyHistoryEntry, TeslaClient } from '../tesla-client';
+import type { EnergyHistoryEntry } from '../tesla-fleet-contract';
+import { TeslaClient } from '../tesla-client';
 import { EnergyRepo } from '../energy-repo';
 import type { DailyCoverageStat } from '../energy-repo';
 import type { ImportLockOptions, ImportLockResult } from '../import-lock';
