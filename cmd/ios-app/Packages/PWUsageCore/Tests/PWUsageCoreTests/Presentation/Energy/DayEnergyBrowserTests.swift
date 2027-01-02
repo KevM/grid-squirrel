@@ -62,4 +62,53 @@ struct DayEnergyBrowserTests {
         #expect(target.isToday)
         #expect(target == DayHistoryRequest(scope: scope, selection: nil, now: next))
     }
+
+    @Test("A blocked swipe springs back without discarding chart inspection")
+    func limit() {
+        let last = DayEnergyNavigation.latestDay(now: now, timeZone: .gmt)
+        let browser = DayEnergyBrowser(date: last, now: now, timeZone: .gmt)
+        browser.selectedTime = last
+        browser.visibleRange = last ... last.addingTimeInterval(600)
+        browser.drag(-100, now: now, timeZone: .gmt)
+        #expect(browser.swipeOffset == -20)
+        let move = browser.destination(by: 1, now: now, timeZone: .gmt)
+        #expect(move == .none)
+        browser.finishSwipe(move, now: now, timeZone: .gmt)
+        #expect(browser.selection == last)
+        #expect(browser.swipeOffset == 0)
+        #expect(browser.selectedTime == last)
+        #expect(browser.visibleRange != nil)
+    }
+
+    @Test("Stepping across daylight saving time follows the site calendar and clears zoom")
+    func localDay() throws {
+        let zone = try #require(TimeZone(identifier: "America/Chicago"))
+        let start = try Date("2026-03-08T06:00:00Z", strategy: .iso8601)
+        let browser = DayEnergyBrowser(date: nil, now: start, timeZone: zone)
+        browser.selectedTime = start
+        browser.visibleRange = start ... start
+        browser.finishSwipe(.later, now: start, timeZone: zone)
+        #expect(browser.selection == start.addingTimeInterval(23 * 3600))
+        #expect(browser.selectedTime == nil)
+        #expect(browser.visibleRange == nil)
+        #expect(browser.direction == .later)
+        browser.finishSwipe(.earlier, now: start, timeZone: zone)
+        #expect(browser.selection == nil)
+        #expect(browser.direction == .earlier)
+        browser.select(nil, now: start, timeZone: zone)
+        #expect(browser.direction == .none)
+    }
+
+    @Test("The clock returns tomorrow to live readings and stops when its wait ends")
+    func clock() async {
+        let tomorrow = now.addingTimeInterval(86400)
+        let browser = DayEnergyBrowser(date: tomorrow, now: now, timeZone: .gmt)
+        var ticks = 0
+        await browser.followClock(now: { tomorrow }, timeZone: { .gmt }, wait: {
+            ticks += 1
+            if ticks > 1 { throw CancellationError() }
+        })
+        #expect(browser.request(scope: scope).isToday)
+        #expect(ticks == 2)
+    }
 }

@@ -18,11 +18,6 @@ struct DayEnergyView: View {
     @AppStorage("dayChart.showPowerChart") private var isPowerExpanded = true
     @AppStorage("dayChart.showBatterySoc") private var isSocExpanded = true
     @State private var isShowingDatePicker = false
-    /// `-1` moving to an earlier day (slide in from leading), `+1` moving later (slide in from trailing).
-    @State var transitionDirection = 0
-    @State var swipeOffset: CGFloat = 0
-    @State var landscapeSelectedTime: Date?
-    @State var landscapeVisibleRange: ClosedRange<Date>?
 
     init(coordinator: DashboardCoordinator, date: Date? = nil) {
         _coordinator = ObservedObject(wrappedValue: coordinator)
@@ -92,7 +87,7 @@ struct DayEnergyView: View {
                 dayContent(fillsHeight: true)
                     .id(request)
                     .transition(dayTransition)
-                    .offset(x: swipeOffset)
+                    .offset(x: browser.swipeOffset)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .frame(maxWidth: SectionTheme.maxContentWidth, maxHeight: .infinity)
@@ -126,17 +121,8 @@ struct DayEnergyView: View {
                 await coordinator.flowDay(for: date, timeZone: target.scope.timeZone)
             })
         }
-        .onChange(of: request) { _, _ in
-            landscapeSelectedTime = nil
-            landscapeVisibleRange = nil
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled else { return }
-                browser.tick(now: coordinator.now(), timeZone: timeZone)
-            }
-        }
+        .onChange(of: request) { _, _ in browser.resetInspection() }
+        .task { await browser.followClock(now: coordinator.now, timeZone: { timeZone }) }
         .accessibilityIdentifier("day.screen")
     }
 
@@ -149,17 +135,17 @@ struct DayEnergyView: View {
                 isViewingToday: isViewingToday,
                 totals: screen.measuredTotals,
                 filter: $chartFilter,
-                readout: screen.readout(at: landscapeSelectedTime, filter: chartFilter, timeZone: timeZone),
-                zoomedRangeText: DayEnergyScreen.zoomLabel(landscapeVisibleRange, timeZone: timeZone),
+                readout: screen.readout(at: browser.selectedTime, filter: chartFilter, timeZone: timeZone),
+                zoomedRangeText: DayEnergyScreen.zoomLabel(browser.visibleRange, timeZone: timeZone),
                 onBack: { dismiss() },
                 onOpenDatePicker: { isShowingDatePicker = true },
                 onJumpToToday: { selectDay(nil, animated: true) },
-                onResetZoom: { landscapeVisibleRange = nil }
+                onResetZoom: { browser.visibleRange = nil }
             )
             landscapeChartCanvas(screen)
                 .id(request)
                 .transition(dayTransition)
-                .offset(x: swipeOffset)
+                .offset(x: browser.swipeOffset)
                 .clipped()
         }
         .padding(.horizontal, 8)
@@ -185,8 +171,8 @@ struct DayEnergyView: View {
                 showsHeaderBar: false,
                 fillsHeight: true,
                 socHeight: 62,
-                externalSelectedTime: $landscapeSelectedTime,
-                externalVisibleRange: $landscapeVisibleRange,
+                externalSelectedTime: $browser.selectedTime,
+                externalVisibleRange: $browser.visibleRange,
                 swipe: swipeCallbacks
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)

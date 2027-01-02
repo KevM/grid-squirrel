@@ -10,6 +10,47 @@ final class DayEnergyBrowser {
     private(set) var selection: Date?
     private(set) var history = DayHistory()
     private var now: Date
+    enum Direction { case earlier, later, none }
+    private(set) var direction = Direction.none
+    private(set) var swipeOffset = 0.0
+    var selectedTime: Date?
+    var visibleRange: ClosedRange<Date>?
+
+    func resetInspection() {
+        selectedTime = nil
+        visibleRange = nil
+    }
+
+    func drag(_ translation: Double, now: Date, timeZone: TimeZone) {
+        let allowed = DayEnergyNavigation.canStepForward(from: selection, now: now, timeZone: timeZone)
+        swipeOffset = DayEnergyScreen.swipeOffset(translation, canStepForward: allowed)
+    }
+
+    func destination(by delta: Int, now: Date, timeZone: TimeZone) -> Direction {
+        if delta < 0 { return .earlier }
+        if delta > 0, DayEnergyNavigation.canStepForward(from: selection, now: now, timeZone: timeZone) {
+            return .later
+        }
+        return .none
+    }
+
+    func finishSwipe(_ move: Direction, now: Date, timeZone: TimeZone) {
+        swipeOffset = 0
+        guard move != .none else { return }
+        let date = DayEnergyNavigation.stepped(selection, by: move == .earlier ? -1 : 1,
+                                               now: now, timeZone: timeZone)
+        select(date, now: now, timeZone: timeZone)
+        direction = move
+    }
+
+    func followClock(now: () -> Date, timeZone: () -> TimeZone,
+                     wait: () async throws -> Void = { try await Task.sleep(for: .seconds(60)) }) async {
+        while !Task.isCancelled {
+            do { try await wait() } catch { return }
+            guard !Task.isCancelled else { return }
+            tick(now: now(), timeZone: timeZone())
+        }
+    }
 
     init(date: Date?, now: Date, timeZone: TimeZone) {
         self.now = now
@@ -22,6 +63,9 @@ final class DayEnergyBrowser {
 
     func select(_ day: Date?, now: Date, timeZone: TimeZone) {
         self.now = now
+        resetInspection()
+        direction = .none
+        swipeOffset = 0
         selection = day.flatMap { DayEnergyNavigation.clamped($0, now: now, timeZone: timeZone) }
     }
 
