@@ -1,10 +1,11 @@
+import { isJsonContentType } from '@/lib/json-content-type';
 import { NextRequest, NextResponse } from 'next/server';
 import { isSessionLive } from '@/lib/session-revocation-repo';
 import { signSiteToken, COOKIE_MAX_AGE_SECONDS } from '@/lib/auth-jwt';
 import { consumeMobileLoginHandoff, isValidMobileLoginExchangeParameters } from '@/lib/mobile-login-handoff';
 import { SiteRepo } from '@/lib/site-repo';
 import { UserRepo } from '@/lib/user-repo';
-import { isOwnOrigin, isSecureRequest } from '@/lib/request-security';
+import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
 
 interface ExchangeBody {
   attemptId?: unknown;
@@ -21,23 +22,9 @@ function jsonError(error: string, status: number): NextResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const contentType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  if (contentType !== 'application/json') return jsonError('Content-Type must be application/json', 415);
+  if (!isJsonContentType(request)) return jsonError('Content-Type must be application/json', 415);
 
-  const origin = request.headers.get('origin');
-  if (origin) {
-    let originUrl: URL;
-    try {
-      originUrl = new URL(origin);
-    } catch {
-      return jsonError('Cross-origin requests are not allowed', 403);
-    }
-    if (!isOwnOrigin(originUrl.origin, request.nextUrl.origin)) {
-      return jsonError('Cross-origin requests are not allowed', 403);
-    }
-  }
-
-  if (request.headers.get('sec-fetch-site')?.toLowerCase() === 'cross-site') {
+  if (isCrossOriginRequest(request)) {
     return jsonError('Cross-origin requests are not allowed', 403);
   }
 

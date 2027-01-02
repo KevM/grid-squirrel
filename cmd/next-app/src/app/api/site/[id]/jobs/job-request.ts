@@ -1,3 +1,4 @@
+import { isJsonContentType } from '@/lib/json-content-type';
 import { NextResponse, type NextRequest } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
@@ -19,7 +20,7 @@ export function jobRequest<P extends { id: string }>(
         if (method !== 'GET' && isCrossOriginRequest(req)) {
             return json({ error: 'Cross-origin requests are not allowed' }, 403);
         }
-        if (expectsBody && req.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+        if (expectsBody && !isJsonContentType(req)) {
             return json({ error: 'Content-Type must be application/json' }, 415);
         }
         const path = await params;

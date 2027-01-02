@@ -1,3 +1,4 @@
+import { isJsonContentType } from '@/lib/json-content-type';
 import { after, NextResponse, type NextRequest } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { isCrossOriginRequest } from '@/lib/request-security';
@@ -10,10 +11,6 @@ export async function calendarMemberId(siteId: string) {
     const user = await getCurrentUser();
     if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return null;
     return user.id;
-}
-
-export function isJsonContentType(req: NextRequest): boolean {
-    return req.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() === 'application/json';
 }
 
 // DELETE and manual sync accept an empty request without a JSON content type.
