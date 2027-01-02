@@ -1,8 +1,7 @@
 import type { TrmnlComponentScreen } from './trmnl-component-config';
 
-export function screenLabel(index: number) {
-    return `Screen ${index + 1}`;
-}
+import { screenLabel } from './trmnl-component-config';
+export { screenLabel } from './trmnl-component-config';
 
 export function numberScreens(screens: TrmnlComponentScreen[]) {
     return screens.map((screen, index) => ({ ...screen, name: screenLabel(index) }));

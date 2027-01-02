@@ -101,3 +101,17 @@ describe('coercePositiveInt', () => {
         expect(coercePositiveInt([])).toBeNull();
     });
 });
+
+it('uses defaults for invalid modern fields even when legacy values exist', () => {
+    expect(normalizeTrmnlComponentConfig({
+        showLiveGrid: null, show_live_grid: false,
+        batterySocMode: 'invalid', battery_soc_mode: 'glyph',
+        show_load_timing: true,
+    })).toEqual({ ...DEFAULT_TRMNL_COMPONENT_CONFIG, showLoadTiming: true });
+});
+
+it('gives each display independent preset values', () => {
+    const screens = buildDefaultTrmnlComponentScreens();
+    screens[1].componentConfig.showEstimatedBill = false;
+    expect(buildDefaultTrmnlComponentScreens()[1].componentConfig.showEstimatedBill).toBe(true);
+});

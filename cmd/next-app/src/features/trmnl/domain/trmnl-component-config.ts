@@ -1,15 +1,17 @@
 export type TrmnlBatterySocMode = 'glyph' | 'chart';
 
-export interface TrmnlComponentConfig {
-    showLiveGrid: boolean;
-    showLiveSolar: boolean;
-    showLiveBattery: boolean;
-    showEnergyChart: boolean;
-    showBatterySoc: boolean;
-    showEstimatedBill: boolean;
-    showLoadTiming: boolean;
-    batterySocMode: TrmnlBatterySocMode;
-}
+const legacyKeys = {
+    showLiveGrid: 'show_live_grid',
+    showLiveSolar: 'show_live_solar',
+    showLiveBattery: 'show_live_battery',
+    showEnergyChart: 'show_energy_chart',
+    showBatterySoc: 'show_battery_soc',
+    showEstimatedBill: 'show_estimated_bill',
+    showLoadTiming: 'show_load_timing',
+};
+
+export type ComponentToggle = keyof typeof legacyKeys;
+export type TrmnlComponentConfig = Record<ComponentToggle, boolean> & { batterySocMode: TrmnlBatterySocMode };
 
 export interface TrmnlComponentScreen {
     id: string;
@@ -61,76 +63,43 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     return value as Record<string, unknown>;
 }
 
-function asBoolean(value: unknown, fallback: boolean): boolean {
-    return typeof value === 'boolean' ? value : fallback;
+export function screenLabel(index: number) {
+    return `Screen ${index + 1}`;
 }
 
-function asBatterySocMode(value: unknown, fallback: TrmnlBatterySocMode): TrmnlBatterySocMode {
-    return value === 'glyph' || value === 'chart' ? value : fallback;
+function nonBlank(value: unknown, fallback: string): string {
+    return typeof value === 'string' && value.trim() || fallback;
 }
 
-function fromKeys(record: Record<string, unknown>, keys: string[]): unknown {
-    for (const key of keys) {
-        if (key in record) return record[key];
-    }
-    return undefined;
-}
-
-function normalizeScreenName(value: unknown, index: number): string {
-    if (typeof value !== 'string') return `Screen ${index + 1}`;
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : `Screen ${index + 1}`;
-}
-
-function normalizeScreenId(value: unknown, index: number): string {
-    if (typeof value !== 'string') return `screen-${index + 1}`;
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : `screen-${index + 1}`;
+export function createScreen(index: number, id = `screen-${index + 1}`, config = DEFAULT_TRMNL_COMPONENT_CONFIG): TrmnlComponentScreen {
+    return { id, name: screenLabel(index), componentConfig: { ...config } };
 }
 
 export function normalizeTrmnlComponentConfig(value: unknown): TrmnlComponentConfig {
-    const rawRecord = asRecord(value);
-    if (!rawRecord) {
-        return { ...DEFAULT_TRMNL_COMPONENT_CONFIG };
+    const config = { ...DEFAULT_TRMNL_COMPONENT_CONFIG };
+    const raw = asRecord(value);
+    if (!raw) return config;
+    const record = asRecord(raw.component_config) ?? raw;
+    // A present modern field wins even when invalid. Invalid values use the default.
+    for (const key of Object.keys(legacyKeys) as ComponentToggle[]) {
+        const flag = key in record ? record[key] : record[legacyKeys[key]];
+        if (typeof flag === 'boolean') config[key] = flag;
     }
-
-    const nested = asRecord(rawRecord.component_config);
-    const record = nested ?? rawRecord;
-
-    return {
-        showLiveGrid: asBoolean(fromKeys(record, ['showLiveGrid', 'show_live_grid']), DEFAULT_TRMNL_COMPONENT_CONFIG.showLiveGrid),
-        showLiveSolar: asBoolean(fromKeys(record, ['showLiveSolar', 'show_live_solar']), DEFAULT_TRMNL_COMPONENT_CONFIG.showLiveSolar),
-        showLiveBattery: asBoolean(fromKeys(record, ['showLiveBattery', 'show_live_battery']), DEFAULT_TRMNL_COMPONENT_CONFIG.showLiveBattery),
-        showEnergyChart: asBoolean(fromKeys(record, ['showEnergyChart', 'show_energy_chart']), DEFAULT_TRMNL_COMPONENT_CONFIG.showEnergyChart),
-        showBatterySoc: asBoolean(fromKeys(record, ['showBatterySoc', 'show_battery_soc']), DEFAULT_TRMNL_COMPONENT_CONFIG.showBatterySoc),
-        showEstimatedBill: asBoolean(fromKeys(record, ['showEstimatedBill', 'show_estimated_bill']), DEFAULT_TRMNL_COMPONENT_CONFIG.showEstimatedBill),
-        showLoadTiming: asBoolean(fromKeys(record, ['showLoadTiming', 'show_load_timing']), DEFAULT_TRMNL_COMPONENT_CONFIG.showLoadTiming),
-        batterySocMode: asBatterySocMode(fromKeys(record, ['batterySocMode', 'battery_soc_mode']), DEFAULT_TRMNL_COMPONENT_CONFIG.batterySocMode)
-    };
+    const mode = 'batterySocMode' in record ? record.batterySocMode : record.battery_soc_mode;
+    if (mode === 'glyph' || mode === 'chart') config.batterySocMode = mode;
+    return config;
 }
 
+export const BILL_AND_TIMING_CONFIG: TrmnlComponentConfig = {
+    ...DEFAULT_TRMNL_COMPONENT_CONFIG,
+    showEnergyChart: false,
+    showBatterySoc: false,
+    showEstimatedBill: true,
+    showLoadTiming: true,
+};
+
 export function buildDefaultTrmnlComponentScreens(): TrmnlComponentScreen[] {
-    return [
-        {
-            id: 'screen-1',
-            name: 'Screen 1',
-            componentConfig: { ...DEFAULT_TRMNL_COMPONENT_CONFIG }
-        },
-        {
-            id: 'screen-2',
-            name: 'Screen 2',
-            componentConfig: {
-                showLiveGrid: true,
-                showLiveSolar: true,
-                showLiveBattery: true,
-                showEnergyChart: false,
-                showBatterySoc: false,
-                showEstimatedBill: true,
-                showLoadTiming: true,
-                batterySocMode: 'chart'
-            }
-        }
-    ];
+    return [createScreen(0), createScreen(1, undefined, BILL_AND_TIMING_CONFIG)];
 }
 
 export function normalizeTrmnlComponentScreens(value: unknown): TrmnlComponentScreen[] {
@@ -145,12 +114,12 @@ export function normalizeTrmnlComponentScreens(value: unknown): TrmnlComponentSc
         for (let i = 0; i < rawScreens.length && normalized.length < MAX_TRMNL_COMPONENT_SCREENS; i++) {
             const raw = asRecord(rawScreens[i]);
             if (!raw) continue;
-            const id = normalizeScreenId(raw.id, normalized.length);
+            const id = nonBlank(raw.id, `screen-${normalized.length + 1}`);
             if (seenIds.has(id)) continue;
             seenIds.add(id);
             normalized.push({
                 id,
-                name: normalizeScreenName(raw.name, normalized.length),
+                name: nonBlank(raw.name, screenLabel(normalized.length)),
                 componentConfig: normalizeTrmnlComponentConfig(raw.componentConfig ?? raw.component_config)
             });
         }
@@ -159,11 +128,7 @@ export function normalizeTrmnlComponentScreens(value: unknown): TrmnlComponentSc
 
     // Legacy / reset fallback: single screen using current normalized config.
     const fallbackConfig = normalizeTrmnlComponentConfig(rawRecord?.component_config ?? rawRecord);
-    return [{
-        id: 'screen-1',
-        name: 'Screen 1',
-        componentConfig: fallbackConfig
-    }];
+    return [createScreen(0, undefined, fallbackConfig)];
 }
 
 export function extractTrmnlComponentScreens(installationJson: unknown): TrmnlComponentScreen[] {
