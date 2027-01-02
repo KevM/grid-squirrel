@@ -44,3 +44,5 @@ The app adds MapKit routing and connects gestures to the editor.
 - [Smart Shift page](../../Views/LoadTiming/) and [Bill Outlook](../../Views/Bill/)
 - [Home location saving](../../State/Home/DashboardCoordinator+HomeLocation.swift)
 - [Simulator suites](../../../PWUsageTests/EvCalendar/) and [shared fixtures](../../../PWUsageTests/Fixtures/)
+
+[EV Calendar presentation](../../../Packages/PWUsageCore/Sources/PWUsagePresentation/EvCalendar/) owns trip framing, pin placement, weekly itineraries, and panel sizing. The All Trips and Smart Shift views own MapKit camera positions and supply route bounds to the fit calculation.

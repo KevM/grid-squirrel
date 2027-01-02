@@ -29,6 +29,7 @@ struct EvTripsScreen: View {
 
     @State private var feature: MapFeature?
     @State private var mapState = SmartShiftTripMapState()
+    @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var routes = EvTripRoutes()
     @State private var detent: PresentationDetent = .medium
     /// Bumped by Show All, so a map the person has moved goes back even when the focus was already all.
@@ -236,7 +237,7 @@ struct EvTripsScreen: View {
         let legs = model.routeLegs(stops: stops, home: home)
         let colors = SmartShiftTripPins.colors(
             calendars: calendars, trips: model.trips.map { ($0.stableKey, $0.subscriptionId) })
-        return Map(position: $mapState.camera, selection: $feature) {
+        return Map(position: $cameraPosition, selection: $feature) {
             ForEach(routes.drawn(legs), id: \.leg) { route in
                 MapPolyline(route.line)
                     .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
@@ -289,16 +290,16 @@ struct EvTripsScreen: View {
         if case .overlaid(let inset) = layout, inset == 0 { return }
         mapState.selection.tripKey = fitKey
         guard let step = mapState.nextFit(
-            region: region, layout: layout, cameraMovedByUser: mapState.camera.positionedByUser,
+            region: region, layout: layout, cameraMovedByUser: cameraPosition.positionedByUser,
             keepsDraggedCamera: true, viewport: viewport) else { return }
         let target = MapCameraPosition.region(MKCoordinateRegion(
             center: SmartShiftTripPins.coordinate(step.region.center.latitude, step.region.center.longitude),
             span: MKCoordinateSpan(
                 latitudeDelta: step.region.latitudeDelta, longitudeDelta: step.region.longitudeDelta)))
         if step.animated, !reduceMotion {
-            withAnimation(.easeInOut(duration: 0.5)) { mapState.camera = target }
+            withAnimation(.easeInOut(duration: 0.5)) { cameraPosition = target }
         } else {
-            mapState.camera = target
+            cameraPosition = target
         }
     }
 }

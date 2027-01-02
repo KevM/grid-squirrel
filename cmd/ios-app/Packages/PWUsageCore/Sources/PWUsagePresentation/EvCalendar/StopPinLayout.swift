@@ -1,4 +1,4 @@
-import MapKit
+import Foundation
 
 /// Work in screen points so the gap between badges stays readable at every map scale.
 struct StopPinLayout {

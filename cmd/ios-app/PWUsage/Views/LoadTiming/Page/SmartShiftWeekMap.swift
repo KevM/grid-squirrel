@@ -25,6 +25,7 @@ struct SmartShiftWeekMap: View {
     @State private var day: String?
     @State private var selected: String?
     @State private var map = SmartShiftTripMapState()
+    @State private var cameraPosition: MapCameraPosition = .automatic
     private var routes: EvTripRoutes { route.ready.editor.routes }
     @State private var heading = 0.0
     @State private var loading = false
@@ -157,8 +158,11 @@ struct SmartShiftWeekMap: View {
         let colors = SmartShiftTripPins.colors(
             calendars: calendars, trips: data.trips.map { ($0.stableKey, $0.subscriptionId) })
         return GeometryReader { proxy in
-            let target = fit(data, itinerary, wide: wide, size: viewport(proxy.size, wide: wide, inset: inset))
-            Map(position: $map.camera, selection: $feature) {
+            let target = WeekMapFit(week: data, itinerary: itinerary, day: day, selected: selected,
+                                    refits: refits, wide: wide, viewport: proxy.size, inset: inset) {
+                routes.lines[$0]?.routeCorners ?? []
+            }
+            Map(position: $cameraPosition, selection: $feature) {
                 WeekDriveMap(drives: itinerary.drives, lines: routes.lines, heading: heading)
                 let links = day == nil && selected == nil ? data.links : []
                 ForEach(Array(links.enumerated()), id: \.offset) { _, link in
@@ -192,10 +196,6 @@ struct SmartShiftWeekMap: View {
         }
     }
 
-    private func viewport(_ size: CGSize, wide: Bool, inset: CGFloat) -> CGSize {
-        CGSize(width: size.width - (wide ? inset : 0), height: size.height - (wide ? 0 : inset))
-    }
-
     private func pinButton(_ pin: WeekPin, colors: [String: Color]) -> some View {
         let picked = pin.visits.first { $0.stop.id == selected }
         let visit = picked ?? pin.visits[0]
@@ -223,36 +223,17 @@ struct SmartShiftWeekMap: View {
         .accessibilityAddTraits(picked != nil ? .isSelected : [])
     }
 
-    private struct Fit: Equatable {
-        let key: String
-        let region: EvMapRegion?
-        let wide: Bool
-        let size: CGSize
-    }
-
-    private func fit(_ data: SmartShiftWeek, _ itinerary: WeekItinerary, wide: Bool, size: CGSize) -> Fit {
-        let key = "\(day ?? "week")/\(selected ?? "all")/\(refits)"
-        var places = data.stops.filter { selected == nil || itinerary.focusedKeys.contains($0.id) }
-            .map { EvLatLng(latitude: $0.latitude, longitude: $0.longitude) }
-        for drive in itinerary.drives where drive.highlighted {
-            guard let leg = drive.leg, let line = routes.lines[leg] else { continue }
-            places += line.routeCorners
-        }
-        let region = places.isEmpty ? nil : EvMapFit.region(home: data.home, stops: places)
-        return Fit(key: key, region: region, wide: wide, size: size)
-    }
-
-    private func apply(_ fit: Fit) {
+    private func apply(_ fit: WeekMapFit) {
         map.selection.tripKey = fit.key
         guard let step = map.nextFit(region: fit.region, layout: fit.wide ? .wide : .stacked,
-                                     cameraMovedByUser: map.camera.positionedByUser, keepsDraggedCamera: true,
+                                     cameraMovedByUser: cameraPosition.positionedByUser, keepsDraggedCamera: true,
                                      viewport: fit.size, preservePanOnRefresh: true) else { return }
         let region = step.region
         let camera = MKCoordinateRegion(
             center: SmartShiftTripPins.coordinate(region.center.latitude, region.center.longitude),
             span: MKCoordinateSpan(latitudeDelta: region.latitudeDelta, longitudeDelta: region.longitudeDelta))
         withAnimation(step.animated && !reduceMotion ? .easeInOut(duration: 0.35) : nil) {
-            map.camera = .region(camera)
+            cameraPosition = .region(camera)
         }
     }
 

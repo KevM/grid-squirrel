@@ -1,6 +1,5 @@
-import MapKit
+import Foundation
 import PWUsageCore
-import SwiftUI
 
 /// How the map is laid out. The fit differs between them: in one column the list covers the lower part, so the
 /// fit is inset by the list's height; in two columns it isn't.
@@ -20,7 +19,6 @@ struct SmartShiftTripFitStep: Equatable {
 /// crosses the two-column line, so the pick and the camera can't live inside them.
 struct SmartShiftTripMapState {
     var selection = SmartShiftTripSelection()
-    var camera: MapCameraPosition = .automatic
     private var framed: Fit?
     /// The pick last seen by `nextFit`, to notice a change even when it moves nothing.
     private var seenKey: String?

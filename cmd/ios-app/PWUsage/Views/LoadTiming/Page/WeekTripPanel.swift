@@ -1,28 +1,5 @@
 import SwiftUI
 
-enum WeekPanelSize: CaseIterable {
-    case compact, card, details
-
-    var tapped: Self { self == .details ? .card : .details }
-
-    func height(available: CGFloat, accessible: Bool) -> CGFloat {
-        let card = min(available * 0.76, accessible ? 370 : 304)
-        switch self {
-        case .compact: return min(card * 0.8, accessible ? 178 : 144)
-        case .card: return card
-        case .details: return min(available, card + (accessible ? 240 : 182))
-        }
-    }
-
-    func snap(translation: CGFloat, available: CGFloat, accessible: Bool) -> Self {
-        let target = height(available: available, accessible: accessible) - translation
-        return Self.allCases.min {
-            abs($0.height(available: available, accessible: accessible) - target)
-                < abs($1.height(available: available, accessible: accessible) - target)
-        } ?? self
-    }
-}
-
 /// The handle owns the vertical gesture. Rows can scroll and the compact card can page independently.
 struct WeekTripPanel<Content: View>: View {
     @Binding var size: WeekPanelSize
@@ -52,8 +29,8 @@ struct WeekTripPanel<Content: View>: View {
                 .accessibilityLabel(size == .details ? "Show less" : "Show details")
                 .accessibilityAdjustableAction { direction in
                     switch direction {
-                    case .increment: size = size == .compact ? .card : .details
-                    case .decrement: size = size == .details ? .card : .compact
+                    case .increment: size = size.increased
+                    case .decrement: size = size.decreased
                     @unknown default: break
                     }
                 }
