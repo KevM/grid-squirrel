@@ -1,4 +1,5 @@
 import { preparePeriodPatch, recordPeriodSelection, replacePeriod } from './period-patch';
+import { affectedHistory } from '../domain/affected-history';
 import type { PoolClient } from 'pg';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
@@ -36,12 +37,9 @@ async function queueAffectedHistory(
   reattribution: EnqueueReattributionParams,
   estimateChanges: ReadonlyArray<{ from: string; to: string | null }>
 ) {
-  for (const range of estimateChanges) {
-    reattribution.fromDate = minDate(reattribution.fromDate, range.from);
-    reattribution.toDate = maxEnd(reattribution.toDate, range.to);
-  }
-  const queued = await enqueueReattributionOnClient(client, reattribution);
-  return { reattribution, queued };
+  const request = { ...reattribution, ...affectedHistory(estimateChanges, reattribution) };
+  const queued = await enqueueReattributionOnClient(client, request);
+  return { reattribution: request, queued };
 }
 
 export async function createManualPeriod(

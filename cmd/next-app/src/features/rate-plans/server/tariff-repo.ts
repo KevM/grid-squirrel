@@ -1,3 +1,4 @@
+import { affectedHistory } from '../domain/affected-history';
 import { scheduleSelect, scheduleFromRow, type ScheduleRow } from './schedule-row';
 import { billingOwnerSql } from '@/lib/utility-service-billing';
 import type { PoolClient } from 'pg';
@@ -165,13 +166,8 @@ export class TariffRepo {
       }
 
       const estimateChanges = (await applyEstimatesOnClient(client, siteId, today)).changed;
-      for (const range of estimateChanges) {
-        if (!reattribution) reattribution = { siteId, fromDate: range.from, toDate: range.to, requestedByUserId: null, trigger: 'tesla_sync' };
-        else {
-          if (range.from < reattribution.fromDate) reattribution.fromDate = range.from;
-          if (reattribution.toDate !== null && (range.to === null || range.to > reattribution.toDate)) reattribution.toDate = range.to;
-        }
-      }
+      const range = affectedHistory(estimateChanges, reattribution);
+      if (range) reattribution = { ...range, siteId, requestedByUserId: null, trigger: 'tesla_sync' };
       if (reattribution) queued = await enqueueReattributionOnClient(client, reattribution);
       await bumpSiteTimelineRevisionOnClient(client, siteId);
       await client.query('COMMIT');

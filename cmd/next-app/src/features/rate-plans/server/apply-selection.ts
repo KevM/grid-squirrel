@@ -23,7 +23,7 @@ import {
   insertTariffSelectionOnClient,
   loadSelectionMetadata,
 } from './tariff-selection-store';
-import { maxEnd, minDate } from '../domain/period-dates';
+import { affectedHistory, includeHistory, type HistoryRange } from '../domain/affected-history';
 import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient, loadRestorationTargets } from './tariff-restoration';
 
 export type ApplyTariffSelectionCandidate =
@@ -67,7 +67,7 @@ export interface ApplyTariffSelectionResult {
   tariffIds: number[];
   createdNewTariffVersion: boolean;
   unchanged: boolean;
-  reattributionRange: { fromDate: string; toDate: string | null } | null;
+  reattributionRange: HistoryRange | null;
 }
 
 export async function planNameTakenAfterReplacement(
@@ -122,19 +122,11 @@ export async function applyTariffSelectionOnClient(
   };
   const touchedTariffIds: number[] = [];
   let createdNewTariffVersion = false;
-  let reattributionFrom: string | null = null;
-  let reattributionTo: string | null = null;
+  let reattributionRange: HistoryRange | null = null;
   let anyTimelineChange = false;
 
   const trackReattribution = (from: string, to: string | null) => {
-    if (scope !== 'actual') return;
-    if (reattributionFrom === null) {
-      reattributionFrom = from;
-      reattributionTo = to;
-      return;
-    }
-    reattributionFrom = minDate(reattributionFrom, from);
-    reattributionTo = maxEnd(reattributionTo, to);
+    if (scope === 'actual') reattributionRange = includeHistory(reattributionRange, from, to);
   };
 
   if (candidate.kind === 'restore_tesla') {
@@ -319,9 +311,7 @@ export async function applyTariffSelectionOnClient(
   if (anyTimelineChange) {
     if (scope === 'actual') {
       const estimateChanges = (await applyEstimatesOnClient(client, siteId, today)).changed;
-      for (const range of estimateChanges) {
-        trackReattribution(range.from, range.to);
-      }
+      reattributionRange = affectedHistory(estimateChanges, reattributionRange);
       await client.query(
         `UPDATE "SiteUtility" SET status = 'pending', next_check_at = NULL, updated_at = now()
          WHERE site_id = $1 AND status = 'needs_plan'`,
@@ -348,6 +338,6 @@ export async function applyTariffSelectionOnClient(
     tariffIds: [...new Set(touchedTariffIds)],
     createdNewTariffVersion,
     unchanged,
-    reattributionRange: reattributionFrom !== null ? { fromDate: reattributionFrom, toDate: reattributionTo } : null,
+    reattributionRange,
   };
 }

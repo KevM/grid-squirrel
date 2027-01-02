@@ -1,3 +1,4 @@
+import { affectedHistory } from '../../domain/affected-history';
 import { clearUnprotectedUrdbSourcesOnClient, hasAutomaticPeriodsSql } from '../estimate-protection';
 import * as client from '@/lib/urdb/client';
 import { pool } from '@/lib/db';
@@ -150,10 +151,9 @@ export async function runUrdbEstimatesForSite(siteId: string, api: UrdbApi, now:
           if (!covered) throw new Error('URDB refresh would remove previously covered days');
         }
       }
-      if (changed.length) {
-        const fromDate = changed.reduce((min, range) => range.from < min ? range.from : min, changed[0].from);
-        const toDate = changed.some(range => range.to === null) ? null : changed.reduce<string>((max, range) => range.to && range.to > max ? range.to : max, '');
-        await enqueueReattributionOnClient(write, { siteId, fromDate, toDate, requestedByUserId: null, trigger: 'estimate' });
+      const range = affectedHistory(changed);
+      if (range) {
+        await enqueueReattributionOnClient(write, { siteId, ...range, requestedByUserId: null, trigger: 'estimate' });
       }
       const nextCheckExpr = writeEligibility === 'us' ? "$4::timestamptz + interval '7 days'" : 'NULL';
       await write.query(`UPDATE "SiteUtility" SET urdb_utility = CASE WHEN choice = 'auto' THEN $2 ELSE urdb_utility END, status = $3, attempt_count = 0, last_error = NULL, checked_at = $4, next_check_at = ${nextCheckExpr}, updated_at = clock_timestamp() WHERE site_id = $1`, [siteId, effectivePreview.utilityName, effectivePreview.status, now]);

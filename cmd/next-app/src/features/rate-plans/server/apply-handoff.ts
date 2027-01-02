@@ -5,7 +5,7 @@ import {
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { deriveRatePlanEligibility } from '../domain/rate-plan-eligibility';
-import { minDate, maxEnd } from '../domain/period-dates';
+import { includeHistory } from '../domain/affected-history';
 import { loadScopeSelectionSpans } from './selection-spans';
 import { applyTariffSelectionOnClient, type ApplyTariffSelectionResult } from './apply-selection';
 import { commitSelection } from './selection-transaction';
@@ -76,11 +76,7 @@ export async function applyHandoff(siteId: string, input: HandoffInput) {
         else appliedReferenceCount += 1;
       }
       if (item.scope === 'actual' && res.reattributionRange) {
-        const { fromDate, toDate } = res.reattributionRange;
-        reattributionRange = reattributionRange ? {
-          fromDate: minDate(reattributionRange.fromDate, fromDate),
-          toDate: maxEnd(reattributionRange.toDate, toDate),
-        } : { fromDate, toDate };
+        reattributionRange = includeHistory(reattributionRange, res.reattributionRange.fromDate, res.reattributionRange.toDate);
       }
     }
 

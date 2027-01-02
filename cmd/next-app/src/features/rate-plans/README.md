@@ -61,7 +61,7 @@ any provider requests. The [history service](server/urdb/history-service.ts) loa
 utility and site-local history window for previews and saves. Expand actual rates before comparison
 rates under one deadline. [History writes](server/write-rate-history.ts), [country changes](server/write-rate-country.ts) and
 [utility settings](server/write-site-utility.ts) share a [transaction](server/utility-transaction.ts).
-Queue the full changed date range before commit and release the connection before invalidating the cache.
+[Affected history](domain/affected-history.ts) combines changed dates across imports, plan edits and estimates. Queue the full range before commit and release the connection before invalidating the cache.
 
 [Tesla export credits](server/tesla-rate-fallback.ts) prefer the plan covering the requested date, then a preserved original, then the latest real Tesla tariff. The history guide uses the last option directly.
 
