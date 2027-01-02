@@ -1,3 +1,4 @@
+import { mapRow, type RawSolarLayoutRow } from './layout-row';
 import type { Pool, PoolClient } from 'pg';
 import { withTransaction } from '@/lib/pg-transaction';
 
@@ -21,4 +22,18 @@ export async function writeLayout<T>(
     }
     return value;
   });
+}
+
+// Concurrent first writes must converge on a single row, including a race
+// between phone setup and an explicit location change.
+export async function lockLayout(client: PoolClient, siteId: string) {
+  const inserted = await client.query<RawSolarLayoutRow>(
+    `INSERT INTO "SiteSolarLayout" (site_id, status) VALUES ($1, 'pending')
+     ON CONFLICT (site_id) DO NOTHING RETURNING *`, [siteId],
+  );
+  if (inserted.rows[0]) return mapRow(inserted.rows[0]);
+  const locked = await client.query<RawSolarLayoutRow>(
+    'SELECT * FROM "SiteSolarLayout" WHERE site_id = $1 FOR UPDATE', [siteId],
+  );
+  return mapRow(locked.rows[0]);
 }

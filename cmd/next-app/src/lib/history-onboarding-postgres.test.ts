@@ -55,7 +55,9 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     const sql = await readFile(`db-migrations/${migration}`, 'utf8');
     await pool.query(sql);
     await pool.query(sql); // idempotent
-    // importSetup invalidates the forecast cache; only its key column matters here.
+    await pool.query(`CREATE TABLE IF NOT EXISTS "SiteCalendarSubscription" (
+      site_id text, last_parsed_at timestamptz, last_status text, updated_at timestamptz
+    )`);
     await pool.query('CREATE TABLE IF NOT EXISTS "SolarForecastCache" (site_id text PRIMARY KEY)');
   });
 
@@ -280,6 +282,16 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     const repo = () => new SolarLayoutRepo();
     const seed = (columns: string, values: string) =>
       pool.query(`INSERT INTO "SiteSolarLayout" (site_id, ${columns}) VALUES ('s1', ${values})`);
+
+    it('invalidates routes only when an uploaded location is actually accepted', async () => {
+      const parsed = async () => (await pool.query('SELECT last_parsed_at FROM "SiteCalendarSubscription" WHERE site_id = $1', ['s1'])).rows[0];
+      await pool.query(`INSERT INTO "SiteCalendarSubscription" VALUES ('s1', now(), 'ok', now())`);
+      await repo().importSetup('s1', full, now);
+      expect((await parsed()).last_parsed_at).toBeNull();
+      await pool.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()');
+      await repo().importSetup('s1', full, now);
+      expect((await parsed()).last_parsed_at).not.toBeNull();
+    });
 
     it('applies everything to an empty site', async () => {
       const { row, applied } = await repo().importSetup('s1', full, now);
