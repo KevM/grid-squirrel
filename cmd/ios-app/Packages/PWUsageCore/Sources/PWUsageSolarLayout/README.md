@@ -1,7 +1,7 @@
 # PWUsageSolarLayout
 
-Portable solar layout detection, fitting, shading, readiness, layout rules, site time zones and
-layout models. The app and widget access these through PWUsageCore. The web build compiles these
+Portable solar layout detection, fitting, shading, readiness, layout rules and models.
+[Calendar](../PWUsageCalendar/) supplies site time zones. The app and widget access these through PWUsageCore. The web build compiles these
 same sources into WebAssembly. Keep storage, networking and Apple-only dependencies in the
 [Core integration](../PWUsageCore/SolarLayout/README.md).
 

@@ -1,5 +1,6 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarHealth
+import SolarHealthTestSupport
 import Testing
 
 /// Confidence in the matched-month aging trend: how much evidence a rate needs before it is

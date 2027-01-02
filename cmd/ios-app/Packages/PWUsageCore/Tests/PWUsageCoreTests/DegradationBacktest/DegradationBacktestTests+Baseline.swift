@@ -1,5 +1,6 @@
 import Foundation
 @testable import PWUsageCore
+@testable import PWUsageSolarHealth
 
 extension DegradationBacktestTests {
     // MARK: - 5. Site baseline

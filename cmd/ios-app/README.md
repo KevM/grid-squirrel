@@ -37,8 +37,9 @@ Run `./run-core-tests.sh` on macOS for core logic and portable presentation, inc
 bill, rate history, savings and payback formatting. For one suite, use
 `./run-core-tests.sh --filter DashboardPresentationTests`.
 
-Ordinary PRs build Core in Debug. Main, manual runs and solar parity PRs use optimized `--full`
-builds. CI runs solar layout and health tests separately to keep CPU-heavy fixtures from delaying
+Ordinary PRs build Core in Debug on macOS. Main, manual runs and changes to solar integration
+code use optimized `--full` builds. [Portable solar suites](Packages/PWUsageCore/README.md#solar-tests-on-linux-and-apple)
+run on Linux when affected. macOS runs solar tests separately to keep CPU-heavy fixtures from delaying
 asynchronous tests. To reproduce both passes on one build, run
 `PWUSAGE_ISOLATE_SOLAR=1 ./run-core-tests.sh --debug` or substitute `--full`.
 

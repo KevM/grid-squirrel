@@ -1,28 +1,38 @@
 import Foundation
-@testable import PWUsageCore
+import PWUsageSolarHealth
 
 /// Synthetic 5-minute production with a known problem built in. Clear days follow the app's own
 /// plane-of-array model (so the truth is the layout and the factors given), cloudy days are cut down,
 /// and the true array can lose capacity by month, lose it on given days, or be shaded by season.
-struct SyntheticSolarSite {
+package struct SyntheticSolarSite {
     /// What the array really is: planes at effective size, as the health reference models them.
-    var planes: [SolarHealthPlane]
-    var latitude = 43.4
-    var longitude = -87.9
-    var timeZone = TimeZone(identifier: "America/Chicago") ?? .gmt
-    var clipKw: Double?
+    package init(
+        planes: [SolarHealthPlane],
+        capacity: @escaping (Int, Int) -> Double = { _, _ in 1 },
+        dayScale: @escaping (String) -> Double = { _ in 1 }
+    ) {
+        self.planes = planes
+        self.capacity = capacity
+        self.dayScale = dayScale
+    }
+
+    package var planes: [SolarHealthPlane]
+    package var latitude = 43.4
+    package var longitude = -87.9
+    package var timeZone = TimeZone(identifier: "America/Chicago") ?? .gmt
+    package var clipKw: Double?
     /// Production over the model for a given year and month; 1 is a healthy array.
-    var capacity: (_ year: Int, _ month: Int) -> Double = { _, _ in 1 }
+    package var capacity: (_ year: Int, _ month: Int) -> Double
     /// Extra production scale for one site-local day (`yyyy-MM-dd`), for soiling and faults.
-    var dayScale: (_ day: String) -> Double = { _ in 1 }
+    package var dayScale: (_ day: String) -> Double
     /// True where the sun is behind an obstruction on the given day.
-    var shaded: (_ day: String, _ azimuth: Double, _ elevation: Double) -> Bool = { _, _, _ in false }
+    package var shaded: (_ day: String, _ azimuth: Double, _ elevation: Double) -> Bool = { _, _, _ in false }
     /// Every n-th day is overcast.
-    var overcastEvery = 4
+    package var overcastEvery = 4
 
     /// Samples from `from` to `through` (site-local dates, inclusive), daylight hours only.
     @_optimize(speed)
-    func samples(from: DateComponents, through: DateComponents) -> [(timestamp: Date, solarWh: Double)] {
+    package func samples(from: DateComponents, through: DateComponents) -> [(timestamp: Date, solarWh: Double)] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         guard var day = calendar.date(from: from), let last = calendar.date(from: through) else { return [] }
@@ -72,14 +82,14 @@ struct SyntheticSolarSite {
 
 extension SolarHealthPlane {
     /// A face of `powerKw` effective size.
-    static func face(_ azimuth: Double, tilt: Double = 25, kw powerKw: Double = 3) -> SolarHealthPlane {
+    package static func face(_ azimuth: Double, tilt: Double = 25, kw powerKw: Double = 3) -> SolarHealthPlane {
         SolarHealthPlane(azimuth: azimuth, tilt: tilt, effectiveKw: powerKw)
     }
 }
 
 /// A manual layout whose faces are `planes` at nameplate, so the health reference models them
 /// at the detector's derate.
-func manualLayout(for planes: [SolarHealthPlane], installDates: [Date?]? = nil) -> ManualSolarLayout {
+package func manualLayout(for planes: [SolarHealthPlane], installDates: [Date?]? = nil) -> ManualSolarLayout {
     let systems = planes.enumerated().map { index, plane in
         ManualSolarSystem(
             installDate: installDates?[index], faces: [ManualSolarFace(

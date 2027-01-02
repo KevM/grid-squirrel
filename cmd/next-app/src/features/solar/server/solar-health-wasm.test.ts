@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluateSolarHealthWasm } from './solar-health-wasm';
 
 const fixtureUrl = new URL(
-    '../../../../../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/solar-health-wasm.json',
+    '../../../../../ios-app/Packages/PWUsageCore/Tests/PWUsageSolarHealthTests/Fixtures/solar-health-wasm.json',
     import.meta.url,
 );
 const shouldTestWasm = Boolean(process.env.CI) || existsSync('wasm/pwusage-core.wasm');

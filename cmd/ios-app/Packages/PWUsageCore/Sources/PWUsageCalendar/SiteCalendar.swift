@@ -73,10 +73,10 @@
     import Foundation
 
     public typealias SiteZone = TimeZone
-    typealias SiteCalendar = Calendar
+    package typealias SiteCalendar = Calendar
 
     extension Calendar {
-        init(siteZone: TimeZone) {
+        package init(siteZone: TimeZone) {
             self.init(identifier: .gregorian)
             timeZone = siteZone
         }

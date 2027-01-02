@@ -3,7 +3,15 @@ import PackageDescription
 
 // Linux runs the portable tests without compiling the Apple-only app targets.
 let portableTargets: [Target] = [
-    .target(name: "PWUsageSolarLayout", exclude: ["README.md"]),
+    .target(name: "PWUsageCalendar", exclude: ["README.md"]),
+    .target(name: "PWUsageSolarLayout", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
+    .target(name: "PWUsageSolarHealth", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
+    .target(name: "SolarHealthTestSupport", dependencies: ["PWUsageSolarHealth"], path: "Tests/SolarHealthTestSupport"),
+    .testTarget(
+        name: "PWUsageSolarHealthTests",
+        dependencies: ["PWUsageSolarHealth", "SolarHealthTestSupport"],
+        resources: [.copy("Fixtures")]
+    ),
     .testTarget(
         name: "PWUsageSolarLayoutTests",
         dependencies: ["PWUsageSolarLayout"],
@@ -20,12 +28,22 @@ let package = Package(
     targets: portableTargets
 )
 
-#if !os(Linux)
+#if os(Linux)
+    // Swift test filters still compile every suite. Omit unaffected targets on PRs.
+    switch Context.environment["PWUSAGE_SOLAR_SCOPE"] {
+    case "layout":
+        package.targets.removeAll { $0.name.contains("SolarHealth") }
+    case "health":
+        package.targets.removeAll { $0.name == "PWUsageSolarLayoutTests" }
+    default:
+        break
+    }
+#else
     package.products.append(.library(name: "PWUsageCore", targets: ["PWUsageCore"]))
     package.targets += [
         .target(
             name: "PWUsageCore",
-            dependencies: ["PWUsageSolarLayout"],
+            dependencies: ["PWUsageSolarLayout", "PWUsageSolarHealth"],
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [
                 "Accounts/README.md",
@@ -49,7 +67,9 @@ let package = Package(
         .target(name: "PWUsageHistory", dependencies: ["PWUsageCore"]),
         .testTarget(
             name: "PWUsageCoreTests",
-            dependencies: ["PWUsageCore", "PWUsagePresentation", "PWUsageHistory"],
+            dependencies: [
+                "PWUsageCore", "PWUsagePresentation", "PWUsageHistory", "PWUsageSolarHealth", "SolarHealthTestSupport"
+            ],
             resources: [
                 .copy("Fixtures")
             ]

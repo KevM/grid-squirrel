@@ -1,5 +1,7 @@
 import Foundation
 @testable import PWUsageCore
+@testable import PWUsageSolarHealth
+import SolarHealthTestSupport
 import Testing
 
 /// Known-decline histories through the shipped pass and estimator. Writes synthetic.md into the

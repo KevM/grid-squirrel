@@ -1,5 +1,6 @@
 import Foundation
 @testable import PWUsageCore
+@testable import PWUsageSolarHealth
 
 extension DegradationBacktestTests {
     // MARK: - 4. Annual decline (real history)

@@ -1,6 +1,7 @@
 import Foundation
 import PWUsageCore
 @testable import PWUsagePresentation
+import SolarHealthTestSupport
 import Testing
 
 @Suite("Solar health score presentation")
