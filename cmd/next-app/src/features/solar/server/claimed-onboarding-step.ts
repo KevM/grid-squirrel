@@ -1,7 +1,7 @@
 import { incompleteSlice, retryTime } from '../domain/onboarding-retry';
 import { fillHistorySlice, type HistorySliceDeps } from './history-slice';
 import { daysBetween, historyRange } from '../domain/history-range';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import * as historyOnboarding from '@/lib/history-onboarding';
 import type {
   OnboardingFinishReason,
   OnboardingPauseReason,
@@ -55,7 +55,7 @@ export type OnboardingStepOutcome =
 
 export interface OnboardingServiceDeps {
   onboardingRepo?: Pick<
-    HistoryOnboardingRepo,
+    typeof historyOnboarding,
     | 'getBySiteId'
     | 'ensureActive'
     | 'claimLease'
@@ -84,7 +84,7 @@ export interface OnboardingServiceDeps {
 
 export function resolveStepDeps(deps: OnboardingServiceDeps) {
   return {
-    onboardingRepo: deps.onboardingRepo ?? new HistoryOnboardingRepo(),
+    onboardingRepo: deps.onboardingRepo ?? historyOnboarding,
     solarLayoutRepo: deps.solarLayoutRepo ?? new SolarLayoutRepo(),
     siteRepo: deps.siteRepo ?? new SiteRepo(),
     planMissing: deps.planMissingWindows ?? planMissingWindows,

@@ -2,7 +2,7 @@ import { authorizeSiteWrite, json, readWriteBody } from '../../site-write';
 import { solarResponse } from '../response';
 import { type NextRequest } from 'next/server';
 import { formatSiteDate } from '@/lib/date-utils';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import * as historyOnboarding from '@/lib/history-onboarding';
 import { observeRoute } from '@/lib/observability';
 import { validateSiteRateCountryInput } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { SiteRepo } from '@/lib/site-repo';
@@ -38,10 +38,9 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
       }
 
       const layoutRepo = new SolarLayoutRepo();
-      const onboardingRepo = new HistoryOnboardingRepo();
       const solarLayout = await layoutRepo.setLocation(siteId, { ...coords, source });
       // A coordinate change clears the detected layout, so detection must run again.
-      await onboardingRepo.reactivateForLocationChange(siteId, { layoutCleared: solarLayout.result === null });
+      await historyOnboarding.reactivateForLocationChange(siteId, { layoutCleared: solarLayout.result === null });
 
       if (typeof payload.countryCode === 'string' && payload.countryCode.trim()) {
         const validatedCountry = validateSiteRateCountryInput({
@@ -51,9 +50,9 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
         await new TariffTimelineRepo().setSiteRateCountry(siteId, user.id, validatedCountry);
       }
 
-      let onboarding = await onboardingRepo.getBySiteId(siteId);
-      if (!onboarding && typeof onboardingRepo.ensureActive === 'function') {
-        onboarding = await onboardingRepo.ensureActive(siteId, formatSiteDate(new Date(), site.timezone));
+      let onboarding = await historyOnboarding.getBySiteId(siteId);
+      if (!onboarding) {
+        onboarding = await historyOnboarding.ensureActive(siteId, formatSiteDate(new Date(), site.timezone));
       }
       const body = await loadSolarSystemBody(site, { solarLayout, onboarding });
 

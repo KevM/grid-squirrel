@@ -2,7 +2,7 @@ import { authorizeSiteWrite, json, readWriteBody } from '../../site-write';
 import { solarResponse } from '../response';
 import { type NextRequest } from 'next/server';
 import { formatSiteDate } from '@/lib/date-utils';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import * as historyOnboarding from '@/lib/history-onboarding';
 import { observeRoute } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
@@ -41,13 +41,12 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
       const imported = hasGroups ? await new SolarLayoutRepo().importSetup(siteId, upload) : undefined;
       const applied = imported?.applied ?? { location: false, manualLayout: false, result: false };
 
-      const onboardingRepo = new HistoryOnboardingRepo();
       if (applied.location) {
-        await onboardingRepo.reactivateForLocationChange(siteId, { layoutCleared: false });
+        await historyOnboarding.reactivateForLocationChange(siteId, { layoutCleared: false });
       }
       let onboarding;
       if (site.timezone) {
-        onboarding = await onboardingRepo.ensureActive(siteId, formatSiteDate(new Date(), site.timezone));
+        onboarding = await historyOnboarding.ensureActive(siteId, formatSiteDate(new Date(), site.timezone));
       } else {
         console.warn(`Solar setup import for site ${siteId}: no timezone, onboarding not activated`);
       }

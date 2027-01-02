@@ -41,13 +41,12 @@ vi.mock('@/features/solar/server/solar-layout-repo', async (importOriginal) => {
     },
   };
 });
-vi.mock('@/lib/history-onboarding-repo', () => ({
-  HistoryOnboardingRepo: class {
-    reactivateForLocationChange = mocks.reactivateForLocationChange;
-    getBySiteId = mocks.getBySiteId;
-    getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
-    getStoredHistorySummary = mocks.getStoredHistorySummary;
-  },
+vi.mock('@/lib/history-onboarding', () => ({
+  reactivateForLocationChange: mocks.reactivateForLocationChange,
+  getBySiteId: mocks.getBySiteId,
+  ensureActive: vi.fn().mockResolvedValue(null),
+  getUserHistoryRetryAfter: mocks.getUserHistoryRetryAfter,
+  getStoredHistorySummary: mocks.getStoredHistorySummary,
 }));
 vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({
   TariffTimelineRepo: class {

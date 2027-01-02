@@ -6,7 +6,7 @@ import { readHistoryAccess } from './history-access';
 import { countActivityDay, recordSiteActivity, touchSiteActivity } from './site-activity';
 
 // The shared app pool (src/lib/db) is pointed at the private test database, so touchSiteActivity's
-// scan start (HistoryOnboardingRepo, which uses that pool) writes to the same schema.
+// scan start (history onboarding, which uses that pool) writes to the same schema.
 const holder = vi.hoisted(() => ({ pool: undefined as Pool | undefined }));
 vi.mock('@/lib/db', () => ({
   pool: new Proxy({}, {
