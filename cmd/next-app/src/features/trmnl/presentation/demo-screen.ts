@@ -3,6 +3,7 @@
  * so the preview always matches what the plugin draws today. Only the clock time, active period
  * and billing-cycle dates follow `now`; the numbers are fixed sample values.
  */
+import { BILL_AND_TIMING_CONFIG } from '../domain/trmnl-component-config';
 import { buildTrmnlPreviewDocument } from './trmnl-preview-document';
 import { TrmnlRenderer } from './renderer';
 import type { LoadTimingPeriod, LoadTimingView } from '@/features/load-planning/domain/load-timing';
@@ -79,13 +80,7 @@ export function buildTrmnlDemoContext(now: Date): RenderContext {
         todayGrid: 0.3,
         todaySolar: 3.7,
         componentConfig: {
-            showLiveGrid: true,
-            showLiveSolar: true,
-            showLiveBattery: true,
-            showEnergyChart: false,
-            showBatterySoc: false,
-            showEstimatedBill: true,
-            showLoadTiming: true,
+            ...BILL_AND_TIMING_CONFIG,
             batterySocMode: 'glyph'
         },
         loadTiming: demoLoadTiming(onPeakActive, hour),

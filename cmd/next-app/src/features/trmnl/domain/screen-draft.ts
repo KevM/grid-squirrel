@@ -1,6 +1,6 @@
-import { moveInRotation, numberScreens, screenLabel } from './screen-order';
+import { moveInRotation, numberScreens } from './screen-order';
 import {
-    DEFAULT_TRMNL_COMPONENT_CONFIG, MAX_TRMNL_COMPONENT_SCREENS,
+    createScreen, MAX_TRMNL_COMPONENT_SCREENS,
     type TrmnlComponentConfig, type TrmnlComponentScreen,
 } from './trmnl-component-config';
 
@@ -20,11 +20,7 @@ export function screenDraft(draft: ScreenDraft, action: ScreenAction): ScreenDra
     switch (action.type) {
         case 'add': {
             if (screens.length >= MAX_TRMNL_COMPONENT_SCREENS || screens.some(s => s.id === action.id)) return draft;
-            const screen = {
-                id: action.id,
-                name: screenLabel(screens.length),
-                componentConfig: { ...DEFAULT_TRMNL_COMPONENT_CONFIG },
-            };
+            const screen = createScreen(screens.length, action.id);
             return { screens: [...screens, screen], selectedId: action.id };
         }
         case 'delete': {
