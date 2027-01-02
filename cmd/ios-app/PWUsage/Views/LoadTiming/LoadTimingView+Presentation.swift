@@ -14,37 +14,28 @@ extension LoadTimingView {
         }
         let request = pass.flatMap(timelineRequest)
         let now = pass?.now ?? .now
-        let ready = timeline.current(request, now: now)
-        let check = ChargePlanTask(active: isSelected, request: request, issued: ready?.wire.asOf)
-        let checking = isSelected && ready != nil && checkedCharges != check
-        let waiting = checking || timeline.isPending(request, now: now)
-            || pass.map(waitingForTimelineForecast) == true
         let scope = TimelineScope(job: pass?.job.id, site: coordinator.selectedSiteID,
                                   account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
                                   location: evCalendar.locationRevision)
-        let transition = SmartShiftPageTransition(
-            waiting: waiting, content: content, jobs: profileStore.loadState, hasTimeline: ready != nil,
-            canRequest: coordinator.canRequestAccountData, isSelected: isSelected,
-            awaitingLocation: evCalendar.awaitingLocationForecast)
-        let refreshing = transition.refreshing
-        let retained = transition.canRetain ? batteryEdit ?? previousTimeline : nil
-        let snapshot = retained?.snapshot(scope: scope, now: now, pending: refreshing)
-        let editing = snapshot ?? timeline.editingSnapshot(request, now: now, checking: checking)
-        let answer = snapshot == nil ? content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
-            : retained?.answer
-        let answers = pass?.menuAnswers(displaying: answer)
-        let route = transition.route(
-            hasJob: selectedProfile != nil, hasSnapshot: snapshot != nil, editing: editing != nil,
-            hasAnswer: answer != nil, billUnavailable: coordinator.bill.isUnavailable)
+        let context = EvTimelineModel.PageContext(
+            now: now, scope: scope, jobs: profileStore.loadState, hasJob: selectedProfile != nil,
+            billUnavailable: coordinator.bill.isUnavailable, canRequest: coordinator.canRequestAccountData,
+            isSelected: isSelected, awaitingLocation: evCalendar.awaitingLocationForecast,
+            awaitingForecast: pass.map(waitingForTimelineForecast) == true)
+        let history = EvTimelineModel.PageHistory(
+            checked: checkedCharges, edit: batteryEdit, previous: previousTimeline)
+        let display = timeline.resolvePage(context, history: history, request: request, content: content,
+                                           simulation: simulation)
+        let answers = pass?.menuAnswers(displaying: display.answer)
         // Keep the request alive across the loading → page transition.
         return ZStack {
-            switch route {
+            switch display.route {
             case .jobsUnavailable: scrolling { jobsUnavailableView }
             // One place for every wait, so the page's clock runs from the first wait to the answer.
             case .loading:
                 SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car, isSelected: isSelected)
             case .noJobs: scrolling { noJobsCard }
-            case .page: if let pass, let answer { page(pass, answer: answer, ready: editing ?? ready) }
+            case .page: if let pass, let answer = display.answer { page(pass, answer: answer, ready: display.timeline) }
             case .noResponse: noResponsePage
             }
         }
@@ -56,26 +47,26 @@ extension LoadTimingView {
             }
             await loadTimeline(request)
         }
-        .task(id: check) {
-            guard !Task.isCancelled, checkedCharges != check else { return }
-            await resumeCharges(ready)
-            if !Task.isCancelled { checkedCharges = check }
+        .task(id: display.check) {
+            guard !Task.isCancelled, checkedCharges != display.check else { return }
+            await resumeCharges(display.ready)
+            if !Task.isCancelled { checkedCharges = display.check }
         }
-        .onChange(of: refreshing || editing != nil ? nil : check, initial: true) { _, settled in
-            if settled != nil, let ready, let answer {
+        .onChange(of: display.settledCheck, initial: true) { _, settled in
+            if settled != nil, let ready = display.ready, let answer = display.answer {
                 previousTimeline = TimelineSnapshot(baseline: ready, answer: answer)
             }
         }
         // Keep the timeline visible while the matching trip list and plan arrive.
-        .task(id: !refreshing && ready == nil && snapshot != nil && batteryEdit == nil) {
-            guard !refreshing, ready == nil, snapshot != nil, batteryEdit == nil,
+        .task(id: display.expiresPlaceholder) {
+            guard display.expiresPlaceholder,
                   await SmartShiftLoadingStory.waitForPlaceholder() else { return }
             previousTimeline = nil
         }
-        .onChange(of: batteryEdit?.refreshed == true && !waiting) { _, settled in
+        .onChange(of: display.finishedEdit) { _, settled in
             if settled { batteryEdit = nil }
         }
-        .onChange(of: checking ? nil : answers, initial: true) { _, answers in
+        .onChange(of: display.checking ? nil : answers, initial: true) { _, answers in
             if let answers { menuAnswers = answers }
         }
     }

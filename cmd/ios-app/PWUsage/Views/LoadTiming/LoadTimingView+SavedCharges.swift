@@ -2,11 +2,7 @@ import PWUsageCore
 import SwiftUI
 
 extension LoadTimingView {
-    struct ChargePlanTask: Equatable {
-        let active: Bool
-        let request: EvTimelineModel.Request?
-        let issued: String?
-    }
+    typealias ChargePlanTask = EvTimelineModel.ChargePlanTask
 
     func resumeCharges(_ ready: EvTimelineModel.Ready?) async {
         await simulation.open(

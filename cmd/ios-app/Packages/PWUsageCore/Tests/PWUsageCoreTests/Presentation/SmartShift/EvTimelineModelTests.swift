@@ -1,10 +1,12 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
 struct EvTimelineModelTests {
+    typealias EvTimelineModel = SmartShiftTimelineModel<EvTripEditor>
+
     private final class Stub: EvTimelineAPI {
         let value: EvTimeline
         var failure: Error?
@@ -20,25 +22,17 @@ struct EvTimelineModelTests {
     private let model = EvTimelineModel()
     private let now = SmartShiftPlanFixtures.now
     private let plan = SmartShiftPlanFixtures.plan(status: "covered")
-    private var api: Stub {
-        Stub(.demo(plan: plan, trips: [], efficiency: 0.9, zone: .gmt, now: now))
-    }
-
     private func request(_ generation: Int = 1, location: Int = 0,
                          status: String = "covered") -> EvTimelineModel.Request {
         .init(site: "home", account: "me", generation: generation, location: location, forecast: "v1",
               zone: TimeZone.gmt.identifier, plan: SmartShiftPlanFixtures.plan(status: status), trips: [])
     }
 
-    private func editor() -> EvTripsModel {
-        EvTripsModel(api: TripsAPIStub(), siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
-    }
-
     @Test func joinShowsImmediatelyAndReusesOnlyMatchingMutationTrips() async throws {
         let service = TripsAPIStub()
         service.trips = [EvPlanFixtures.trip("first", id: 1, day: "2026-12-18", job: "car"),
                          EvPlanFixtures.trip("second", id: 2, day: "2026-12-18", hour: 17, job: "car")]
-        let editor = EvTripsModel(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
+        let editor = EvTripEditor(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
         let wire = Stub(.demo(plan: plan, trips: service.trips, efficiency: 0.9, zone: .gmt, now: now))
         _ = await model.load(request(), api: wire, editor: editor, now: { now }, refresh: {})
         let original = try #require(model.current(request(), now: now))
@@ -78,15 +72,14 @@ struct EvTimelineModelTests {
                                  job: "car", chained: combined)]
         }
         service.trips = trips(1, combined: !combine)
-        let editor = EvTripsModel(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
+        let editor = EvTripEditor(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
         func load() async throws -> EvTimelineModel.Ready {
             let api = Stub(.demo(plan: plan, trips: service.trips, efficiency: 0.9, zone: .gmt, now: now))
             _ = await model.load(request(), api: api, editor: editor, now: { now }, refresh: {})
             return try #require(model.current(request(), now: now))
         }
         func rows(_ ready: EvTimelineModel.Ready) -> [ChargeRow] {
-            let timeline = SmartShiftTimeline(ready: ready, stops: nil, reveal: { _ in }, openTrips: { _ in })
-            return timeline.days.flatMap { timeline.rows($0) }
+            SmartShiftSimulation<EvTripEditor>().outlook(ready).sections.flatMap(\.rows)
         }
         let original = try await load()
         let keys = rows(original).map(\.id)
@@ -98,6 +91,11 @@ struct EvTimelineModelTests {
         service.releaseMutations()
         await editor.waitUntilIdle()
         let updating = try #require(model.editingSnapshot(request(), now: now, checking: false))
+        let outlook = SmartShiftSimulation<EvTripEditor>().outlook(updating)
+        let destination = try #require(outlook.destination(for: editor.trips[1].stableKey))
+        #expect(outlook.tripKey(for: destination.key) == editor.trips[1].stableKey)
+        #expect(outlook.destination(for: "deleted") == nil)
+        #expect(outlook.tripKey(for: nil) == nil)
         let interim = rows(updating)
         #expect(interim.map(\.id) == keys)
         let ids = interim.compactMap { row -> Int? in
