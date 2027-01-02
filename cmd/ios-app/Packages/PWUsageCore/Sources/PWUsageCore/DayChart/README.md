@@ -21,7 +21,8 @@ power card, Today so far card and day screen render these. Nothing here fetches 
 `DayEnergyNavigation` defines local calendar bounds. `DayHistoryRequest` selects live,
 historical or forecast dates. `DayHistory` plans the active and adjacent historical reads,
 rejects stale completions and retains up to 15 recently used days for one site session and
-time zone. The app performs the reads in `PWUsage/State/Day/DayEnergyBrowser.swift`.
+time zone. `PWUsagePresentation/Energy/DayEnergyBrowser.swift` schedules reads through a closure
+supplied by the app. Its screen and chart display types choose the data and visible series.
 
 `DayChartDrag` locks a drag to scrubbing, panning or day navigation. `DayChartFilter` shares
 series visibility across the Home chart and both Day layouts. `DayChartRuns` leaves gaps for

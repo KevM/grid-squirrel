@@ -17,7 +17,8 @@ export interface SolarSystemBody {
 }
 
 export interface KnownSolarSystemParts {
-  onboarding?: SiteHistoryOnboardingRow | null;
+  /** Restart can run alongside the layout, history and connection reads. */
+  onboarding?: SiteHistoryOnboardingRow | null | Promise<SiteHistoryOnboardingRow | null>;
   solarLayout?: SiteSolarLayoutRow | null;
   userRetryAfter?: Date | null;
 }

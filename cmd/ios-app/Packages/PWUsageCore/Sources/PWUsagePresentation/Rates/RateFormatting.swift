@@ -17,6 +17,18 @@ enum RateFormatting {
         )
     }
 
+    static func buySell(_ window: TimePeriodWindowInput, currency: String, locale: Locale = .current) -> String {
+        let buy = formatRate(window.buyRate, currency: currency, locale: locale)
+        let sell = formatRate(window.sellRate, currency: currency, locale: locale)
+        return "Buy \(buy) · Sell \(sell)"
+    }
+
+    static func windowText(_ window: TimePeriodWindowInput, currency: String, locale: Locale = .current) -> String {
+        let time = RatePlanTimelineFormatting.windowTimeLabel(window)
+        let prices = buySell(window, currency: currency, locale: locale)
+        return "\(window.touName.displayName) \(time) · \(prices)"
+    }
+
     static func parseRate(_ rawText: String) -> Result<Double, RateInputError> {
         // Keep the app error type because the pricing field displays its localized description.
         RateInput.parse(rawText).mapError { error in

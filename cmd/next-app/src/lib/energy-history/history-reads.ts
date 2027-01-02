@@ -1,9 +1,10 @@
+import type { MonthArchiveDay } from './archive-lifecycle';
 import type { CycleAggregateRow } from '@/features/billing/domain/usage-types';
 import type { Pool, PoolClient } from 'pg';
 import type { LatestEnergySnapshot, DailyCoverageStat } from './history-reader';
 import type {EnergyDayRecord} from './compact-day-record';
 import { decodeDayFlows, decodeDaySolar, type DayArchive, type DayRollup, type EnergySample } from './compact-energy';
-import { verifyLatestMetadata, type LatestMetadata, type LatestSample } from './compact-latest-metadata';
+import { energyCandidate, timestampCandidate, type Candidate } from './latest-sample';
 import { DAY_GAP_HEAL_DAYS, type DayRecordStatus, type EmptyDayState } from './day-attribution';
 import { beginTransaction, tryRollback } from '../pg-transaction';
 import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
@@ -41,19 +42,6 @@ export interface EnergyHistorySample { timestamp:Date; solarWh:number; loadWh:nu
 export interface EnergyHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:EnergyHistorySample[] }
 /** A stored day's identity without its samples: `revision` and `payloadChecksum` change whenever the samples do. */
 export interface DayVersion { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; revision:string; payloadChecksum:string|null; settledEmpty:boolean }
-type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'|'archive_object'>;
-const latestColumns=`site_id,day_start,day_end,format_version,metadata_version,${checksumHexSql('checksum')} AS checksum,latest_metadata,${checksumHexSql('latest_checksum')} AS latest_checksum,archive_object`;
-/**
- * An archived day keeps no latest-sample projection (dropped when its payload moves to the object
- * store, to save ~330 B a row); its latest sample comes from decoding the payload instead.
- */
-const projectionDropped=(a:LatestArchiveRecord):boolean=>a.latest_metadata===null&&a.latest_checksum===null&&a.archive_object!==null;
-const projectedEnergy=(s:LatestSample):LatestEnergySnapshot=>({...s,timestamp:new Date(s.timestamp)});
-function verifyLatest(a:LatestArchiveRecord):LatestMetadata {
-    if((a.format_version!==2||a.metadata_version!==3)||!a.latest_metadata||!a.latest_checksum)throw new Error('Latest metadata mismatch');
-    verifyLatestMetadata(a.latest_metadata,a.latest_checksum,{siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end),archiveChecksum:a.checksum});
-    return a.latest_metadata;
-}
 interface SummaryRecord extends Omit<DayRollup, 'day'> { day_start: Date; revision: string }
 function summary(s: SummaryRecord): DayRollup {
     return { site_id:s.site_id, day:new Date(s.day_start), tariff_id:Number(s.tariff_id),
@@ -70,7 +58,6 @@ function detailDay(a:ResolvedDetail,summaries:SummaryRecord[]):FinalizedHistoryD
 }
 
 type DetailRows = { rows: DetailArchiveRecord[]; summaries: SummaryRecord[] };
-type Candidate<T> = { projected: T } | { detail: DetailArchiveRecord };
 
 function validateWindow(siteId: string, start: Date, end: Date) {
     if (!siteId || !Number.isSafeInteger(+start) || !Number.isSafeInteger(+end) || +end - +start > 366 * 86400000) {
@@ -97,6 +84,24 @@ export class HistoryReads implements HistorySnapshotStore {
         } finally {
             client.release(discard);
         }
+    }
+
+    /** Every non-empty day record starting in `[monthStart, monthEnd)`, payloads resolved; call outside any transaction. */
+    async readMonthForArchive(siteId: string, monthStart: Date, monthEnd: Date): Promise<MonthArchiveDay[]> {
+        if (!siteId || !Number.isSafeInteger(+monthStart) || !Number.isSafeInteger(+monthEnd) || monthStart >= monthEnd) throw new Error('Invalid archive month');
+        const found = (await this.pool.query<PointerColumns & { day_start: Date; revision: string }>(
+            `SELECT day_start,revision,payload,${POINTER_COLUMNS_SQL} FROM "EnergyDayArchive"
+             WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND ${HAS_SAMPLES_SQL()} AND ${checksumHexSql('payload_checksum')} IS NOT NULL
+             ORDER BY day_start`, [siteId, monthStart, monthEnd])).rows;
+        const rows = await this.withPayloads(found);
+        return rows.map(r => ({
+            dayStart: new Date(r.day_start),
+            revision: r.revision,
+            payload: r.payload,
+            payloadChecksum: r.payload_checksum as string,
+            pointer: r.archive_object === null ? null
+                : { bucket: r.archive_bucket as string, object: r.archive_object, offset: Number(r.archive_offset), length: Number(r.archive_length) },
+        }));
     }
 
     /** Fetches archived payloads from the object store; call after the read transaction commits. */
@@ -145,45 +150,21 @@ export class HistoryReads implements HistorySnapshotStore {
         return null;
     }
 
-    private async latestDetail(client: PoolClient, siteId: string, day: Date) {
-        const result = await client.query<DetailArchiveRecord>(
-            `SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2`,
-            [siteId, day],
-        );
-        return { detail: result.rows[0] };
+    async getLatestEnergyData(siteId: string, asOf = new Date()): Promise<LatestEnergySnapshot | null> {
+        if (!siteId || !Number.isSafeInteger(+asOf)) throw new Error('Invalid latest energy window');
+        return this.latest<LatestEnergySnapshot>(asOf,
+            (client, index) => energyCandidate(client, siteId, asOf, index),
+            row => ({
+                timestamp: row.timestamp, batterySoc: row.battery_soc ?? null, batteryPower: row.battery_power,
+                solarPower: row.solar_power, gridPower: row.grid_power, loadPower: row.load_power,
+            }));
     }
 
-    async getLatestEnergyData(siteId:string,asOf=new Date()):Promise<LatestEnergySnapshot|null> {
-        if(!siteId||!Number.isSafeInteger(+asOf))throw new Error('Invalid latest energy window');
-        return this.latest<LatestEnergySnapshot>(asOf, async (client, index) => {
-            const a=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2
-                AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 1 OFFSET $3`,[siteId,asOf,index])).rows[0];
-            if (!a) return null;
-            const latest = projectionDropped(a) ? null : verifyLatest(a);
-            if (latest && latest.sample.timestamp <= +asOf) return { projected: projectedEnergy(latest.sample) };
-            return this.latestDetail(client, siteId, a.day_start);
-        }, row => ({
-            timestamp: row.timestamp, batterySoc: row.battery_soc ?? null, batteryPower: row.battery_power,
-            solarPower: row.solar_power, gridPower: row.grid_power, loadPower: row.load_power,
-        }));
-    }
-
-    /**
-     * Scalar freshness, today's open record included. Only a historical cutoff
-     * before the latest sample needs the day's payload.
-     */
-    async getLatestTimestamp(siteId:string,asOf=new Date()):Promise<Date|null> {
-        if(!siteId||!Number.isSafeInteger(+asOf)) throw new Error('Invalid site');
-        return this.latest<Date>(asOf, async (client, index) => {
-            const archive=(await client.query<{day_start:Date;day_end:Date;last_timestamp:Date|null;verified:boolean}>(`SELECT day_start,day_end,last_timestamp,
-                CASE WHEN ${MODERN_METADATA_SQL()}
-                    THEN public.verify_compact_day_metadata(site_id,day_start,false) ELSE false END AS verified
-                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 1 OFFSET $3`,[siteId,asOf,index])).rows[0];
-            if (!archive) return null;
-            if (!archive.verified || !archive.last_timestamp) throw new Error('Day metadata mismatch');
-            if (archive.last_timestamp <= asOf) return { projected: new Date(archive.last_timestamp) };
-            return this.latestDetail(client, siteId, archive.day_start);
-        }, row => row.timestamp);
+    async getLatestTimestamp(siteId: string, asOf = new Date()): Promise<Date | null> {
+        if (!siteId || !Number.isSafeInteger(+asOf)) throw new Error('Invalid site');
+        return this.latest<Date>(asOf,
+            (client, index) => timestampCandidate(client, siteId, asOf, index),
+            row => row.timestamp);
     }
 
     async hasData(siteId:string):Promise<boolean> {

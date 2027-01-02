@@ -30,7 +30,7 @@ struct RatePlanChangeFlow: View {
 
     /// The Change Plan or Restore flow for a site's Rate Plans screen.
     static func make(
-        kind: RatePlanChangeModel.Kind,
+        kind: RatePlanChangeKind,
         timeline: SiteTariffsTimelineResponse?,
         actions: TariffTimelineActions,
         onEnterManually: @escaping () -> Void,

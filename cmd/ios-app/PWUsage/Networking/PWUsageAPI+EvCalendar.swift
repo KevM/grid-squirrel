@@ -20,14 +20,9 @@ protocol EvCalendarSettingsAPI: AnyObject {
 }
 
 @MainActor
-protocol EvCalendarAPI: EvCalendarSettingsAPI {
+protocol EvCalendarAPI: EvCalendarSettingsAPI, EvTripEditing, EvMapStopReading {
     func fetchEvCalendarForecast(siteID: String, syncIfStale: Bool) async throws -> EvCalendarForecast
     func syncEvCalendar(siteID: String, force: Bool) async throws -> EvCalendarForecast
-    func fetchEvCalendarTrips(siteID: String) async throws -> EvCalendarTripsResponse
-    func fetchEvTransientMapStops(siteID: String, date: String?) async throws -> EvTransientMapStopsResponse
-    func setEvTripExcluded(siteID: String, tripID: Int, excluded: Bool) async throws -> EvTripMutationResponse
-    func setEvTripChained(siteID: String, tripID: Int, chained: Bool) async throws -> EvTripMutationResponse
-    func ignoreEvTripLocation(siteID: String, tripID: Int, label: String?) async throws -> EvTripMutationResponse
     func confirmDetectedEvCharge(
         siteID: String,
         vehicleJobID: String,

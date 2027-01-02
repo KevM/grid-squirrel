@@ -6,6 +6,10 @@ The support page lists the support email address and what to include when report
 
 Grid Squirrel helps Powerwall owners track energy use and solar production, estimate bills and plan around time-of-use rates.
 
+[Today refresh](src/lib/today-refresh.ts) gates history imports on sample availability. [Live status refresh](src/lib/live-status-refresh.ts) owns power cache fallback and cross-instance claims. Both use [refresh state](src/lib/refresh-state.ts) for per-site throttles and failure classification.
+
+[Fleet transport](src/lib/tesla-fleet-transport.ts) owns per-request retry budgets and credential refresh. [Fleet responses](src/lib/tesla-fleet-response.ts) classify errors and regional redirects. [Rate limiting](src/lib/tesla-rate-limit.ts) distinguishes short in-process waits from deadlines passed to scheduled work.
+
 For authentication alerts and independent uptime checks see the [observability runbook](../../docs/operations/observability.md#auth-abuse-and-production-health).
 
 ## Email templates and Frankie

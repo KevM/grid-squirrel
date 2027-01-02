@@ -968,7 +968,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                 const rows=await archived.readMonthForArchive('site',day(0),day(2));
                 const {body,entries}=packArchiveObject(rows.map(r=>({dayStart:r.dayStart,payload:r.payload,payloadChecksum:r.payloadChecksum})));
                 await objects.put(prefix,body);
-                await archived.attachArchivePointers('site',entries.map((e,i)=>({dayStart:e.dayStart,revision:rows[i].revision,
+                await archived.archive.attachArchivePointers('site',entries.map((e,i)=>({dayStart:e.dayStart,revision:rows[i].revision,
                     pointer:{bucket:objects.bucket,object:prefix,offset:e.offset,length:e.length}})));
                 expect(await twins()).toEqual([{day_start:day(0),...allTwins,latest:false},{day_start:day(1),...allTwins,latest:false},{day_start:day(2),...allTwins}]);
             });
@@ -1065,7 +1065,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                 const rows=await archived.readMonthForArchive('site',day(0),day(2));
                 const {body,entries}=packArchiveObject(rows.map(r=>({dayStart:r.dayStart,payload:r.payload,payloadChecksum:r.payloadChecksum})));
                 await objects.put(prefix,body);
-                expect(await archived.attachArchivePointers('site',entries.map((e,i)=>({dayStart:e.dayStart,revision:rows[i].revision,
+                expect(await archived.archive.attachArchivePointers('site',entries.map((e,i)=>({dayStart:e.dayStart,revision:rows[i].revision,
                     pointer:{bucket:objects.bucket,object:prefix,offset:e.offset,length:e.length}})))).toEqual({attached:2,skipped:0});
                 expect((await rowShape()).map(r=>r.latest)).toEqual([false,false,true]);
                 expect(await reads(archived)).toEqual(before);
@@ -1181,7 +1181,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const key = 'post-contract.bin';
             await objects.put(key, body);
             const [entry] = entries;
-            expect(await archived.attachArchivePointers('site', [{
+            expect(await archived.archive.attachArchivePointers('site', [{
                 dayStart: entry.dayStart, revision: rows[0].revision,
                 pointer: { bucket: objects.bucket, object: key, offset: entry.offset, length: entry.length },
             }])).toEqual({ attached: 1, skipped: 0 });

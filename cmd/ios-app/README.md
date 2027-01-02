@@ -152,6 +152,11 @@ When checking a server-side problem by hand, match the host to the build. Check 
 
 ## Solar history storage
 
+`Packages/PWUsageCore/Sources/PWUsageHistory` contains the archive, sync queue, store and
+year-file loader used by Day, forecasting and bill calculations. The native tests in
+`Packages/PWUsageCore/Tests/PWUsageCoreTests/History` exercise migration, cancellation, account
+isolation and flow coverage. The simulator still checks sign-out through the real auth service.
+
 `SolarHistoryArchive` owns the in-memory snapshot, migration of legacy days, protected file writes
 and deletion for each account and home. `SolarHistoryYearFiles` reads the packed years in order.
 The decoder checks series lengths against their masks and counts before unpacking a year.
@@ -224,6 +229,8 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 ## Dashboard lifecycle
 
 `DashboardCoordinator+Lifecycle` manages foreground entry, access restoration and request teardown.
+Home loading, freshness, history validators, bill cadence and refresh notices live in
+`PWUsagePresentation/Home` alongside the scheduler. The app owns lifecycle and persistence.
 `DashboardRefreshScheduler` shares endpoint requests and coalesces follow-up work per home. A newer
 request during a history read queues one more pass. A site change, offline suspension or sign-out
 cancels that work and discards pending passes without touching a replacement home's requests.

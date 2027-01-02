@@ -3,7 +3,7 @@ import { planMissingWindows } from './missing-windows';
 import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
 import { SiteWithTariffs } from '../db';
 import { fetchHistoryRange } from './history-range';
-import { TeslaClient, isTeslaAuthError, TeslaRateLimitError } from '../tesla-client';
+import { TeslaClient, isTeslaAuthError } from '../tesla-client';
 import { EnergyRepo } from '../energy-repo';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { SiteRepo } from '../site-repo';
@@ -11,16 +11,12 @@ import { UserRepo } from '../user-repo';
 import type { EnergyDataRow } from './energy-transformer';
 import { selectWindows, splitAtSiteMidnight, auditDays, type DateWindow } from './import-planner';
 import { addDaysInSiteTimezone, getSiteMidnight } from '../date-utils';
-import { withImportLock } from '../import-lock';
+import { importWindows, logSync, withSiteSync, type EnsureDataResult } from './import-run';
+export type { EnsureDataResult } from './import-run';
 import { pool } from '../db';
 import { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { fetchDayForWrite } from '../energy-history/compact-day-fetch';
 import { SAMPLE_INTERVAL_MS, isDayFetchFinal } from '../tesla-sample-timing';
-
-function logSync(msg: string) {
-    const ts = new Date().toISOString();
-    console.log(`[${ts}] [Importer] ${msg}`);
-}
 
 export type { EnergyDataRow } from './energy-transformer';
 export { planMissingWindows } from './missing-windows';
@@ -28,38 +24,12 @@ export { planMissingWindows } from './missing-windows';
 /** Where the importer writes v2 day records and finds days Tesla settled as empty. */
 export type DayRecordStore = Pick<CompactHistoryStore, 'writeDay' | 'getDayRecordState' | 'getEmptyDays'>;
 
-export interface EnsureDataResult {
-    complete: boolean;
-    rows: EnergyDataRow[];
-    processedWindows: number;
-    totalWindows: number;
-    /**
-     * Site-local day starts whose stored record this run rewrote (`writeDay`
-     * status `written`). Empty when every fetched day was unchanged or nothing
-     * was planned, so callers can skip re-reading history.
-     */
-    changedDays: Date[];
-    /**
-     * Windows Tesla answered in this run (imported without error), in order. A failed
-     * window is absent even when later ones succeed, so callers must not infer answered
-     * days from `processedWindows`. Set by `importWindows`.
-     */
-    answeredWindows?: DateWindow[];
-    /** True when `maxTimeMs` ran out before every window was tried. Set by `importWindows`. */
-    timeBudgetExceeded?: boolean;
-}
-
 export class Importer {
     private client: TeslaClient;
     private readonly refreshRepo = new SiteRefreshRepo();
     private siteRepo: SiteRepo;
     private userRepo: UserRepo;
     private dayStore?: DayRecordStore;
-
-    // Prevent multiple simultaneous syncs (persist across HMR in dev)
-    private static get pendingSyncs(): Set<string> {
-        return (global as unknown as { importerPendingSyncs?: Set<string> }).importerPendingSyncs ??= new Set<string>();
-    }
 
     constructor(client: TeslaClient, dayStore?: DayRecordStore) {
         this.client = client;
@@ -113,14 +83,14 @@ export class Importer {
     ): Promise<EnsureDataResult> {
         const force = options?.force ?? false;
         const maxWindows = options?.maxWindows;
-        return this.withSiteSync(siteId, force, async site => {
+        return withSiteSync(this.siteRepo, this.refreshRepo, siteId, force, async site => {
             logSync(`Audit Start: ${siteId}, Range: ${start.toISOString()} to ${end.toISOString()}, force=${force}`);
             if (onProgress) onProgress(`Checking data coverage...`);
 
             const windows = await planMissingWindows(site, start, end, force, this.getDayStore());
 
             const toImport = selectWindows(windows, maxWindows);
-            return this.importWindows(siteId, toImport, windows.length, options?.maxTimeMs, onProgress, options?.onDayChanged);
+            return importWindows(this.windowWriter(siteId), toImport, windows.length, options?.maxTimeMs, onProgress, options?.onDayChanged);
         });
     }
 
@@ -136,130 +106,18 @@ export class Importer {
         days: DateWindow[],
         options: { maxTimeMs?: number; maxWindows?: number }
     ): Promise<EnsureDataResult> {
-        return this.withSiteSync(siteId, false, async site => {
+        return withSiteSync(this.siteRepo, this.refreshRepo, siteId, false, async site => {
             const floor = site.fresh_history_start;
             const eligible = floor ? days.filter(day => day.end > floor) : days;
             const toImport = options.maxWindows === undefined ? eligible : eligible.slice(0, options.maxWindows);
             logSync(`Refetch Start: ${siteId}, ${toImport.length}/${days.length} days`);
-            return this.importWindows(siteId, toImport, eligible.length, options.maxTimeMs);
+            return importWindows(this.windowWriter(siteId), toImport, eligible.length, options.maxTimeMs);
         });
     }
 
-    /**
-     * Run `work` holding the per-process and DB import locks for the site.
-     * A busy lock returns an empty 0/0 result instead of running.
-     */
-    private async withSiteSync(
-        siteId: string,
-        force: boolean,
-        work: (site: SiteWithTariffs) => Promise<EnsureDataResult>
-    ): Promise<EnsureDataResult> {
-        if (Importer.pendingSyncs.has(siteId) && !force) {
-            logSync(`Skip: Data for range already being synced for site ${siteId}`);
-            return { complete: false, rows: [], processedWindows: 0, totalWindows: 0, changedDays: [] };
-        }
-
-        let inMemoryAdded = false;
-        if (!force) {
-            Importer.pendingSyncs.add(siteId);
-            inMemoryAdded = true;
-        }
-
-        try {
-            const site = await this.siteRepo.getSite(siteId);
-            if (!site) throw new Error(`Site ${siteId} not found in database`);
-
-            const lockResult = await withImportLock(
-                this.refreshRepo,
-                {
-                    siteId,
-                    lockDurationMs: 90000, // 90 seconds (resumable chunked requests)
-                    force,
-                    logLabel: 'Importer',
-                },
-                () => work(site)
-            );
-
-            if (lockResult.status === 'not-acquired') {
-                logSync(`Skip: DB lock busy for site ${siteId}`);
-                return { complete: false, rows: [], processedWindows: 0, totalWindows: 0, changedDays: [] };
-            }
-
-            return lockResult.value;
-        } finally {
-            if (inMemoryAdded) {
-                Importer.pendingSyncs.delete(siteId);
-            }
-        }
-    }
-
-    /** Import `toImport` one day window at a time within an optional time budget. */
-    private async importWindows(
-        siteId: string,
-        toImport: DateWindow[],
-        totalWindows: number,
-        maxTimeMs?: number,
-        onProgress?: (msg: string) => void,
-        onDayChanged?: (dayStart: Date) => void
-    ): Promise<EnsureDataResult> {
-        const allRows: EnergyDataRow[] = [];
-        const changedDays: Date[] = [];
-        const answeredWindows: DateWindow[] = [];
-        const dayChanged = (dayStart: Date) => {
-            changedDays.push(dayStart);
-            onDayChanged?.(dayStart);
-        };
-        let successCount = 0;
-        let lastError: Error | null = null;
-        let timeBudgetExceeded = false;
-        const startTime = Date.now();
-
-        for (let i = 0; i < toImport.length; i++) {
-            if (maxTimeMs !== undefined && Date.now() - startTime >= maxTimeMs) {
-                logSync(`Time budget reached (${maxTimeMs}ms) after processing ${successCount}/${totalWindows} windows`);
-                timeBudgetExceeded = true;
-                break;
-            }
-
-            const window = toImport[i];
-            const dateStr = window.start.toISOString().split('T')[0];
-            if (onProgress) onProgress(`Importing ${dateStr}...`);
-            logSync(`Importing window: ${window.start.toISOString()} - ${window.end.toISOString()}`);
-            try {
-                const rows = await this.importDayRecords(siteId, window.start, window.end, dayChanged);
-                allRows.push(...rows);
-                answeredWindows.push(window);
-                successCount++;
-            } catch (error) {
-                // A throttle stops the run: further requests would be refused too,
-                // and the caller needs Tesla's deadline, not a partial result.
-                if (error instanceof TeslaRateLimitError) throw error;
-                console.error(`[Importer] Failed to import window ${window.start.toISOString()} - ${window.end.toISOString()}:`, error);
-                if (onProgress) onProgress(`Error importing ${dateStr}: ${error instanceof Error ? error.message : String(error)}`);
-                lastError = error instanceof Error ? error : new Error(String(error));
-            }
-        }
-
-        if (toImport.length > 0 && successCount === 0 && !timeBudgetExceeded) {
-            throw lastError || new Error(`All ${toImport.length} import windows failed`);
-        }
-
-        // Complete only when every planned window imported. Failed
-        // windows stay missing in the DB, so the next audit re-plans
-        // them; reporting complete on partial success made the sync
-        // client stop early and silently leave gaps. (totalWindows
-        // === 0 is complete: 0 === 0 with no time budget spent.)
-        const isComplete = !timeBudgetExceeded && successCount === totalWindows;
-
-        return {
-            complete: isComplete,
-            rows: allRows,
-            processedWindows: successCount,
-            totalWindows,
-            changedDays,
-            answeredWindows,
-            timeBudgetExceeded
-        };
+    private windowWriter(siteId: string) {
+        return (window: DateWindow, changed: (start: Date) => void) =>
+            this.importDayRecords(siteId, window.start, window.end, changed);
     }
 
     /**

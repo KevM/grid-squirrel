@@ -66,6 +66,18 @@ describe('UserRepo admin ordering', () => {
         }
     });
 
+    it('preserves account and site ordering without borrowing unassigned sites or returning credentials', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 'b' }, { id: 'a' }, { id: 'empty' }] });
+        queryMock.mockResolvedValueOnce({ rows: [
+            { id: 'second', user_id: 'a' }, { id: 'shared', user_id: 'b' },
+            { id: 'unassigned', user_id: null }, { id: 'first', user_id: 'a' },
+        ] });
+        const users = await new UserRepo().getAllUsers();
+        expect(users.map(user => user.sites.map(site => site.id))).toEqual([['shared'], ['second', 'first'], []]);
+        expect(queryMock.mock.calls[0][0]).not.toContain('u.access_token');
+        expect(queryMock).toHaveBeenCalledTimes(2);
+    });
+
     it('masks shared-site member emails after the cutover', async () => {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
         try {

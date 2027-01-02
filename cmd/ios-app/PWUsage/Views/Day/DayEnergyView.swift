@@ -51,15 +51,6 @@ struct DayEnergyView: View {
     private var activeDayStart: Date { request.day }
     private var isViewingToday: Bool { request.isToday }
 
-    private var activeDay: EnergyFlowDay? {
-        browser.history.readings(for: request, live: coordinator.todayFlowDay)
-    }
-
-    private var activeRateBands: [DayChartRateBand] {
-        if isViewingToday { return coordinator.todayRateBands }
-        return activeDay.map(coordinator.rateBands(for:)) ?? []
-    }
-
     private var navTitle: String {
         DayEnergyPresentation.navigationTitle(for: activeDayStart, now: coordinator.now(), timeZone: timeZone)
     }
@@ -68,16 +59,14 @@ struct DayEnergyView: View {
         DayEnergyPresentation.dateHeaderTitle(for: activeDayStart, now: coordinator.now(), timeZone: timeZone)
     }
 
-    private var model: DayChartModel? {
-        let request = request
-        if request.isFuture {
-            return DayEnergyContent.future(
-                request, intervals: coordinator.solar.publication?.intervals ?? [],
-                pattern: coordinator.solar.householdPattern, dailyUse: coordinator.usualDailyUseKwh)
-        }
-        guard let activeDay else { return nil }
-        return DayEnergyContent.readings(
-            request, day: activeDay, intervals: coordinator.solar.publication?.intervals ?? [], now: coordinator.now())
+    private var content: DayEnergyScreen {
+        DayEnergyScreen(
+            request: request, history: browser.history, live: coordinator.todayFlowDay,
+            intervals: coordinator.solar.publication?.intervals ?? [],
+            pattern: coordinator.solar.householdPattern, dailyUse: coordinator.usualDailyUseKwh,
+            todayBands: coordinator.todayRateBands, historicalBands: coordinator.rateBands(for:),
+            now: coordinator.now()
+        )
     }
 
     private var swipeCallbacks: DaySwipeCallbacks {
@@ -87,22 +76,6 @@ struct DayEnergyView: View {
     private var emptyCard: some View {
         let content = DayEnergyContent.empty(request, dateTitle: dateHeaderTitle)
         return EmptyCard(symbol: content.symbol, title: content.title, message: content.message)
-    }
-
-    private var landscapeReadout: DayEnergyPresentation.Readout? {
-        guard let model, let time = landscapeSelectedTime else { return nil }
-        return DayEnergyPresentation.readout(
-            selection: model.selection(at: time),
-            timeZone: timeZone,
-            visibleSeries: chartFilter.visibleSeries,
-            includeForecast: chartFilter.showsSolarForecast
-        )
-    }
-
-    private var landscapeZoomText: String? {
-        guard let range = landscapeVisibleRange else { return nil }
-        let style = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone)
-        return "\(range.lowerBound.formatted(style)) – \(range.upperBound.formatted(style))"
     }
 
     var body: some View {
@@ -168,21 +141,22 @@ struct DayEnergyView: View {
     }
 
     private var landscapeFullBleedBody: some View {
-        VStack(spacing: 4) {
+        let screen = content
+        return VStack(spacing: 4) {
             DayLandscapeTopBar(
                 navTitle: navTitle,
                 dateAccessibilityLabel: dateHeaderTitle,
                 isViewingToday: isViewingToday,
-                totals: model?.hasReadings == true ? model?.totals : nil,
+                totals: screen.measuredTotals,
                 filter: $chartFilter,
-                readout: landscapeReadout,
-                zoomedRangeText: landscapeZoomText,
+                readout: screen.readout(at: landscapeSelectedTime, filter: chartFilter, timeZone: timeZone),
+                zoomedRangeText: DayEnergyScreen.zoomLabel(landscapeVisibleRange, timeZone: timeZone),
                 onBack: { dismiss() },
                 onOpenDatePicker: { isShowingDatePicker = true },
                 onJumpToToday: { selectDay(nil, animated: true) },
                 onResetZoom: { landscapeVisibleRange = nil }
             )
-            landscapeChartCanvas
+            landscapeChartCanvas(screen)
                 .id(request)
                 .transition(dayTransition)
                 .offset(x: swipeOffset)
@@ -194,15 +168,16 @@ struct DayEnergyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder private var landscapeChartCanvas: some View {
-        if browser.history.isLoading(request) {
+    @ViewBuilder private func landscapeChartCanvas(_ screen: DayEnergyScreen) -> some View {
+        switch screen {
+        case .loading:
             ProgressView("Loading day…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let model, DayEnergyContent.showsChart(model) {
+        case .chart(let model, let bands):
             DayEnergyChart(
                 model: model,
                 timeZone: timeZone,
-                rateBands: activeRateBands,
+                rateBands: bands,
                 dayLabel: navTitle,
                 filter: $chartFilter,
                 isPowerExpanded: $isPowerExpanded,
@@ -215,7 +190,7 @@ struct DayEnergyView: View {
                 swipe: swipeCallbacks
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
+        case .empty:
             emptyCard
                 .simultaneousGesture(fallbackSwipeGesture)
         }
@@ -256,19 +231,20 @@ struct DayEnergyView: View {
     }
 
     @ViewBuilder private func dayContent(fillsHeight: Bool) -> some View {
-        if browser.history.isLoading(request) {
+        switch content {
+        case .loading:
             StatusCard {
                 ProgressView("Loading day…")
                     .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : 280)
             }
-        } else if let model, DayEnergyContent.showsChart(model) {
+        case .chart(let model, let bands):
             VStack(alignment: .leading, spacing: 12) {
                 if model.isFuture { futureBadge }
                 StatusCard {
                     DayEnergyChart(
                         model: model,
                         timeZone: timeZone,
-                        rateBands: activeRateBands,
+                        rateBands: bands,
                         dayLabel: navTitle,
                         filter: $chartFilter,
                         isPowerExpanded: $isPowerExpanded,
@@ -282,7 +258,7 @@ struct DayEnergyView: View {
                 metricGrid(model)
                     .simultaneousGesture(fallbackSwipeGesture)
             }
-        } else {
+        case .empty:
             emptyCard
                 .simultaneousGesture(fallbackSwipeGesture)
         }
