@@ -36,12 +36,11 @@ export async function issueWebSession(
     }
     // `claims` is what this sign-in just resolved (the Tesla callback passes its result).
     // Without it, sites and roles are read from the DB.
-    const [sites, authState] = await Promise.all([
-        claims ? null : new SiteRepo().getSitesForUser(userId),
+    const [siteIds, authState] = await Promise.all([
+        claims ? claims.siteIds : new SiteRepo().getSiteIdsForUser(userId),
         accountOps.getAuthState(userId),
     ]);
     if (signInVersion !== undefined && (!authState?.isActive || authState.sessionVersion !== signInVersion)) return false;
-    const siteIds = claims ? claims.siteIds : (sites ?? []).map(site => site.id);
     const roles = claims ? claims.roles : (authState?.roles ?? []);
     // A fresh sign-in stamps the current session_version, so it is not treated as revoked after a
     // sign-out-everywhere bump. Continuing an existing session (a Tesla reconnect by the signed-in

@@ -191,8 +191,8 @@ export class SiteService {
         if (this.deps.siteAuthToken) {
             const { session } = await validateSiteSession(this.deps.siteAuthToken, this.deps.getAuthState);
             if (!session) return false;
-            const userSites = await this.deps.siteRepo.getSitesForUser(session.userId);
-            const allowed = userSites.some(s => s.id === siteId);
+            const siteIds = await this.deps.siteRepo.getSiteIdsForUser(session.userId);
+            const allowed = siteIds.includes(siteId);
             if (!allowed) logSessionRejection('site-not-assigned', session.userId);
             return allowed;
         }
