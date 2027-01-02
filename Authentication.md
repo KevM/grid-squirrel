@@ -943,7 +943,7 @@ Powerwall) still opens a session for the resolved account and the app shows its 
 sign-in handoffs keep refusing zero sites.
 
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
-(`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
+(`tesla-callback/route.ts`, [callback account checks](cmd/next-app/src/app/auth/tesla-callback/connect-account.ts), `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
 has no Tesla subject or refresh token, is not an admin, and owns or created no rows in `HomeMembership.account_id`,
 `HomeMembershipRemoval.account_id`, `SiteMember`, `Site.user_id`,
 `OAuthGrant` (integration tokens included), `TrmnlInstallation.installed_by_user_id`,

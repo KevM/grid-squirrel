@@ -1,10 +1,11 @@
+import {
+    checkConnect, completeConnect, connectingAccount, deletionRefusal,
+    mobileSessionCurrent, requiresAccountSignIn, sessionBoundAccount,
+} from './connect-account';
 import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
-import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/lib/accounts/account-fold';
 import { clearConnectNotice, setConnectNotice, type ConnectRefusalNotice } from '@/lib/accounts/connect-notice-cookie';
-import { decideProviderConnect } from '@/lib/accounts/provider-connect';
-import { getContinuingSession, getCurrentSession } from '@/lib/auth-checks';
-import { isSessionLive, type SessionIdentity } from '@/lib/session-revocation-repo';
+import { getContinuingSession } from '@/lib/auth-checks';
 import { claimMobileConnectTicket, type TicketSession } from '@/lib/accounts/mobile-connect-ticket-repo';
 import { UserRepo } from '@/lib/user-repo';
 import { isSecureRequest } from '@/lib/request-security';
@@ -16,7 +17,7 @@ import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppSecret } from '@/lib/tesla-
 import { TeslaAuthService } from '@/lib/tesla-auth-service';
 import { isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
 import { getAppBaseUrl } from '@/lib/url-utils';
-import { createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
+import { finishMobileLogin } from './mobile-handoff';
 import { mobileCallbackResponse, type MobileLoginErrorCode } from '@/lib/mobile-login-callback';
 import { isValidAppState, isValidMobileLoginParameters } from '@/lib/mobile-login-validation';
 import { issueWebSession, safeCallbackPath } from '@/lib/web-session';
@@ -196,54 +197,40 @@ async function handleGET(request: NextRequest) {
         return mobileCallbackResponse({ error: 'connect_unavailable', state: mobileState });
     };
 
+    // Check both before credentials are stored and again before issuing a session.
+    // Return a deferred response so refusal cookies and redirects only run on a terminal path.
+    const signInRefusal = async (userId: string): Promise<(() => NextResponse) | undefined> => {
+        if (deletingSignedOut) {
+            const reason = await deletionRefusal(userId);
+            if (reason) return () => rejectWebAttempt(reason, signInFor('/account-delete'));
+        }
+        if (accountsSignInEnabled() && mobileAttemptId && mobileState && !mobileConnect
+            && await requiresAccountSignIn(userId)) {
+            return () => {
+                logEvent('warn', 'tesla.sign-in.mobile-rejected', { loginId: attempt?.loginId, reason: 'confirmed_account' });
+                clearAttempt();
+                return mobileCallbackResponse({ error: 'account_sign_in_required', state: mobileState });
+            };
+        }
+    };
+
     let prePersistResponse: (() => NextResponse) | undefined;
-    const beforePersist = async ({ userId: resolvedUserId, accountExists }: { userId: string; accountExists: boolean }): Promise<boolean> => {
+    const beforePersist = async ({ userId, accountExists }: { userId: string; accountExists: boolean }): Promise<boolean> => {
         if (connectingFrom) {
-            if (mobileConnect && (!await isSessionLive(mobileConnect)
-                || !await sessionBoundAccount(mobileConnect.userId, mobileConnect.sessionVersion))) {
+            if (mobileConnect && !await mobileSessionCurrent(mobileConnect)) {
                 prePersistResponse = connectSessionEnded;
                 return false;
             }
             if (accountExists) {
-                const resolved = await getConnectAccountSummary(resolvedUserId);
-                if (!resolved) {
-                    prePersistResponse = () => refuseConnect({ reason: 'resolved_account_inactive' }, { resolved: resolvedUserId });
-                    return false;
-                }
-                const decision = decideProviderConnect(connectingFrom, resolved);
+                const decision = await checkConnect(connectingFrom, userId);
                 if (decision.kind === 'refuse') {
-                    const notice: ConnectRefusalNotice = {
-                        reason: decision.reason,
-                        ...(decision.maskedEmail ? { maskedEmail: decision.maskedEmail } : {}),
-                    };
-                    prePersistResponse = () => refuseConnect(notice, { resolved: resolvedUserId });
+                    prePersistResponse = () => refuseConnect(decision.notice, { resolved: userId });
                     return false;
                 }
             }
         }
-        if (deletingSignedOut) {
-            const resolved = await getConnectAccountSummary(resolvedUserId);
-            if (!resolved?.isActive) {
-                prePersistResponse = () => rejectWebAttempt('inactive_account', signInFor('/account-delete'));
-                return false;
-            }
-            if (resolved.confirmedEmail) {
-                prePersistResponse = () => rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
-                return false;
-            }
-        }
-        if (accountsSignInEnabled() && mobileAttemptId && mobileState && !mobileConnect) {
-            const resolved = await getConnectAccountSummary(resolvedUserId);
-            if (resolved?.confirmedEmail) {
-                prePersistResponse = () => {
-                    logEvent('warn', 'tesla.sign-in.mobile-rejected', { loginId: attempt?.loginId, reason: 'confirmed_account' });
-                    clearAttempt();
-                    return mobileCallbackResponse({ error: 'account_sign_in_required', state: mobileState });
-                };
-                return false;
-            }
-        }
-        return true;
+        prePersistResponse = await signInRefusal(userId);
+        return !prePersistResponse;
     };
 
     const eligibleMember = connectingFrom?.confirmedEmail && !connectingFrom.isEmpty
@@ -370,7 +357,7 @@ async function handleGET(request: NextRequest) {
 
     // Success flow - generate cookie & sign JWT
     if (result.status === 'success') {
-        const showPause = result.archivePending && savedCallback !== '/account-delete';
+        const showPause = !!result.archivePending && savedCallback !== '/account-delete';
         const pausePath = '/no-sites?reason=archive-pending'
             + (savedCallback ? `&callback=${encodeURIComponent(savedCallback)}` : '');
         let sessionUserId = result.userId;
@@ -378,9 +365,8 @@ async function handleGET(request: NextRequest) {
         if (connectingFrom) {
             // The app's account may have signed out everywhere while Tesla was open; the web re-checks its
             // continuing session at issue time, so this is the mobile equivalent.
-            if (mobileConnect && (!await isSessionLive(mobileConnect)
-                || !await sessionBoundAccount(mobileConnect.userId, mobileConnect.sessionVersion))) return connectSessionEnded();
-            const decision = await decideConnect(connectingFrom, result.userId, mobileConnect);
+            if (mobileConnect && !await mobileSessionCurrent(mobileConnect)) return connectSessionEnded();
+            const decision = await completeConnect(connectingFrom, result.userId, mobileConnect);
             if (decision.kind === 'refuse') return refuseConnect(decision.notice, { resolved: result.userId });
             if (decision.kind === 'stale') return connectSessionEnded();
             sessionUserId = decision.userId;
@@ -391,57 +377,14 @@ async function handleGET(request: NextRequest) {
             });
             if (!mobileConnect) clearConnectNotice(cookieStore);
         }
-        if (deletingSignedOut) {
-            // A confirmed account deletes itself after signing in by email; an inactive one gets no session.
-            const resolved = await getConnectAccountSummary(result.userId);
-            if (!resolved?.isActive) return rejectWebAttempt('inactive_account', signInFor('/account-delete'));
-            if (resolved.confirmedEmail) return rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
-        }
-        // Switch on, an account with a confirmed email (passkeys need one too) signs in to the app by email or
-        // passkey, never by a plain Tesla login: that would skip both. The app's current build never offers it;
-        // an older build, or a build that could not read the switch, is told why instead of getting a session.
-        if (accountsSignInEnabled() && mobileAttemptId && mobileState && !mobileConnect) {
-            const resolved = await getConnectAccountSummary(result.userId);
-            if (resolved?.confirmedEmail) {
-                logEvent('warn', 'tesla.sign-in.mobile-rejected', { loginId: attempt?.loginId, reason: 'confirmed_account' });
-                clearAttempt();
-                return mobileCallbackResponse({ error: 'account_sign_in_required', state: mobileState });
-            }
-        }
+        const refusal = await signInRefusal(result.userId);
+        if (refusal) return refusal();
         await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {
-            // A connect keeps its session with no sites (like the web), so a fold into a Tesla account that
-            // has none still lands the app on that account's no-sites screen instead of a deleted session.
-            if (result.siteIds.length === 0 && !result.roles.includes('admin') && !mobileConnect) {
-                clearAttempt();
-                if (showPause) return mobileCallbackResponse({ error: 'connect_refused', reason: 'archive_pending', state: mobileState });
-                return mobileCallbackResponse({ error: 'no_sites', state: mobileState });
-            }
-            let handoff: { code: string; attemptId: string };
-            try {
-                handoff = await createMobileLoginHandoff({
-                    attemptId: mobileAttemptId,
-                    codeChallenge: mobileChallenge,
-                    appState: mobileState,
-                    userId: sessionUserId,
-                    siteIds: result.siteIds,
-                    roles: result.roles,
-                    // A fold uses the target version read under lock. A reconnect keeps the ticket's version.
-                    ...(mobileConnect ? { allowNoSites: true, expectedSessionVersion } : {}),
-                    ...(mobileConnect && sessionUserId === mobileConnect.userId ? {
-                        continuation: { sessionId: mobileConnect.sessionId, originalIat: mobileConnect.originalIat },
-                    } : {}),
-                });
-            } catch (error) {
-                if (mobileConnect && (error as { code?: string }).code === 'stale_session') return connectSessionEnded();
-                console.error('[AuthCallback] Failed to create mobile login handoff', error);
-                clearAttempt();
-                return mobileCallbackResponse({ error: 'login_unavailable', state: mobileState });
-            }
-            clearAttempt();
-            return mobileCallbackResponse({
-                code: handoff.code, attempt: handoff.attemptId, state: mobileState,
-                ...(showPause && attempt?.archiveNotice ? { notice: 'archive_pending' as const } : {}),
+            return finishMobileLogin({
+                result, mobileAttemptId, mobileChallenge, mobileState, mobileConnect, sessionUserId,
+                expectedSessionVersion, showPause, archiveNotice: !!attempt?.archiveNotice,
+                clearAttempt, connectSessionEnded,
             });
         }
 
@@ -481,59 +424,6 @@ async function handleGET(request: NextRequest) {
     clearAttempt();
 
     redirect(safeCallbackPath(savedCallback) ?? '/');
-}
-
-type ConnectingAccount = NonNullable<Awaited<ReturnType<typeof connectingAccount>>>;
-type ConnectDecision =
-    | { kind: 'refuse'; notice: ConnectRefusalNotice }
-    | { kind: 'stale' }
-    | { kind: 'connected'; userId: string; folded: boolean; sessionVersion: number };
-
-/**
- * What connecting the Tesla login (`resolvedUserId`) means for the account that started the attempt:
- * the same account, an empty account folded into the Tesla one, or a refusal. Shared by the web
- * (cookie session) and the app (ticket), which differ only in how they answer; `stale` means the
- * connecting account signed out everywhere before the fold landed.
- */
-async function decideConnect(from: ConnectingAccount, resolvedUserId: string, sourceSession?: SessionIdentity): Promise<ConnectDecision> {
-    const resolved = await getConnectAccountSummary(resolvedUserId);
-    if (!resolved) return { kind: 'refuse', notice: { reason: 'resolved_account_inactive' } };
-    const decision = decideProviderConnect(from, resolved);
-    if (decision.kind === 'refuse') {
-        return { kind: 'refuse', notice: { reason: decision.reason, ...(decision.maskedEmail ? { maskedEmail: decision.maskedEmail } : {}) } };
-    }
-    if (decision.kind === 'same') return { kind: 'connected', userId: resolvedUserId, folded: false, sessionVersion: from.sessionVersion };
-    const folded = await foldEmptyAccount({
-        from: decision.from, into: decision.into, expectedFromSessionVersion: from.sessionVersion,
-        ...(sourceSession ? {
-            sourceSession: { sessionId: sourceSession.sessionId, originalIat: sourceSession.originalIat },
-        } : {}),
-    });
-    if (!folded.ok && folded.reason === 'stale_session') return { kind: 'stale' };
-    if (!folded.ok) return { kind: 'refuse', notice: { reason: foldRefusalReason(folded.reason) } };
-    return { kind: 'connected', userId: decision.into, folded: true, sessionVersion: folded.targetSessionVersion };
-}
-
-function foldRefusalReason(reason: FoldRefusal): ConnectRefusalNotice['reason'] {
-    if (reason === 'claimed') return 'owned_by_confirmed_account';
-    if (reason === 'inactive') return 'resolved_account_inactive';
-    return 'signed_in_account_not_empty';
-}
-
-/** The signed-in, active web account, whether it is empty and its session version, or null when there is none to connect to. */
-async function connectingAccount() {
-    const session = await getCurrentSession();
-    if (!session) return null;
-    const summary = await getConnectAccountSummary(session.id);
-    return summary?.isActive ? { ...summary, sessionVersion: session.sessionVersion } : null;
-}
-
-/** The account a ticket was issued for, while it is still active at that session version; otherwise null. */
-async function sessionBoundAccount(userId: string, sessionVersion: number) {
-    const auth = await new UserRepo().getAuthState(userId);
-    if (!auth?.isActive || auth.sessionVersion !== sessionVersion) return null;
-    const summary = await getConnectAccountSummary(userId);
-    return summary?.isActive ? { ...summary, sessionVersion } : null;
 }
 
 function clearAuthAttemptCookies(cookieStore: Awaited<ReturnType<typeof cookies>>): void {
