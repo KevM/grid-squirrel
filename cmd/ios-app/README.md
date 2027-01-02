@@ -311,7 +311,8 @@ A site's bill start day defaults to 1 on the server, so a stored 1 cannot say wh
 ## Public rate setup
 
 Home, Bill, Solar System and Rate Plans open the same `RateEstimatesSetupSheet`. Its model creates
-only the active country, utility or plan picker. `PickerSubmission` tracks the selected row through
+only the active country, utility or plan picker. [Native picker models](Packages/PWUsageCore/Sources/PWUsagePresentation/Rates/) own the flow.
+`PickerSubmission` tracks the selected row through
 saving, confirmation and dismissal. `UtilitySearchModel` manages debounce and cancellation while
 the utility picker keeps the selected result visible during a save.
 

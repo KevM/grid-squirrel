@@ -29,6 +29,19 @@ final class UtilityPickerModel {
     /// Freeze the tapped row until confirmation finishes. On failure reveal any newer results.
     var searchState: UtilitySearchModel.State { snapshot ?? search.state }
 
+    var showsResultsHeader: Bool {
+        if case .results = searchState { return true }
+        return false
+    }
+
+    var searchMessage: String? {
+        switch searchState {
+        case .empty(let query): "No utilities match “\(query)”."
+        case .failed: Self.searchFailureMessage
+        case .idle, .results: nil
+        }
+    }
+
     func select(_ name: String) async {
         await finish(choosing: name) { try await setUtility(name) }
     }
@@ -38,7 +51,7 @@ final class UtilityPickerModel {
     }
 
     private func finish(choosing name: String?, save: @MainActor () async throws -> Void) async {
-        guard !submission.isSaving, !submission.isDone else { return }
+        guard submission.canSubmit else { return }
         snapshot = search.state
         await submission.submit(id: name, failureMessage: Self.saveFailureMessage, save: save)
         if submission.isDone {

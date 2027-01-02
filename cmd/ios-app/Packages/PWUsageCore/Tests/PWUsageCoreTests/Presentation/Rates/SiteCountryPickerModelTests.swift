@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -38,9 +38,11 @@ struct SiteCountryPickerModelTests {
         #expect(model.suggestions.map(\.code) == ["US", "CA"])
         #expect(model.suggestions.first?.name == "United States")
         #expect(model.countries.count > 200)
+        #expect(model.visibleSuggestions.map(\.code) == ["US", "CA"])
         model.query = "canad"
         #expect(model.countries.map(\.code) == ["CA"])
         model.query = "mx"
+        #expect(model.visibleSuggestions.isEmpty)
         #expect(model.countries.map(\.code) == ["MX"])
     }
 

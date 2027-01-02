@@ -13,16 +13,6 @@ struct RateEstimatesSetupActions {
     let setPlan: @MainActor (String) async throws -> Void
 }
 
-extension TariffTimelineActions {
-    var estimateSetup: RateEstimatesSetupActions {
-        RateEstimatesSetupActions(
-            inference: siteCountryInference, saveCountry: setSiteCountry,
-            search: searchUtilities, setUtility: setUtility, skipUtility: skipUtility,
-            plans: utilityPlans, setPlan: setUtilityPlan
-        )
-    }
-}
-
 /// One sheet owns one active picker. A country confirmation or Change Utility can
 /// continue in place. A successful utility or plan choice closes the entire sheet.
 @MainActor
@@ -54,7 +44,7 @@ final class RateEstimatesSetupModel {
         case .country(let country):
             guard country.outcome == .publicPlansAvailable else { return }
         case .plan(let plan):
-            guard !plan.submission.isSaving, !plan.submission.isDone else { return }
+            guard plan.submission.canSubmit else { return }
         case .utility:
             return
         }
