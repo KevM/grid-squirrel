@@ -110,45 +110,4 @@ extension PWUsageAppModel: AccountGateSession {
         }
         await reloadUngatedSites()
     }
-
-    /// A gate that cleared while the app was away loads the sites the earlier gate held back.
-    func refreshGateAfterForeground() async {
-        if expiredAccess != nil {
-            if siteRequestCount == 0 { await reloadSitesAfterSignIn() }
-            return
-        }
-        await resumeAfterGateRead(await readGate())
-    }
-
-    private func resumeAfterGateRead(_ result: GateRead) async {
-        guard !isDemo, !isSigningOut, result != .superseded else { return }
-        // Until a new install claims this generation, any outstanding site requests
-        // predate the revocation and cannot restore the discarded dashboard.
-        let resumeBootstrap = revokedHomeGeneration == siteInstallGeneration && screenState == .bootstrapping
-        let refreshDashboard = (sessionVerified || coordinator != nil) && siteRequestCount == 0
-        if !isGated, resumeBootstrap || refreshDashboard {
-            if case .applied(reloadedSites: true) = result { return }
-            await reloadSitesAfterSignIn()
-            if sessionVerified { awaitingDeletionCheck = false }
-            return
-        }
-        guard awaitingDeletionCheck else { return }
-        if case .applied = result, accountsSignIn {
-            awaitingDeletionCheck = false
-            return
-        }
-        // Legacy sign-in has no account gate. Only a rejected session ends local access.
-        // A network failure keeps the check pending for the next foreground.
-        let generation = siteInstallGeneration
-        do {
-            _ = try await api.fetchSites()
-            guard generation == siteInstallGeneration else { return }
-            awaitingDeletionCheck = false
-        } catch PWUsageAPIError.signInRequired {
-            guard generation == siteInstallGeneration, awaitingDeletionCheck else { return }
-            await sessionExpired()
-        } catch {
-            return
-        }
-    }
 }
