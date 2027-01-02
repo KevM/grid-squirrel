@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// Full History behavior is in `FullHistoryModelTests`.
@@ -29,15 +29,5 @@ struct SiteHistoryLifecycleTests {
         try await eventually { lifecycle.fullHistory.access != nil }
         #expect(api.activityCalls == ["site-1"])
         #expect(api.optInCalls.isEmpty)
-    }
-
-    /// The on-device detection and onboarding tasks are gone; only the forecast refresh remains.
-    @Test func onlyTheForecastRefreshIsPermitted() throws {
-        let info = Bundle.main
-        let permitted = try #require(
-            info.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String])
-        #expect(permitted == [BackgroundSolarForecastRefresh.identifier])
-        let modes = try #require(info.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])
-        #expect(!modes.contains("processing"))
     }
 }

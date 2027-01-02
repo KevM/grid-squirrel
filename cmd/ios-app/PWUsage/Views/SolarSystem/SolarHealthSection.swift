@@ -118,10 +118,8 @@ struct SolarHealthSection: View {
 
     @ViewBuilder private var potentialRow: some View {
         if let pva = report.potentialVsActual {
-            let expected = pva.expectedKwh.formatted(.number.precision(.fractionLength(1)))
-            let actual = pva.actualKwh.formatted(.number.precision(.fractionLength(1)))
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent("Potential vs actual", value: "\(actual) / \(expected) kWh")
+                LabeledContent("Potential vs actual", value: SolarHealthDetails.potential(pva))
                 Text(SolarHealthScorePresentation.potentialCaption(pva))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -132,43 +130,15 @@ struct SolarHealthSection: View {
     }
 
     private var shadingRow: some View {
-        let value: String
-        if !report.shading.isShaded {
-            value = "None detected"
-        } else {
-            let seasons = Array(Set(report.shading.entries.map(\.season.capitalizedName))).sorted()
-            let joined = seasons.joined(separator: ", ")
-            value = report.shading.hasGrowth ? "\(joined) (grown)" : joined
-        }
-        return LabeledContent("Shading", value: value)
+        LabeledContent("Shading", value: SolarHealthDetails(report: report).shading)
     }
 
     private var dirtRow: some View {
-        let value: String
-        if report.dirtLevel.isActive, let loss = report.dirtLevel.currentLossPercent {
-            value = "About \(loss.formatted(.number.precision(.fractionLength(1))))% loss"
-        } else if let recovered = report.dirtLevel.lastRecoveredDay {
-            value = "Clean · recovered \(recovered)"
-        } else {
-            value = "Clean"
-        }
-        return LabeledContent("Dirt level", value: value)
+        LabeledContent("Dirt level", value: SolarHealthDetails(report: report).dirt)
     }
 
     private var changeRow: some View {
-        let change = report.changeOverTime
-        let value: String
-        if change.hasEnoughHistoryForTrend {
-            if let rate = change.agingPercentPerYear {
-                let sign = rate >= 0 ? "+" : ""
-                value = "\(sign)\(rate.formatted(.number.precision(.fractionLength(1))))% / yr"
-            } else {
-                value = "\(change.years.count) years loaded"
-            }
-        } else {
-            value = "Needs more history"
-        }
-        return LabeledContent("Change over time", value: value)
+        LabeledContent("Change over time", value: SolarHealthDetails(report: report).change)
     }
 
     @ViewBuilder
@@ -242,41 +212,19 @@ private struct SolarHistoryAnalyzedRow: View {
     let snapshot: SolarAnalysisSnapshot?
 
     var body: some View {
+        let summary = SolarHistorySummary(
+            report: report, healthResult: healthResult, loadedBack: fullHistory?.access?.loadedBack, snapshot: snapshot
+        )
+        let details = summary.detailParts
         VStack(alignment: .leading, spacing: 6) {
-            LabeledContent("History analyzed", value: headlineValue)
-            if !detailParts.isEmpty {
-                Text(detailParts.joined(separator: " · "))
+            LabeledContent("History analyzed", value: summary.headlineValue)
+            if !details.isEmpty {
+                Text(details.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if let snapshot { SolarAnalysisFreshnessLabel(computedAt: snapshot.computedAt) }
         }
-    }
-
-    private var headlineValue: String {
-        let resultDays = healthResult?.years.reduce(0) { $0 + $1.clearDays }
-        let clearCount = resultDays ?? report.dailyRatios.count
-        return "\(clearCount) clear \(clearCount == 1 ? "day" : "days")"
-    }
-
-    private var detailParts: [String] {
-        var parts: [String] = []
-        if let from = snapshot?.historyFrom, let through = snapshot?.historyThrough {
-            parts.append("\(FullHistoryPresentation.format(from)) – \(FullHistoryPresentation.format(through))")
-        } else if let back = fullHistory?.access?.loadedBack {
-            parts.append("Back to \(FullHistoryPresentation.format(back))")
-        } else if !report.changeOverTime.years.isEmpty {
-            let count = report.changeOverTime.years.count
-            parts.append("\(count) \(count == 1 ? "year" : "years")")
-        }
-        if let precipDays = healthResult?.precipitationDays, precipDays > 0 {
-            parts.append("\(precipDays) rain/snow \(precipDays == 1 ? "day" : "days")")
-        }
-        if let through = snapshot?.weatherThrough {
-            parts.append("Weather through \(FullHistoryPresentation.format(through))")
-        }
-        if snapshot?.weatherComplete == false { parts.append("Weather history is incomplete") }
-        return parts
     }
 }
 
@@ -289,25 +237,25 @@ struct FullHistoryControls: View {
 
     var body: some View {
         if let access = model.access {
-            let presentation = FullHistoryPresentation(access: access, installed: installed)
+            let presentation = FullHistoryRow(access: access, installed: installed, notice: model.finishNotice)
             VStack(alignment: .leading, spacing: 6) {
                 // The spinner sits by the title, so the status sentence keeps the row's full width.
                 HStack(spacing: 8) {
                     Text(FullHistoryPresentation.title)
                         .font(.subheadline.weight(.medium))
-                    if access.state == .loading, presentation.action == nil, model.finishNotice == nil {
+                    if presentation.showsProgress {
                         ProgressView()
                             .controlSize(.small)
                     }
                 }
                 statusLine(presentation: presentation)
-                if let reason = presentation.reason {
+                if let reason = presentation.copy.reason {
                     Text(reason)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                if let action = presentation.action {
-                    Button(title(for: action)) { onAction(action) }
+                if let action = presentation.copy.action {
+                    Button(action.title) { onAction(action) }
                         .font(.subheadline.weight(.medium))
                         .disabled(model.isOptingIn)
                 }
@@ -316,21 +264,13 @@ struct FullHistoryControls: View {
     }
 
     @ViewBuilder
-    private func statusLine(presentation: FullHistoryPresentation) -> some View {
-        let line = model.finishNotice?.text ?? presentation.statusLine
+    private func statusLine(presentation: FullHistoryRow) -> some View {
+        let line = presentation.statusLine
         if !line.isEmpty {
             Text(line)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .onAppear { if model.finishNotice != nil { model.markFinishNoticeSeen() } }
-        }
-    }
-
-    private func title(for action: FullHistoryPresentation.Action) -> String {
-        switch action {
-        case .load: "Load History"
-        case .reconnectTesla: "Reconnect Tesla"
-        case .addRatePlan: "Add Rate Plan"
         }
     }
 }

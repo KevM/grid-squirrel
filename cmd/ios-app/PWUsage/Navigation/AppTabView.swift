@@ -73,7 +73,7 @@ struct AppTabView: View {
                     BatteryHoldAccessory(model: hold) { coordinator.isBatteryHoldSheetPresented = true }
                 } else if let deep {
                     FullHistoryAccessory(
-                        kind: deep.kind, detail: deep.detail,
+                        content: deep,
                         onOpen: { model.openSolarSystem(focusingFullHistory: true) },
                         onDismiss: { dismissFullHistory(deep.kind) }
                     )
@@ -107,20 +107,13 @@ struct AppTabView: View {
     }
 
     /// The accessory for the full history: the offer, the progress while it loads, and the finish notice.
-    private var fullHistoryAccessory: (kind: FullHistoryAccessoryKind, detail: String)? {
-        guard !model.isDemo, !model.isShowingSolarSystem, let fullHistory = model.siteHistory?.fullHistory,
-              let access = fullHistory.access,
-              let kind = FullHistoryAccessoryKind.resolve(
-                  access,
-                  isOfferDismissed: fullHistoryDismissals.isDismissed(siteID: site.id),
-                  finishNotice: fullHistory.finishNotice)
-        else { return nil }
-        let detail = kind == .done
-            ? fullHistory.finishNotice?.text ?? ""
-            : FullHistoryPresentation(
-                access: access, installed: coordinator.savingsTimeline?.systemCosts?.siteInstalled
-            ).accessoryDetail
-        return (kind, detail)
+    private var fullHistoryAccessory: FullHistoryAccessoryContent? {
+        guard !model.isDemo, !model.isShowingSolarSystem, let history = model.siteHistory?.fullHistory,
+              let access = history.access else { return nil }
+        return FullHistoryAccessoryContent(
+            access: access, installed: coordinator.savingsTimeline?.systemCosts?.siteInstalled,
+            isOfferDismissed: fullHistoryDismissals.isDismissed(siteID: site.id), finishNotice: history.finishNotice
+        )
     }
 
     /// The offer is dismissed per site; the finish notice is closed for this session.

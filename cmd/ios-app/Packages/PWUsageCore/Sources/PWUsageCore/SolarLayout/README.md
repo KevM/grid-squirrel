@@ -21,10 +21,12 @@ Historical Solar Health still filters by install date and requires known geometr
 
 **App side**
 
-- The server owns each site's solar setup. `PWUsage/State/Solar/` holds `ServerSolarLayoutRecords`
-  and its cache (reads and writes through the routes), `SolarSetupProgressModel` (server-driven
-  onboarding status) and `FullHistoryModel` (the server's full-history access and the opt-in). The phone keeps no
-  layout record of its own. See the iOS README's "Solar setup cache".
+- The server owns each site's solar setup. `ServerSolarLayoutRecords` in this folder orders
+  reads and writes through an injected `SolarSetupAPI`. `ServerSolarSystemCache` keeps the last
+  server body and validator for each account and site, with file protection on iOS.
+- The app provides the signed-in account and HTTP transport. `PWUsagePresentation/SolarSystem`
+  tracks onboarding progress and reveal state. `PWUsagePresentation/Savings` owns Full History
+  polling and opt-in. See the iOS README's "Solar setup cache".
 - `PWUsage/State/Home/DashboardCoordinator+SolarLayout.swift` and `PWUsage/Views/Solar/`.
 
 The app uses `PWUsagePresentation/SolarSystem` for scene geometry, reveal timing, banner motion,

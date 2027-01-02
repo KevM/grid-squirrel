@@ -178,6 +178,8 @@ targets:
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/RatePlanResponseFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SiteDaysFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TestWaits.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/FakeFullHistoryAPI.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SolarSetupTestSupport.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TrmnlDevice+Fixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftJobFixtures.swift

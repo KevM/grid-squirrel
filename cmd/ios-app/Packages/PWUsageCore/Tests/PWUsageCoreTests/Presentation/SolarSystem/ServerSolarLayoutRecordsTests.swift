@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("ServerSolarLayoutRecords")
@@ -13,9 +13,7 @@ struct ServerSolarLayoutRecordsTests {
     func cleanUp() { try? FileManager.default.removeItem(at: directory) }
 
     func bodyData() throws -> Data {
-        let bundle = Bundle(for: SolarFixtureAnchor.self)
-        let url = try #require(bundle.url(forResource: "server-solar-system", withExtension: "json"))
-        return try Data(contentsOf: url)
+        try SolarSetupFixture.fixtureData()
     }
 
     func fetch(etag: String? = "\"v1\"") throws -> SolarSystemFetch {

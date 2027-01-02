@@ -17,7 +17,7 @@ final class FullHistoryModel {
     private let now: () -> Date
     private let calendar: Calendar
     private let poller: FullHistoryPoller
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let preferences: FullHistoryPreferences
     @ObservationIgnored private var session: FullHistorySession?
     private(set) var access: HistoryAccess?
     private(set) var isOptingIn = false
@@ -37,7 +37,7 @@ final class FullHistoryModel {
         self.now = now
         self.calendar = calendar
         poller = FullHistoryPoller(sleep: sleep)
-        self.defaults = defaults
+        preferences = FullHistoryPreferences(defaults: defaults)
     }
 
     /// Follow the selected site and record its activity, unless it was recorded a moment ago today.
@@ -85,7 +85,7 @@ final class FullHistoryModel {
     /// The finish notice was shown: only now does this device stop owing it.
     func markFinishNoticeSeen() {
         guard let finishNotice, let scope = session?.scope else { return }
-        defaults.set(finishNotice.completedAt, forKey: Self.doneSeenKey(scope.siteID))
+        preferences.markSeen(finishNotice.completedAt, siteID: scope.siteID)
     }
 
     /// Sign-out or a lost session: no site and nothing to show.
@@ -130,19 +130,12 @@ final class FullHistoryModel {
         access = answer
         lastFailure = answer == nil ? "server sent no access" : nil
         guard let answer, let due = FullHistoryFinishNotice.due(
-            for: answer, now: now(), seen: defaults.object(forKey: Self.doneSeenKey(target.siteID)) as? Date
+            for: answer, now: now(), seen: preferences.lastSeen(siteID: target.siteID)
         ) else { return }
         finishNotice = due
     }
 
     static func clearNotices(in defaults: UserDefaults) {
-        for key in defaults.dictionaryRepresentation().keys
-            where key.hasPrefix("fullHistory.doneSeen.") || key.hasPrefix("fullHistory.offerDismissed.") {
-            defaults.removeObject(forKey: key)
-        }
-    }
-
-    private static func doneSeenKey(_ siteID: String) -> String {
-        "fullHistory.doneSeen.\(siteID)"
+        FullHistoryPreferences(defaults: defaults).clear()
     }
 }

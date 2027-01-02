@@ -7,6 +7,10 @@ are shared with the native editor tests. Simulator tests cover the app’s netwo
 
 ## Solar setup
 
+The native package and simulator suites share `SolarSetupTestSupport` and `FakeFullHistoryAPI`
+from [test support](../../Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/). Each test target
+loads the same server response fixture from its own resource bundle.
+
 `TestLayoutRecords` seeds the server-shaped solar setup cache for dashboard, forecast and Solar
 Health tests. It can also supply in-memory records to tests that only need a layout reader.
 

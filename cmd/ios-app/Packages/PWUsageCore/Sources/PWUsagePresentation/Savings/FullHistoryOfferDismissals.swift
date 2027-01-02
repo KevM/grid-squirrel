@@ -1,26 +1,25 @@
 import Foundation
 import Observation
+import PWUsageCore
 
 /// The sites whose tab accessory offer of the full history was dismissed on this device. Only the accessory
 /// is hidden; the Full History row on Solar System keeps offering the load.
 @MainActor
 @Observable
 final class FullHistoryOfferDismissals {
-    private static let keyPrefix = "fullHistory.offerDismissed."
-
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let preferences: FullHistoryPreferences
     private var dismissedSiteIDs: Set<String> = []
 
     init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+        preferences = FullHistoryPreferences(defaults: defaults)
     }
 
     func isDismissed(siteID: String) -> Bool {
-        dismissedSiteIDs.contains(siteID) || defaults.bool(forKey: Self.keyPrefix + siteID)
+        dismissedSiteIDs.contains(siteID) || preferences.isOfferDismissed(siteID: siteID)
     }
 
     func dismiss(siteID: String) {
-        defaults.set(true, forKey: Self.keyPrefix + siteID)
+        preferences.dismissOffer(siteID: siteID)
         dismissedSiteIDs.insert(siteID)
     }
 }

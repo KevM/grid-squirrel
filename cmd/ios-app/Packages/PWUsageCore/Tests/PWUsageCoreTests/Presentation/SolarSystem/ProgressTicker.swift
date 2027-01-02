@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 /// A sleep the test releases one tick at a time; each tick moves the clock by the slept interval.
