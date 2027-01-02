@@ -180,7 +180,7 @@ The formatter and linter now agree on trailing commas (`.swiftformat` sets
 - **Framework**: Swift Testing only — `import Testing`, `@Suite`, `@Test`, `#expect`, `#require`.
   Legacy `XCTest` is prohibited.
 - **Waiting**: never assert after a fixed `Task.sleep`. Use `eventually` for a state that must be
-  reached and `staysTrue` for one that must not change, both in `PWUsageTests/TestWaits.swift`.
+  reached and `staysTrue` for one that must not change, both in `Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TestWaits.swift`.
 - **Fakes**: a fake's `async` protocol methods run off the main actor and can overlap, so an
   `@unchecked Sendable` fake keeps what it records behind a lock. Unguarded appends crashed the
   simulator's test host on CI.

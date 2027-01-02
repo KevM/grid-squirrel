@@ -1,3 +1,4 @@
+import { clearUnprotectedUrdbSourcesOnClient, hasAutomaticPeriodsSql } from '../estimate-protection';
 import * as client from '@/lib/urdb/client';
 import { pool } from '@/lib/db';
 import { SiteRepo } from '@/lib/site-repo';
@@ -5,7 +6,7 @@ import { checkIoDeadline, withIoDeadline } from '@/lib/io-deadline';
 import type { SiteUtilityStatus } from '@/lib/db-types';
 import { logEvent } from '@/lib/observability';
 import { enqueueReattributionOnClient } from '@/features/rate-plans/server/tariff-reattribution-queue';
-import { applyEstimatesOnClient, clearUnprotectedUrdbSourcesOnClient, upsertUrdbEstimateSourceOnClient } from '@/features/rate-plans/server/tariff-estimate-store';
+import { applyEstimatesOnClient, upsertUrdbEstimateSourceOnClient } from '@/features/rate-plans/server/tariff-estimate-store';
 import { bumpSiteTimelineRevisionOnClient } from '@/features/rate-plans/server/tariff-selection-store';
 import { insertTariffGraph } from '@/features/rate-plans/server/tariff-graph';
 import { loadExistingSpans } from '@/features/rate-plans/server/tariff-period-store';
@@ -193,24 +194,7 @@ export async function runUrdbEstimatesCron(opts: { maxTimeMs: number; maxSites: 
              u.status IN ('pending', 'needs_utility', 'needs_plan', 'failed')
              OR (u.status = 'running' AND u.updated_at < now() - interval '5 minutes')
              OR (u.status = 'ready' AND u.next_check_at IS NOT NULL AND u.next_check_at <= now())
-             OR EXISTS (
-               SELECT 1
-               FROM "TariffEffectivePeriod" p
-               LEFT JOIN "TariffSelection" ts ON ts.id = p.selection_id
-               WHERE p.site_id = s.id
-                 AND p.source = 'estimated'
-                 AND p.updated_by_user_id IS NULL
-                 AND COALESCE(ts.choice_kind, 'automatic') <> 'owner'
-             )
-             OR EXISTS (
-               SELECT 1
-               FROM "TariffReferencePeriod" r
-               LEFT JOIN "TariffSelection" ts ON ts.id = r.selection_id
-               WHERE r.site_id = s.id
-                 AND r.source = 'estimated'
-                 AND r.updated_by_user_id IS NULL
-                 AND COALESCE(ts.choice_kind, 'automatic') <> 'owner'
-             )
+             OR (${hasAutomaticPeriodsSql('s.id')})
            )
          )
        )

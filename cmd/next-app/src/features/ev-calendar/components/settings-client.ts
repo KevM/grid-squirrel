@@ -13,10 +13,10 @@ export async function loadSettings(siteId: string, signal: AbortSignal): Promise
     return response.json();
 }
 
-type Fields = { label: string; taggedOnly: boolean; maxRoundTripMiles: string };
+export type SubscriptionDraft = { label: string; taggedOnly: boolean; maxRoundTripMiles: string };
 type Change =
-    | { method: 'POST'; fields: Fields; url: string }
-    | { method: 'PATCH'; fields: Fields; id: string }
+    | { method: 'POST'; fields: SubscriptionDraft; url: string }
+    | { method: 'PATCH'; fields: SubscriptionDraft; id: string }
     | { method: 'DELETE'; id: string };
 
 export const failure = {

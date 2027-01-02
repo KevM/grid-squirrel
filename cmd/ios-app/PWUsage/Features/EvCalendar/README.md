@@ -10,8 +10,13 @@ across a home switch must check the session generation as well as the home ID be
 | Trips | All Trips UI, MapKit routes and timeline impact for undo |
 | Map | Map views and destination weather |
 | Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
-| Settings | Calendar links, providers, subscriptions, ignored places and sync status |
+| Settings | Feed transport, subscription edits, ignored places and settings views |
 | Timeline | Loading the car timeline and simulating alternative charging sessions |
+
+[Calendar presentation](../../../Packages/PWUsageCore/Sources/PWUsagePresentation/EvCalendar/)
+owns the link check state machine, provider guidance, draft fields, sync summaries and row content.
+The Add sheet injects the app’s ephemeral URL session fetcher. Native tests inject a fake feed and
+exercise validation and out-of-order responses without networking or a simulator.
 
 The model extensions coordinate these parts. A calendar sync includes both the forecast and its trips.
 A failed session check keeps offline readings while cancelling network work. A changed location hides

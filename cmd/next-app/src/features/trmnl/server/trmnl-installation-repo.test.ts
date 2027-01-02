@@ -33,7 +33,7 @@ describe('TrmnlInstallationRepo', () => {
         const result = await repo.findByUuid('uuid-123');
         expect(result?.uuid).toBe('uuid-123');
         expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('SELECT * FROM "TrmnlInstallation" WHERE uuid = $1'),
+            expect.stringContaining('FROM "TrmnlInstallation" WHERE uuid = $1'),
             ['uuid-123']
         );
     });
@@ -43,7 +43,7 @@ describe('TrmnlInstallationRepo', () => {
         const repo = new TrmnlInstallationRepo();
         await repo.findBySiteId('site-abc');
         expect(queryMock).toHaveBeenCalledWith(
-            expect.stringMatching(/SELECT \* FROM "TrmnlInstallation"\s+WHERE site_id = \$1/),
+            expect.stringMatching(/FROM "TrmnlInstallation"\s+WHERE site_id = \$1/),
             ['site-abc']
         );
     });
@@ -58,6 +58,21 @@ describe('TrmnlInstallationRepo', () => {
         expect(sql).toMatch(/ORDER BY \(plugin_setting_id IS NOT NULL\) DESC, created_at DESC, id DESC/);
         expect(sql).not.toMatch(/LIMIT/);
         expect(params).toEqual(['site-abc']);
+    });
+
+    it('selects credentials only on explicit requests and never selects fingerprints', async () => {
+        queryMock.mockResolvedValue({ rows: [] });
+        const repo = new TrmnlInstallationRepo();
+        await repo.findByUuid('display');
+        await repo.findBySiteId('site');
+        await repo.findAllBySiteId('site');
+        for (const [sql] of queryMock.mock.calls) {
+            expect(sql).not.toMatch(/\*|access_token|refresh_token/);
+        }
+        expect(queryMock.mock.calls[1][0]).toContain('LIMIT 1');
+        await repo.findByUuid('display', { includeTokens: true });
+        expect(queryMock.mock.calls[3][0]).toContain('access_token, refresh_token');
+        expect(queryMock.mock.calls[3][0]).not.toContain('access_token_fp');
     });
 
     it('requires a single verified pending row even when the other match is unverified', async () => {
@@ -96,7 +111,7 @@ describe('TrmnlInstallationRepo', () => {
         const { encryptSecret } = await import('@/lib/token-crypto');
         const encrypted = encryptSecret('secret', 'TrmnlInstallation:access_token');
         queryMock.mockResolvedValueOnce({ rows: [{ id: 1, access_token: encrypted, refresh_token: 'legacy', access_token_fp: 'digest' }] });
-        expect(await new TrmnlInstallationRepo().findByUuid('uuid')).toEqual({ id: 1, access_token: 'secret', refresh_token: 'legacy' });
+        expect(await new TrmnlInstallationRepo().findByUuid('uuid', { includeTokens: true })).toEqual({ id: 1, access_token: 'secret', refresh_token: 'legacy' });
     });
 
     it('upsertSettings saves settings payload', async () => {

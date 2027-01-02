@@ -131,7 +131,7 @@ extension PWUsageAppModelTests {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         api.batteryHoldResponse = .init(
             hold: try MobileContractDecoder.make().decode(BatteryHold.self,
-                                                          from: Data(BatteryHoldTests.holdJSON.utf8)),
+                                                          from: Data(BatteryHoldFixture.holdJSON.utf8)),
             notice: nil)
         let model = try makeModel(api: api)
         await model.openBatteryHold(siteID: "site-1")
@@ -155,9 +155,9 @@ extension PWUsageAppModelTests {
         await model.bootstrap()
         let coordinator = try #require(model.coordinator)
         #expect(coordinator.batteryHoldActivityObserver === live)
-        let hold = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(BatteryHoldTests.holdJSON.utf8))
+        let hold = try BatteryHoldFixture.hold()
         live.show(hold, siteID: "site-1", timeZone: nil)
-        live.show(try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(BatteryHoldTests.holdJSON
+        live.show(try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(BatteryHoldFixture.holdJSON
                 .replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
                 .replacingOccurrences(of: "site-1", with: "site-2").utf8)), siteID: "site-2", timeZone: nil)
         #expect(host.handles.map(\.attributes.siteID) == ["site-1", "site-2"])

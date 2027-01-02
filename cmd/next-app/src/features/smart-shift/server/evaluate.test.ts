@@ -133,7 +133,10 @@ describe('smart-shift-service Wasm integration', () => {
                 evaluateWasm: evalSpy,
             },
         });
-        expect(res?.state).toBe('no-jobs');
+        expect(res).toMatchObject({
+            state: 'no-jobs', selectedJobId: null, unavailableReason: null, timing: null,
+            forecastStatus: 'none', calculatedAt: baseNow.toISOString(), currencyCode: 'USD',
+        });
         expect(evalSpy).not.toHaveBeenCalled();
     });
 

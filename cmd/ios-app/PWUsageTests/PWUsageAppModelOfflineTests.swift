@@ -330,7 +330,7 @@ extension PWUsageAppModelTests {
                                     userDefaults: makeDefaults(), siteStore: store, controlSiteStore: controls,
                                     liveActivities: live)
         await model.bootstrap()
-        let hold = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(BatteryHoldTests.holdJSON.utf8))
+        let hold = try BatteryHoldFixture.hold()
         live.show(hold, siteID: "site-1", timeZone: nil)
         let activity = try #require(host.handles.first)
         store.storeToday(.init(

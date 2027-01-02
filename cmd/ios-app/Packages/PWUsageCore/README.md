@@ -12,13 +12,20 @@ SwiftPM does not warn about it.
 ## App presentation on macOS
 
 `Sources/PWUsagePresentation` is a separate target depending on `PWUsageCore`. It has no library
-product. XcodeGen includes the same Swift files in the app and just `SharedText` in the widget.
+product. XcodeGen includes the same Swift files in the app and the `SharedText`
+and `BatteryHold/Activity` folders in the widget.
 This keeps display policy and wording out of the core library. Keep the target free of UI frameworks,
 app services and storage. No conditional imports or simulator copies are needed.
 
 Tests in `Tests/PWUsageCoreTests/Presentation/` share the core fixtures and run with
 `./run-core-tests.sh`. Split mixed suites at the framework boundary. For example, test rate offer
 eligibility here and exercise the sheet route in `PWUsageTests`.
+[Account tests](Tests/PWUsageCoreTests/Presentation/Accounts/) exercise sign-in and settings with
+injected clients. The app tests cover preference storage, HTTP requests and SwiftUI layout.
+
+[EV Calendar presentation](Sources/PWUsagePresentation/EvCalendar/) includes the observable link
+checker. Its feed reader is injected, so [native tests](Tests/PWUsageCoreTests/Presentation/EvCalendar/)
+exercise the same state transitions as the app while the URL session stays in the app.
 
 ## Conventions
 
@@ -40,6 +47,8 @@ eligibility here and exercise the sheet route in `PWUsageTests`.
 
 - Tests mirror the source folders: `Tests/PWUsageCoreTests/<Domain>/`.
 - JSON fixtures live in `Tests/PWUsageCoreTests/Fixtures/` and load through `Bundle.module`.
+- Both test targets use [the same bounded waits](Tests/PWUsageCoreTests/Support/TestWaits.swift).
+  Their timeout and invariant tests run in the package.
 - Swift fixtures shared with the simulator suite live in `Tests/PWUsageCoreTests/Support/` and are
   also listed under `PWUsageTests` in `cmd/ios-app/project.yml`, so both suites use one copy.
 - `./cmd/ios-app/periphery.sh` finds unused code but cannot see these tests, which run through SwiftPM.

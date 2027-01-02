@@ -50,7 +50,6 @@ struct DayEnergyView: View {
 
     private var activeDayStart: Date { request.day }
     private var isViewingToday: Bool { request.isToday }
-    private var isViewingFuture: Bool { request.isFuture }
 
     private var activeDay: EnergyFlowDay? {
         browser.history.readings(for: request, live: coordinator.todayFlowDay)
@@ -69,57 +68,25 @@ struct DayEnergyView: View {
         DayEnergyPresentation.dateHeaderTitle(for: activeDayStart, now: coordinator.now(), timeZone: timeZone)
     }
 
-    private var forecastIntervals: [SolarForecastInterval] {
-        coordinator.solar.publication?.intervals ?? []
-    }
-
     private var model: DayChartModel? {
-        if isViewingFuture {
-            return DayChartModel(
-                futureDayStart: activeDayStart,
-                forecast: forecastIntervals,
-                usualUse: coordinator.solar.householdPattern,
-                usualDailyUseKwh: coordinator.usualDailyUseKwh,
-                timeZone: timeZone
-            )
+        let request = request
+        if request.isFuture {
+            return DayEnergyContent.future(
+                request, intervals: coordinator.solar.publication?.intervals ?? [],
+                pattern: coordinator.solar.householdPattern, dailyUse: coordinator.usualDailyUseKwh)
         }
-        return activeDay.map {
-            DayChartModel(
-                day: $0,
-                forecast: isViewingToday ? forecastIntervals : [],
-                now: coordinator.now(),
-                timeZone: timeZone
-            )
-        }
+        guard let activeDay else { return nil }
+        return DayEnergyContent.readings(
+            request, day: activeDay, intervals: coordinator.solar.publication?.intervals ?? [], now: coordinator.now())
     }
 
     private var swipeCallbacks: DaySwipeCallbacks {
         DaySwipeCallbacks(onChanged: handleSwipeChanged, onEnded: handleSwipeEnded)
     }
 
-    /// Whether there is something to draw: readings, or for a future day a forecast.
-    private func showsChart(_ model: DayChartModel?) -> Bool {
-        guard let model else { return false }
-        if model.isFuture { return model.expectedTotals != nil && !model.forecast.isEmpty }
-        return model.hasReadings
-    }
-
     private var emptyCard: some View {
-        if isViewingFuture {
-            EmptyCard(
-                symbol: "sun.max",
-                title: "No forecast yet",
-                message: "The solar forecast for this day appears here once it is available."
-            )
-        } else {
-            EmptyCard(
-                symbol: "chart.xyaxis.line",
-                title: isViewingToday ? "No energy data yet" : "No energy data",
-                message: isViewingToday
-                    ? "Today's readings appear here once your Powerwall reports them."
-                    : "No readings were recorded for \(dateHeaderTitle)."
-            )
-        }
+        let content = DayEnergyContent.empty(request, dateTitle: dateHeaderTitle)
+        return EmptyCard(symbol: content.symbol, title: content.title, message: content.message)
     }
 
     private var landscapeReadout: DayEnergyPresentation.Readout? {
@@ -231,7 +198,7 @@ struct DayEnergyView: View {
         if browser.history.isLoading(request) {
             ProgressView("Loading day…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let model, showsChart(model) {
+        } else if let model, DayEnergyContent.showsChart(model) {
             DayEnergyChart(
                 model: model,
                 timeZone: timeZone,
@@ -294,7 +261,7 @@ struct DayEnergyView: View {
                 ProgressView("Loading day…")
                     .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : 280)
             }
-        } else if let model, showsChart(model) {
+        } else if let model, DayEnergyContent.showsChart(model) {
             VStack(alignment: .leading, spacing: 12) {
                 if model.isFuture { futureBadge }
                 StatusCard {

@@ -10,9 +10,11 @@ Use `domain/load-timing.ts` for Live and TRMNL. A single schedule lookup feeds t
 
 ## Shared planner inputs
 
+[Planner timing](domain/planner-timing.ts) converts the billing timeline to UTC seconds for Smart Shift and EV charging. Each caller decides how to handle a missing bill or timeline.
+
 Smart Shift and EV calendar both use [job validation and charge edits](domain/jobs.ts), [driving settings and energy](domain/driving-settings.ts), [efficiency conversions](domain/efficiency-units.ts), [planning contracts](contracts.ts) and [currency formatting](presentation/currency.ts). Keep these independent of either tab. [The job catalog](domain/job-catalog.ts) builds editor templates and starter profiles only for consumers that need them. The DTO names match the existing Smart Shift wire format.
 
-The [job repository](server/jobs-repo.ts) owns job transactions and first-use seeding. [Job storage](server/job-storage.ts) shares row mapping and inserts across starter jobs, creation and duplication. [Input preparation](server/job-input.ts) validates edits and uses the [Wasm adapter](server/wasm.ts) for car estimates. The adapter also exposes the recommendation engine. Smart Shift owns recommendation orchestration and browser selection. EV calendar owns trip scheduling and invalidation after job edits.
+The [job repository](server/jobs-repo.ts) owns job transactions and first-use seeding. [Job list edits](server/job-list.ts) assign positions in one batch and maintain the selected job and last EV. [Job storage](server/job-storage.ts) shares row mapping and inserts across starter jobs, creation and duplication. [Input preparation](server/job-input.ts) validates edits and uses the [Wasm adapter](server/wasm.ts) for car estimates. The adapter also exposes the recommendation engine. Smart Shift owns recommendation orchestration and browser selection. EV calendar owns trip scheduling and invalidation after job edits.
 
 ## Household patterns
 

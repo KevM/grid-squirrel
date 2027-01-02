@@ -10,16 +10,6 @@ struct FixedComparisonPicker: View {
     let onChoose: (FixedComparisonOption) -> Void
     let onEnterRates: () -> Void
 
-    /// The utility's fixed plans only, the standard (default) plan first.
-    nonisolated static func fixedPlans(_ plans: [UtilityPlanDTO]) -> [UtilityPlanDTO] {
-        let fixed = plans.filter { $0.kind == .fixed }
-        return fixed.filter { $0.isDefault == true } + fixed.filter { $0.isDefault != true }
-    }
-
-    nonisolated static func options(from plans: [UtilityPlanDTO]) -> [FixedComparisonOption] {
-        fixedPlans(plans).map(FixedComparisonOption.init(plan:))
-    }
-
     var body: some View {
         Form {
             Section {

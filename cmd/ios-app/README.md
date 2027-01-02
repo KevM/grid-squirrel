@@ -255,7 +255,7 @@ preserving pending external destinations only on expiry. Both paths wait for cle
 - The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. When the session is missing or rejected, the app offers Tesla sign-in only after the server confirms accounts are off. If the sign-in mode is unknown, Try Again repeats the launch checks. Selected site is remembered on this device.
 - While active, the app checks the Grid Squirrel home list every five minutes and before manual refreshes. A rejected home request triggers an account check. Losing a home clears saved home data and reloads the remaining homes without signing out. A rejected account session still signs out.
 - When Tesla needs reconnecting, a ready account with current Home access keeps its tabs. If live power needs a connection, Home replaces the live card with a reconnect action until power returns. Saved daily totals show the cutoff in the Home’s time zone and disappear when no samples exist. A saved history response cannot dismiss the card, and a command permission error alone leaves live readings visible. Battery Saver still requires a working connection. Disconnecting in Settings locks saved readings during revalidation. See [Native Account settings](../../Authentication.md#ios-sign-in-accounts-on).
-- `DashboardEndpointState+Freshness` tracks when Home can show each cached reading. A reading shown within the last 15 minutes stays visible on return. A pending card keeps its loading start time. A failed card resumes normal polling until a manual retry or the next arrival.
+- `DashboardEndpointState+Freshness` in `PWUsagePresentation/Home` tracks when Home can show each cached reading. A reading shown within the last 15 minutes stays visible on return. A pending card keeps its loading start time. A failed card resumes normal polling until a manual retry or the next arrival.
 - `PWUsageCore.HomeNetworkPath` distinguishes initial reachability hints from a connection lost during a site check. Reconnection starts verification before polling resumes.
 - A successful sites check allows read-only offline viewing for seven days. The app restores only the same account scope and exact set of homes. The tab accessory shows the latest saved update time when available, with a footer on older systems. If verification cannot reach the server, Home shows saved readings even past its normal 15-minute refresh threshold. Missing cards offer a retry. Network loss switches the signed-in dashboard to saved readings. When connectivity returns in the foreground, the app retries verification automatically. Foregrounding or pulling to refresh also retries verification. A command requires a fresh sites check, and offline commands never queue.
 - `PWUsageCore.OfflineGrantDecision` applies the same account and clock checks at launch and during use. Invalid identity takes precedence over expiry.
@@ -624,6 +624,11 @@ Each Live Activity owns a `BatteryHoldRegistrationQueue`. It serializes push-tok
 `BatteryHoldReturnStore` keeps the existing account and hold digests, expiry and home time zone across session loss. The coordinator checks current access before consuming a marker. A mismatched status consumes it too, so an older response cannot restore a replaced hold.
 
 ### Trmnl editor
+
+[Trmnl presentation](Packages/PWUsageCore/Sources/PWUsagePresentation/Trmnl/) owns editor state,
+preview layout, display copy and the injected API protocol. [Native tests](Packages/PWUsageCore/Tests/PWUsageCoreTests/Presentation/Trmnl/)
+exercise it with controlled responses. The app supplies the network client and keeps SwiftUI,
+WebKit and orientation requests in [Views/Trmnl](PWUsage/Views/Trmnl/).
 
 `TrmnlScreenRotation` in PWUsageCore owns order, selection and device limits. The editor stages complete snapshots with `TrmnlScreenSaves`. Structural changes save immediately and settings edits wait for quiet. A device switch flushes its draft, including any undo made while a write was in progress.
 

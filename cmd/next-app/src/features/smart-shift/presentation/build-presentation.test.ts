@@ -1,4 +1,4 @@
-import { periodIndex } from './period-usage';
+import { periodIndex, summarizeDraws } from './period-usage';
 import { describe, expect, it } from 'vitest';
 import { buildSmartShiftPresentation } from './build-presentation';
 import { computeSmartShiftBarGeometry } from './bar-geometry';
@@ -146,6 +146,7 @@ describe('smart-shift-presentation & voice-and-terms lint', () => {
         const unsafeRes = buildSmartShiftPresentation(makeViewModel({ kind: 'nowUnsafe', periodKey: 'PEAK' }));
         expect(unsafeRes.kind).toBe('verdict');
         if (unsafeRes.kind === 'verdict') {
+            expect(unsafeRes.verdict.why).toContain('Starting now would draw on your');
             expect(unsafeRes.verdict.ruledOutNote).toContain('Charging now would be cheaper if the sun holds');
         }
 
@@ -197,4 +198,19 @@ it('keeps source rates and chronological labels distinct without changing the so
     expect(index.rateValue('OFF_PEAK', false)).toBe(0.12);
     expect(index.rateText('absent', true)).toBe('—');
     expect(timing.tariffTimeline[0]).toBe(late);
+});
+
+it('shares usage totals and picks the first largest draw without changing the cost order', () => {
+    const draws = [
+        { key: 'a', kwh: 1, fromBank: 0, bankWithoutRun: null },
+        { key: 'b', kwh: 5, fromBank: 2, bankWithoutRun: 2 },
+        { key: 'c', kwh: 5, fromBank: 3, bankWithoutRun: 3 },
+    ];
+    const usage = summarizeDraws(draws);
+    expect(usage.total).toBe(11);
+    expect(usage.covered).toBe(5);
+    expect(usage.largest?.key).toBe('b');
+    expect(usage.byPeriod.get('c')).toBe(draws[2]);
+    expect(usage.draws.map(d => d.key)).toEqual(['a', 'b', 'c']);
+    expect(summarizeDraws([])).toMatchObject({ total: 0, covered: 0, largest: undefined });
 });

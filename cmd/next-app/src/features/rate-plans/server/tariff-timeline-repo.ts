@@ -1,10 +1,9 @@
 import { projectTariffSchedule } from '../domain/tariff-schedules';
-import { billingOwnerSql } from '@/lib/utility-service-billing';
 import { commitSelection } from './selection-transaction';
 import { applyHandoff, type HandoffInput } from './apply-handoff';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
-import type { RateCountrySource, RatePlanEligibility, Tariff, TariffSchedule, TariffSelectionScope, TariffSource } from '@/lib/db-types';
+import type { RateCountrySource, RatePlanEligibility, Tariff, TariffSelectionScope, TariffSource } from '@/lib/db-types';
 import { loadSiteSellFallbackOnClient, loadTeslaFallbackTariff } from './tesla-rate-fallback';
 import { SYSTEM_COST_COMPONENTS, type SystemCostsInput } from '@/lib/system-costs';
 import { SiteRepo } from '@/lib/site-repo';
@@ -15,7 +14,6 @@ import type { SiteRateCountryDTO, SiteTariffsTimelineResponse, TariffSeasonInput
 import { deriveRatePlanEligibility, PublicPlansIneligibleError, UtilityChangedError } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { type TariffPlanWriteInput } from '@/features/rate-plans/domain/tariff-timeline';
-import { pickTariffIdForDate, type EffectivePeriodPick } from '../domain/effective-period';
 import { toIsoOrNull } from './timeline-response';
 import { hydrateTariffs } from './tariff-graph';
 import { TariffNotFoundError } from './tariff-not-found';
@@ -293,75 +291,6 @@ export class TariffTimelineRepo {
   }> {
     const removedRange = await deleteManualPeriod(siteId, periodId, userId);
     return { timeline: await this.getTimeline(siteId, userId), removedRange };
-  }
-
-  async resolveTariffForDate(
-    client: Pick<PoolClient, 'query'>,
-    siteId: string,
-    siteLocalDate: string
-  ): Promise<{ tariffs: Tariff[]; schedules: TariffSchedule[] }> {
-    const tariffs = (await this.resolveTariffsForDates(client, siteId, [siteLocalDate])).get(siteLocalDate) ?? [];
-    const schedules = tariffs[0]?.seasons?.flatMap(s => s.schedules ?? []) ?? [];
-    return { tariffs, schedules };
-  }
-
-  /**
-   * The billing tariff for each site-local date, with one period read and one batched hydrate
-   * however many dates are asked: a reattribution chunk resolves its days together.
-   * Dates with no plan at all map to an empty list.
-   */
-  async resolveTariffsForDates(
-    client: Pick<PoolClient, 'query'>,
-    siteId: string,
-    siteLocalDates: readonly string[]
-  ): Promise<Map<string, Tariff[]>> {
-    const result = new Map<string, Tariff[]>();
-    if (siteLocalDates.length === 0) return result;
-    const tariffIdByDate = await this.resolveTariffIdsForDates(client, siteId, siteLocalDates);
-    const ids = [...new Set([...tariffIdByDate.values()].filter((id): id is number => id !== undefined))];
-    const hydrated = await hydrateTariffs(client, ids);
-    for (const [date, id] of tariffIdByDate) {
-      const tariff = id === undefined ? undefined : hydrated.get(id);
-      result.set(date, tariff ? [tariff] : []);
-    }
-    return result;
-  }
-
-  async resolveTariffIdsForDates(
-    client: Pick<PoolClient, 'query'>,
-    siteId: string,
-    siteLocalDates: readonly string[],
-    fallback?: { tariffId: number | undefined },
-  ): Promise<Map<string, number | undefined>> {
-    const periodRes = await client.query<{ id: number; tariff_id: number; effective_from: string; effective_to: string | null }>(
-      `SELECT id, tariff_id, effective_from::text AS effective_from, effective_to::text AS effective_to
-       FROM "TariffEffectivePeriod" WHERE ${billingOwnerSql()}`,
-      [siteId]
-    );
-    const periods: EffectivePeriodPick[] = periodRes.rows.map(r => ({
-      periodId: Number(r.id),
-      tariffId: Number(r.tariff_id),
-      effectiveFrom: r.effective_from,
-      effectiveTo: r.effective_to,
-    }));
-    // With any effective period, `pickTariffIdForDate` always picks one (gap → most recent prior,
-    // before every plan → earliest), so the fallback only applies to a site with no periods.
-    let fallbackTariffId: number | undefined;
-    if (periods.length === 0 && fallback) {
-      fallbackTariffId = fallback.tariffId;
-    } else if (periods.length === 0) {
-      const current = await client.query<{ id: number }>(
-        `SELECT id FROM "Tariff" WHERE ${billingOwnerSql()} AND is_current = TRUE LIMIT 1`,
-        [siteId]
-      );
-      const id = current.rows[0]?.id;
-      fallbackTariffId = id === undefined ? undefined : Number(id);
-    }
-    const tariffIdByDate = new Map<string, number | undefined>();
-    for (const date of siteLocalDates) {
-      tariffIdByDate.set(date, pickTariffIdForDate(periods, date) ?? fallbackTariffId);
-    }
-    return tariffIdByDate;
   }
 
   async createReferencePeriod(

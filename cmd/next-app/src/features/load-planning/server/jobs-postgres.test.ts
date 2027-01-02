@@ -177,6 +177,24 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
         expect((await defaults()).map(job => job.id)).toEqual([chosen.id]);
     });
 
+    it('keeps job order, selected appliance and last car independent across list edits', async () => {
+        const seeded = await repo.listOrSeed('s1');
+        const jobs = await repo.duplicate('s1', 'car');
+        const copy = jobs.find(job => !seeded.some(original => original.id === job.id))!;
+        expect(jobs.map(job => job.sortOrder)).toEqual([0, 1, 2, 3]);
+        expect(jobs[1].id).toBe(copy.id);
+        const ids = jobs.map(job => job.id).reverse();
+        const reordered = await repo.reorder('s1', ids);
+        expect(reordered.map(job => job.id)).toEqual(ids);
+        await repo.select('s1', copy.id);
+        const appliance = await repo.select('s1', ids[0]);
+        expect(appliance.find(job => job.isLastEv)?.id).toBe(copy.id);
+        const remaining = await repo.delete('s1', copy.id);
+        expect(remaining.map(job => job.sortOrder)).toEqual([0, 1, 2]);
+        expect(remaining.find(job => job.isSelected)?.id).toBe(ids[0]);
+        expect(remaining.find(job => job.isLastEv)?.id).toBe('car');
+    });
+
     it('cascades deletes when Site is deleted and updates selected/lastEv on delete', async () => {
         await repo.listOrSeed('s1');
         const remaining = await repo.delete('s1', 'car');

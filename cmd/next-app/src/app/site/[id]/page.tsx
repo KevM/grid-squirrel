@@ -1,4 +1,4 @@
-import { reportCorePrewarm } from './core-prewarm';
+import { reportCorePrewarm, warmCoreInBackground } from './core-prewarm';
 import { SolarAnalysisPanels } from '@/features/solar/components/SolarAnalysisPanels';
 import type { Metadata } from 'next';
 import { HomeAdminRequestCard } from '@/features/dashboard/components/HomeAdminRequestCard';
@@ -84,7 +84,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         : parseSiteTab(cookieStore.get(LAST_SITE_TAB_COOKIE)?.value);
     setPageTab(activeTab);
     const settingsSection = activeTab === 'settings' ? parseSiteSettingsSection(section) : null;
-    if (activeTab === 'bill') {
+    if (process.env.PWUSAGE_WASM_BACKGROUND === '1') {
+        if (canRead) warmCoreInBackground();
+    } else if (activeTab === 'bill') {
         warmPreviewBillPricing(billPricing);
         if (!queryDate) {
             warmPWUsageCoreWasm();

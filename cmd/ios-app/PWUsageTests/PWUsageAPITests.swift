@@ -259,7 +259,7 @@ final class PWUsageAPITests {
             recordedRequest = request
             recordedBody = try Self.bodyData(from: request)
             return (try Self.response(request, status: 200),
-                    Data("{\"status\":\"ok\",\"hold\":\(BatteryHoldTests.holdJSON)}".utf8))
+                    Data("{\"status\":\"ok\",\"hold\":\(BatteryHoldFixture.holdJSON)}".utf8))
         }
         let result = try await api.sendBatteryHoldCommand(
             siteID: "site-1", command: .park(.init(mode: .timer, durationHours: 6, reserveChoice: 80)))

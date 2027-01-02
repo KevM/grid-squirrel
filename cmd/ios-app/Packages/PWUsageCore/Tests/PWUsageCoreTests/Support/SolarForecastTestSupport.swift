@@ -165,20 +165,3 @@ actor SyntheticForecastProvider: SolarForecastProviding {
     func activateAccountScope(_ accountScopeID: String?) async {}
     func clearAccountData() async throws { cache.removeAll() }
 }
-
-struct WaitTimeout: Error { let message: String }
-
-@MainActor
-func eventually(
-    timeout: Duration = .seconds(30),
-    _ condition: @MainActor () -> Bool
-) async throws {
-    let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: timeout)
-    while clock.now < deadline {
-        if condition() { return }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    if condition() { return }
-    throw WaitTimeout(message: "Timed out after \(timeout) waiting for condition")
-}

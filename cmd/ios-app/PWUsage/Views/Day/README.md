@@ -23,6 +23,9 @@ The day energy screen and the chart behind the Home preview.
 - `DayEnergyNavigation` in PWUsageCore holds the day-range rules: `nil` is today, past days are unbounded, and forward
   stops at `maxDaysAhead` (7) for the arrows, swipes and calendar picker. A future day that becomes
   today after midnight resolves to `nil` (live readings); past days never collapse to today.
+- `DayEnergyContent` builds the readings and forecast models and selects the empty message.
+  `DayRateOverlay` clips price bands to the visible interval before deciding which labels fit.
+  Both live in `PWUsagePresentation/Energy` with `WeekSolarScale`, the scale for the Home preview.
 - `DayEnergyPresentation` in `PWUsagePresentation/Energy` formats the scrub readout (including battery SoC), date titles, and the
   VoiceOver summary.
 

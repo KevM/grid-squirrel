@@ -5,16 +5,20 @@
 - `Navigation/` — Tab definitions and `AppTabView`.
 - [`Features/EvCalendar/`](PWUsage/Features/EvCalendar/README.md) — EV Calendar state, screens,
   storage, notifications and integration. Simulator tests mirror it in `PWUsageTests/EvCalendar/`.
+- [Trmnl](Packages/PWUsageCore/Sources/PWUsagePresentation/Trmnl/) — Portable settings and editor
+  state, including preview caching and save ordering. The app supplies `MobileTrmnlAPI` implementations
+  and [platform views](PWUsage/Views/Trmnl/).
 - `Views/<Feature>/` — Feature screens, sheets, and feature-specific views.
 - `Views/Shared/` — Cross-feature primitives (`CardContainer`, `SectionTheme`, `View+PortableModifiers`, `Clipboard`, `AvailabilityBanner`, `EmptyCard`, `LoadingCard`, `EmptyStateScreen`).
 - `State/<Feature>/` — Feature coordinators/stores/actors.
 - `Models/<Feature>/` — App-side feature types: presentation, copy and observable editor models. Value types
   and contracts go in `PWUsageCore` (see [Where code goes](#where-code-goes)).
 - `Networking/` — API clients and network policy.
-- `Authentication/` — Auth service and session handling: `MobileAuthService` (Tesla `ASWebAuthenticationSession` login and
-  the connect ticket flow), `EmailCodeModel` (email + one-time code), `PasskeyService` (WebAuthn through
-  `ASAuthorization`), `PresentationAnchor` (the stable window the sheets present over). Accounts-on only; with the switch
-  off the app keeps today's Tesla sign-in.
+- `Authentication/` — Tesla browser sessions, the system passkey sheet, its presentation anchor and
+  the server-specific passkey preference. The app supplies these adapters to the account flows.
+- [Accounts presentation](Packages/PWUsageCore/Sources/PWUsagePresentation/Accounts/) — email and code
+  entry, passkey offers, account actions, screen copy and sign-in eligibility. Native tests use fake
+  account clients and passkey authorizers. Cookie handling and HTTP requests stay in the app.
 - `Views/Auth/` — Accounts-on sign-in screens: `SignInView`/`AccountSignInView` (email, code, passkey),
   `ConfirmEmailView`, `ConnectTeslaView`, `PasskeyOfferView`, with `SignInPresentation` for copy and state.
 - `Shared/` — Cross-target code shared by app and widget.
@@ -41,9 +45,14 @@ in `Packages/PWUsageCore/Sources/PWUsageCore/<Domain>/`, with tests in
 **Portable presentation** lives under `Packages/PWUsageCore/Sources/PWUsagePresentation/`.
 The app compiles those files directly. A separate SwiftPM target runs the same code on macOS
 without linking the app or adding presentation dependencies to the core library. Use this for
-Foundation-only copy, formatting and display decisions. Only `SharedText/` is also in the widget.
+copy, formatting, geometry and deterministic state transitions. The widget also compiles
+`SharedText/` and `BatteryHold/Activity/`. Keep ActivityKit conformance and file access in
+`Shared/BatteryHold/` so the same payload and display rules can run on macOS.
 Put tests under `Tests/PWUsageCoreTests/Presentation/` and import `PWUsagePresentation` with
 `@testable`. Keep UI and session integration assertions in the simulator suite.
+
+Presentation state may use Observation with injected inputs. For example, the EV Calendar link
+checker accepts a feed reader so the app owns network access and native tests control responses.
 
 **The app keeps** what needs the app:
 

@@ -10,18 +10,8 @@ struct WeekSolarCard: View {
     let coordinator: DashboardCoordinator
     let timeZone: TimeZone
 
-    /// The legend's steps: one swatch per distinct trust tier, lightest last.
-    private static let certaintyTiers = Array(Set(LoadTimingForecastEstimator.forecastDayWeights)).sorted(by: >)
     private static let chartHeight: CGFloat = 150
-
-    /// The bar's category: the day itself, so two days never merge however the weekday is abbreviated.
-    private static func key(_ day: WeekSolarOutlook.Day) -> String {
-        String(day.dayStart.timeIntervalSince1970)
-    }
-
-    private var peak: Double {
-        max(outlook.days.map(\.solarKwh).max() ?? 0, outlook.usualDailyUseKwh ?? 0)
-    }
+    private var scale: WeekSolarScale { WeekSolarScale(outlook: outlook) }
 
     private var weekdayFormat: Date.FormatStyle {
         Date.FormatStyle(timeZone: timeZone).weekday(.abbreviated)
@@ -46,7 +36,7 @@ struct WeekSolarCard: View {
     private var chart: some View {
         Chart {
             ForEach(outlook.days, id: \.dayStart) { day in
-                BarMark(x: .value("Day", Self.key(day)),
+                BarMark(x: .value("Day", WeekSolarScale.key(day)),
                         y: .value("Solar kWh", day.solarKwh))
                     .foregroundStyle(DayChartSeries.solar.color.opacity(day.forecastWeight))
                     .annotation(position: .top, spacing: 2) {
@@ -57,12 +47,13 @@ struct WeekSolarCard: View {
             }
             usualLine
         }
-        .chartYScale(domain: 0 ... max(peak, 1) * 1.15)
+        .chartYScale(domain: scale.domain)
         .chartYAxis(.hidden)
         .chartXAxis {
             AxisMarks { value in
                 AxisValueLabel {
-                    if let key = value.as(String.self), let day = outlook.days.first(where: { Self.key($0) == key }) {
+                    if let key = value.as(String.self),
+                       let day = outlook.days.first(where: { WeekSolarScale.key($0) == key }) {
                         Text(day.dayStart, format: weekdayFormat)
                     }
                 }
@@ -113,7 +104,7 @@ struct WeekSolarCard: View {
         if outlook.days.contains(where: \.isFaded) {
             HStack(spacing: 5) {
                 HStack(spacing: 1) {
-                    ForEach(Self.certaintyTiers, id: \.self) { weight in
+                    ForEach(WeekSolarScale.certaintyTiers, id: \.self) { weight in
                         Rectangle().fill(DayChartSeries.solar.color.opacity(weight)).frame(width: 5, height: 10)
                     }
                 }

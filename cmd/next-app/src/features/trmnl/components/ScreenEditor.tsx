@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useReducer, useState } from 'react';
 import Link from 'next/link';
 import { siteSettingsHref } from '@/lib/site-settings';
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
-import { ScreenCard } from '@/features/trmnl/components/ScreenCard';
-import { PreviewSize, ScreenPreview } from '@/features/trmnl/components/ScreenPreview';
+import { ScreenRotation } from './ScreenRotation';
+import { PreviewSize } from '@/features/trmnl/components/ScreenPreview';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -14,20 +14,13 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import {
-    DEFAULT_TRMNL_COMPONENT_CONFIG,
     MAX_TRMNL_COMPONENT_SCREENS,
-    type TrmnlComponentConfig,
     type TrmnlComponentScreen,
 } from '../domain/trmnl-component-config';
 import { ScreenFields } from './ScreenFields';
-import { moveInRotation, numberScreens, screenLabel } from '../domain/screen-order';
+import { screenDraft } from '../domain/screen-draft';
 import { saveScreens, type ManageInitialLoadResult } from './trmnl-manage-client';
 import { useScreenLayout } from './use-screen-layout';
-
-interface DropIndicator {
-    screenId: string;
-    position: 'before' | 'after';
-}
 
 export function ScreenEditor({ uuid, sites, initialSite, pluginSettingId, initialScreens }: {
     uuid: string;
@@ -37,75 +30,17 @@ export function ScreenEditor({ uuid, sites, initialSite, pluginSettingId, initia
     initialScreens: TrmnlComponentScreen[];
 }) {
     const [selectedSite, setSelectedSite] = useState(initialSite);
-    const [componentScreens, setComponentScreens] = useState(initialScreens);
-    const [editingScreenId, setEditingScreenId] = useState(initialScreens[0]?.id);
+    const [draft, dispatch] = useReducer(screenDraft, { screens: initialScreens, selectedId: initialScreens[0]?.id });
+    const { screens: componentScreens, selectedId } = draft;
     const [saved, setSaved] = useState<{ site: string; screens: TrmnlComponentScreen[] }>();
     const success = saved?.site === selectedSite && saved.screens === componentScreens;
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
-    const [reorderStatus, setReorderStatus] = useState('');
     const [previewScale, setPreviewScale] = useState<number>(0.5);
-    const [draggingScreenId, setDraggingScreenId] = useState<string | null>(null);
-    const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
-    const editingScreen = componentScreens.find(screen => screen.id === editingScreenId) ?? componentScreens[0];
-
-    const updateEditingConfig = (patch: Partial<TrmnlComponentConfig>) => {
-        if (!editingScreen) return;
-        setComponentScreens((prev) => prev.map((screen) => {
-            if (screen.id !== editingScreen.id) return screen;
-            return {
-                ...screen,
-                componentConfig: { ...screen.componentConfig, ...patch }
-            };
-        }));
-    };
+    const editingScreen = componentScreens.find(screen => screen.id === selectedId);
 
     const { formOffsetPx, rightRailRef, formCardRef, screenCardRefs } =
         useScreenLayout(editingScreen?.id, componentScreens, previewScale);
-
-    const handleAddScreen = () => {
-        if (componentScreens.length >= MAX_TRMNL_COMPONENT_SCREENS) return;
-        const nextIndex = componentScreens.length;
-        const newScreen: TrmnlComponentScreen = {
-            id: `screen-${Date.now()}`,
-            name: screenLabel(nextIndex),
-            componentConfig: { ...DEFAULT_TRMNL_COMPONENT_CONFIG }
-        };
-        setComponentScreens((prev) => [...prev, newScreen]);
-        setEditingScreenId(newScreen.id);
-    };
-
-    const handleDeleteScreen = (screenId: string) => {
-        if (componentScreens.length <= 1) return;
-        const screen = componentScreens.find((s) => s.id === screenId);
-        if (!screen) return;
-        const ok = window.confirm(`Delete ${screen.name}? This cannot be undone.`);
-        if (!ok) return;
-
-        const remaining = numberScreens(componentScreens.filter(screen => screen.id !== screenId));
-        setComponentScreens(remaining);
-        if (editingScreenId === screenId) {
-            setEditingScreenId(remaining[0]?.id ?? 'screen-1');
-        }
-    };
-
-    const reorderScreens = (fromId: string, toId: string, position: 'before' | 'after') => {
-        setComponentScreens(prev => moveInRotation(prev, fromId, toId, position));
-    };
-
-    // Reordering must work without a pointer, and keep the focus on the screen that moved.
-    const moveScreen = (screenId: string, offset: -1 | 1) => {
-        const from = componentScreens.findIndex((s) => s.id === screenId);
-        const target = componentScreens[from + offset];
-        if (!target) return;
-        reorderScreens(screenId, target.id, offset < 0 ? 'before' : 'after');
-        setReorderStatus(`Screen moved to position ${from + offset + 1} of ${componentScreens.length}`);
-        requestAnimationFrame(() => {
-            const card = screenCardRefs.current[screenId];
-            const same = card?.querySelector<HTMLButtonElement>(`[data-move="${offset}"]:not([aria-disabled])`);
-            (same ?? card?.querySelector<HTMLButtonElement>(`[data-move="${-offset}"]`))?.focus();
-        });
-    };
 
     const handleSave = async () => {
         if (!selectedSite || !uuid || saving) return;
@@ -209,7 +144,7 @@ export function ScreenEditor({ uuid, sites, initialSite, pluginSettingId, initia
                                 <PreviewSize id="trmnl-preview-size" scale={previewScale} onChange={setPreviewScale} />
                                 <Button
                                     type="button"
-                                    onClick={handleAddScreen}
+                                    onClick={() => dispatch({ type: 'add', id: `screen-${Date.now()}` })}
                                     disabled={componentScreens.length >= MAX_TRMNL_COMPONENT_SCREENS}
                                     variant="outline"
                                     size="sm"
@@ -227,78 +162,14 @@ export function ScreenEditor({ uuid, sites, initialSite, pluginSettingId, initia
                             Drag the handle, or use the arrow buttons, to reorder screen rotation.
                         </p>
 
-                        <p role="status" className="sr-only">{reorderStatus}</p>
-
-                        <div className="space-y-4">
-                            {componentScreens.map((screen, index) => {
-                                const isEditing = editingScreen?.id === screen.id;
-                                const isDragging = draggingScreenId === screen.id;
-                                const isDropBefore = dropIndicator?.screenId === screen.id && dropIndicator.position === 'before' && !isDragging;
-                                const isDropAfter = dropIndicator?.screenId === screen.id && dropIndicator.position === 'after' && !isDragging;
-                                return (
-                                    <div
-                                        key={screen.id}
-                                        ref={(el) => {
-                                            screenCardRefs.current[screen.id] = el;
-                                        }}
-                                        className="min-w-0"
-                                    >
-                                        {isDropBefore && (
-                                            <div className="h-1.5 rounded bg-blue-500/80 mb-2 animate-pulse" />
-                                        )}
-                                        <ScreenCard
-                                            label={screenLabel(index)}
-                                            isEditing={isEditing}
-                                            isDragging={isDragging}
-                                            canDelete={componentScreens.length > 1}
-                                            canMoveUp={index > 0}
-                                            canMoveDown={index < componentScreens.length - 1}
-                                            onSelect={() => setEditingScreenId(screen.id)}
-                                            onEdit={() => {
-                                                setEditingScreenId(screen.id);
-                                                // The settings are far down the tab order from here.
-                                                formCardRef.current?.focus({ preventScroll: true });
-                                                formCardRef.current?.scrollIntoView({ block: 'nearest' });
-                                            }}
-                                            onDelete={() => handleDeleteScreen(screen.id)}
-                                            onMove={(offset) => moveScreen(screen.id, offset)}
-                                            onDragStart={(e) => {
-                                                e.stopPropagation();
-                                                e.dataTransfer.effectAllowed = 'move';
-                                                e.dataTransfer.setData('text/plain', screen.id);
-                                                setDraggingScreenId(screen.id);
-                                            }}
-                                            onDragEnd={() => {
-                                                setDraggingScreenId(null);
-                                                setDropIndicator(null);
-                                            }}
-                                            onDragOver={(e) => {
-                                                e.preventDefault();
-                                                const rect = e.currentTarget.getBoundingClientRect();
-                                                const midpoint = rect.top + rect.height / 2;
-                                                setDropIndicator({
-                                                    screenId: screen.id,
-                                                    position: e.clientY < midpoint ? 'before' : 'after'
-                                                });
-                                            }}
-                                            onDrop={(e) => {
-                                                e.preventDefault();
-                                                const fromId = e.dataTransfer.getData('text/plain') || draggingScreenId;
-                                                const position = dropIndicator?.screenId === screen.id ? dropIndicator.position : 'before';
-                                                if (fromId) reorderScreens(fromId, screen.id, position);
-                                                setDraggingScreenId(null);
-                                                setDropIndicator(null);
-                                            }}
-                                        >
-                                            <ScreenPreview siteId={selectedSite} componentConfig={screen.componentConfig} scale={previewScale} />
-                                        </ScreenCard>
-                                        {isDropAfter && (
-                                            <div className="h-1.5 rounded bg-blue-500/80 mt-2 animate-pulse" />
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
+                        <ScreenRotation
+                            draft={draft}
+                            dispatch={dispatch}
+                            selectedSite={selectedSite}
+                            previewScale={previewScale}
+                            screenCardRefs={screenCardRefs}
+                            formCardRef={formCardRef}
+                        />
                     </SectionCard>
 
                     <div ref={rightRailRef} className="relative min-w-0">
@@ -326,7 +197,7 @@ export function ScreenEditor({ uuid, sites, initialSite, pluginSettingId, initia
                                 ) : null}
 
                                 {editingScreen && (
-                                    <ScreenFields config={editingScreen.componentConfig} onChange={updateEditingConfig} />
+                                    <ScreenFields config={editingScreen.componentConfig} onChange={patch => dispatch({ type: 'configure', id: editingScreen.id, patch })} />
                                 )}
 
                                 {saveError ? (

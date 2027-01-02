@@ -48,16 +48,9 @@ private struct TeslaSyncSeasonRows: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                Text(windowText(window))
+                Text(RateFormatting.windowText(window, currency: currency))
                     .font(.caption.monospacedDigit())
             }
         }
-    }
-
-    private func windowText(_ window: TimePeriodWindowInput) -> String {
-        let time = RatePlanTimelineFormatting.windowTimeLabel(window)
-        let buy = RateFormatting.formatRate(window.buyRate, currency: currency)
-        let sell = RateFormatting.formatRate(window.sellRate, currency: currency)
-        return "\(window.touName.displayName) \(time) · Buy \(buy) · Sell \(sell)"
     }
 }

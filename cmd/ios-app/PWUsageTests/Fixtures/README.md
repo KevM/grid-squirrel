@@ -1,5 +1,10 @@
 # Test fixtures
 
+## Trmnl
+
+The [device fixtures](../../Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TrmnlDevice+Fixtures.swift)
+are shared with the native editor tests. Simulator tests cover the app’s network client.
+
 ## Solar setup
 
 `TestLayoutRecords` seeds the server-shaped solar setup cache for dashboard, forecast and Solar

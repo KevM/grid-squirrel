@@ -84,37 +84,19 @@ extension DayEnergyChart {
     }
 
     /// Bands clipped to the active axis; a band narrower than 16% of the visible window drops its name.
-    private var visibleRateBands: [DayChartRateBand] {
-        rateBands.compactMap { band in
-            let start = max(band.start, activeXDomain.lowerBound)
-            let end = min(band.end, activeXDomain.upperBound)
-            return start < end ? DayChartRateBand(start: start, end: end, period: band.period) : nil
-        }
-    }
-
     @ChartContentBuilder private var rateBandMarks: some ChartContent {
-        let minLabelSeconds = max(1800, activeXDomain.upperBound.timeIntervalSince(activeXDomain.lowerBound) * 0.16)
-        ForEach(visibleRateBands, id: \.start) { (band: DayChartRateBand) in
+        let overlay = DayRateOverlay(rateBands, visible: activeXDomain)
+        ForEach(overlay.bands, id: \.start) { (band: DayChartRateBand) in
             RectangleMark(xStart: .value("Start", band.start), xEnd: .value("End", band.end))
-                .foregroundStyle(Color.primary.opacity(Self.rateShade(band.period)))
+                .foregroundStyle(Color.primary.opacity(DayRateOverlay.shade(band.period)))
                 .annotation(position: .overlay, alignment: .top, spacing: 2) {
-                    if !compact, band.end.timeIntervalSince(band.start) >= minLabelSeconds {
+                    if !compact, overlay.showsLabel(for: band) {
                         Text(band.period.displayName)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .opacity(0.8)
                     }
                 }
-        }
-    }
-
-    /// Pricier periods shade darker, so peak stands out and off-peak stays nearly clear.
-    private static func rateShade(_ period: TariffPeriodName) -> Double {
-        switch period {
-        case .onPeak: 0.035
-        case .partialPeak: 0.02
-        case .offPeak: 0.008
-        case .superOffPeak: 0
         }
     }
 
