@@ -1,26 +1,16 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { type NextRequest } from 'next/server';
+import { authorizeSiteWrite, json } from '@/app/api/site/[id]/site-write';
 import { withIoDeadline } from '@/lib/io-deadline';
-import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
-import { isCrossOriginRequest } from '@/lib/request-security';
+import { errorFields, observeRoute } from '@/lib/observability';
 import { previewTeslaSync, TeslaSyncUnavailableError } from '@/features/rate-plans/server/tesla-tariff-sync-service';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
-
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/tariffs/tesla-sync/preview', async () => {
-    if (isCrossOriginRequest(req)) {
-      return json({ error: 'Cross-origin requests are not allowed' }, 403);
-    }
-    const { id: siteId } = await context.params;
-    setLogContext({ siteId });
-    const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) {
-      return json({ error: 'Unauthorized' }, 401);
-    }
+    const access = await authorizeSiteWrite(req, context, 'required');
+    if (access.response) return access.response;
+    const { siteId, user } = access;
     try {
       const preview = await withIoDeadline(30_000, () => previewTeslaSync(siteId, user.id));
       return json(preview, 200);

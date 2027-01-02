@@ -1,10 +1,10 @@
-import { after, NextRequest } from 'next/server';
+import { type NextRequest } from 'next/server';
 import { IoDeadlineError, withIoDeadline } from '@/lib/io-deadline';
-import { errorFields, flushLogEvents, observeRoute } from '@/lib/observability';
+import { errorFields, observeRoute } from '@/lib/observability';
 import { PublicPlansIneligibleError, publicPlansIneligiblePayload } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { json, readRatePlanWrite } from '@/app/api/site/[id]/rate-plan-request';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { REATTRIBUTION_AFTER_MAX_TIME_MS, runSiteReattribution } from '@/features/rate-plans/server/tariff-reattribution';
+import { scheduleReattribution } from '@/app/api/site/[id]/tariffs/after-reattribution';
 import { commitTariffSelection } from '@/features/rate-plans/server/tariff-selection-service';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 import {
@@ -29,15 +29,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         commitTariffSelection(siteId, user.id, body)
       );
       if (!committed.unchanged && committed.reattributionRange !== null) {
-        after(async () => {
-          try {
-            await withIoDeadline(10_000, () =>
-              runSiteReattribution({ siteId, trigger: 'after', maxTimeMs: REATTRIBUTION_AFTER_MAX_TIME_MS })
-            );
-          } finally {
-            flushLogEvents();
-          }
-        });
+        scheduleReattribution(siteId);
       }
       startPendingEstimates(siteId, committed.timeline);
       return jsonWithETag(committed, 200);
