@@ -38,7 +38,7 @@ extension PWUsageAppModel {
         defer { isSigningOut = false }
         if reason == .signOut {
             passkeys?.reset()
-            suppressPasskeyAfterSignOut = true
+            gateSession.suppressPasskeyAfterSignOut = true
         }
         screenState = .signedOut
         let clearedHome = teardownCoordinator()
@@ -131,7 +131,7 @@ extension PWUsageAppModel {
     }
 
     func stopHomeSession() {
-        gateRequestSerial += 1
+        gateSession.invalidatePendingReads()
         offlineAccess = nil
         siteHistory?.stop()
         solarProgress.stop()

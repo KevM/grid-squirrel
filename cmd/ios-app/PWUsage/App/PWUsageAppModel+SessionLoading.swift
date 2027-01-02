@@ -2,12 +2,6 @@ import Foundation
 import PWUsageCore
 
 extension PWUsageAppModel {
-    private enum SessionLoad {
-        case launch(rejectedSiteID: String?)
-        case reload
-        case updateRetry
-    }
-
     /// Retries until a terminal state is reached. The `.task` that drives this is
     /// cancelled when the view disappears, which can land inside
     /// `installAuthorizedSites` and leave the screen on the spinner, so a
@@ -20,7 +14,7 @@ extension PWUsageAppModel {
         await finishHomeCleanup()
         hasBootstrapAttempted = true
         // A held-back screen (a gate, a verified session) only re-reads the gate.
-        guard canBootstrap else {
+        guard screenState.canBootstrap(verified: sessionVerified) else {
             await refreshGate()
             return
         }
@@ -51,7 +45,7 @@ extension PWUsageAppModel {
         }
         let gateRead = await gate
         guard generation == siteInstallGeneration, !Task.isCancelled else { return }
-        if case .launch = reason, !canBootstrap { return }
+        if case .launch = reason, !screenState.canBootstrap(verified: sessionVerified) { return }
         switch result {
         case .success(let available):
             if case .launch(let rejected?) = reason, available.contains(where: { $0.id == rejected }) {
@@ -75,40 +69,26 @@ extension PWUsageAppModel {
     }
 
     private func handleSessionFailure(_ error: any Error, reason: SessionLoad) async {
-        if case .updateRequired(let requirement) = error as? PWUsageAPIError {
+        switch reason.failure(error, hasControl: pendingBatteryHoldSiteID != nil, keepsSession: keepsSession) {
+        case .requireUpdate(let requirement):
             requireAppUpdate(requirement)
             return
-        }
-        if error as? PWUsageAPIError == .signInRequired {
-            if case .updateRetry = reason { requiredUpdate = nil }
-            var message: String? = "Your session expired. Sign in to continue."
-            if case .launch = reason, pendingBatteryHoldSiteID == nil { message = nil }
+        case .invalidate(let message, let clearsUpdate):
+            if clearsUpdate { requiredUpdate = nil }
             await invalidateSession(message: message)
             return
-        }
-        switch reason {
-        case .updateRetry:
-            // No compatible response yet. Keep the update gate visible.
+        case .keepUpdate:
             return
-        case .launch:
+        case .launchOffline:
             if coordinator == nil { screenState = .unavailable }
             coordinator?.launchSiteCheckFailed()
-        case .reload:
-            if coordinator == nil { screenState = keepsSession ? .unavailable : .signedOut }
+        case .reloadOffline(let fallback):
+            if coordinator == nil { screenState = fallback }
             enterOfflineMode()
         }
         if pendingBatteryHoldSiteID != nil {
             batteryHoldNavigationMessage =
                 "Could not verify this control’s site. Check your connection and try again."
-        }
-    }
-
-    /// A verified signed-in session is already loaded; only the transient states retry.
-    private var canBootstrap: Bool {
-        switch screenState {
-        case .signedIn: !sessionVerified
-        case .signedOut, .unavailable, .accountGate: false
-        case .bootstrapping, .noSites: true
         }
     }
 
