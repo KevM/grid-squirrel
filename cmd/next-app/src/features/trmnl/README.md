@@ -38,7 +38,7 @@ and cancels outstanding work. The markup endpoint remains the sole source of ren
 
 The manage route passes the display identifiers to [ManageDisplay](components/ManageDisplay.tsx).
 It owns launch, recovery and loading. Mount a fresh editor when the display UUID changes.
-[ScreenEditor](components/ScreenEditor.tsx) owns unsaved changes and selection. The editor and
+[ScreenEditor](components/ScreenEditor.tsx) saves the selected home and rotation. [Screen drafts](domain/screen-draft.ts) keep selection and edits together. [Screen rotation](components/ScreenRotation.tsx) handles drag feedback and keyboard focus. It and the
 [manage client](components/trmnl-manage-client.ts) use the same [rotation rules](domain/screen-order.ts)
 for pointer drops, keyboard moves and saved labels. Only show save confirmation for the submitted
 home and screen list.
