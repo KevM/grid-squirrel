@@ -6,7 +6,7 @@ import type {
   TimePeriodWindowInput,
 } from '@/features/rate-plans/contracts/tariff-contract';
 import { addCalendarDays, diffDaysYmd } from '@/lib/calendar-day';
-import { MONTH_MAX_DAYS } from './season-calendar';
+import { MONTH_MAX_DAYS, seasonContains } from './season-calendar';
 import { roundRate } from './rate-precision';
 
 const RATE_EPSILON = 1e-9;
@@ -27,21 +27,9 @@ function parseMonthDay(isoDate: string): { month: number; day: number } {
   return { month: m, day: d };
 }
 
-function seasonMatchesMonthDay(month: number, day: number, season: TariffSeasonInput): boolean {
-  const fromDay = season.fromDay ?? 1;
-  const toDay = season.toDay ?? MONTH_MAX_DAYS[season.toMonth - 1];
-  const target = month * 100 + day;
-  const start = season.fromMonth * 100 + fromDay;
-  const end = season.toMonth * 100 + toDay;
-  if (start <= end) {
-    return target >= start && target <= end;
-  }
-  return target >= start || target <= end;
-}
-
 function findMatchingSeasonIndex(seasons: TariffSeasonInput[] | null, month: number, day: number): number {
   if (!seasons || seasons.length === 0) return -1;
-  return seasons.findIndex(season => seasonMatchesMonthDay(month, day, season));
+  return seasons.findIndex(season => seasonContains(month, day, season));
 }
 
 function windowMatchesMinute(window: TimePeriodWindowInput, minute: number): boolean {

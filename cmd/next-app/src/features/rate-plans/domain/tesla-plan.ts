@@ -1,5 +1,5 @@
 import { roundRate } from './rate-precision';
-import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
+import { MONTH_MAX_DAYS, seasonDayIndexes } from './season-calendar';
 import type { TeslaRateAdjustment, TeslaSyncProblem } from '@/features/rate-plans/contracts/tariff-contract';
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import type { EnergyChargeRates, Season, SeasonPeriods, TariffV2 } from '@/lib/tesla-client';
@@ -247,9 +247,7 @@ function seasonCoverage(seasons: TariffSeasonInput[]): TeslaSyncProblem[] {
   const overlapPairs = new Set<string>();
 
   for (const season of seasons) {
-    const start = dayOfYear366(season.fromMonth, season.fromDay ?? 1);
-    const end = dayOfYear366(season.toMonth, season.toDay ?? MONTH_MAX_DAYS[season.toMonth - 1]);
-    for (let day = start; ; day = (day + 1) % 366) {
+    for (const day of seasonDayIndexes(season)) {
       const owner = owners[day];
       if (owner !== null) {
         const pair = [owner, season.name].sort().join('\u0000');
@@ -264,7 +262,6 @@ function seasonCoverage(seasons: TariffSeasonInput[]): TeslaSyncProblem[] {
       } else {
         owners[day] = season.name;
       }
-      if (day === end) break;
     }
   }
 

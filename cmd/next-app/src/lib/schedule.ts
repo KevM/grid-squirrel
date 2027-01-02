@@ -1,3 +1,4 @@
+import { seasonContains } from '@/features/rate-plans/domain/season-calendar';
 import type { Tariff, TariffSeason, TariffSchedule } from './db';
 import { observedHolidayDates, type HolidayRule } from './holidays';
 
@@ -227,7 +228,10 @@ export class Schedule {
         for (const tariff of tariffs) {
             if (!tariff.seasons) continue;
             for (const season of tariff.seasons) {
-                if (!this.matchSeason(month, day, season)) {
+                if (!seasonContains(month, day, {
+                    fromMonth: season.from_month, fromDay: season.from_day,
+                    toMonth: season.to_month, toDay: season.to_day,
+                })) {
                     continue;
                 }
 
@@ -251,42 +255,6 @@ export class Schedule {
             }
         }
         return null;
-    }
-
-    private matchSeason(month: number, day: number, season: TariffSeason): boolean {
-        if (season.from_month === season.to_month && season.from_day <= season.to_day) {
-            return month === season.from_month && day >= season.from_day && day <= season.to_day;
-        }
-
-        let betweenFromTo = true;
-        if (season.to_month < season.from_month
-            || (season.to_month === season.from_month && season.to_day < season.from_day)) {
-            betweenFromTo = false;
-        }
-
-        if (betweenFromTo) {
-            if (month > season.from_month && month < season.to_month) {
-                return true;
-            }
-            if (month === season.from_month && day >= season.from_day) {
-                return true;
-            }
-            if (month === season.to_month && day <= season.to_day) {
-                return true;
-            }
-        } else {
-            // Wrap around year (e.g. Nov to Mar, or Sep 11 to the following Sep 7).
-            if (month > season.from_month || month < season.to_month) {
-                return true;
-            }
-            if (month === season.from_month && day >= season.from_day) {
-                return true;
-            }
-            if (month === season.to_month && day <= season.to_day) {
-                return true;
-            }
-        }
-        return false;
     }
 }
 

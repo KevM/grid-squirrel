@@ -44,7 +44,7 @@ intervals and passes the reviewed inputs to the [review hash](server/review-hash
 
 Use `server/tesla-tariff-sync-service.ts` for preview and commit. [Preparation](server/prepare-tesla-sync.ts) builds the payload and fingerprint shared by preview and commit. [Failure classification](server/tesla-sync-errors.ts) distinguishes definite refusals from ambiguous writes that require a read-back. The repository records attempts. The importer passes fresh site information to `server/settle-tesla-sync.ts`, which compares each outstanding attempt against its original payload.
 
-`domain/tesla-plan.ts` validates, adjusts and compares rates and builds the outbound payload. `server/tesla-tou-sync.ts` parses the stored tariff once, retaining the weekday-specific flag alongside the projected seasons. A weekday/weekend summary alone cannot establish a match.
+[Season calendar](domain/season-calendar.ts) defines inclusive dates and leap-day coverage for validation, Tesla sync, comparison and billing. `domain/tesla-plan.ts` validates, adjusts and compares rates and builds the outbound payload. `server/tesla-tou-sync.ts` parses the stored tariff once, retaining the weekday-specific flag alongside the projected seasons. A weekday/weekend summary alone cannot establish a match.
 
 Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site-local labels shared with history sync. Keep tariff-specific validity rules in the timeline.
 

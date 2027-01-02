@@ -1,5 +1,5 @@
 import { effectiveDateBounds, remainingPeriods } from './period-dates';
-import { MONTH_MAX_DAYS, dayOfYear366 } from './season-calendar';
+import { MONTH_MAX_DAYS, seasonDayIndexes } from './season-calendar';
 import type { TariffSelectionChoiceKind, TariffSource } from '@/lib/db-types';
 export { compileSeasonsToParsedTariff, decompileTariffToSeasons } from './tariff-schedules';
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
@@ -194,16 +194,11 @@ export function validateTariffPlanInput(
     if (season.toDay !== undefined && (!Number.isInteger(season.toDay) || season.toDay < 1 || season.toDay > MONTH_MAX_DAYS[season.toMonth - 1])) {
       throw new TariffValidationError('Season toDay must be a valid day of the end month');
     }
-    const startDoy = dayOfYear366(season.fromMonth, season.fromDay ?? 1);
-    const endDoy = dayOfYear366(season.toMonth, season.toDay ?? MONTH_MAX_DAYS[season.toMonth - 1]);
-    let d = startDoy;
-    for (let guard = 0; guard < 366; guard++) {
+    for (const d of seasonDayIndexes(season)) {
       if (dayOwners[d]) {
         throw new TariffValidationError('Seasons must cover all 12 months without overlap');
       }
       dayOwners[d] = true;
-      if (d === endDoy) break;
-      d = (d + 1) % 366;
     }
     return {
       name: seasonName,
