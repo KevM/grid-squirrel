@@ -56,8 +56,7 @@ export async function parkBattery(
   // Discover hardware before acquiring a fallback lease. A live lease deliberately
   // prevents changing identity, and the reserve read must happen under the final key.
   if (claimKey === `site:${siteId}` && deps.userId) {
-    const { SiteMembershipJoinRepo } = await import('@/lib/site-membership-join-repo');
-    const memberships = new SiteMembershipJoinRepo();
+    const memberships = await import('@/lib/site-membership/discovery');
     const member = (await memberships.membersForUser(deps.userId)).find(m => m.site_id === siteId);
     if (!member || member.suspended || member.paused) return { status: 'needs_reauth' };
     try {

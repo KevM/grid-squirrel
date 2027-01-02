@@ -1,3 +1,4 @@
+import { usableTeslaConnectionSql } from './tesla-refresh-outcome';
 import { startClaimKeySql } from '@/features/battery-saver/server/start-claim-key';
 import { pool } from './db';
 import { retainedMembersSql } from './home-membership-access';
@@ -44,10 +45,7 @@ export class SiteMembershipLifecycle {
                     SELECT m.user_id FROM "SiteMember" m
                     JOIN "User" u ON u.id = m.user_id
                     WHERE m.site_id = state.id AND m.access_suspended_at IS NULL
-                      AND u.is_active = true AND NULLIF(u.refresh_token, '') IS NOT NULL
-                      AND u.auth_status IS DISTINCT FROM 'revoked'
-                      AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
-                      AND u.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
+                      AND ${usableTeslaConnectionSql('u')}
                     ORDER BY (m.commands_denied_at IS NOT NULL), m.joined_at, m.user_id
                     LIMIT 1
                 ) next

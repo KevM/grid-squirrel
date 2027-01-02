@@ -1,3 +1,4 @@
+import { usableTeslaConnectionSql } from './tesla-refresh-outcome';
 import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 
 // Both statements use m (membership), s (site) and u (account). Filter before
@@ -17,7 +18,4 @@ export const expiredMembership = `
                OR (s.tesla_hardware_id IS NOT NULL AND other_site.tesla_hardware_id = s.tesla_hardware_id))
           AND other.user_id <> m.user_id AND other.access_suspended_at IS NULL
           AND other.last_seen_in_tesla_at >= now() - interval '2 days'
-          AND survivor.is_active = true AND NULLIF(survivor.refresh_token, '') IS NOT NULL
-          AND survivor.auth_status IS DISTINCT FROM 'revoked'
-          AND survivor.tesla_refresh_state IS DISTINCT FROM 'uncertain'
-          AND survivor.tesla_refresh_state IS DISTINCT FROM 'reconnect_required')`;
+          AND ${usableTeslaConnectionSql('survivor')})`;

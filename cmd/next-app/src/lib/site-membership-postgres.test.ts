@@ -25,7 +25,7 @@ import { createTeslaClientForSite } from './tesla-client-factory';
 import * as observability from './observability';
 import { UserRepo } from './user-repo';
 import { RETIRED_ACCOUNTS_SQL } from './email/reconnect-audiences';
-import { SiteMembershipJoinRepo } from './site-membership-join-repo';
+import * as joins from './site-membership';
 import { mergeEmptyDuplicateSite } from './site-merge';
 import type { EnergySiteInfo, FleetProduct } from './tesla-fleet-contract';
 
@@ -516,7 +516,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   it('keeps the creator through failover and clears it on account deletion', async ({ onTestFinished }) => {
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     onTestFinished(() => { vi.unstubAllEnvs(); });
-    const joins = new SiteMembershipJoinRepo();
     const sites = new SiteRepo();
     const hardwareId = 'new-hardware';
     const info = { id: hardwareId } as EnergySiteInfo;
@@ -569,7 +568,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     const db = local.database;
     const sites = new SiteRepo();
     const users = new UserRepo();
-    const joins = new SiteMembershipJoinRepo();
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     try {
       await db.query(`CREATE TABLE "Tariff" (id text PRIMARY KEY, site_id text REFERENCES "Site"(id) ON DELETE CASCADE);
@@ -833,7 +831,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('ignores a late hardware response after a remap or another successful lookup', async () => {
-    const joins = new SiteMembershipJoinRepo();
     await local.database.query(`UPDATE "Site" SET tesla_hardware_id='   ' WHERE id='s1'`);
     await joins.recordMissingHardware('s1', 'u1', 'obsolete', 'wrong');
     expect((await joins.membersForUser('u1'))[0].missing_hardware).toBe(true);
@@ -1112,7 +1109,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   it('removes the provisional creator HomeMembership when rolling back a paused placeholder', async () => {
     const db = local.database;
     const sites = new SiteRepo();
-    const joins = new SiteMembershipJoinRepo();
     const observed = new Date(Date.now() + 60_000);
     await db.query('CREATE TABLE "Tariff" (site_id text, is_current boolean)');
     try {
@@ -1193,7 +1189,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
 
   it('stamps orphaned_at when the last member leaves, clears it on rejoin, and decouples hardware on fresh site creation', async () => {
     const sites = new SiteRepo();
-    const joins = new SiteMembershipJoinRepo();
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     try {
       await local.database.query(`DELETE FROM "Site" WHERE id = 's2'`);
@@ -1358,7 +1353,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it.each([false, true])('requires explicit access when automatic joins are off (legacy return: %s)', async returning => {
-    const joins = new SiteMembershipJoinRepo();
     try {
       vi.stubEnv('HOME_AUTOMATIC_JOINS', 'off');
       await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u3', 'r3')`);
@@ -1389,7 +1383,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('joins a verified home, updates a re-invite, and retries when the checked set changes', async () => {
-    const joins = new SiteMembershipJoinRepo();
     await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u3', 'r3'), ('u4', 'r4')`);
     const info = { id: 'hardware-1', site_name: 'Home' } as EnergySiteInfo;
     const fetchedAt = new Date();
@@ -1410,7 +1403,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('creates a fresh site and mapping under the hardware lock', async () => {
-    const joins = new SiteMembershipJoinRepo();
     const info = { id: 'new-hardware', site_name: 'New Home', installation_time_zone: 'America/Chicago' } as EnergySiteInfo;
     const result = await joins.commitDecision({ userId: 'u1', teslaId: 'new-tesla-id', info,
       hardwareId: 'new-hardware', observedMembers: [], verifiedSiteId: null, fetchedAt: new Date() });
@@ -1463,7 +1455,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
 
     // The real setup path clears the retired row's hardware id, even for an account with another address.
     await db.query(`UPDATE "User" SET auth_status='active', tesla_credential_generation=1 WHERE id='u2'`);
-    expect(await new SiteMembershipJoinRepo().commitDecision({ userId: 'u2', teslaId: 'another-alias', hardwareId: 's1',
+    expect(await joins.commitDecision({ userId: 'u2', teslaId: 'another-alias', hardwareId: 's1',
       info: { id: 's1', installation_date: '2025-01-01' } as EnergySiteInfo, observedMembers: [], verifiedSiteId: null,
       fetchedAt: new Date() })).toMatchObject({ kind: 'fresh' });
     expect((await db.query(`SELECT tesla_hardware_id FROM "Site" WHERE id='s1'`)).rows).toEqual([{ tesla_hardware_id: null }]);
@@ -1477,7 +1469,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     ['u1', 's1', false], ['u1', 'replacement', false], ['u2', 's1', false], ['u2', 's1', true],
   ] as const)('isolates fresh setup for %s with Tesla alias %s (second returning account: %s)', async (userId, teslaId, alsoReturning) => {
     const db = local.database;
-    const joins = new SiteMembershipJoinRepo();
     await db.query(`DELETE FROM "SiteMember" WHERE site_id='s1';
       UPDATE "Site" SET user_id=NULL, legacy_retired_at=now() WHERE id='s1';
       UPDATE "Site" SET tesla_hardware_id='unrelated' WHERE id='s2';
@@ -1524,7 +1515,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('rejoins a retained site row whose last member was removed, instead of colliding on its id', async () => {
-    const joins = new SiteMembershipJoinRepo();
     await local.database.query(`INSERT INTO "Site" (id, json, tesla_hardware_id) VALUES ('retained-id', '{}', 'hw-retained')`);
     const info = { id: 'hw-retained', site_name: 'Home' } as EnergySiteInfo;
     const result = await joins.commitDecision({ userId: 'u1', teslaId: 'retained-id', info,
@@ -1539,7 +1529,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('does not let an older product list overwrite a newer re-invite mapping', async () => {
-    const joins = new SiteMembershipJoinRepo();
     await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u3', 'r3')`);
     await local.database.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id, last_seen_in_tesla_at)
       VALUES ('s1', 'u3', 'new-invite-id', now())`);
@@ -1640,7 +1629,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect(await repo.claimStart(key, owner)).toBe(true);
     const deletion = await db.connect();
     try {
-      const learn = () => new SiteMembershipJoinRepo().recordMissingHardware('s1', 'u1', 's1', 'learned');
+      const learn = () => joins.recordMissingHardware('s1', 'u1', 's1', 'learned');
       const blocked = await learn().then(() => false, error => error.code === '40001');
       await deletion.query('BEGIN');
       const guarded = await lockBatterySaverSites(deletion, 'u1', ['s1']).then(() => false,
@@ -1683,7 +1672,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     const owner = randomUUID();
     expect(await repo.claimStart('hardware-1', owner)).toBe(true);
     expect(await repo.getActiveHoldForClaim('hardware-1') === null).toBe(true);
-    await new SiteMembershipJoinRepo().recordMissingHardware('s1', 'u1', 's1', 'hardware-1');
+    await joins.recordMissingHardware('s1', 'u1', 's1', 'hardware-1');
     expect(await repo.renewStart('hardware-1', owner)).toBe(false);
   });
 
@@ -2074,7 +2063,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     );
 
     it('serializes real verified-site automatic joins with Home locks and rejects stale membership snapshots', async () => {
-      const joins = new SiteMembershipJoinRepo();
       const info = { id: 'hardware-1', site_name: 'Home', installation_date: '2025-01-01T00:00:00Z', installation_time_zone: 'UTC' } as EnergySiteInfo;
       await local.database.query(`
         DELETE FROM "Site" WHERE id='s2';
@@ -2152,7 +2140,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     });
 
     it('locks User before Site in explicit verified rejoins and SiteRepo.removeDeadMember', async () => {
-      const joins = new SiteMembershipJoinRepo();
       const sites = new SiteRepo();
       const info = { id: 'hardware-1', site_name: 'Home', installation_date: '2025-01-01T00:00:00Z', installation_time_zone: 'UTC' } as EnergySiteInfo;
       await local.database.query(`

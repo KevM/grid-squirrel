@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SiteMembershipService } from './site-membership-service';
 import type { FleetProduct } from './tesla-fleet-contract';
 import type { TeslaClient } from './tesla-client';
-import type { SiteMembershipJoinRepo } from './site-membership-join-repo';
+import type * as joins from './site-membership';
 import type { SiteRepo } from './site-repo';
 import type { Importer } from './importer';
 
@@ -16,7 +16,7 @@ describe('SiteMembershipService login reconciliation', () => {
     const clientForUser = vi.fn();
     const fetchedAt = new Date('2026-11-09T12:00:00Z');
     const service = () => new SiteMembershipService(client as unknown as TeslaClient,
-        importer as unknown as Importer, members as unknown as SiteMembershipJoinRepo,
+        importer as unknown as Importer, members as unknown as typeof joins,
         sites as unknown as SiteRepo, clientForUser);
 
     beforeEach(() => {

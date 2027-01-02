@@ -1,3 +1,4 @@
+import { usableTeslaConnectionSql } from './tesla-refresh-outcome';
 import { expiredMembership } from './site-membership-expiry';
 import { isDevDatabase } from './history-archive/bucket-guard';
 import { pool } from './db';
@@ -9,12 +10,7 @@ import { SiteMembershipService } from './site-membership-service';
 import { createTeslaClientForUser } from './tesla-client-factory';
 import { SiteRepo } from './site-repo';
 
-const connectedAccount = `
-    is_active = true
-    AND NULLIF(refresh_token, '') IS NOT NULL
-    AND auth_status IS DISTINCT FROM 'revoked'
-    AND tesla_refresh_state IS DISTINCT FROM 'uncertain'
-    AND tesla_refresh_state IS DISTINCT FROM 'reconnect_required'`;
+const connectedAccount = usableTeslaConnectionSql();
 
 // A Tesla product list covers the entire account. Any shared home makes it due
 // every two hours. UTC windows prevent small cron delays from skipping a cycle.
@@ -28,7 +24,7 @@ const previewCutoff = `date_bin(
 
 export async function reconcilePreviewSignIn(userId: string): Promise<void> {
     if (process.env.VERCEL_ENV !== 'preview' || !siteMembershipEnabled() || !await isDevDatabase(pool)) return;
-    const { rows } = await pool.query(`SELECT id FROM "User" WHERE id = $1 AND ${connectedAccount}`, [userId]);
+    const { rows } = await pool.query(`SELECT id FROM "User" u WHERE id = $1 AND ${connectedAccount}`, [userId]);
     if (rows.length) await checkMembership(userId, 3000);
 }
 
