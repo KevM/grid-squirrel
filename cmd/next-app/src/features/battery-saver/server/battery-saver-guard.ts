@@ -1,3 +1,4 @@
+import { startClaimKeySql } from './start-claim-key';
 import { retainedMembersSql } from '@/lib/home-membership-access';
 import type { PoolClient } from 'pg';
 
@@ -54,7 +55,7 @@ export async function lockBatterySaverSites(
         has_other_usable_member: boolean;
     }>(`
         SELECT s.id,
-            COALESCE(s.tesla_hardware_id, 'site:' || s.id) AS claim_key,
+            ${startClaimKeySql('s')} AS claim_key,
             ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member
         FROM "Site" s
         WHERE s.id IN (
