@@ -21,6 +21,7 @@ import { applyEstimatesOnClient } from './tariff-estimate-store';
 import {
   stampSelectionTimelineRevisionOnClient,
   insertTariffSelectionOnClient,
+  loadSelectionMetadata,
 } from './tariff-selection-store';
 import { maxEnd, minDate } from '../domain/period-dates';
 import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient, loadRestorationTargets } from './tariff-restoration';
@@ -254,37 +255,29 @@ export async function applyTariffSelectionOnClient(
     }
     touchedTariffIds.push(tariffId);
 
+    const metadata = {
+      urdbLabel: candidate.kind === 'public' ? candidate.urdbLabel : null,
+      utilityName: candidate.kind === 'public' ? candidate.utilityName : null,
+      revisionStart: candidate.kind === 'public' ? candidate.revisionStart : null,
+      exportRateProvenance: candidate.kind === 'public' ? candidate.exportRateProvenance : 'manual' as const,
+      holidaysUseWeekend: candidate.holidaysUseWeekendSchedule ?? true,
+      approximationNotes: candidate.kind === 'public' ? (candidate.approximationNotes ?? []) : [],
+    };
     const period = { tariffId, tariffContentHash: newHash, source: targetSource, effectiveFrom, effectiveTo };
     const exactExisting = exactOwnerPeriod(existing, period);
     if (exactExisting && exactExisting.selectionId != null) {
-      const selRes = await client.query<{
-        urdb_label: string | null;
-        utility_name: string | null;
-        revision_start: string | null;
-        export_rate_provenance: ExportRateProvenance;
-        holidays_use_weekend: boolean;
-      }>(
-        `SELECT urdb_label, utility_name, revision_start::text, export_rate_provenance, holidays_use_weekend
-         FROM "TariffSelection" WHERE id = $1`,
-        [exactExisting.selectionId]
-      );
+      const curSel = await loadSelectionMetadata(client, exactExisting.selectionId);
       const verificationMatches = await matchesBillVerification(
         client, period, exactExisting.selectionId, userId, verifiedAgainstBill,
       );
-      const curSel = selRes.rows[0];
-      const expectedExport = candidate.kind === 'public' ? candidate.exportRateProvenance : 'manual';
-      const expectedUrdb = candidate.kind === 'public' ? candidate.urdbLabel : null;
-      const expectedUtility = candidate.kind === 'public' ? candidate.utilityName : null;
-      const expectedRev = candidate.kind === 'public' ? candidate.revisionStart : null;
-      const expectedHol = candidate.holidaysUseWeekendSchedule ?? true;
-
+      // Approximation notes describe the conversion and do not change selection identity.
       const metadataMatches = Boolean(
         curSel &&
-        curSel.urdb_label === expectedUrdb &&
-        curSel.utility_name === expectedUtility &&
-        (curSel.revision_start ? curSel.revision_start.slice(0, 10) : null) === expectedRev &&
-        curSel.export_rate_provenance === expectedExport &&
-        curSel.holidays_use_weekend === expectedHol
+        curSel.urdb_label === metadata.urdbLabel &&
+        curSel.utility_name === metadata.utilityName &&
+        (curSel.revision_start ? curSel.revision_start.slice(0, 10) : null) === metadata.revisionStart &&
+        curSel.export_rate_provenance === metadata.exportRateProvenance &&
+        curSel.holidays_use_weekend === metadata.holidaysUseWeekend
       );
       if (metadataMatches && verificationMatches) {
         return {
@@ -310,12 +303,7 @@ export async function applyTariffSelectionOnClient(
       choiceKind: 'owner',
       candidateKind: input.candidateKindOverride ?? candidate.kind,
       selectedByUserId: userId,
-      urdbLabel: candidate.kind === 'public' ? candidate.urdbLabel : null,
-      utilityName: candidate.kind === 'public' ? candidate.utilityName : null,
-      revisionStart: candidate.kind === 'public' ? candidate.revisionStart : null,
-      exportRateProvenance: candidate.kind === 'public' ? candidate.exportRateProvenance : 'manual',
-      holidaysUseWeekend: candidate.holidaysUseWeekendSchedule ?? true,
-      approximationNotes: candidate.kind === 'public' ? (candidate.approximationNotes ?? []) : [],
+      ...metadata,
       selectedContentHash: newHash,
       reviewHash: reviewHash ?? null,
     });

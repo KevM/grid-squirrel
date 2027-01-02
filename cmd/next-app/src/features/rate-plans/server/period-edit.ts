@@ -13,7 +13,7 @@ import {
 } from '@/features/rate-plans/domain/tariff-timeline';
 import { parseApproximationNotes } from './period-row';
 import { countProtectedResultingSpans } from './tariff-period-store';
-import { bumpSiteTimelineRevisionOnClient } from './tariff-selection-store';
+import { loadSelectionMetadata, bumpSiteTimelineRevisionOnClient } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';
 import { spansOverlap } from '../domain/period-dates';
 import { tryRollback } from '@/lib/pg-transaction';
@@ -67,11 +67,6 @@ export interface ProtectedPublicPatchMetadata {
   contentHash: string | null;
 }
 
-export function publicSelectionFields(metadata: ProtectedPublicPatchMetadata) {
-  const { urdbLabel, utilityName, revisionStart, exportRateProvenance, holidaysUseWeekend, approximationNotes } = metadata;
-  return { urdbLabel, utilityName, revisionStart, exportRateProvenance, holidaysUseWeekend, approximationNotes };
-}
-
 export function assertLegacyMutationPreservesProtectedSpans(
   spans: ExistingSpan[],
   effectiveFrom: string,
@@ -116,35 +111,8 @@ export async function loadProtectedPublicPatchMetadata(
   selectionId: number | null | undefined,
   tariffId: number
 ): Promise<ProtectedPublicPatchMetadata> {
-  const hashRes = await client.query<{ content_hash: string | null }>(
-    'SELECT content_hash FROM "Tariff" WHERE id = $1',
-    [tariffId]
-  );
-  const contentHash = hashRes.rows[0]?.content_hash ?? null;
-  if (selectionId === null || selectionId === undefined) {
-    return {
-      urdbLabel: null,
-      utilityName: null,
-      revisionStart: null,
-      exportRateProvenance: 'published',
-      holidaysUseWeekend: true,
-      approximationNotes: [],
-      contentHash,
-    };
-  }
-  const selRes = await client.query<{
-    urdb_label: string | null;
-    utility_name: string | null;
-    revision_start: string | null;
-    export_rate_provenance: ExportRateProvenance;
-    holidays_use_weekend: boolean;
-    approximation_notes: unknown;
-  }>(
-    `SELECT urdb_label, utility_name, revision_start::text, export_rate_provenance, holidays_use_weekend, approximation_notes
-     FROM "TariffSelection" WHERE id = $1`,
-    [selectionId]
-  );
-  const row = selRes.rows[0];
+  const contentHash = await loadTariffHash(client, tariffId);
+  const row = await loadSelectionMetadata(client, selectionId);
   return {
     urdbLabel: row?.urdb_label ?? null,
     utilityName: row?.utility_name ?? null,
@@ -154,4 +122,11 @@ export async function loadProtectedPublicPatchMetadata(
     approximationNotes: parseApproximationNotes(row?.approximation_notes),
     contentHash,
   };
+}
+
+export async function loadTariffHash(client: Pick<PoolClient, 'query'>, tariffId: number) {
+  const result = await client.query<{ content_hash: string | null }>(
+    'SELECT content_hash FROM "Tariff" WHERE id = $1', [tariffId]
+  );
+  return result.rows[0]?.content_hash ?? null;
 }

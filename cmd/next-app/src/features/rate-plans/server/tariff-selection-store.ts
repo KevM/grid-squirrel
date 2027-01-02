@@ -4,6 +4,7 @@ import type {
   TariffSelectionCandidateKind,
   TariffSelectionChoiceKind,
   TariffSelectionScope,
+  TariffSelectionRow,
   TariffSource,
 } from '@/lib/db-types';
 import type { TariffApproximationNote } from '@/features/rate-plans/contracts/tariff-contract';
@@ -123,4 +124,17 @@ export async function insertSelectionVerificationOnClient(
     ]
   );
   return res.rows[0]?.id !== undefined ? Number(res.rows[0].id) : null;
+}
+
+type SelectionMetadata = Pick<TariffSelectionRow,
+  'urdb_label' | 'utility_name' | 'revision_start' | 'export_rate_provenance' | 'holidays_use_weekend' | 'approximation_notes'>;
+
+export async function loadSelectionMetadata(client: Pick<PoolClient, 'query'>, selectionId: number | null | undefined) {
+  if (selectionId == null) return undefined;
+  const result = await client.query<SelectionMetadata>(
+    `SELECT urdb_label, utility_name, revision_start::text, export_rate_provenance, holidays_use_weekend, approximation_notes
+     FROM "TariffSelection" WHERE id = $1`,
+    [selectionId]
+  );
+  return result.rows[0];
 }

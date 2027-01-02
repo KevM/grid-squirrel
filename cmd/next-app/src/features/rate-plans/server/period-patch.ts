@@ -1,3 +1,4 @@
+import { insertTariffSelectionOnClient } from './tariff-selection-store';
 import type { PoolClient } from 'pg';
 import type { TariffSource } from '@/lib/db-types';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
@@ -13,7 +14,7 @@ import { TariffNotFoundError } from './tariff-not-found';
 import { applySpanMutationPlan } from './tariff-period-store';
 import {
   assertLegacyMutationPreservesProtectedSpans, assertPeriodLimit,
-  loadProtectedPublicPatchMetadata, loadProtectedTeslaSelectionMetadata,
+  loadTariffHash, loadProtectedPublicPatchMetadata, loadProtectedTeslaSelectionMetadata,
   type ProtectedPublicPatchMetadata,
 } from './period-edit';
 
@@ -48,11 +49,7 @@ export async function preparePeriodPatch(client: PoolClient, context: PatchConte
     }
     nextSource = 'tesla';
     validateEffectiveDates(nextFrom, nextTo, today);
-    const hashRes = await client.query<{ content_hash: string | null }>(
-      'SELECT content_hash FROM "Tariff" WHERE id = $1',
-      [target.tariffId]
-    );
-    nextContentHash = hashRes.rows[0]?.content_hash ?? null;
+    nextContentHash = await loadTariffHash(client, target.tariffId);
     if (isProtectedSpan(target)) {
       protectedTeslaMeta = await loadProtectedTeslaSelectionMetadata(client, target.selectionId);
     }
@@ -96,6 +93,25 @@ export async function preparePeriodPatch(client: PoolClient, context: PatchConte
     context, nextFrom, nextTo, targetTariffId, seasonCount, nextSource, nextContentHash,
     protectedPublicMeta, protectedTeslaMeta, remaining,
   };
+}
+
+export function recordPeriodSelection(client: PoolClient, prepared: Awaited<ReturnType<typeof preparePeriodPatch>>) {
+  const { context: { siteId, scope, userId }, targetTariffId, nextFrom, nextTo, nextSource,
+    nextContentHash, protectedPublicMeta, protectedTeslaMeta } = prepared;
+  return insertTariffSelectionOnClient(client, {
+    siteId, scope, tariffId: targetTariffId, effectiveFrom: nextFrom, effectiveTo: nextTo,
+    source: nextSource, choiceKind: 'owner', selectedByUserId: userId,
+    candidateKind: nextSource === 'tesla' ? protectedTeslaMeta?.candidateKind ?? 'tesla_sync'
+      : nextSource === 'estimated' ? 'public' : 'manual',
+    restoredFromSelectionId: protectedTeslaMeta?.restoredFromSelectionId ?? null,
+    exportRateProvenance: protectedPublicMeta?.exportRateProvenance ?? (nextSource === 'tesla' ? 'tesla' : 'manual'),
+    urdbLabel: protectedPublicMeta?.urdbLabel,
+    utilityName: protectedPublicMeta?.utilityName,
+    revisionStart: protectedPublicMeta?.revisionStart,
+    holidaysUseWeekend: protectedPublicMeta?.holidaysUseWeekend,
+    approximationNotes: protectedPublicMeta?.approximationNotes,
+    selectedContentHash: nextContentHash,
+  });
 }
 
 export async function replacePeriod(
