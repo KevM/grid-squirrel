@@ -1,22 +1,15 @@
+import { createOwnerPeriod } from './period-create';
 import { preparePeriodPatch, recordPeriodSelection, replacePeriod } from './period-patch';
-import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import {
-  compileSeasonsToParsedTariff,
-  computeSpanMutations,
-  validateTariffPlanInput,
   type TariffPlanWriteInput,
 } from '@/features/rate-plans/domain/tariff-timeline';
-import { insertTariffGraph } from './tariff-graph';
-import { loadExistingSpans, applySpanMutationPlan } from './tariff-period-store';
+import { loadExistingSpans } from './tariff-period-store';
 import { applyEstimatesOnClient } from './tariff-estimate-store';
-import { insertTariffSelectionOnClient } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';
 import {
   editPeriod,
   assertCanDeletePeriod,
-  assertPeriodLimit,
-  assertLegacyMutationPreservesProtectedSpans,
 } from './period-edit';
 
 export async function createReferencePeriod(
@@ -25,38 +18,7 @@ export async function createReferencePeriod(
   input: TariffPlanWriteInput
 ) {
   const { createdPeriodId, newTariffId, validated } = await editPeriod(siteId, async (client, today) => {
-    const validated = validateTariffPlanInput(input, today);
-
-    const parsed = compileSeasonsToParsedTariff(validated.name, validated.seasons);
-    const newHash = tariffContentHash(parsed);
-    const newTariffId = await insertTariffGraph(client, siteId, parsed, 'manual', userId, false, newHash);
-
-    const existing = await loadExistingSpans(client, siteId, 'reference');
-    assertLegacyMutationPreservesProtectedSpans(existing, validated.effectiveFrom, validated.effectiveTo);
-    const selectionId = await insertTariffSelectionOnClient(client, {
-      siteId,
-      scope: 'reference',
-      tariffId: newTariffId,
-      effectiveFrom: validated.effectiveFrom,
-      effectiveTo: validated.effectiveTo,
-      source: 'manual',
-      choiceKind: 'owner',
-      candidateKind: 'manual',
-      selectedByUserId: userId,
-      exportRateProvenance: 'manual',
-      selectedContentHash: newHash,
-    });
-    const plan = computeSpanMutations(existing, {
-      tariffId: newTariffId,
-      source: 'manual',
-      effectiveFrom: validated.effectiveFrom,
-      effectiveTo: validated.effectiveTo,
-      updatedByUserId: userId,
-      ...(selectionId !== null ? { selectionId, choiceKind: 'owner' as const } : {}),
-    });
-    assertPeriodLimit(existing, plan);
-    const inserted = await applySpanMutationPlan(client, siteId, plan, 'reference');
-    const createdPeriodId = inserted.find(row => row.tariffId === newTariffId)?.id ?? inserted.at(-1)?.id ?? 0;
+    const { createdPeriodId, newTariffId, validated } = await createOwnerPeriod(client, 'reference', siteId, userId, today, input);
     await applyEstimatesOnClient(client, siteId, today, 'reference');
     return { createdPeriodId, newTariffId, validated };
   });
