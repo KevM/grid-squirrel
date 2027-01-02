@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 import PWUsageCore
 
-extension EvCalendarModel {
+extension EvCalendarSession {
     /// Sets the state for the selected home: its saved plan if there is one, otherwise waiting.
     /// A home without a calendar API (an isolated preview) is `.unsupported` and never touches the disk.
     func restorePlan(loadSaved: Bool = true) {

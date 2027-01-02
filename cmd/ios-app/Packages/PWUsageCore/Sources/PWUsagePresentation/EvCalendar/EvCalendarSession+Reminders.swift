@@ -1,4 +1,4 @@
-extension EvCalendarModel {
+extension EvCalendarSession {
     func syncReminders() async {
         await reminders.sync(
             siteID: selectedSiteID, state: forecast.state, scope: scope, store: store, now: now())

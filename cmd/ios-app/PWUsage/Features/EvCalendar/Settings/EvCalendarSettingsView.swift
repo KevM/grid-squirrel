@@ -10,8 +10,7 @@ struct EvCalendarSettingsView: View {
     let siteID: String
 
     var verifiedGeneration: Int? {
-        guard coordinator.canRequestAccountData, siteID == coordinator.selectedSiteID else { return nil }
-        return coordinator.siteGeneration
+        coordinator.evCalendar.verifiedGeneration(for: siteID)
     }
 
     var body: some View {
@@ -85,8 +84,7 @@ private struct EvCalendarSettingsContent: View {
             await model.loadList(using: calendar)
         }
         .task(id: calendar.forecast.live?.generatedAt) {
-            model.adoptSyncStatus(from: calendar.syncedSubscriptions)
-            await calendar.refreshTripsIfNeeded(force: false)
+            await calendar.refreshSettingsTrips(model)
         }
     }
 

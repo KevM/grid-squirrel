@@ -1,7 +1,7 @@
 import Foundation
 import PWUsageCore
 
-extension EvCalendarModel {
+extension EvCalendarSession {
     /// Whether the loaded forecast has seen this calendar. One added on another device isn't in it yet.
     func covers(subscriptionID: String) -> Bool {
         forecast.live?.subscriptions.contains { $0.id == subscriptionID } ?? false

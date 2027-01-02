@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 import PWUsageCore
 
-extension EvCalendarModel {
+extension EvCalendarSession {
     func invalidateUnverifiedLocation(_ scope: SolarForecastSiteScope) async {
         if selectedSiteID == scope.siteID {
             invalidateLocationPlan()
