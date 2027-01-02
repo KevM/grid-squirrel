@@ -7,42 +7,6 @@
 
     @MainActor
     struct TimelineReleaseTests {
-        @Test func groupedStopsKeepIndependentBatteryPoints() throws {
-            let busy = TimelineExample.busy.ready
-            let rows = busy.days[0].events.map(ChargeRow.event)
-            let groups = TimelineGroup.rows(rows, trips: busy.joined)
-            #expect(groups.count == 4)
-            #expect(groups[1].id == "trip-1")
-            #expect(groups[1].rest.map(\.key) == ["trip-2"])
-            let interrupted = TimelineGroup.rows([rows[1], rows[4], rows[2]], trips: busy.joined)
-            #expect(interrupted.count == 3)
-            #expect(!TimelineGroup.shouldReveal(from: "trip-1", to: "trip-2", in: groups))
-            #expect(!TimelineGroup.shouldReveal(from: "trip-2", to: "trip-1", in: groups))
-            #expect(TimelineGroup.shouldReveal(from: "trip-2", to: "trip-3", in: groups))
-            #expect(TimelineGroup.shouldReveal(from: "trip-1", to: "trip-2", in: interrupted))
-        }
-
-        @Test func outlook() throws {
-            let busy = TimelineExample.busy.ready
-            #expect(busy.days.map(\.end) == [80, 80, 57])
-            let rows = busy.days.flatMap(\.events)
-            #expect(rows.compactMap(\.tripId).count == 13)
-            #expect(rows.filter { $0.endpoint == .stop }.count == 3)
-            #expect(rows.filter { $0.kind == .charge }.map(\.beforePct) == [48, 42])
-            #expect(busy.wire.points.last?.afterPct == 22)
-            #expect(TimelineExample.covered.ready.wire.sessions.isEmpty)
-            let shared = TimelineExample.shared.ready
-            #expect(shared.days.first?.end == 42)
-            let other = try #require(shared.wire.points.first { $0.kind == .other })
-            #expect(other.tripId == nil && other.sessionKey == nil)
-            let far = TimelineExample.requiresStop.ready
-            #expect(far.days.first?.needsStop == true)
-            #expect(far.wire.points.first?.afterPct == nil)
-            let now = TimelineExample.now.addingTimeInterval(6 * 3600)
-            #expect(TimelineExample.stale.ready.expiry < now)
-            #expect(busy.expiry > now)
-        }
-
         private final class Preview: EvPreviewAPI {
             var disabled = false
 

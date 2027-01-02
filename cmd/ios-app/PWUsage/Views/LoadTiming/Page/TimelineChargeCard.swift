@@ -13,16 +13,9 @@ struct TimelineChargeCard<Controls: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timeZone) private var zone
 
-    private var daylight: Bool {
-        guard let start = EvTimeline.instant(charge.startAt) else { return false }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        return (8 ..< 18).contains(calendar.component(.hour, from: start))
-    }
-
     private var cardFill: Color {
         // A tint of the night sky in light mode and a deep indigo surface in dark mode.
-        if !daylight {
+        if !charge.isDaylight(in: zone) {
             if scheme == .light { return Color(red: 227 / 255, green: 232 / 255, blue: 1) }
             return Color(red: 34 / 255, green: 37 / 255, blue: 75 / 255)
         }
@@ -32,7 +25,7 @@ struct TimelineChargeCard<Controls: View>: View {
     }
 
     private var symbolColor: Color {
-        if !daylight {
+        if !charge.isDaylight(in: zone) {
             if scheme == .light { return Color(red: 69 / 255, green: 66 / 255, blue: 174 / 255) }
             return Color(red: 67 / 255, green: 223 / 255, blue: 1)
         }
@@ -68,7 +61,7 @@ struct TimelineChargeCard<Controls: View>: View {
                             let energy = charge.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
                             Text("Charge · \(energy) kWh")
                         } icon: {
-                            Image(systemName: daylight ? "sun.max.fill" : "bolt.fill")
+                            Image(systemName: charge.isDaylight(in: zone) ? "sun.max.fill" : "bolt.fill")
                                 .foregroundStyle(symbolColor)
                         }
                         .font(.subheadline.bold())
@@ -128,24 +121,5 @@ struct TimelineChargeCard<Controls: View>: View {
         }
         .font(.subheadline).foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-extension EvPlannedChargeSession {
-    var energySource: String? {
-        guard usesExportCushion else { return nil }
-        guard gridKwh > 0 else { return "Uses your export cushion" }
-        let grid = gridKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-        let cushion = exportCushionKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-        return "\(grid) kWh grid · \(cushion) kWh export cushion"
-    }
-
-    func interval(zone: TimeZone) -> String {
-        guard let start = EvTimeline.instant(startAt), let end = EvTimeline.instant(endAt) else { return periodName }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let style = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
-        let finish = calendar.isDate(start, inSameDayAs: end) ? style : style.weekday(.abbreviated)
-        return "\(start.formatted(style)) – \(end.formatted(finish))"
     }
 }

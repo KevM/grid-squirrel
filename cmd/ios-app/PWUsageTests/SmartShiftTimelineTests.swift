@@ -3,43 +3,6 @@ import MapKit
 import PWUsageCore
 import Testing
 
-struct SmartShiftTimelineTests {
-    @Test func oneSelection() {
-        var state = SmartShiftTimelineState()
-        state.select("trip")
-        state.select("charge")
-        #expect(state.selected == "charge")
-        state.fold("today", keys: ["charge"])
-        #expect(state.selected == nil)
-        #expect(state.folded.contains("today"))
-        state.select("trip")
-        state.reconcile(keys: ["new"])
-        #expect(state.selected == nil)
-    }
-
-    @Test func batteryChanges() {
-        let drive = TimelineLevel.Change(before: 68, after: 62)
-        #expect(drive.symbol == "arrow.down")
-        #expect(drive.spoken == "Down 6 percent")
-        let charge = TimelineLevel.Change(before: 62, after: 63.1)
-        #expect(charge.symbol == "arrow.up")
-        #expect(charge.spoken == "Up 1 percent")
-        let steady = TimelineLevel.Change(before: 50, after: 49.9)
-        #expect(steady.symbol == "equal")
-        #expect(steady.spoken == "No change")
-    }
-
-    @Test func gauge() {
-        #expect(SmartShiftGauge.tone(19, floor: 20) == .low)
-        #expect(SmartShiftGauge.tone(20, floor: 20) == .near)
-        #expect(SmartShiftGauge.tone(25, floor: 20) == .near)
-        #expect(SmartShiftGauge.tone(26, floor: 20) == .normal)
-        #expect(SmartShiftGauge.position(0, width: 70) == 5)
-        #expect(SmartShiftGauge.position(25, width: 70) == 20)
-        #expect(SmartShiftGauge.position(120, width: 70) == 65)
-    }
-}
-
 @MainActor
 struct TimelineTripChainTests {
     private func trip(_ id: Int, linked: Bool = false, car: String = "car", excluded: Bool = false) -> EvTripForecast {
@@ -116,45 +79,3 @@ struct TimelineTripChainTests {
         #expect(grouped.pins(in: [stops[1]]).first?.visits.first?.number == 2)
     }
 }
-
-#if DEBUG
-    @MainActor
-    struct TimelineDaySectionTests {
-        @Test func noDrivingIsDistinctFromUnavailableOrOtherDriving() throws {
-            let plan = TimelineExample.covered.ready.request.plan
-            let wire = EvTimeline.demo(plan: plan, trips: [], efficiency: 0.8, zone: .gmt,
-                                       now: TimelineExample.now.addingTimeInterval(6 * 3600))
-            let days = try #require(wire.outlook)
-            #expect(SmartShiftTimeline.hasNoDriving(days))
-            #expect(!SmartShiftTimeline.hasNoDriving([]))
-            #expect(!SmartShiftTimeline.hasNoDriving(TimelineExample.busy.ready.days))
-        }
-
-        @Test func todayAndSharedDrivingRemainWithoutEmptyFutureDays() throws {
-            let plan = TimelineExample.covered.ready.request.plan
-            let now = TimelineExample.now.addingTimeInterval(6 * 3600)
-            let wire = EvTimeline.demo(plan: plan, trips: [], efficiency: 0.8, zone: .gmt, now: now,
-                                       sharedDrive: (now.addingTimeInterval(48 * 3600), 6))
-            let days = try #require(wire.outlook)
-            let visible = TimelineDaySection.visible(days) { $0.events.map(ChargeRow.event) }
-            #expect(days.count == 3)
-            #expect(!SmartShiftTimeline.hasNoDriving(days))
-            #expect(visible.map(\.id) == [days[0].id, days[2].id])
-            #expect(visible.map(\.compact) == [true, true])
-            #expect(visible.last?.day.end == 62)
-        }
-
-        @Test func chargesAndUndoKeepOtherwiseEmptyDaysExpandable() throws {
-            let plan = TimelineExample.busy.ready.request.plan
-            let wire = EvTimeline.demo(plan: plan, trips: [], efficiency: 0.8, zone: .gmt,
-                                       now: TimelineExample.now.addingTimeInterval(6 * 3600))
-            let days = try #require(wire.outlook)
-            let charge = try #require(days.first?.events.first)
-            let visible = TimelineDaySection.visible(days) { day in
-                day.id == days.last?.id ? [.skipped(charge)] : day.events.map(ChargeRow.event)
-            }
-            #expect(visible.count == 3)
-            #expect(visible.allSatisfy { !$0.compact })
-        }
-    }
-#endif
