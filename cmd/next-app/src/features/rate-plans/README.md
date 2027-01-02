@@ -32,6 +32,8 @@ Preserve the distinction between the selection that replaced a plan and the orig
 
 [Handoff review](domain/handoff-review.ts) clears acknowledgements when input or preview changes. The dialog drops superseded preview responses with the same request guard as public plan search.
 
+[Selection periods](server/selection-period.ts) apply the same verification and layout rules to new plans and Tesla restorations.
+
 The preview and [locked commit](server/commit-reviewed-selection.ts) share [candidate construction](server/selection-candidates.ts) and [snapshot reads](server/selection-snapshot.ts). Read the spans again under the site lock before accepting a review hash.
 
 [Request validation](domain/selection-request.ts) checks the candidate and requires explicit dates.
