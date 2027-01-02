@@ -53,21 +53,15 @@ struct SolarHistoryArchive {
         directoryValues.isExcludedFromBackup = true
         var protectedDirectory = directory
         try protectedDirectory.setResourceValues(directoryValues)
-        try fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: directory.path
-        )
+        try HistoryFileProtection.apply(to: directory, using: fileManager)
         // Year files first: a store still in the older format keeps its days in the state file
         // until that file is replaced, so an interrupted save only repeats the move.
         try yearFiles(scope).save(state)
         try JSONEncoder().encode(state).write(
             to: fileURL(scope),
-            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            options: HistoryFileProtection.writeOptions
         )
-        try fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: fileURL(scope).path
-        )
+        try HistoryFileProtection.apply(to: fileURL(scope), using: fileManager)
         var fileValues = URLResourceValues()
         fileValues.isExcludedFromBackup = true
         var protectedFile = fileURL(scope)
@@ -100,6 +94,6 @@ struct SolarHistoryArchive {
         var saved = try marks(for: scope)
         saved[year] = mark
         try JSONEncoder().encode(saved).write(
-            to: yearFileMarksURL(scope), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            to: yearFileMarksURL(scope), options: HistoryFileProtection.writeOptions)
     }
 }

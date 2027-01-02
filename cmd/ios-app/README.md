@@ -152,6 +152,11 @@ When checking a server-side problem by hand, match the host to the build. Check 
 
 ## Solar history storage
 
+`Packages/PWUsageCore/Sources/PWUsageHistory` contains the archive, sync queue, store and
+year-file loader used by Day, forecasting and bill calculations. The native tests in
+`Packages/PWUsageCore/Tests/PWUsageCoreTests/History` exercise migration, cancellation, account
+isolation and flow coverage. The simulator still checks sign-out through the real auth service.
+
 `SolarHistoryArchive` owns the in-memory snapshot, migration of legacy days, protected file writes
 and deletion for each account and home. `SolarHistoryYearFiles` reads the packed years in order.
 The decoder checks series lengths against their masks and counts before unpacking a year.

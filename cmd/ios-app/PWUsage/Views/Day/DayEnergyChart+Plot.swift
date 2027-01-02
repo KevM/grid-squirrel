@@ -31,8 +31,8 @@ extension DayEnergyChart {
     @AxisContentBuilder private var xAxisMarks: some AxisContent {
         AxisMarks(values: .automatic(desiredCount: isDashboard ? 8 : 3)) { _ in
             AxisGridLine()
-            if !showSocChart {
-                if spanHours <= 4 {
+            if !display.showSocChart {
+                if display.spanHours <= 4 {
                     AxisValueLabel(format: .dateTime.hour().minute(), anchor: .top)
                 } else {
                     AxisValueLabel(format: .dateTime.hour(), anchor: .top)
@@ -44,16 +44,16 @@ extension DayEnergyChart {
     private var plot: some View {
         Chart {
             rateBandMarks
-            if showCoveredArea { coveredArea }
+            if display.showCoveredArea { coveredArea }
             seriesLines
-            if showForecastLine, model.isFuture { forecastArea }
-            if showForecastLine { forecastLine }
-            if showExpectedUseLine { expectedUseLine }
+            if display.showForecastLine, model.isFuture { forecastArea }
+            if display.showForecastLine { forecastLine }
+            if display.showExpectedUseLine { expectedUseLine }
             nowRule
             selectionRule
         }
-        .chartXScale(domain: activeXDomain)
-        .chartYScale(domain: yDomain)
+        .chartXScale(domain: display.activeXDomain)
+        .chartYScale(domain: display.yDomain)
         .chartPlotStyle { $0.clipped() }
         .environment(\.timeZone, timeZone)
         .environment(\.calendar, calendar)
@@ -61,7 +61,7 @@ extension DayEnergyChart {
 
     // Split into small builders: one nested expression timed out the type checker on CI.
     @ChartContentBuilder private var seriesLines: some ChartContent {
-        ForEach(series, id: \.self) { (line: DayChartSeries) in
+        ForEach(display.series, id: \.self) { (line: DayChartSeries) in
             seriesRuns(line)
         }
     }
@@ -85,7 +85,7 @@ extension DayEnergyChart {
 
     /// Bands clipped to the active axis; a band narrower than 16% of the visible window drops its name.
     @ChartContentBuilder private var rateBandMarks: some ChartContent {
-        let overlay = DayRateOverlay(rateBands, visible: activeXDomain)
+        let overlay = DayRateOverlay(rateBands, visible: display.activeXDomain)
         ForEach(overlay.bands, id: \.start) { (band: DayChartRateBand) in
             RectangleMark(xStart: .value("Start", band.start), xEnd: .value("End", band.end))
                 .foregroundStyle(Color.primary.opacity(DayRateOverlay.shade(band.period)))
@@ -135,7 +135,6 @@ extension DayEnergyChart {
     }
 
     /// A future day's usual use from the household pattern: dashed, in the Home colour, while Home is on.
-    private var showExpectedUseLine: Bool { compact || activeFilter.visibleSeries.contains(.usage) }
 
     @ChartContentBuilder private var expectedUseLine: some ChartContent {
         ForEach(model.expectedUse, id: \.time) { point in
@@ -147,7 +146,7 @@ extension DayEnergyChart {
     }
 
     @ChartContentBuilder private var nowRule: some ChartContent {
-        if let now = model.now, activeXDomain.contains(now) {
+        if let now = model.now, display.activeXDomain.contains(now) {
             RuleMark(x: .value("Now", now))
                 .foregroundStyle(.secondary.opacity(0.6))
                 .lineStyle(StrokeStyle(lineWidth: 1))
@@ -155,7 +154,7 @@ extension DayEnergyChart {
     }
 
     @ChartContentBuilder private var selectionRule: some ChartContent {
-        if let selection, activeXDomain.contains(selection.time) {
+        if let selection = display.selection, display.activeXDomain.contains(selection.time) {
             RuleMark(x: .value("Selected", selection.time))
                 .foregroundStyle(.primary.opacity(0.5))
                 .lineStyle(StrokeStyle(lineWidth: 1))

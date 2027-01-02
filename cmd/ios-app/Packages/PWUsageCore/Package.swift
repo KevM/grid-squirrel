@@ -35,9 +35,11 @@ let package = Package(
         // App-owned Foundation code, compiled directly into PWUsage by XcodeGen.
         // No second library product or UI framework dependency is needed to test it.
         .target(name: "PWUsagePresentation", dependencies: ["PWUsageCore"]),
+        // The app compiles these same internal sources. No public storage API is required.
+        .target(name: "PWUsageHistory", dependencies: ["PWUsageCore"]),
         .testTarget(
             name: "PWUsageCoreTests",
-            dependencies: ["PWUsageCore", "PWUsagePresentation"],
+            dependencies: ["PWUsageCore", "PWUsagePresentation", "PWUsageHistory"],
             resources: [
                 .copy("Fixtures")
             ]
