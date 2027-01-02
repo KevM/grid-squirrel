@@ -37,10 +37,10 @@ The location picker and initial dashboard setup use the [home location client](h
 ## History onboarding
 
 The [onboarding service](server/history-onboarding-service.ts) runs both the scheduled walk and
-interactive steps. Both claim a lease before [filling a slice](server/history-slice.ts). The slice owns connection repair, import limits and the contiguous archive scan. The [range planner](domain/history-range.ts) bounds each slice and advances through contiguous stored days only as far as the next checkpoint. [Checkpoint assessment](server/history-checkpoint.ts)
+interactive steps. Both hand a lease to the [claimed step](server/claimed-onboarding-step.ts), which persists checkpoints, pauses and retries after [filling a slice](server/history-slice.ts). The slice owns connection repair, import limits and the contiguous archive scan. The [range planner](domain/history-range.ts) bounds each slice and advances through contiguous stored days only as far as the next checkpoint. [Checkpoint assessment](server/history-checkpoint.ts)
 classifies a ledger once per checkpoint and evaluates the layout retained by storage. Retries retain the last assessed ledger
 and use the [retry policy](domain/onboarding-retry.ts) for partial or busy imports. Tesla throttling
-also records the provider deadline against the connection owner. The [progress contract](contracts/history-onboarding.ts) is shared by the banner, checkpoint logic and persistence.
+also records the provider deadline against the connection owner. The API reports that deadline separately. The banner shows the later of the site and connection deadlines. The [progress contract](contracts/history-onboarding.ts) is shared by the banner, checkpoint logic and persistence.
 The [repository](../../lib/history-onboarding-repo.ts) owns lease transitions and uses the [row mapper](../../lib/history-onboarding-row.ts) for database values.
 The [PostgreSQL tests](../../lib/history-onboarding-postgres.test.ts) cover competing leases, reconnection and location resets.
 

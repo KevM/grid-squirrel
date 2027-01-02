@@ -152,7 +152,7 @@ export function buildSolarSystemPresentation(params: {
   const countsText = buildCountsText(downloadedDays, producingDays, clearDays);
 
   const effectiveLayout = resolveEffectiveSolarLayout(solarLayout);
-  const { waitingUntil, ...state } = solarSystemState(onboarding, solarLayout, userRetryAfter, now);
+  const { waitingUntil, teslaLimited, ...state } = solarSystemState(onboarding, solarLayout, userRetryAfter, now);
   const { phase, hasManualLayout, bannerMode } = state;
 
   let rowValue: string;
@@ -165,8 +165,7 @@ export function buildSolarSystemPresentation(params: {
       break;
     case 'waiting': {
       const until = waitingUntil ?? now;
-      const isTesla = (userRetryAfter !== null && userRetryAfter > now) || onboarding?.waitReason === 'tesla_limited';
-      const prefix = isTesla ? 'Tesla is limiting requests. ' : '';
+      const prefix = teslaLimited ? 'Tesla is limiting requests. ' : '';
       rowValue = 'Waiting';
       statusLine = `${prefix}Continues after ${formatWaitTime(until, now, timeZone)}.`;
       break;
