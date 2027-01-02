@@ -1,3 +1,4 @@
+import * as periods from './period-commands';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
@@ -214,7 +215,7 @@ describe.skipIf(!safeActivityTestSocket)('rate plan review matches what the comm
   }
 
   async function manual(siteId: string, name: string, from: string, to: string | null, seasons: TariffSeasonInput[]) {
-    await repo.createManualPeriod(siteId, 'u1', { name, effectiveFrom: from, effectiveTo: to, seasons });
+    await periods.createPeriod('actual', siteId, 'u1', { name, effectiveFrom: from, effectiveTo: to, seasons });
   }
 
   /** Saves a Tesla plan the way an import does, then dates its period. */
@@ -455,7 +456,7 @@ describe.skipIf(!safeActivityTestSocket)('rate plan review matches what the comm
   it('changes the fixed comparison plan without touching billing', async () => {
     const siteId = await newSite();
     await manual(siteId, 'Base', '2024-01-01', null, flatSeasons(0.2));
-    await repo.createReferencePeriod(siteId, 'u1', {
+    await periods.createPeriod('reference', siteId, 'u1', {
       name: 'Fixed', effectiveFrom: '2024-01-01', effectiveTo: null, seasons: flatSeasons(0.15),
     });
     const { preview, problems } = await audit(siteId, {

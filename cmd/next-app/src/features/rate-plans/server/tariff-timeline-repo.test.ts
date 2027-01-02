@@ -1,3 +1,4 @@
+import * as periods from './period-commands';
 import { affectedHistory, writeUtilityChange } from './utility-transaction';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -220,8 +221,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    const repo = new TariffTimelineRepo();
-    const timeline = await repo.createManualPeriod('s1', 'user-9', {
+    const timeline = await periods.createPeriod('actual', 's1', 'user-9', {
       name: 'Exact 2026',
       effectiveFrom: '2026-01-01',
       effectiveTo: null,
@@ -271,7 +271,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     };
 
-    await expect(new TariffTimelineRepo().createManualPeriod('s1', 'u1', {
+    await expect(periods.createPeriod('actual', 's1', 'u1', {
       name: 'Split Over Limit',
       effectiveFrom: '2026-01-01',
       effectiveTo: '2026-06-01',
@@ -500,8 +500,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    const repo = new TariffTimelineRepo();
-    await repo.createReferencePeriod('s1', 'u1', {
+    await periods.createPeriod('reference', 's1', 'u1', {
       name: 'Standard Fixed',
       effectiveFrom: '2024-01-01',
       effectiveTo: null,
@@ -1236,7 +1235,6 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
   });
 
   it('refuses legacy reference-scope POST/PATCH/DELETE mutations that overwrite or delete protected owner selections', async () => {
-    const repo = new TariffTimelineRepo();
     let refSpans: Array<{
       id: number;
       tariff_id: number;
@@ -1281,7 +1279,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
     }];
 
     await expect(
-      repo.createReferencePeriod('s1', 'u1', {
+      periods.createPeriod('reference', 's1', 'u1', {
         name: 'Override Ref',
         effectiveFrom: '2025-06-01',
         effectiveTo: '2025-12-31',
@@ -1290,11 +1288,11 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
     ).rejects.toThrow(TariffValidationError);
 
     await expect(
-      repo.updateReferencePeriod('s1', 'u1', 81, { name: 'Rename Public Ref' })
+      periods.updatePeriod('reference', 's1', 'u1', 81, { name: 'Rename Public Ref' })
     ).rejects.toThrow(TariffValidationError);
 
     await expect(
-      repo.deleteReferencePeriod('s1', 81, 'u1')
+      periods.deletePeriod('reference', 's1', 81, 'u1')
     ).rejects.toThrow(TariffValidationError);
 
     refSpans = [
@@ -1311,12 +1309,11 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       refSpans[0],
     ];
     await expect(
-      repo.updateReferencePeriod('s1', 'u1', 80, { effectiveTo: '2025-03-01' })
+      periods.updatePeriod('reference', 's1', 'u1', 80, { effectiveTo: '2025-03-01' })
     ).rejects.toThrow(TariffValidationError);
   });
 
   it('updateReferencePeriod dates-only edit on an owner-selected public plan preserves source=estimated and public TariffSelection metadata', async () => {
-    const repo = new TariffTimelineRepo();
     const insertedSelections: Array<{ sql: string; params?: unknown[] }> = [];
     const insertedPeriods: Array<{ sql: string; params?: unknown[] }> = [];
 
@@ -1397,7 +1394,7 @@ describe('TariffTimelineRepo & recomputeIsCurrentTariff (unit)', () => {
       return { rows: [] };
     });
 
-    const timeline = await repo.updateReferencePeriod('s1', 'u1', 81, { effectiveTo: '2025-08-31' });
+    const timeline = await periods.updatePeriod('reference', 's1', 'u1', 81, { effectiveTo: '2025-08-31' });
 
     expect(clientQueries.some(q => q.sql.includes('INSERT INTO "Tariff"('))).toBe(false);
     expect(clientQueries.some(q => q.sql.includes('SiteTariffReattribution'))).toBe(false);

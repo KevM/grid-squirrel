@@ -39,16 +39,10 @@ vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   runSiteReattribution: vi.fn(),
 }));
 
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
-  return {
-    ...actual,
-    TariffTimelineRepo: class {
-      updateReferencePeriod = updateReferencePeriodMock;
-      deleteReferencePeriod = deleteReferencePeriodMock;
-    },
-  };
-});
+vi.mock('@/features/rate-plans/server/period-commands', () => ({
+  updatePeriod: updateReferencePeriodMock,
+  deletePeriod: deleteReferencePeriodMock,
+}));
 
 import { DELETE, PATCH } from './route';
 import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
@@ -89,14 +83,14 @@ describe('PATCH / DELETE /api/site/[id]/tariffs/reference/[periodId]', () => {
     });
     const patchRes = await PATCH(patchReq, { params: Promise.resolve({ id: 'site-1', periodId: '7' }) });
     expect(patchRes.status).toBe(200);
-    expect(updateReferencePeriodMock).toHaveBeenCalledWith('site-1', 'u1', 7, { name: 'Updated Fixed' });
+    expect(updateReferencePeriodMock).toHaveBeenCalledWith('reference', 'site-1', 'u1', 7, { name: 'Updated Fixed' });
 
     const delReq = new NextRequest('http://localhost/api/site/site-1/tariffs/reference/7', {
       method: 'DELETE',
     });
     const delRes = await DELETE(delReq, { params: Promise.resolve({ id: 'site-1', periodId: '7' }) });
     expect(delRes.status).toBe(200);
-    expect(deleteReferencePeriodMock).toHaveBeenCalledWith('site-1', 7, 'u1');
+    expect(deleteReferencePeriodMock).toHaveBeenCalledWith('reference', 'site-1', 7, 'u1');
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 

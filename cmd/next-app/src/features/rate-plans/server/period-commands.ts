@@ -1,3 +1,5 @@
+import { loadTimeline } from './load-timeline';
+import type { TariffSelectionScope } from '@/lib/db-types';
 import { createOwnerPeriod } from './period-create';
 import { preparePeriodPatch, recordPeriodSelection, replacePeriod } from './period-patch';
 import { affectedHistory } from '../domain/affected-history';
@@ -33,13 +35,18 @@ async function queueAffectedHistory(
   return { reattribution: request, queued };
 }
 
-export async function createManualPeriod(
+export async function createPeriod(
+  scope: TariffSelectionScope,
   siteId: string,
   userId: string,
   input: TariffPlanWriteInput
 ) {
   const { createdPeriodId, newTariffId, validated, reattribution, queued } = await editPeriod(siteId, async (client, today) => {
-    const { createdPeriodId, newTariffId, validated } = await createOwnerPeriod(client, 'actual', siteId, userId, today, input);
+    const { createdPeriodId, newTariffId, validated } = await createOwnerPeriod(client, scope, siteId, userId, today, input);
+    if (scope === 'reference') {
+      await applyEstimatesOnClient(client, siteId, today, 'reference');
+      return { createdPeriodId, newTariffId, validated, reattribution: null, queued: null };
+    }
     const estimateChanges = (await applyEstimatesOnClient(client, siteId, today)).changed;
     // The site now has a rate plan: rerun the estimate job so the actual timeline is built from it.
     await client.query(`UPDATE "SiteUtility" SET status = 'pending', next_check_at = NULL, updated_at = clock_timestamp() WHERE site_id = $1 AND status = 'needs_plan'`, [siteId]);
@@ -49,44 +56,52 @@ export async function createManualPeriod(
     const { reattribution, queued } = await queueAffectedHistory(client, request, estimateChanges);
     return { createdPeriodId, newTariffId, validated, reattribution, queued };
   });
-  logReattributionEnqueued(reattribution, queued);
-  logEvent('info', 'tariff.period.created', {
+  if (reattribution) logReattributionEnqueued(reattribution, queued);
+  logEvent('info', scope === 'actual' ? 'tariff.period.created' : 'tariff.reference_period.created', {
     periodId: createdPeriodId,
     tariffId: newTariffId,
-    source: 'manual',
+    ...(scope === 'actual' ? { source: 'manual' } : {}),
     effectiveFrom: validated.effectiveFrom,
     effectiveTo: validated.effectiveTo,
     seasonCount: validated.seasons.length,
     accountId: accountFingerprint(userId),
   });
+  return loadTimeline(siteId, userId);
 }
 
 export async function updatePeriod(
+  scope: TariffSelectionScope,
   siteId: string,
-  periodId: number,
   userId: string,
+  periodId: number,
   patch: Partial<TariffPlanWriteInput>
 ) {
-  const { oldFrom, oldTo, nextFrom, nextTo, targetTariffId, source, seasonCount, reattribution, queued } = await editPeriod(siteId, async (client, today) => {
-    const existing = await loadExistingSpans(client, siteId);
+  const { nextFrom, nextTo, targetTariffId, source, seasonCount, reattribution, queued } = await editPeriod(siteId, async (client, today) => {
+    const existing = await loadExistingSpans(client, siteId, scope);
     const target = existing.find(s => s.id === periodId);
-    if (!target) throw new TariffNotFoundError('Rate plan period not found');
+    if (!target) throw new TariffNotFoundError(scope === 'actual' ? 'Rate plan period not found' : 'Reference rate plan period not found');
 
     const oldFrom = target.effectiveFrom;
     const oldTo = target.effectiveTo;
     const source = target.source;
     const prepared = await preparePeriodPatch(client, {
-      scope: 'actual', siteId, userId, today, existing, target, patch,
+      scope, siteId, userId, today, existing, target, patch,
     });
     const {
       nextFrom, nextTo, targetTariffId, seasonCount,
     } = prepared;
 
-    const replacedOriginals = await collectReplacedOriginalsOnClient(client, existing, nextFrom, nextTo);
+    const originals = scope === 'actual'
+      ? await collectReplacedOriginalsOnClient(client, existing, nextFrom, nextTo)
+      : null;
     const selectionId = await recordPeriodSelection(client, prepared);
-    await storeSelectionOriginalsOnClient(client, siteId, 'actual', selectionId, replacedOriginals);
-
+    if (originals) await storeSelectionOriginalsOnClient(client, siteId, scope, selectionId, originals);
     await replacePeriod(client, prepared, selectionId);
+
+    if (scope === 'reference') {
+      await applyEstimatesOnClient(client, siteId, today, 'reference');
+      return { nextFrom, nextTo, targetTariffId, source, seasonCount, reattribution: null, queued: null };
+    }
 
     // If shrinking vacated dates adjacent to a 'tesla' span, heal/extend that tesla span cleanly.
     // Bound each vacated interval to the original period so dates it never covered
@@ -113,22 +128,22 @@ export async function updatePeriod(
       trigger: 'update',
     };
     const { reattribution, queued } = await queueAffectedHistory(client, request, estimateChanges);
-    return { oldFrom, oldTo, nextFrom, nextTo, targetTariffId, source, seasonCount, reattribution, queued };
+    return { nextFrom, nextTo, targetTariffId, source, seasonCount, reattribution, queued };
   });
-  logReattributionEnqueued(reattribution, queued);
-  logEvent('info', 'tariff.period.updated', {
+  if (reattribution) logReattributionEnqueued(reattribution, queued);
+  logEvent('info', scope === 'actual' ? 'tariff.period.updated' : 'tariff.reference_period.updated', {
     periodId,
     tariffId: targetTariffId,
-    source,
+    ...(scope === 'actual' ? { source } : {}),
     effectiveFrom: nextFrom,
     effectiveTo: nextTo,
     seasonCount,
     accountId: accountFingerprint(userId),
   });
-  return { fromDate: minDate(oldFrom, nextFrom), toDate: maxEnd(oldTo, nextTo) };
+  return loadTimeline(siteId, userId);
 }
 
-export async function deleteManualPeriod(
+async function deleteManualPeriod(
   siteId: string,
   periodId: number,
   userId: string
@@ -188,5 +203,31 @@ export async function deleteManualPeriod(
     effectiveTo: removedTo,
     accountId: accountFingerprint(userId),
   });
-  return { fromDate: removedFrom, toDate: removedTo };
+}
+
+async function deleteReferencePeriod(
+  siteId: string,
+  periodId: number,
+  viewerUserId: string | null = null
+) {
+  await editPeriod(siteId, async (client, today) => {
+    const target = (await loadExistingSpans(client, siteId, 'reference')).find(row => row.id === periodId);
+    assertCanDeletePeriod(target);
+    const delRes = await client.query<{ id: number }>(
+      'DELETE FROM "TariffReferencePeriod" WHERE site_id = $1 AND id = $2 RETURNING id',
+      [siteId, periodId]
+    );
+    if (delRes.rowCount === 0) throw new TariffNotFoundError('Reference rate plan period not found');
+    await applyEstimatesOnClient(client, siteId, today, 'reference');
+  });
+  logEvent('info', 'tariff.reference_period.deleted', {
+    periodId,
+    accountId: viewerUserId ? accountFingerprint(viewerUserId) : null,
+  });
+}
+
+export async function deletePeriod(scope: TariffSelectionScope, siteId: string, periodId: number, userId: string) {
+  if (scope === 'actual') await deleteManualPeriod(siteId, periodId, userId);
+  else await deleteReferencePeriod(siteId, periodId, userId);
+  return loadTimeline(siteId, userId);
 }
