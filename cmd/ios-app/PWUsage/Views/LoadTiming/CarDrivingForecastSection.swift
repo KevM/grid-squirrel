@@ -7,9 +7,7 @@ struct CarDrivingForecastSection: View {
     @Binding var settings: CarLoadSettings
     @Binding var efficiencyValid: Bool
     @State private var unit: EfficiencyUnit = .miPerKwh
-    @State private var efficiencyText = ""
-    @State private var tagsText = ""
-    @State private var tagError: String?
+    @State private var fields = DrivingForecastDraft()
 
     var body: some View {
         Section("Calendar Driving Forecast") {
@@ -26,7 +24,7 @@ struct CarDrivingForecastSection: View {
             comfortFloorStepper
             dailyBaselineStepper
         }
-        .onAppear(perform: syncFromSettings)
+        .onAppear { fields.sync(from: settings, unit: unit, locale: locale) }
     }
 
     private var unitPicker: some View {
@@ -36,38 +34,16 @@ struct CarDrivingForecastSection: View {
             }
         }
         .onChange(of: unit) { _, newUnit in
-            if !efficiencyValid {
-                efficiencyValid = Self.applyEfficiency(efficiencyText, unit: newUnit, locale: locale, to: &settings)
-                return
-            }
-            guard let miPerKwh = settings.efficiencyMiPerKwh else {
-                efficiencyText = ""
-                return
-            }
-            let converted = CarDrivingUnits.fromMiPerKwh(miPerKwh, unit: newUnit)
-            efficiencyText = formatNumber(converted, fractionDigits: newUnit.fractionDigits)
+            fields.changeUnit(to: newUnit, locale: locale, efficiencyValid: &efficiencyValid, settings: &settings)
         }
     }
 
     // Formatting a preset or switching units must not round the saved value.
     private var efficiencyBinding: Binding<String> {
-        Binding(get: { efficiencyText }, set: { raw in
-            efficiencyText = raw
-            efficiencyValid = Self.applyEfficiency(raw, unit: unit, locale: locale, to: &settings)
+        Binding(get: { fields.efficiencyText }, set: { raw in
+            fields.efficiencyText = raw
+            efficiencyValid = DrivingForecastDraft.applyEfficiency(raw, unit: unit, locale: locale, to: &settings)
         })
-    }
-
-    static func applyEfficiency(
-        _ raw: String, unit: EfficiencyUnit, locale: Locale, to settings: inout CarLoadSettings
-    ) -> Bool {
-        if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            settings.setDrivingEfficiency(nil)
-            return true
-        }
-        guard let numeric = parseDecimal(raw, locale: locale),
-              let value = CarDrivingUnits.toMiPerKwh(numeric, unit: unit) else { return false }
-        settings.setDrivingEfficiency(value)
-        return true
     }
 
     private var efficiencyRow: some View {
@@ -87,14 +63,14 @@ struct CarDrivingForecastSection: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(CarDrivingUnits.presets) { preset in
-                    let display = formatNumber(
+                    let display = DrivingForecastDraft.formatDecimal(
                         CarDrivingUnits.fromMiPerKwh(preset.efficiencyMiPerKwh, unit: unit),
-                        fractionDigits: unit.fractionDigits
+                        fractionDigits: unit.fractionDigits, locale: locale
                     )
                     Button("\(preset.label) (~\(display))") {
                         efficiencyValid = true
                         settings.setDrivingEfficiency(preset.efficiencyMiPerKwh)
-                        efficiencyText = display
+                        fields.efficiencyText = display
                     }
                     .font(.caption)
                     .buttonStyle(.bordered)
@@ -121,22 +97,13 @@ struct CarDrivingForecastSection: View {
 
     private var tagsField: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("Calendar #tags (e.g. #modely, #commute)", text: $tagsText)
+            TextField("Calendar #tags (e.g. #modely, #commute)", text: $fields.tagsText)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .onChange(of: tagsText) { _, raw in
-                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.isEmpty {
-                        settings.calendarTags = []
-                        tagError = nil
-                    } else if let parsed = CarDrivingUnits.parseTags(from: trimmed) {
-                        settings.calendarTags = parsed
-                        tagError = nil
-                    } else {
-                        tagError = "Tags may use only letters, numbers, - and _."
-                    }
+                .onChange(of: fields.tagsText) { _, raw in
+                    fields.updateTags(raw, settings: &settings)
                 }
-            if let tagError {
+            if let tagError = fields.tagError {
                 Text(tagError).font(.caption).foregroundStyle(.red)
             }
         }
@@ -179,50 +146,5 @@ struct CarDrivingForecastSection: View {
             get: { settings.isDefaultCalendarCar ?? false },
             set: { settings.isDefaultCalendarCar = $0 }
         )
-    }
-
-    private func syncFromSettings() {
-        if let miPerKwh = settings.efficiencyMiPerKwh {
-            efficiencyText = formatNumber(
-                CarDrivingUnits.fromMiPerKwh(miPerKwh, unit: unit),
-                fractionDigits: unit.fractionDigits
-            )
-        } else {
-            efficiencyText = ""
-        }
-        tagsText = (settings.calendarTags ?? []).map { "#\($0)" }.joined(separator: " ")
-    }
-
-    private func formatNumber(_ value: Double, fractionDigits: Int) -> String {
-        Self.formatDecimal(value, fractionDigits: fractionDigits, locale: locale)
-    }
-
-    static func formatDecimal(
-        _ value: Double,
-        fractionDigits: Int,
-        locale: Locale = .current
-    ) -> String {
-        value.formatted(
-            .number
-                .grouping(.never)
-                .precision(.fractionLength(0 ... fractionDigits))
-                .locale(locale)
-        )
-    }
-
-    static func parseDecimal(_ raw: String, locale: Locale = .current) -> Double? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        guard trimmed.allSatisfy({ $0.isNumber || $0 == "." || String($0) == locale.decimalSeparator }) else {
-            return nil
-        }
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = false
-        if let number = formatter.number(from: trimmed) {
-            return number.doubleValue
-        }
-        return Double(trimmed)
     }
 }

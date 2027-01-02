@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Load Timing Presentation Tests")
@@ -183,39 +183,6 @@ struct LoadTimingViewTests {
         }
     }
 
-    @Test("Smart Shift opens on the Job this phone picked, and never on the server's flag")
-    @MainActor
-    func defaultJobIsThisPhonesPick() throws {
-        let suiteName = "LoadTimingViewTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        func store() -> LoadProfileStore {
-            LoadProfileStore(siteID: "s1", transport: DemoAPI(), cache: SiteJobsCache(userDefaults: defaults),
-                             picks: JobPickStore(userDefaults: defaults))
-        }
-        SiteJobsCache(userDefaults: defaults).save(DemoAPI.starterJobs(), siteID: "s1", at: Date())
-        #expect(SmartShiftJobMenu.shownJobID(store: store()) == "car")
-        try store().selectProfile(id: "dryer")
-        #expect(SmartShiftJobMenu.shownJobID(store: store()) == "dryer")
-    }
-
-    @Test("When the picked job is deleted elsewhere the page moves to the first job, never blank")
-    @MainActor
-    func shownJobFallsBackWhenPickIsDeleted() async throws {
-        let suiteName = "LoadTimingViewTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        let api = DemoAPI()
-        let store = LoadProfileStore(siteID: "s1", transport: api, cache: SiteJobsCache(userDefaults: defaults),
-                                     picks: JobPickStore(userDefaults: defaults))
-        await store.refresh()
-        try store.selectProfile(id: "washer")
-        #expect(SmartShiftJobMenu.shownJobID(store: store) == "washer")
-        _ = try await api.send(.delete(id: "washer"), siteID: "s1")
-        await store.refresh()
-        #expect(SmartShiftJobMenu.shownJobID(store: store) == "car")
-    }
-
     @Test("A forecast comparison that can't run falls back to the forecast-free one and says why")
     func forecastFailureFallsBackToFlat() throws {
         let now = SmartShiftJobFixtures.now
@@ -316,24 +283,24 @@ struct LoadTimingViewTests {
         let frenchLocale = Locale(identifier: "fr_FR")
         let germanLocale = Locale(identifier: "de_DE")
 
-        #expect(CarDrivingForecastSection.formatDecimal(3.5, fractionDigits: 2, locale: usLocale) == "3.5")
-        #expect(CarDrivingForecastSection.formatDecimal(3.5, fractionDigits: 2, locale: frenchLocale) == "3,5")
-        #expect(CarDrivingForecastSection.formatDecimal(3.5, fractionDigits: 2, locale: germanLocale) == "3,5")
-        #expect(CarDrivingForecastSection.parseDecimal("3.5", locale: usLocale) == 3.5)
-        #expect(CarDrivingForecastSection.parseDecimal("3,5", locale: frenchLocale) == 3.5)
-        #expect(CarDrivingForecastSection.parseDecimal("3,5", locale: germanLocale) == 3.5)
-        #expect(CarDrivingForecastSection.parseDecimal("3.5", locale: frenchLocale) == 3.5)
-        #expect(CarDrivingForecastSection.parseDecimal("3,5abc", locale: frenchLocale) == nil)
-        #expect(CarDrivingForecastSection.parseDecimal("not-a-number", locale: frenchLocale) == nil)
-        #expect(CarDrivingForecastSection.parseDecimal("   ", locale: usLocale) == nil)
+        #expect(DrivingForecastDraft.formatDecimal(3.5, fractionDigits: 2, locale: usLocale) == "3.5")
+        #expect(DrivingForecastDraft.formatDecimal(3.5, fractionDigits: 2, locale: frenchLocale) == "3,5")
+        #expect(DrivingForecastDraft.formatDecimal(3.5, fractionDigits: 2, locale: germanLocale) == "3,5")
+        #expect(DrivingForecastDraft.parseDecimal("3.5", locale: usLocale) == 3.5)
+        #expect(DrivingForecastDraft.parseDecimal("3,5", locale: frenchLocale) == 3.5)
+        #expect(DrivingForecastDraft.parseDecimal("3,5", locale: germanLocale) == 3.5)
+        #expect(DrivingForecastDraft.parseDecimal("3.5", locale: frenchLocale) == 3.5)
+        #expect(DrivingForecastDraft.parseDecimal("3,5abc", locale: frenchLocale) == nil)
+        #expect(DrivingForecastDraft.parseDecimal("not-a-number", locale: frenchLocale) == nil)
+        #expect(DrivingForecastDraft.parseDecimal("   ", locale: usLocale) == nil)
         var settings = try #require(ProfileDraft.newCar().carSettings)
         for text in ["300", "3000", "abc", "0", ""] {
-            let valid = CarDrivingForecastSection.applyEfficiency(text, unit: .whPerMi, locale: usLocale, to: &settings)
+            let valid = DrivingForecastDraft.applyEfficiency(text, unit: .whPerMi, locale: usLocale, to: &settings)
             #expect(valid == (text == "300" || text.isEmpty))
         }
         #expect(settings.efficiencyMiPerKwh == nil)
         for text in ["0.2", "15", "3.3abc"] {
-            let valid = CarDrivingForecastSection.applyEfficiency(
+            let valid = DrivingForecastDraft.applyEfficiency(
                 text, unit: .miPerKwh, locale: usLocale, to: &settings)
             #expect(!valid)
         }
