@@ -60,7 +60,7 @@ Forecasts read household feed presence and viewer-owned subscriptions in one que
 
 | Decision | Owner |
 | --- | --- |
-| Which trips affect the battery and which dates can the viewer see? | [Driving demand](planning/driving-demand.ts) builds separate planning blocks and visible daily totals. It orders consumption events once per plan for battery and headroom queries. |
+| Which trips affect the battery and which dates can the viewer see? | [Driving demand](planning/driving-demand.ts) builds separate planning blocks and visible daily totals. [Trip timing](planning/trip-timing.ts) defines away intervals, shared departure visibility and the gaps that permit charging. Demand assigns baseline consumption to the final block once. |
 | When is the car at home with a known price? | [Availability](planning/availability.ts) combines absences with tariff gaps. The reminder revision uses stable inputs even while an absence is in progress. |
 | How much export credit is available? | [Export banks](planning/export-banks.ts) projects each rate period using the solar and household inputs. The [interval sweep](planning/interval-sweep.ts) skips expired rows while keeping the first matching forecast in input order. |
 | When is the first charge needed? | [First charge requirements](planning/first-charge.ts) calculates the reserve deficit, target and recovery deadline before pricing. |
