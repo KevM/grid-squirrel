@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
+import * as accountRemoval from './account-deletion-repo';
+import { ActiveBatterySaverError } from './account-deletion-repo';
 
 const db = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn(), release: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: { connect: db.connect, query: db.query } }));
@@ -16,13 +17,13 @@ describe('account deletion transaction', () => {
             id: 'home', name: 'Home', shared: true, has_other_usable_member: true,
             other_members: [{ name: 'Rae', email: 'rae@example.test' }], original_reserve: null,
         }] });
-        const [home] = await new AccountDeletionRepo().getSitesForDeletion('leaver');
+        const [home] = await accountRemoval.getSitesForDeletion('leaver');
         expect(home.otherMembers).toEqual(['Rae · r***@e***']);
     });
 
     it('removes only the account’s attributed places even without current memberships', async () => {
         db.query.mockResolvedValue({ rowCount: 1, rows: [] });
-        await new AccountDeletionRepo().deleteAccount('former-member');
+        await accountRemoval.deleteAccount('former-member');
         expect(db.query).toHaveBeenCalledWith(
             'DELETE FROM "SiteIgnoredLocation" WHERE created_by_user_id = $1', ['former-member'],
         );
@@ -33,13 +34,23 @@ describe('account deletion transaction', () => {
             if (sql.includes('SiteIgnoredLocation')) throw new Error('cleanup failed');
             return { rowCount: 1, rows: [] };
         });
-        await expect(new AccountDeletionRepo().deleteAccount('former-member')).rejects.toThrow('cleanup failed');
+        await expect(accountRemoval.deleteAccount('former-member')).rejects.toThrow('cleanup failed');
         expect(db.query).toHaveBeenLastCalledWith('ROLLBACK');
         expect(db.release).toHaveBeenCalledOnce();
     });
 
+    it('preserves the original failure and discards the connection if rollback fails', async () => {
+        db.query.mockImplementation(async (sql: string) => {
+            if (sql === 'ROLLBACK') throw new Error('lost connection');
+            if (sql.includes('SiteIgnoredLocation')) throw new Error('cleanup failed');
+            return { rowCount: 1, rows: [] };
+        });
+        await expect(accountRemoval.deleteAccount('former-member')).rejects.toThrow('cleanup failed');
+        expect(db.release).toHaveBeenCalledWith(true);
+    });
+
     it('rejects a nonempty legacy selection before acquiring a connection', async () => {
-        await expect(new AccountDeletionRepo().deleteAccount('leaver', ['home'])).rejects.toThrow('Invalid deletion selection');
+        await expect(accountRemoval.deleteAccount('leaver', ['home'])).rejects.toThrow('Invalid deletion selection');
         expect(db.connect).not.toHaveBeenCalled();
     });
 
@@ -57,7 +68,7 @@ describe('account deletion transaction', () => {
             if (sql.includes('NOT EXISTS') && scenario !== 'shared') return { rows: [{ id: 'home' }] };
             return { rowCount: 1, rows: [] };
         });
-        const result = new AccountDeletionRepo().deleteAccount('leaver');
+        const result = accountRemoval.deleteAccount('leaver');
         if (scenario === 'handoff lost') {
             await expect(result).rejects.toBeInstanceOf(ActiveBatterySaverError);
             expect(statements.at(-1)).toBe('ROLLBACK');

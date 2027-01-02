@@ -17,10 +17,8 @@ vi.mock('./observability', () => ({
 }));
 vi.mock('@/features/account-deletion/server/account-deletion-repo', () => ({
     ActiveBatterySaverError: class extends Error {},
-    AccountDeletionRepo: class {
-        getSitesForDeletion = mocks.overview;
-        deleteAccount = mocks.remove;
-    },
+    getSitesForDeletion: mocks.overview,
+    deleteAccount: mocks.remove,
 }));
 vi.mock('./site-repo', () => ({
     SiteRepo: class {

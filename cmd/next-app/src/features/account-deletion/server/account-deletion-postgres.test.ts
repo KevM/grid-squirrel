@@ -14,7 +14,8 @@ vi.mock('@/lib/db', () => ({ pool: {
 
 import { objectStoreFromEnv } from '@/lib/history-archive/config';
 import { LOCAL_BUCKET, LOCAL_PREFIX } from '@/lib/history-archive/local-archive';
-import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
+import * as accountRemoval from './account-deletion-repo';
+import { ActiveBatterySaverError } from './account-deletion-repo';
 vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
@@ -169,7 +170,7 @@ const insertActiveHold = (siteId: string, startedBy = 'leaving') => local.databa
   INSERT INTO "BatteryHold" (site_id, status, original_reserve, target_reserve, parked_soc, baseline_load_w, safety_expires_at, started_by_user_id)
   VALUES ($1, 'active', 20, 100, 90, 500, now() + interval '1 hour', $2)`, [siteId, startedBy]);
 
-describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
+describe.skipIf(!safeSocket)('typeof accountRemoval isolated PostgreSQL', () => {
   afterAll(async () => { await local.database?.end(); });
 
   it.runIf(process.env.TEST_LOCAL_S3MOCK === '1')('erases only the deleted home in local S3Mock', async () => {
@@ -189,7 +190,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect((await store.getRange(key, 1, 3)).toString() === 'amp').toBe(true);
       await db.query('UPDATE "EnergyDayArchive" SET archive_bucket = $1, archive_object = $2 WHERE site_id = $3',
         [LOCAL_BUCKET, key, site]);
-      await new AccountDeletionRepo().deleteAccount('leaving');
+      await accountRemoval.deleteAccount('leaving');
       const { rows: [job] } = await db.query('SELECT id FROM "ArchiveErasure" WHERE site_id = $1', [site]);
       expect(await attemptErasure(db, job.id, store)).toBe('verified');
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
@@ -212,7 +213,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       UPDATE "User" SET auth_status='revoked', tesla_refresh_state='reconnect_required', auth_lost_at=now()-interval '3 days';
       UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days';
       SELECT activate_legacy_setup((SELECT fingerprint FROM legacy_cutoff_review))`);
-    const repo = new AccountDeletionRepo();
+    const repo = accountRemoval;
     expect(await repo.getSitesForDeletion('leaving', 'customer')).toEqual([]);
     const shared = scenario === 'explicit survivor';
     if (shared) await db.query(`INSERT INTO "User" (id) VALUES ('keeper');
@@ -239,7 +240,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     await db.query(`INSERT INTO "User" (id) VALUES ('invited');
       INSERT INTO "HomeMembership" (home_id, account_id, role, basis, confirmed_by_account_id)
         SELECT home_id,'invited','member','explicit','provider' FROM "HomeMembership" WHERE account_id='provider'`);
-    const repo = new AccountDeletionRepo();
+    const repo = accountRemoval;
     vi.stubEnv('HOME_MEMBERSHIP_READS', '');
     try {
       // Even with HOME_MEMBERSHIP_READS unset, deletion preview and internal checks include explicit members.
@@ -276,7 +277,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     await seedAccount('solo', 'sole');
     await seedCalendar('leaver', 'shared');
     await seedCalendar('keeper', 'shared');
-    await new AccountDeletionRepo().deleteAccount('solo');
+    await accountRemoval.deleteAccount('solo');
     await db.query(`WITH grants AS (
       INSERT INTO "OAuthGrant" (id, user_id, client_id, client_name, resource, scopes, max_expires_at, session_version)
       SELECT gen_random_uuid(), user_id, 'app', 'App', 'fixture', ARRAY['read'], now() + interval '1 day', 1
@@ -292,7 +293,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         FROM (VALUES ('sign_in', 'leaver@example.test', NULL), ('sign_in', 'CAR@example.test', NULL),
           ('sign_in', 'keeper@example.test', NULL), ('email_change', 'new@example.test', 'leaver'),
           ('email_change', 'leaver@example.test', 'keeper')) AS challenges(purpose, email, owner)`);
-    await new AccountDeletionRepo().deleteAccount('leaver');
+    await accountRemoval.deleteAccount('leaver');
     expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'leaver')).toBe(0);
     expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'keeper')).toBe(1);
     expect((await db.query(`SELECT 1 FROM "TeslaTariffSyncAttempt" WHERE status = 'sending' AND user_id IS NULL`)).rowCount).toBe(1);
@@ -350,7 +351,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
       await local.database.query(`UPDATE "SiteMember" SET tesla_energy_site_id='reinvite' WHERE site_id='site-a'`);
-      const review = new AccountDeletionRepo();
+      const review = accountRemoval;
       for (const shared of [true, false]) {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', String(shared));
         try {
@@ -389,7 +390,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       vi.stubEnv('DATABASE_URL', undefined);
       vi.stubEnv('R2_HISTORY_BUCKET', 'fixture');
       vi.stubEnv('HISTORY_ARCHIVE_KEY_PREFIX', '');
-      const result = await new AccountDeletionRepo().deleteAccount('leaving').finally(() => vi.unstubAllEnvs());
+      const result = await accountRemoval.deleteAccount('leaving').finally(() => vi.unstubAllEnvs());
 
       const { rows: [job] } = await db.query(`SELECT id, objects, verify_by - requested_at = interval '168 hours' AS timely
         FROM "ArchiveErasure" WHERE site_id = 'site-a'`);
@@ -612,14 +613,14 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
 
       await db.query(`INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label)
         VALUES ('site-shared', NULL, 'legacy', 'Unknown'), ('site-b', 'member-1', 'former', 'Former')`);
-      const overview = await new AccountDeletionRepo().getSitesForDeletion('member-1');
+      const overview = await accountRemoval.getSitesForDeletion('member-1');
       expect(overview).toEqual([
         { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['t***@e***'], activeHoldOriginalReserve: null },
       ]);
 
       // The surviving calendar was parsed today, so a sync would otherwise get a 304 and keep its old plan.
       await db.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now() WHERE id = $1', [remainingCalendar]);
-      const result = await new AccountDeletionRepo().deleteAccount('member-1');
+      const result = await accountRemoval.deleteAccount('member-1');
       expect(result).toEqual({ deletedSiteIds: [], survivingSiteIds: ['site-shared'] });
       expect(await countFor('User', 'id', 'member-1')).toBe(0);
       expect(await countFor('Site', 'id', 'site-shared')).toBe(1);
@@ -648,7 +649,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(siteRow).toEqual({ user_id: null, tesla_connection_user_id: null });
 
       // Deleting the last remaining member now removes the site and its history.
-      const second = await new AccountDeletionRepo().deleteAccount('member-2');
+      const second = await accountRemoval.deleteAccount('member-2');
       expect(second).toEqual({ deletedSiteIds: ['site-shared'], survivingSiteIds: [] });
       expect(await countFor('Site', 'id', 'site-shared')).toBe(0);
       expect(await countFor('EnergyDaySummary', 'site_id', 'site-shared')).toBe(0);
@@ -661,18 +662,18 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query('INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES (\'site-shared-hold\', \'member-hold-2\', \'tesla-hold-2\')');
       await insertActiveHold('site-shared-hold', 'member-hold-1');
 
-      await expect(new AccountDeletionRepo().deleteAccount('member-hold-1')).resolves.toEqual({
+      await expect(accountRemoval.deleteAccount('member-hold-1')).resolves.toEqual({
         deletedSiteIds: [],
         survivingSiteIds: ['site-shared-hold'],
       });
       expect(await countFor('BatteryHold', 'site_id', 'site-shared-hold')).toBe(1);
       await db.query('DELETE FROM "BatteryHold" WHERE site_id = \'site-shared-hold\'');
-      await new AccountDeletionRepo().deleteAccount('member-hold-2');
+      await accountRemoval.deleteAccount('member-hold-2');
     });
 
     it('keeps the recovery path until the latest restoration has confirmed readback', async () => {
       const db = local.database;
-      const repo = new AccountDeletionRepo();
+      const repo = accountRemoval;
       await seedAccount('restore-owner', 'restore-home');
       await insertActiveHold('restore-home', 'restore-owner');
       await db.query(`UPDATE "BatteryHold" SET verify_result = 'confirmed' WHERE site_id = 'restore-home'`);
@@ -701,7 +702,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
 
     it('does not permanently block deletion on stale or disconnected exhausted readbacks', async () => {
       const db = local.database;
-      const repo = new AccountDeletionRepo();
+      const repo = accountRemoval;
 
       await seedAccount('stale-mismatch', 'stale-mismatch-home');
       await insertActiveHold('stale-mismatch-home', 'stale-mismatch');
@@ -738,14 +739,14 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
           await db.query(`UPDATE "BatteryHold" SET status = 'cancelled', restored_at = now(),
             restore_reason = 'reserve_changed', cancelled_observed_reserve = 45 WHERE site_id = $1 AND status = 'active'`, [kind]);
         }
-        expect(await new AccountDeletionRepo().deleteAccount(kind)).not.toBe('awaiting_readback');
+        expect(await accountRemoval.deleteAccount(kind)).not.toBe('awaiting_readback');
         expect(await countFor('User', 'id', kind)).toBe(0);
       }
     });
 
     it('blocks forced shared deletion but permits a handoff to a usable member', async () => {
       const db = local.database;
-      const repo = new AccountDeletionRepo();
+      const repo = accountRemoval;
       await seedAccount('handoff-owner', 'handoff-home');
       await seedAccount('handoff-member', 'second-home');
       await db.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
@@ -762,7 +763,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await seedAccount('holding', 'site-c');
       await insertActiveHold('site-c', 'holding');
 
-      await expect(new AccountDeletionRepo().deleteAccount('holding')).rejects.toBeInstanceOf(ActiveBatterySaverError);
+      await expect(accountRemoval.deleteAccount('holding')).rejects.toBeInstanceOf(ActiveBatterySaverError);
 
       expect(await countFor('User', 'id', 'holding')).toBe(1);
       expect(await countFor('EnergyDayArchive', 'site_id', 'site-c')).toBe(1);
@@ -775,7 +776,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         [randomUUID()],
       );
 
-      await expect(new AccountDeletionRepo().deleteAccount('holding')).rejects.toBeInstanceOf(ActiveBatterySaverError);
+      await expect(accountRemoval.deleteAccount('holding')).rejects.toBeInstanceOf(ActiveBatterySaverError);
       expect(await countFor('User', 'id', 'holding')).toBe(1);
       expect(await countFor('Site', 'id', 'site-c')).toBe(1);
     });
@@ -790,7 +791,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         [randomUUID()],
       );
 
-      await expect(new AccountDeletionRepo().deleteAccount('claimer')).rejects.toBeInstanceOf(ActiveBatterySaverError);
+      await expect(accountRemoval.deleteAccount('claimer')).rejects.toBeInstanceOf(ActiveBatterySaverError);
       expect(await countFor('User', 'id', 'claimer')).toBe(1);
     });
 
@@ -803,7 +804,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await insertActiveHold('site-everyone', 'owner');
       await db.query('DELETE FROM "BatteryHold" WHERE site_id = \'site-everyone\'');
 
-      await expect(new AccountDeletionRepo().deleteAccount('owner', ['site-everyone', 'not-mine']))
+      await expect(accountRemoval.deleteAccount('owner', ['site-everyone', 'not-mine']))
         .rejects.toThrow('Invalid deletion selection');
       expect(await countFor('User', 'id', 'owner')).toBe(1);
       expect(await countFor('SiteMember', 'site_id', 'site-everyone')).toBe(2);
@@ -820,7 +821,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query('INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES (\'site-everyone-hold\', \'m2\', \'tesla-m2\')');
       await insertActiveHold('site-everyone-hold', 'o2');
 
-      await expect(new AccountDeletionRepo().deleteAccount('o2', ['site-everyone-hold'])).rejects.toThrow('Invalid deletion selection');
+      await expect(accountRemoval.deleteAccount('o2', ['site-everyone-hold'])).rejects.toThrow('Invalid deletion selection');
       expect(await countFor('Site', 'id', 'site-everyone-hold')).toBe(1);
       expect(await countFor('SiteMember', 'site_id', 'site-everyone-hold')).toBe(2);
     });
@@ -841,7 +842,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         await first.query('DELETE FROM "User" WHERE id = \'race-a\'');
 
         // B's deletion starts while A is in flight and must block on the site lock.
-        const second = new AccountDeletionRepo().deleteAccount('race-b');
+        const second = accountRemoval.deleteAccount('race-b');
         const settled = second.then(() => 'resolved', () => 'rejected');
         const deadline = Date.now() + 5000;
         for (;;) {
@@ -871,7 +872,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       // An installation left behind when the membership was removed (membership flag off).
       await db.query('INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES (\'site-trmnl-other\', \'trmnl-owner\')');
 
-      await new AccountDeletionRepo().deleteAccount('trmnl-owner');
+      await accountRemoval.deleteAccount('trmnl-owner');
 
       expect(await countFor('TrmnlInstallation', 'installed_by_user_id', 'trmnl-owner')).toBe(0);
       expect(await countFor('TrmnlInstallation', 'site_id', 'site-trmnl-other')).toBe(1);
@@ -914,7 +915,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         [randomUUID()],
       );
 
-      await expect(new AccountDeletionRepo().deleteAccount('claim-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
+      await expect(accountRemoval.deleteAccount('claim-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
       expect(await countFor('User', 'id', 'claim-leaver')).toBe(1);
     });
 
@@ -925,22 +926,22 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query('INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id, commands_denied_at) VALUES (\'site-cmd-denied\', \'cmd-readonly\', \'tesla-ro\', now())');
       await insertActiveHold('site-cmd-denied', 'cmd-leaver');
 
-      const [overview] = await new AccountDeletionRepo().getSitesForDeletion('cmd-leaver');
+      const [overview] = await accountRemoval.getSitesForDeletion('cmd-leaver');
       expect(overview.hasOtherUsableMember).toBe(false);
-      await expect(new AccountDeletionRepo().deleteAccount('cmd-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
+      await expect(accountRemoval.deleteAccount('cmd-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
 
       // A denial older than a week no longer counts against them.
       await db.query(`UPDATE "SiteMember" SET commands_denied_at = now() - interval '8 days' WHERE user_id = 'cmd-readonly'`);
-      const [later] = await new AccountDeletionRepo().getSitesForDeletion('cmd-leaver');
+      const [later] = await accountRemoval.getSitesForDeletion('cmd-leaver');
       expect(later.hasOtherUsableMember).toBe(true);
       await db.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='cmd-readonly'`);
-      const [suspended] = await new AccountDeletionRepo().getSitesForDeletion('cmd-leaver');
+      const [suspended] = await accountRemoval.getSitesForDeletion('cmd-leaver');
       expect(suspended.hasOtherUsableMember).toBe(false);
-      await expect(new AccountDeletionRepo().deleteAccount('cmd-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
+      await expect(accountRemoval.deleteAccount('cmd-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
     });
 
     it('finishes without error when the account is already gone', async () => {
-      await expect(new AccountDeletionRepo().deleteAccount('missing')).resolves.toEqual({
+      await expect(accountRemoval.deleteAccount('missing')).resolves.toEqual({
         deletedSiteIds: [],
         survivingSiteIds: [],
       });
