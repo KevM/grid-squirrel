@@ -39,7 +39,7 @@ final class FixedComparisonChangeModel {
         state = .loading
         do {
             let response = try await loadPlans(row.from)
-            let options = FixedComparisonPicker.options(from: response.plans)
+            let options = FixedComparisonPresentation.options(from: response.plans)
             offered = options
             state = options.isEmpty ? .enteringRates : .choosing(options)
         } catch is CancellationError {

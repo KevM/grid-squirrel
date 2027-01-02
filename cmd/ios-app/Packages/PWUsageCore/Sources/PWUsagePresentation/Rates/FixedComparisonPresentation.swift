@@ -16,19 +16,29 @@ enum FixedComparisonPresentation {
     static let loadingPlans = "Loading plans…"
     static let useRatesTitle = "Use"
 
+    /// The utility's fixed plans only, the standard (default) plan first.
+    static func fixedPlans(_ plans: [UtilityPlanDTO]) -> [UtilityPlanDTO] {
+        let fixed = plans.filter { $0.kind == .fixed }
+        return fixed.filter { $0.isDefault == true } + fixed.filter { $0.isDefault != true }
+    }
+
+    static func options(from plans: [UtilityPlanDTO]) -> [FixedComparisonOption] {
+        fixedPlans(plans).map(FixedComparisonOption.init(plan:))
+    }
+
     /// The plan's name, or `No fixed comparison yet` for a gap.
     static func title(_ row: FixedComparisonRow) -> String {
         row.reference?.name ?? noComparison
     }
 
     /// `$0.16 / kWh` from the reference's first flat rate; nil for a gap.
-    static func rate(_ row: FixedComparisonRow, currency: String) -> String? {
+    static func rate(_ row: FixedComparisonRow, currency: String, locale: Locale = .current) -> String? {
         guard let rate = row.reference?.seasons.first?.weekdayPeriods.first?.buyRate else { return nil }
-        return rateText(rate, currency: currency)
+        return rateText(rate, currency: currency, locale: locale)
     }
 
-    static func rateText(_ rate: Double, currency: String) -> String {
-        "\(RateFormatting.formatRate(rate, currency: currency)) / kWh"
+    static func rateText(_ rate: Double, currency: String, locale: Locale = .current) -> String {
+        "\(RateFormatting.formatRate(rate, currency: currency, locale: locale)) / kWh"
     }
 
     /// Only a stored, server-estimated reference is "Estimated"; a staged or owner-chosen one never is.
@@ -37,8 +47,8 @@ enum FixedComparisonPresentation {
     }
 
     /// `$0.16 / kWh · Estimated`; nil for a gap.
-    static func detail(_ row: FixedComparisonRow, currency: String) -> String? {
-        guard let rate = rate(row, currency: currency) else { return nil }
+    static func detail(_ row: FixedComparisonRow, currency: String, locale: Locale = .current) -> String? {
+        guard let rate = rate(row, currency: currency, locale: locale) else { return nil }
         return isEstimated(row) ? "\(rate) · \(estimatedBadge)" : rate
     }
 
@@ -49,7 +59,7 @@ enum FixedComparisonPresentation {
 }
 
 extension FixedComparisonOption {
-    func rateText(currency: String) -> String? {
-        buyRate.map { FixedComparisonPresentation.rateText($0, currency: currency) }
+    func rateText(currency: String, locale: Locale = .current) -> String? {
+        buyRate.map { FixedComparisonPresentation.rateText($0, currency: currency, locale: locale) }
     }
 }

@@ -30,7 +30,7 @@ enum TariffSheetModal: Identifiable, Equatable {
     }
 
     /// The change flow this modal opens; a public plan unless it restores Tesla's.
-    var changeKind: RatePlanChangeModel.Kind {
+    var changeKind: RatePlanChangeKind {
         if case .restore(let period) = self {
             return .restoreTesla(selectionID: period.selectionId ?? 0, planName: period.name)
         }

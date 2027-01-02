@@ -185,9 +185,7 @@ struct TariffPeriodCardView: View {
                     if !isStacked {
                         Spacer()
                     }
-                    let buy = RateFormatting.formatRate(item.buyRate, currency: currency)
-                    let sell = RateFormatting.formatRate(item.sellRate, currency: currency)
-                    Text("Buy \(buy) · Sell \(sell)")
+                    Text(RateFormatting.buySell(item, currency: currency))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }

@@ -1,4 +1,4 @@
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Sync to Tesla sending status")
@@ -9,7 +9,7 @@ struct TeslaSyncSendingStatusTests {
         #expect(TeslaSyncCopy.sendingStatus(afterSeconds: 3.9) == "Sending your plan to Tesla…")
     }
 
-    @Test("After the write, it says PWUsage is waiting for Tesla to confirm and how long that can take")
+    @Test("After the write, it says the app is waiting for Tesla to confirm and how long that can take")
     func waitingAfter() {
         let waiting = "Waiting for Tesla to confirm. This can take up to 20 seconds."
         #expect(TeslaSyncCopy.sendingStatus(afterSeconds: 4) == waiting)
