@@ -1,8 +1,4 @@
-import CryptoKit
 import Foundation
-import Observation
-import os
-import OSLog
 import PWUsageCore
 
 /// The APNs environment a build's `aps-environment` entitlement selects. The
@@ -10,16 +6,6 @@ import PWUsageCore
 /// production only from the production deployment.
 enum ApnsEnvironment: String, Codable, Sendable {
     case sandbox, production
-
-    /// Reads `PWUSAGE_APS_ENVIRONMENT`, which project.yml sets from the same build
-    /// setting as the entitlement, so the two cannot disagree.
-    static func fromBundle(_ bundle: Bundle = .main) -> Self? {
-        switch bundle.object(forInfoDictionaryKey: "PWUSAGE_APS_ENVIRONMENT") as? String {
-        case "development": .sandbox
-        case "production": .production
-        default: nil
-        }
-    }
 }
 
 struct BatteryHoldActivityRegistration: Encodable, Equatable, Sendable {

@@ -149,7 +149,7 @@ extension PWUsageAppModelTests {
         let activityAPI = FakeActivityAPI()
         let live = BatteryHoldActivityCoordinator(
             host: host, api: activityAPI, apnsEnvironment: .sandbox,
-            store: .init(defaults: makeDefaults()), sleep: { _ in })
+            store: .init(defaults: makeDefaults()), accessScope: { nil }, sleep: { _ in })
         let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
                                     userDefaults: makeDefaults(), liveActivities: live)
         await model.bootstrap()

@@ -20,27 +20,19 @@ struct BatteryHoldSheet: View {
     @State private var reserve = SetupReserveCache()
     @State private var lookupID = UUID()
 
-    private var showingSetup: Bool {
-        coordinator.batteryHold.response != nil && coordinator.batteryHold.response?.hold == nil
+    private var screen: BatterySaverScreen {
+        BatterySaverScreen(state: coordinator.batteryHold, site: site.id, selected: coordinator.selectedSiteID,
+                           generation: coordinator.siteGeneration, authorized: coordinator.canRequestAccountData,
+                           reconnect: coordinator.requiresTeslaReconnect)
     }
 
-    private struct Lookup: Equatable {
-        let generation: Int
-        let request: UUID
-    }
-
-    private var lookup: Lookup? {
-        // Restore publishes idle setup before reconciliation finishes. Start polling only once it settles.
-        guard coordinator.batteryHold.canReadSetupReserve, scenePhase == .active, coordinator.canRequestAccountData,
-              !coordinator.requiresTeslaReconnect, coordinator.selectedSiteID == site.id else { return nil }
-        return Lookup(generation: coordinator.siteGeneration, request: lookupID)
-    }
+    private var showingSetup: Bool { screen.showingSetup }
+    private var lookup: BatterySaverScreen.Lookup? { screen.lookup(active: scenePhase == .active, id: lookupID) }
 
     private var preferredSize: PresentationDetent {
-        let state = coordinator.batteryHold
-        guard !dynamicTypeSize.isAccessibilitySize, state.response?.notice == nil,
-              state.failure == nil else { return .large }
-        return .height(dynamicTypeSize > .xLarge ? 600 : 520)
+        guard let height = screen.height(accessibility: dynamicTypeSize.isAccessibilitySize,
+                                         largeText: dynamicTypeSize > .xLarge) else { return .large }
+        return .height(height)
     }
 
     private var selectedSize: Binding<PresentationDetent> {
@@ -239,13 +231,12 @@ struct BatteryHoldSheet: View {
     }
 
     private func reserveStatus(at date: Date) -> SetupReserveCache.Status {
-        guard coordinator.canRequestAccountData, !coordinator.requiresTeslaReconnect,
-              coordinator.selectedSiteID == site.id else { return .unavailable }
+        guard screen.canReadReserve else { return .unavailable }
         return reserve.status(site: site.id, generation: coordinator.siteGeneration, at: date,
                               statusCurrent: coordinator.batteryHold.statusIsCurrent(at: date))
     }
 
-    private func refreshReserve(_ request: Lookup?) async {
+    private func refreshReserve(_ request: BatterySaverScreen.Lookup?) async {
         guard let request else {
             if !showingSetup || !coordinator.canRequestAccountData || coordinator.requiresTeslaReconnect {
                 reserve = SetupReserveCache()
@@ -288,8 +279,7 @@ struct BatteryHoldSheet: View {
     private func dismissNotice() { send(.dismiss) }
 
     private func showLiveActivity(_ hold: BatteryHold) {
-        guard coordinator.selectedSiteID == site.id, coordinator.batteryHold.response?.hold?.id == hold.id,
-              BatteryHoldPresentation.isConfirmed(coordinator.batteryHold, at: .now) else { return }
+        guard screen.canShowActivity(holdID: hold.id, now: .now) else { return }
         liveActivities?.show(hold, siteID: site.id, timeZone: timeZone)
     }
 
@@ -299,11 +289,9 @@ struct BatteryHoldSheet: View {
             showingRefreshNotice = true
             return
         }
-        let generation = coordinator.siteGeneration
-        let holdID = coordinator.batteryHold.response?.hold?.id
+        let target = screen.target
         Task {
-            guard coordinator.siteGeneration == generation,
-                  coordinator.batteryHold.response?.hold?.id == holdID else { return }
+            guard screen.accepts(target) else { return }
             await coordinator.batteryHoldModel.send(command) { showingRefreshNotice = true }
         }
     }

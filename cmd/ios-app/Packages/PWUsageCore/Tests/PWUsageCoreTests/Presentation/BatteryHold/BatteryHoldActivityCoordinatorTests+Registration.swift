@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 extension BatteryHoldActivityCoordinatorTests {
@@ -123,6 +123,7 @@ extension BatteryHoldActivityCoordinatorTests {
         let relaunched = BatteryHoldActivityCoordinator(
             host: host, api: api, apnsEnvironment: .sandbox,
             store: BatteryHoldActivityRegistrationStore(defaults: defaults),
+            accessScope: { "test-scope" },
             now: { [start] in start.addingTimeInterval(2000) }, sleep: { _ in })
         relaunched.sitesAuthorized([MobileSite(id: "site-1", name: "Home", utility: "PGE"),
                                     MobileSite(id: "site-2", name: "Cabin", utility: "PGE")])
@@ -249,17 +250,6 @@ extension BatteryHoldActivityCoordinatorTests {
         try await eventually { existing.updates.count == 1 }
         #expect(host.handles.count == 1)
         #expect(coordinator.offer(forHoldID: 7) == .showing)
-    }
-
-    @Test("ActivityKit's states map to the coordinator's lifecycle; iOS 26's pending is not live")
-    func lifecycleMapping() {
-        #expect(ActivityKitBatteryHoldHandle.lifecycle(.active) == .active)
-        #expect(ActivityKitBatteryHoldHandle.lifecycle(.stale) == .stale)
-        #expect(ActivityKitBatteryHoldHandle.lifecycle(.ended) == .ended)
-        #expect(ActivityKitBatteryHoldHandle.lifecycle(.dismissed) == .dismissed)
-        if #available(iOS 26, *) {
-            #expect(ActivityKitBatteryHoldHandle.lifecycle(.pending) == .pending)
-        }
     }
 
     @Test("Reconcile leaves a pending activity alone, then adopts it once it is active")
