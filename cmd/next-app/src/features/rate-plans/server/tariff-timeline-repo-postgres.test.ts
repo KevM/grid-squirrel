@@ -1,3 +1,4 @@
+import { resolveTariffForDate, resolveTariffsForDates } from './tariff-date-reads';
 import { loadHistoryWindowInput } from '@/features/rate-plans/server/urdb/history-window';
 import { priceBillUsage } from '@/features/billing/domain/bill-pricing';
 import { readMobileBillConfiguration } from '@/features/billing/server/mobile-bill-revision';
@@ -66,7 +67,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     const repo = new TariffTimelineRepo();
     const bill = async () => {
       const dates = ['2025-12-31','2026-01-01'];
-      const plans = await repo.resolveTariffsForDates(db, 's1', dates);
+      const plans = await resolveTariffsForDates(db, 's1', dates);
       const lines = (await db.query('SELECT * FROM bill_line ORDER BY tariff_id')).rows;
       const usage = dates.map((date, i) => {
         const tariff = plans.get(date)![0];
@@ -91,7 +92,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     expect(await bill()).toEqual(before);
     expect(await readMobileBillConfiguration('s1')).toEqual(legacyConfig);
     expect(await repo.getTimeline('s1', 'u1')).toEqual(timeline);
-    expect(await repo.resolveTariffsForDates(db, 's2', ['2026-01-01'])).toEqual(new Map([['2026-01-01', []]]));
+    expect(await resolveTariffsForDates(db, 's2', ['2026-01-01'])).toEqual(new Map([['2026-01-01', []]]));
     await expect(db.query(`INSERT INTO "Tariff" (site_id,name,utility_service_id)
       SELECT 's2','Wrong owner',utility_service_id FROM "Site" WHERE id='s1'`)).rejects.toMatchObject({ code: '23503' });
     await db.query(`UPDATE "UtilityService" SET billing_start_day=21
@@ -223,13 +224,13 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
         queries.push(String(args[0]));
         return Reflect.apply(client.query, client, args);
       } } as unknown as typeof client;
-      const batch = await repo.resolveTariffsForDates(counting, 's-batch', dates);
+      const batch = await resolveTariffsForDates(counting, 's-batch', dates);
       // One period read, then the tariff, season and schedule reads: not four lookups per date.
       expect(queries).toHaveLength(4);
       const names = dates.map(date => batch.get(date)?.[0]?.name);
       expect(names).toEqual(['Plan 2024', 'Plan 2024', 'Plan 2024', 'Plan 2026']);
       for (const date of dates) {
-        const single = await repo.resolveTariffForDate(client, 's-batch', date);
+        const single = await resolveTariffForDate(client, 's-batch', date);
         expect(single.tariffs[0]?.id).toBe(batch.get(date)?.[0]?.id);
         expect(single.schedules.length).toBeGreaterThan(0);
       }
@@ -250,7 +251,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     await local.database.query(`DELETE FROM "TariffEffectivePeriod" WHERE site_id = 's-noperiod'`);
     const client = await local.database.connect();
     try {
-      const batch = await new TariffTimelineRepo().resolveTariffsForDates(client, 's-noperiod', ['2025-01-01', '2026-01-01']);
+      const batch = await resolveTariffsForDates(client, 's-noperiod', ['2025-01-01', '2026-01-01']);
       expect([...batch.values()].map(t => t[0]?.name)).toEqual(['Only Current', 'Only Current']);
     } finally {
       client.release();
@@ -438,7 +439,7 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     const repo = new TariffTimelineRepo();
     const client = await local.database.connect();
     try {
-      const resolved = await repo.resolveTariffForDate(client, 's7', '2026-06-15');
+      const resolved = await resolveTariffForDate(client, 's7', '2026-06-15');
       expect(resolved.tariffs[0]?.id).toBe(teslaTariffId);
     } finally {
       client.release();
