@@ -3,7 +3,7 @@ import { errorFields, logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { TrmnlPluginConflictError } from '@/features/trmnl/server/trmnl-installation-repo';
-import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
+import * as trmnlOps from '@/features/trmnl/server/trmnl-service';
 import { getAuthorizedSiteIds, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { SiteRepo } from '@/lib/site-repo';
 import { withRequestContext } from '@/lib/request-context';
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         }
 
         // Save installation
-        const service = new TrmnlService();
+        const service = trmnlOps;
         const defaultInstallationJson = mergeTrmnlComponentScreensIntoInstallationJson(
             null,
             buildDefaultTrmnlComponentScreens()

@@ -63,7 +63,7 @@ vi.mock('next/server', () => ({ after: vi.fn() }));
 const returningMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { isReturningSetup = returningMock; } }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
-vi.mock('@/features/trmnl/server/trmnl-service', () => ({ TrmnlService: class { getInstallationsBySiteId = installationsMock; } }));
+vi.mock('@/features/trmnl/server/trmnl-service', () => ({ getInstallationsBySiteId: installationsMock }));
 vi.mock('@/lib/user-repo', () => ({ getSiteMemberEmails: memberEmailsMock }));
 vi.mock('@/features/rate-plans/server/timeline-operations', () => ({ getTimeline: timelineMock }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: currentSessionMock, getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));

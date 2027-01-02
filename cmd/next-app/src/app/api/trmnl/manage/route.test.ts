@@ -15,11 +15,9 @@ vi.mock('@/lib/auth-checks', () => ({
     getAuthorizedSiteIds: async () => state.homes,
 }));
 vi.mock('@/features/trmnl/server/trmnl-installation-repo', () => ({
-    TrmnlInstallationRepo: class {
-        upsertSettings = state.save;
-        async findSettingsByUuid() {
-            return state.installed ? { site_id: 'home', installed_by_user_id: 'owner', plugin_setting_id: 42 } : undefined;
-        }
+    upsertSettings: state.save,
+    async findSettingsByUuid() {
+        return state.installed ? { site_id: 'home', installed_by_user_id: 'owner', plugin_setting_id: 42 } : undefined;
     },
 }));
 

@@ -1,5 +1,5 @@
 import type { ApnsEnvironment } from '../domain/activity-registration';
-import { siteAccessPredicate } from './activity-access';
+import { installationAccessSql } from '@/lib/installation-access';
 import { pool } from '@/lib/db';
 
 // A delivery claim outlives any run (see the delivery service budget), so only a dead worker's rows are re-claimed.
@@ -29,7 +29,7 @@ export async function claimForDelivery(params: { owner: string; environments: re
         AND a.apns_environment = ANY($1::text[])
         AND (a.next_attempt_at IS NULL OR a.next_attempt_at <= now())
         AND (a.claim_expires_at IS NULL OR a.claim_expires_at <= now())
-        AND u.is_active = true AND (${siteAccessPredicate()})
+        AND u.is_active = true AND (${installationAccessSql()})
       ORDER BY (a.desired_snapshot->>'status' = 'active'), a.next_attempt_at NULLS FIRST, a.id
       LIMIT $2
       FOR UPDATE OF a SKIP LOCKED)

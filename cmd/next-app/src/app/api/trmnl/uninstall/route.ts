@@ -1,6 +1,6 @@
 import { errorFields, logEvent } from '@/lib/observability';
 import { NextResponse } from 'next/server';
-import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
+import * as trmnlOps from '@/features/trmnl/server/trmnl-service';
 
 export async function POST(request: Request) {
     try {
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
         }
 
         // Acknowledge retries without revealing whether this UUID is still linked.
-        const deleted = await new TrmnlService().deleteInstallation(user_uuid, token);
+        const deleted = await trmnlOps.deleteInstallation(user_uuid, token);
         if (!deleted) logEvent('info', 'trmnl.uninstall.not-matched');
         return NextResponse.json({ success: true });
     } catch (error) {

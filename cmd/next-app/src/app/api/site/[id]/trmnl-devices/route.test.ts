@@ -4,9 +4,7 @@ const { verifyMock, listMock } = vi.hoisted(() => ({ verifyMock: vi.fn(), listMo
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: async () => ({ id: 'owner' }), verifySiteAccess: verifyMock }));
 vi.mock('@/features/trmnl/server/trmnl-service', () => ({
-    TrmnlService: class {
-        getInstallationsBySiteId = listMock;
-    }
+    getInstallationsBySiteId: listMock,
 }));
 
 import { GET } from './route';

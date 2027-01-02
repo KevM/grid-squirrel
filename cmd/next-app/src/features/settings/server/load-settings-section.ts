@@ -1,6 +1,6 @@
 import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
 import { memberDevices } from '@/features/trmnl/server/trmnl-devices';
-import { TrmnlService } from '@/features/trmnl/server/trmnl-service';
+import * as trmnlOps from '@/features/trmnl/server/trmnl-service';
 import type { SiteSettingsSection } from '@/lib/site-settings';
 import * as accountOps from '@/lib/user-repo';
 
@@ -20,7 +20,7 @@ export async function loadSettingsSection(
         }
         case 'connections': {
             const [rows, memberId] = await Promise.all([
-                new TrmnlService().getInstallationsBySiteId(siteId, { includeTokens: false }),
+                trmnlOps.getInstallationsBySiteId(siteId, { includeTokens: false }),
                 getMemberId(),
             ]);
             return { ...empty, devices: memberDevices(rows, memberId) };

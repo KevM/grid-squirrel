@@ -1,7 +1,7 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 
 import { NextResponse } from 'next/server';
-import { TrmnlInstallationRepo } from '@/features/trmnl/server/trmnl-installation-repo';
+import * as installationStore from '@/features/trmnl/server/trmnl-installation-repo';
 import { getCurrentUser, getAuthorizedSiteIds } from '@/lib/auth-checks';
 import {
     extractTrmnlCarouselIndex,
@@ -25,7 +25,7 @@ export const GET = observeRoute('/api/trmnl/manage', async (request: Request) =>
 
     const viewer = await getCurrentUser();
     if (!viewer) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
-    const installation = await new TrmnlInstallationRepo().findSettingsByUuid(uuid);
+    const installation = await installationStore.findSettingsByUuid(uuid);
     if (installation?.installed_by_user_id !== viewer.id) {
         logEvent('info', 'trmnl.manage.unavailable', { reason: installation ? 'different-installer' : 'uuid-not-linked' });
         return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
@@ -67,7 +67,7 @@ export const POST = observeRoute('/api/trmnl/manage', async (request: Request) =
         const viewer = await getCurrentUser();
         if (!viewer) return rejectSave(401, 'sign-in-required', 'Sign in required');
 
-        const installationRepo = new TrmnlInstallationRepo();
+        const installationRepo = installationStore;
         const existingInstallation = await installationRepo.findSettingsByUuid(uuid);
         // Only operators should be able to distinguish missing links from access denials.
         if (!existingInstallation) return rejectSave(403, 'uuid-not-linked', 'Unauthorized');

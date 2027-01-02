@@ -12,9 +12,9 @@ vi.mock('@/lib/db', () => ({
     }
 }));
 
-import { TrmnlInstallationRepo } from './trmnl-installation-repo';
+import * as installationStore from './trmnl-installation-repo';
 
-describe('TrmnlInstallationRepo', () => {
+describe('TRMNL installation operations', () => {
     beforeEach(() => {
         queryMock.mockReset();
         connect.mockReset();
@@ -29,7 +29,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('findByUuid queries correct table', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 1, uuid: 'uuid-123' }] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const result = await repo.findByUuid('uuid-123');
         expect(result?.uuid).toBe('uuid-123');
         expect(queryMock).toHaveBeenCalledWith(
@@ -40,7 +40,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('findBySiteId queries with ordering and limit', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 2 }] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         await repo.findBySiteId('site-abc');
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringMatching(/FROM "TrmnlInstallation"\s+WHERE site_id = \$1/),
@@ -50,7 +50,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('findAllBySiteId returns every install for the site, best first, without a limit', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 2 }, { id: 1 }] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const result = await repo.findAllBySiteId('site-abc');
         expect(result).toEqual([{ id: 2 }, { id: 1 }]);
         const [sql, params] = queryMock.mock.calls[0];
@@ -62,7 +62,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('selects credentials only on explicit requests and never selects fingerprints', async () => {
         queryMock.mockResolvedValue({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         await repo.findByUuid('display');
         await repo.findBySiteId('site');
         await repo.findAllBySiteId('site');
@@ -76,7 +76,7 @@ describe('TrmnlInstallationRepo', () => {
     });
 
     it('requires a single verified pending row even when the other match is unverified', async () => {
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const verified = { id: 1, plugin_setting_id_verified: true };
         const legacy = { id: 2, plugin_setting_id_verified: false };
         queryMock.mockResolvedValueOnce({ rows: [legacy] })
@@ -87,18 +87,20 @@ describe('TrmnlInstallationRepo', () => {
         expect(await repo.findPendingByPluginId(999)).toEqual(verified);
     });
 
-    it('findLatestLoosePending queries correctly', async () => {
+    it('limits loose candidates to the supplied age and orders ties deterministically', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
-        await repo.findLatestLoosePending();
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('uuid IS NULL AND plugin_setting_id IS NULL')
-        );
+        await installationStore.findRecentLoosePending(60000);
+        const [sql, args] = queryMock.mock.calls[0];
+        expect(sql).toContain('uuid IS NULL');
+        expect(sql).toContain('plugin_setting_id IS NULL');
+        expect(sql).toContain('created_at >= NOW()');
+        expect(sql).toContain('ORDER BY created_at DESC, id DESC');
+        expect(args).toEqual([60000]);
     });
 
     it('create inserts correct parameters', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 10 }] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const id = await repo.create('site-1', 'uuid-1', 456, { name: 'test' }, 'token-abc');
         expect(id).toBe(10);
         expect(queryMock).toHaveBeenCalledWith(
@@ -111,12 +113,12 @@ describe('TrmnlInstallationRepo', () => {
         const { encryptSecret } = await import('@/lib/token-crypto');
         const encrypted = encryptSecret('secret', 'TrmnlInstallation:access_token');
         queryMock.mockResolvedValueOnce({ rows: [{ id: 1, access_token: encrypted, refresh_token: 'legacy', access_token_fp: 'digest' }] });
-        expect(await new TrmnlInstallationRepo().findByUuid('uuid', { includeTokens: true })).toEqual({ id: 1, access_token: 'secret', refresh_token: 'legacy' });
+        expect(await installationStore.findByUuid('uuid', { includeTokens: true })).toEqual({ id: 1, access_token: 'secret', refresh_token: 'legacy' });
     });
 
     it('upsertSettings saves settings payload', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 12 }] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         await repo.upsertSettings('uuid-1', 'site-1', { a: 1 }, 'installer');
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('WHERE uuid = $1 AND installed_by_user_id = $4'),
@@ -126,7 +128,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('updateWebhookMetadata updates only metadata when id, uuid, and site_id still match', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 1 }] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const ok = await repo.updateWebhookMetadata(1, 'uuid-1', 'site-1', 55, { screens: [] });
         expect(ok).toBe(true);
         expect(queryMock).toHaveBeenCalledWith(
@@ -141,7 +143,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('updateJson updates settings config', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         await repo.updateJson(42, { cfg: true });
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('UPDATE "TrmnlInstallation" SET json = $1 WHERE id = $2'),
@@ -151,7 +153,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('updateCarouselIndex updates only the carousel_index key inside json column', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         await repo.updateCarouselIndex(42, 2);
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('UPDATE "TrmnlInstallation" SET json = jsonb_set(COALESCE(json, \'{}\'::jsonb), \'{carousel_index}\', to_jsonb($1::int), true) WHERE id = $2'),
@@ -167,7 +169,7 @@ describe('TrmnlInstallationRepo', () => {
             release: vi.fn(),
         };
         connect.mockResolvedValueOnce(client);
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         await expect(repo.claimPendingById(5, 'device', 99, {})).rejects.toBe(failure);
         expect(client.query).toHaveBeenNthCalledWith(1, 'BEGIN ISOLATION LEVEL READ COMMITTED');
         expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
@@ -176,7 +178,7 @@ describe('TrmnlInstallationRepo', () => {
 
     it('create with allowedExistingSiteIds enforces site_id ownership in ON CONFLICT WHERE and returns null when rejected', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const id = await repo.create('site-a', 'uuid-b', 10, {}, 'tok-a', 'user-a', {
             allowedExistingSiteIds: ['site-a']
         });
@@ -190,7 +192,7 @@ describe('TrmnlInstallationRepo', () => {
     it('guards deletion against replacement after authentication', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 9, access_token: 'old' }] })
             .mockResolvedValueOnce({ rowCount: 0 });
-        expect(await new TrmnlInstallationRepo().deleteIfTokenMatches('display', 'old')).toBe(false);
+        expect(await installationStore.deleteIfTokenMatches('display', 'old')).toBe(false);
         expect(queryMock).toHaveBeenLastCalledWith(
             expect.stringContaining('WHERE id = $1 AND uuid = $2 AND access_token = $3'), [9, 'display', 'old']
         );
@@ -198,7 +200,7 @@ describe('TrmnlInstallationRepo', () => {
 
 });
 
-describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
+describe('installationStore.findByUuidWithSite', () => {
     beforeEach(() => {
         queryMock.mockReset();
         connect.mockReset();
@@ -209,7 +211,7 @@ describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
     it.each(['wrong', 'signed.management.jwt', 'enc:v1:missing:invalid:invalid'])(
         'does not load home data or delete a display on credential mismatch (%s)', async stored => {
             queryMock.mockResolvedValue({ rows: [{ id: 1, site_id: 'home', access_token: stored }] });
-            const repo = new TrmnlInstallationRepo();
+            const repo = installationStore;
             expect(await repo.findByUuidWithSite('display', { includeTokens: true, deviceToken: 'other' })).toBeUndefined();
             expect(await repo.deleteIfTokenMatches('display', 'other')).toBe(false);
             expect(queryMock).toHaveBeenCalledTimes(2);
@@ -233,7 +235,7 @@ describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
         });
         queryMock.mockResolvedValueOnce({ rows: [] });
 
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const result = await repo.findByUuidWithSite('u-1', { includeTokens: true, deviceToken: 'device-token' });
         expect(result?.installation.uuid).toBe('u-1');
         expect(result?.installation).not.toHaveProperty('access_token');
@@ -243,7 +245,7 @@ describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
 
     it('returns undefined when installation not found', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const result = await repo.findByUuidWithSite('missing');
         expect(result).toBeUndefined();
     });
@@ -253,7 +255,7 @@ describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
             .mockResolvedValueOnce({ rows: [{ id: 1, uuid: 'u-1', site_id: 'orphan' }] })
             .mockResolvedValueOnce({ rows: [] })
             .mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
+        const repo = installationStore;
         const result = await repo.findByUuidWithSite('u-1');
         expect(result).toBeUndefined();
     });
