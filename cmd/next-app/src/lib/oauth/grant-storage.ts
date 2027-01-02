@@ -28,3 +28,13 @@ export function membershipLost(error: unknown): boolean {
     return error instanceof Object && 'code' in error && error.code === '23503'
         && 'constraint' in error && error.constraint === 'oauth_grant_membership';
 }
+
+/** Limit activity writes even when the same grant is used for frequent reads. */
+export async function recordGrantUse(db: Pick<PoolClient, 'query'>, grantId: string): Promise<void> {
+    await db.query(
+        `UPDATE "OAuthGrant"
+         SET last_used_at = now()
+         WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '15 minutes')`,
+        [grantId],
+    );
+}

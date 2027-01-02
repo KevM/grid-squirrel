@@ -9,7 +9,7 @@ import {
     type OAuthAccessContext,
     type OAuthScope,
 } from './types';
-import { sha256Buffer } from './grant-storage';
+import { recordGrantUse, sha256Buffer } from './grant-storage';
 
 const BEARER_TOKEN_PREFIX = { access: ACCESS_TOKEN_PREFIX, integration: INTEGRATION_TOKEN_PREFIX } as const;
 /** Each token kind belongs to one grant kind, so an app token can never ride a token grant or the reverse. */
@@ -71,12 +71,7 @@ export async function authenticateGrantToken(
     const authorizedSiteIds = siteRes.rows.map(r => r.site_id);
     if (authorizedSiteIds.length === 0) return null;
 
-    await pool.query(
-        `UPDATE "OAuthGrant"
-         SET last_used_at = now()
-         WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '15 minutes')`,
-        [grant.grant_id],
-    );
+    await recordGrantUse(pool, grant.grant_id);
 
     return {
         grantId: grant.grant_id,
