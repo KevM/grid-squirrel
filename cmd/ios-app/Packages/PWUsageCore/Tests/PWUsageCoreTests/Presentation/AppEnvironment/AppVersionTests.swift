@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsage
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("App Version Tests")
@@ -62,5 +62,21 @@ struct AboutEnvironmentTests {
         let environment = AboutEnvironment(apiOrigin: nil)
         #expect(environment.name == "Demo")
         #expect(environment.server == nil)
+    }
+}
+
+struct AboutDestinationTests {
+    @Test(arguments: ["http://gridsquirrel.app", "https://gridsquirrel.app:8443", "http://beta.gridsquirrel.app"])
+    func nonstandardOriginShowsDevelopmentServer(_ address: String) throws {
+        let url = try #require(URL(string: address))
+        let environment = AboutEnvironment(apiOrigin: url)
+        #expect(environment.name == "Dev")
+        #expect(environment.server == address.components(separatedBy: "://").last)
+    }
+
+    @Test("About links always point to the public site")
+    func destinations() {
+        #expect(AboutEnvironment.support.absoluteString == "https://gridsquirrel.app/support")
+        #expect(AboutEnvironment.privacy.absoluteString == "https://gridsquirrel.app/privacy")
     }
 }

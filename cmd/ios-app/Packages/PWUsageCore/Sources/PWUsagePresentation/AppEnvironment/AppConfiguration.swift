@@ -125,6 +125,16 @@ struct AppConfiguration: Equatable {
         case invalidOrigin
     }
 
+    /// The About screen displays the resolved server, including nonstandard development ports.
+    static func environment(for origin: URL) -> Environment {
+        guard let host = origin.host?.lowercased(), origin.scheme?.lowercased() == "https",
+              (origin.port ?? releasedAPIOriginPort) == releasedAPIOriginPort else { return .development }
+        if releasedAPIOriginHosts.contains(host) { return .production }
+        return ["beta.gridsquirrel.app", "pwusagebeta.fm.rodeo"].contains(host) ? .beta : .development
+    }
+
+    enum Environment { case production, beta, development }
+
     private static func validate(_ url: URL, isRelease: Bool, allowUnlistedHost: Bool) throws {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = components.scheme?.lowercased(),
