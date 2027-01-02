@@ -28,6 +28,11 @@ app services and storage. No conditional imports or simulator copies are needed.
 Tests in `Tests/PWUsageCoreTests/Presentation/` share the core fixtures and run with
 `./run-core-tests.sh`. Split mixed suites at the framework boundary. For example, test rate offer
 eligibility here and exercise the sheet route in `PWUsageTests`.
+[Solar setup tests](Tests/PWUsageCoreTests/Presentation/SolarSystem/) exercise the server cache,
+progress and reveal. [Full History tests](Tests/PWUsageCoreTests/Presentation/Savings/) exercise
+polling, opt-in and notices. Both use shared API fixtures. The app suite checks the background
+task identifiers in the built app and integration with the active account.
+
 [Account tests](Tests/PWUsageCoreTests/Presentation/Accounts/) exercise sign-in and settings with
 injected clients. The app tests cover preference storage, HTTP requests and SwiftUI layout.
 

@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 extension SolarSetupProgressModelTests {
@@ -48,14 +48,14 @@ extension SolarSetupProgressModelTests {
     @Test func aReadNotWatchedDropsARevealTheServerNoLongerOwes() async throws {
         let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
         let (model, _) = make(api)
-        model.activate(scope: scope)
-        try await eventually { model.status?.isRevealOwed == true }
+        await model.activate(scope: scope).value
+        try #require(model.status?.isRevealOwed == true)
         await api.setNext(try ServerProgressFixture.fetch(etag: "\"v2\"") { root in
             ServerProgressFixture.set(&root, "presentation", "revealOwed", false)
         })
         clock.advance(SolarSetupProgressModel.readMaxAge)
-        model.activate(scope: scope)
-        try await eventually { model.status?.isRevealOwed == false }
+        await model.activate(scope: scope).value
+        try #require(model.status?.isRevealOwed == false)
         #expect(await api.acknowledgements == 0)
         model.stop()
     }
@@ -66,8 +66,8 @@ extension SolarSetupProgressModelTests {
                 ServerProgressFixture.set(&root, "presentation", "revealOwed", false)
             })
             let (model, _) = make(api)
-            model.activate(scope: scope)
-            try await eventually { model.status != nil }
+            await model.activate(scope: scope).value
+            try #require(model.status != nil)
             #expect(model.status?.isRevealOwed == false)
             model.replayReveal()
             #expect(model.status?.isRevealOwed == true)

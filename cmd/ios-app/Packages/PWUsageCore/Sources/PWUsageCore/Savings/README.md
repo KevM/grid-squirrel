@@ -14,11 +14,15 @@ encode as calendar-day runs). Pricing in runs gives exactly the `compute` report
 `SystemCostsDraft` applies installation and credit defaults, validates incentives and builds the write request.
 The app binds the form to `SystemCostsModel` in `PWUsage/State/Solar`.
 
+`FullHistoryPreferences` stores the dismissed offer and last finish shown for each site.
+Sign-out clears both without resetting other preferences.
+
 **App side**
 
 - `PWUsage/State/Home/DashboardCoordinator+SolarAnalysis.swift`: refreshes the authenticated
   server snapshot used by Bill and Solar System. `SavingsModel.swift` computes from local demo fixtures.
-- `Sources/PWUsagePresentation/Savings/` owns history coverage, savings and payback wording
+- `Sources/PWUsagePresentation/Savings/` owns Full History sessions, polling, opt-in, notices and coverage,
+  along with savings and payback wording
   for the Bill and Solar System views, tested under `Tests/PWUsageCoreTests/Presentation/Savings/`.
 
 **Tests:** `Tests/PWUsageCoreTests/Savings/`.

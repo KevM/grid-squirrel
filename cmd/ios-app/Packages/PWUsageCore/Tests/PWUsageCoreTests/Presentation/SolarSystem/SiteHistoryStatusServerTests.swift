@@ -1,49 +1,7 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
-
-/// Server bodies cut from the shared `server-solar-system.json` fixture, for the progress tests.
-enum ServerProgressFixture {
-    /// The fixture with `edit` applied to its JSON object.
-    static func data(_ edit: (inout [String: Any]) -> Void = { _ in }) throws -> Data {
-        let url = try #require(Bundle(for: SolarFixtureAnchor.self)
-            .url(forResource: "server-solar-system", withExtension: "json"))
-        var root = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        edit(&root)
-        return try JSONSerialization.data(withJSONObject: root)
-    }
-
-    static func system(_ edit: (inout [String: Any]) -> Void = { _ in }) throws -> ServerSolarSystem {
-        try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data(edit))
-    }
-
-    static func fetch(etag: String = "\"v1\"", _ edit: (inout [String: Any]) -> Void = { _ in }) throws
-        -> SolarSystemFetch {
-        let data = try data(edit)
-        let system = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
-        return .body(system, data: data, etag: etag)
-    }
-
-    static func timestamp(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
-    }
-
-    /// Sets one key in `root[section]`.
-    static func set(_ root: inout [String: Any], _ section: String, _ key: String, _ value: Any) {
-        var object = root[section] as? [String: Any] ?? [:]
-        object[key] = value
-        root[section] = object
-    }
-
-    /// No detected result and no manual layout, so nothing is found yet.
-    static func dropLayout(_ root: inout [String: Any]) {
-        for key in ["result", "manualLayout"] { set(&root, "solarLayout", key, NSNull()) }
-        set(&root, "presentation", "revealOwed", false)
-    }
-}
 
 @Suite("Site history status from the server")
 struct SiteHistoryStatusServerTests {

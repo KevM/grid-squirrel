@@ -87,7 +87,9 @@ struct TrmnlScreensEditorModelTests {
     func cachedPreview() async throws {
         let (model, api) = make(delay: .milliseconds(10), saveDelay: .seconds(30))
         await model.load()
-        try await eventually { api.previewRequests.count == 1 }
+        // The stub records a request before the editor receives and caches its response.
+        try await eventually { model.preview(forScreenAt: 1) == .ready(document: "<doc/>") }
+        #expect(api.previewRequests.count == 1)
         model.update { $0.showLoadTiming = true }
         try await eventually { api.previewRequests.count == 2 }
         model.update { $0.showLoadTiming = false }

@@ -1,8 +1,7 @@
 import Foundation
-import PWUsageCore
 
 /// Why a write could not reach the server.
-enum ServerSolarLayoutRecordsError: Error, Equatable {
+public enum ServerSolarLayoutRecordsError: Error, Equatable {
     /// No API is configured yet: the app has not signed in.
     case unavailable
 }
@@ -10,22 +9,22 @@ enum ServerSolarLayoutRecordsError: Error, Equatable {
 /// The server's solar setup as the app's layout record source: reads come from the on-device copy
 /// of the last body, writes go to the server and adopt what it answers. The server is the only
 /// source; the phone keeps no layout record of its own.
-actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
+public actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     /// What the actor reads from the outside world, so tests can pin each piece.
-    struct Environment: Sendable {
+    public struct Environment: Sendable {
         var activeAccountScopeID: @Sendable () -> String?
         var calendar: Calendar
         var now: @Sendable () -> Date
 
-        static let live = Environment(
-            activeAccountScopeID: { UserDefaults.standard.string(forKey: PWUsageAppModel.accountScopeDefaultsKey) },
-            calendar: .current,
-            now: Date.init
-        )
+        public init(
+            activeAccountScopeID: @escaping @Sendable () -> String?,
+            calendar: Calendar, now: @escaping @Sendable () -> Date
+        ) {
+            self.activeAccountScopeID = activeAccountScopeID
+            self.calendar = calendar
+            self.now = now
+        }
     }
-
-    /// Has no API until `PWUsageApp` calls `configure(api:)`: no shared API instance exists to reach.
-    static let shared = ServerSolarLayoutRecords(api: nil, cache: ServerSolarSystemCache(), environment: .live)
 
     private var api: (any SolarSetupAPI)?
     private let cache: ServerSolarSystemCache
@@ -37,25 +36,25 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     private var writesStarted: [SolarForecastSiteScope: Int] = [:]
     private var writesStored: [SolarForecastSiteScope: Int] = [:]
 
-    init(api: (any SolarSetupAPI)?, cache: ServerSolarSystemCache, environment: Environment) {
+    public init(api: (any SolarSetupAPI)?, cache: ServerSolarSystemCache, environment: Environment) {
         self.api = api
         self.cache = cache
         self.environment = environment
     }
 
-    func configure(api: (any SolarSetupAPI)?) {
+    public func configure(api: (any SolarSetupAPI)?) {
         self.api = api
     }
 
     /// Calls `handler` after this instance stores a body that differs from the cached one, for any
     /// scope. Observers stay for the life of the instance, so each caller holds itself weakly.
-    func addOnChange(_ handler: @escaping @Sendable (SolarForecastSiteScope) -> Void) {
+    public func addOnChange(_ handler: @escaping @Sendable (SolarForecastSiteScope) -> Void) {
         observers.append(handler)
     }
 
     // MARK: - Reads (no network)
 
-    func system(scope: SolarForecastSiteScope) async -> ServerSolarSystem? {
+    public func system(scope: SolarForecastSiteScope) async -> ServerSolarSystem? {
         guard let entry = await cache.entry(scope: scope) else { return nil }
         return Self.decode(entry)
     }
@@ -64,12 +63,14 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         try? MobileContractDecoder.make().decode(ServerSolarSystem.self, from: entry.body)
     }
 
-    func record(scope: SolarForecastSiteScope) async throws -> SolarLayoutRecord? {
+    public func record(scope: SolarForecastSiteScope) async throws -> SolarLayoutRecord? {
         guard let row = await system(scope: scope)?.solarLayout else { return nil }
         return SolarLayoutRecord(server: row, siteID: scope.siteID, calendar: environment.calendar)
     }
 
-    func response(scope: SolarForecastSiteScope, historyEnabled: Bool) async throws -> MobileSolarLayoutResponse {
+    public func response(
+        scope: SolarForecastSiteScope, historyEnabled: Bool
+    ) async throws -> MobileSolarLayoutResponse {
         guard historyEnabled else { return .disabled }
         guard let record = try await record(scope: scope) else {
             return .enabled(location: nil, layout: nil, reason: .needsLocation)
@@ -82,7 +83,7 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     /// Asks the server for the system unless the cached copy is younger than `maxAge`. Returns the
     /// cached system when it cannot ask, and nil when the scope is no longer the active account's.
     @discardableResult
-    func refresh(
+    public func refresh(
         scope: SolarForecastSiteScope, acknowledgingReveal: Bool = false, maxAge: TimeInterval = 0
     ) async throws -> ServerSolarSystem? {
         let entry = await cache.entry(scope: scope)
@@ -111,12 +112,12 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
 
     // MARK: - Writes
 
-    func setLocation(_ location: SolarHomeLocation, scope: SolarForecastSiteScope) async throws {
+    public func setLocation(_ location: SolarHomeLocation, scope: SolarForecastSiteScope) async throws {
         try await write(scope) { try await $0.saveLocation(location.rounded, siteID: scope.siteID) }
     }
 
     /// Stores the owner's layout, or clears it with nil.
-    func setManualLayout(_ layout: ManualSolarLayout?, scope: SolarForecastSiteScope) async throws {
+    public func setManualLayout(_ layout: ManualSolarLayout?, scope: SolarForecastSiteScope) async throws {
         let calendar = environment.calendar
         try await write(scope) { api in
             guard let layout else { return try await api.clearManualLayout(siteID: scope.siteID) }
@@ -124,18 +125,18 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         }
     }
 
-    func restartOnboarding(scope: SolarForecastSiteScope) async throws {
+    public func restartOnboarding(scope: SolarForecastSiteScope) async throws {
         try await write(scope) { try await $0.restartOnboarding(siteID: scope.siteID) }
     }
 
     /// Takes a body the caller already holds (tests seed the cache this way), ordered like a write.
-    func adopt(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
+    public func adopt(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
         guard isActive(scope) else { throw CancellationError() }
         _ = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
         try await storeWrite(data, etag: etag, scope: scope, ticket: beginWrite(scope))
     }
 
-    func removeAll() async throws {
+    public func removeAll() async throws {
         writesStarted.removeAll()
         writesStored.removeAll()
         try await cache.removeAll()

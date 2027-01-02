@@ -1,15 +1,20 @@
 import CryptoKit
 import Foundation
-import PWUsageCore
 
 /// The server's solar-system body, kept per account and site so the app can read it offline and
 /// send its `ETag` back. One file per scope: `ServerSolarSystem/<sha256(account|site)>.json`.
-actor ServerSolarSystemCache {
-    struct Entry: Codable, Equatable, Sendable {
+public actor ServerSolarSystemCache {
+    public struct Entry: Codable, Equatable, Sendable {
         /// The response bytes exactly as the server sent them.
-        let body: Data
-        let etag: String?
-        let fetchedAt: Date
+        public let body: Data
+        public let etag: String?
+        public let fetchedAt: Date
+
+        public init(body: Data, etag: String?, fetchedAt: Date) {
+            self.body = body
+            self.etag = etag
+            self.fetchedAt = fetchedAt
+        }
     }
 
     private let directory: URL
@@ -17,7 +22,10 @@ actor ServerSolarSystemCache {
     private var memory: [SolarForecastSiteScope: Entry] = [:]
 
     /// `seed` fills the in-memory copy at once, for the demo, which has no server to ask.
-    init(fileManager: FileManager = .default, directory: URL? = nil, seed: [SolarForecastSiteScope: Entry] = [:]) {
+    public init(
+        fileManager: FileManager = .default, directory: URL? = nil,
+        seed: [SolarForecastSiteScope: Entry] = [:]
+    ) {
         memory = seed
         self.fileManager = fileManager
         self.directory = directory ?? (fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -25,7 +33,7 @@ actor ServerSolarSystemCache {
     }
 
     /// An unreadable file counts as no entry: the next refresh rewrites it.
-    func entry(scope: SolarForecastSiteScope) -> Entry? {
+    public func entry(scope: SolarForecastSiteScope) -> Entry? {
         if let entry = memory[scope] { return entry }
         guard let data = try? Data(contentsOf: fileURL(scope)),
               let entry = try? JSONDecoder().decode(Entry.self, from: data) else { return nil }
@@ -33,26 +41,25 @@ actor ServerSolarSystemCache {
         return entry
     }
 
-    func store(_ entry: Entry, scope: SolarForecastSiteScope) throws {
+    public func store(_ entry: Entry, scope: SolarForecastSiteScope) throws {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         var directoryValues = URLResourceValues()
         directoryValues.isExcludedFromBackup = true
         var protectedDirectory = directory
         try protectedDirectory.setResourceValues(directoryValues)
-        try fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: directory.path
-        )
         let url = fileURL(scope)
-        try JSONEncoder().encode(entry).write(
-            to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        )
+        #if os(iOS)
+            try applyProtection(to: directory)
+            let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+            let options: Data.WritingOptions = [.atomic]
+        #endif
+        try JSONEncoder().encode(entry).write(to: url, options: options)
         // Atomic replacement has committed. Keep memory aligned with disk even if the metadata below fails.
         memory[scope] = entry
-        try fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: url.path
-        )
+        #if os(iOS)
+            try applyProtection(to: url)
+        #endif
         var fileValues = URLResourceValues()
         fileValues.isExcludedFromBackup = true
         var protectedFile = url
@@ -62,22 +69,31 @@ actor ServerSolarSystemCache {
     /// Marks the entry fresh without touching its body, but only while it still carries `etag`: a
     /// newer body that landed meanwhile must not be overwritten by an older answer.
     @discardableResult
-    func touch(scope: SolarForecastSiteScope, ifEtag etag: String?, at date: Date) throws -> Bool {
+    public func touch(scope: SolarForecastSiteScope, ifEtag etag: String?, at date: Date) throws -> Bool {
         guard let current = entry(scope: scope), current.etag == etag else { return false }
         try store(Entry(body: current.body, etag: current.etag, fetchedAt: date), scope: scope)
         return true
     }
 
-    func remove(scope: SolarForecastSiteScope) throws {
+    public func remove(scope: SolarForecastSiteScope) throws {
         memory[scope] = nil
         try? fileManager.removeItem(at: fileURL(scope))
     }
 
-    func removeAll() throws {
+    public func removeAll() throws {
         memory.removeAll()
         guard fileManager.fileExists(atPath: directory.path) else { return }
         try fileManager.removeItem(at: directory)
     }
+
+    #if os(iOS)
+        private func applyProtection(to url: URL) throws {
+            try fileManager.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: url.path
+            )
+        }
+    #endif
 
     private func fileURL(_ scope: SolarForecastSiteScope) -> URL {
         let key = "\(scope.accountScopeID)|\(scope.siteID)"

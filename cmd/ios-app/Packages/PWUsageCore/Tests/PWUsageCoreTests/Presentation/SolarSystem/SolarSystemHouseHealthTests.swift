@@ -154,6 +154,28 @@ struct SolarSystemHouseHealthTests {
             dailyRatios: [], allFindings: [])
     }
 
+    @Test("Analysis uses inspected clear days and falls back to stored years without a history snapshot")
+    func historySummary() throws {
+        let report = Self.makeReport(isDirty: false)
+        let result = Self.makeMultiYearResult(reference: try Self.makeReference())
+        let inspected = SolarHealthInspection(result)
+        let summary = SolarHistorySummary(report: report, healthResult: inspected, loadedBack: nil, snapshot: nil)
+        let count = inspected.years.reduce(0) { $0 + $1.clearDays }
+        #expect(summary.headlineValue == "\(count) clear days")
+        #expect(summary.detailParts.first == "2 years")
+        let known = SolarHistorySummary(report: report, healthResult: nil, loadedBack: "2025-01-01", snapshot: nil)
+        #expect(known.detailParts.first == "Back to " + FullHistoryPresentation.format("2025-01-01"))
+        #expect(known.headlineValue == "0 clear days")
+    }
+
+    @Test("A recovered system shows its recovery day and an unmeasured trend reports coverage")
+    func healthDetails() {
+        let details = SolarHealthDetails(report: Self.makeReport(isDirty: false))
+        #expect(details.shading == "None detected")
+        #expect(details.dirt == "Clean · recovered 2025-05-01")
+        #expect(details.change == "2 years loaded")
+    }
+
     @Test("Year scrubber fades each face by its fitted direction factor")
     func yearScrubberFadesFacesByDirection() throws {
         let reference = try Self.makeReference()

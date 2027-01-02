@@ -20,6 +20,35 @@ struct FullHistoryPresentationTests {
         FullHistoryPresentation(access: access, installed: installed)
     }
 
+    @Test func progressAndReconnectAreMutuallyExclusive() {
+        let loading = access(.loading, progress: 0.25)
+        #expect(FullHistoryRow(access: loading, installed: nil, notice: nil).showsProgress)
+        let accessory = FullHistoryAccessoryContent(
+            access: loading, installed: nil, isOfferDismissed: true, finishNotice: nil
+        )
+        #expect(accessory?.accessibilityLabel == "Loading history. About 25% done")
+        let blocked = access(.loading, blockedBy: .tesla)
+        let row = FullHistoryRow(access: blocked, installed: nil, notice: nil)
+        #expect(!row.showsProgress)
+        #expect(row.copy.action?.title == "Reconnect Tesla")
+        #expect(FullHistoryAccessoryContent(
+            access: blocked, installed: nil, isOfferDismissed: false, finishNotice: nil
+        ) == nil)
+    }
+
+    @Test func finishIsSharedBetweenTheTabAndTheRow() {
+        let notice = FullHistoryFinishNotice(text: "Loaded", completedAt: .now)
+        let covered = access(.covered, completedAt: notice.completedAt)
+        let row = FullHistoryRow(access: covered, installed: nil, notice: notice)
+        let accessory = FullHistoryAccessoryContent(
+            access: covered, installed: nil, isOfferDismissed: true, finishNotice: notice
+        )
+        #expect(row.statusLine == notice.text)
+        #expect(accessory?.detail == row.statusLine)
+        #expect(accessory?.kind == .done)
+        #expect(!row.showsProgress)
+    }
+
     @Test func titleIsFullHistory() {
         #expect(FullHistoryPresentation.title == "Full History")
     }
