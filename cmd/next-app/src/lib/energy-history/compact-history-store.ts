@@ -17,12 +17,11 @@ import { buildLatestMetadata, type LatestMetadata } from './compact-latest-metad
 import { buildDayMetadataV3, type SummarizedHistoryDay } from './compact-day-metadata';
 import {
   dayStatus,
-  deriveDayAttribution,
   type DayAttribution,
   type DayRecordStatus,
   type DayStatus,
 } from './day-attribution';
-import { Schedule } from '../schedule';
+import { attributionForTariffs } from './tariff-attribution';
 import { beginTransaction } from '../pg-transaction';
 import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
 import { objectStoreFromEnv } from '../history-archive/config';
@@ -252,7 +251,7 @@ export class CompactHistoryStore extends HistoryReads {
         const archive=encodeDaySamples(samples,start,end,'brotli');
         const recovered=decodeDaySamples(archive,{siteId,start,end});
         deepStrictEqual(recovered,samples);
-        const attribution=deriveDayAttribution(new Schedule(tariffs,timezone),Number(tariffs[0].id),start,end);
+        const attribution=attributionForTariffs(tariffs, timezone, start, end);
         const metadata=buildDayMetadataV3(recovered,attribution,start,end);
         const status=dayStatus({end,sampleCount:recovered.length,expectedSlots:archive.expectedSlots,now,reachableSince});
         const payloadChecksum=createHash('sha256').update(archive.data).digest('hex');
