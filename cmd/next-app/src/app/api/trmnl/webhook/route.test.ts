@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
     updateWebhookMetadata: vi.fn(),
     claimPendingInstallationById: vi.fn(),
     getSite: vi.fn(),
-    userRepoCreated: vi.fn(),
+    accountAccess: vi.fn(),
 }));
 
 vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
@@ -43,9 +43,10 @@ vi.mock('@/lib/site-repo', () => ({
 }));
 
 vi.mock('@/lib/user-repo', () => ({
-    UserRepo: class {
-        constructor() { mocks.userRepoCreated(); }
-    }
+    getById: mocks.accountAccess,
+    getByConfirmedEmail: mocks.accountAccess,
+    getByTeslaEmail: mocks.accountAccess,
+    upsertOnTeslaAuth: mocks.accountAccess,
 }));
 
 import { POST as handleWebhook } from './route';
@@ -543,7 +544,7 @@ describe('POST /api/trmnl/webhook', () => {
         }));
 
         expect(res.status).toBe(200);
-        expect(mocks.userRepoCreated).not.toHaveBeenCalled();
+        expect(mocks.accountAccess).not.toHaveBeenCalled();
     });
 
     it('rejects partially numeric plugin_setting_id in body (e.g. "10abc")', async () => {

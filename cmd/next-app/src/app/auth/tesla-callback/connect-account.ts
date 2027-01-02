@@ -4,7 +4,7 @@ import type { ConnectRefusalNotice } from '@/lib/accounts/connect-notice-cookie'
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
 import { getCurrentSession } from '@/lib/auth-checks';
 import { isSessionLive, type SessionIdentity } from '@/lib/session-revocation-repo';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 
 type ConnectingAccount = NonNullable<Awaited<ReturnType<typeof connectingAccount>>>;
 type ConnectDecision =
@@ -57,7 +57,7 @@ export async function connectingAccount() {
 
 /** The account a ticket was issued for, while it is still active at that session version; otherwise null. */
 export async function sessionBoundAccount(userId: string, sessionVersion: number) {
-    const auth = await new UserRepo().getAuthState(userId);
+    const auth = await accountOps.getAuthState(userId);
     if (!auth?.isActive || auth.sessionVersion !== sessionVersion) return null;
     const summary = await getConnectAccountSummary(userId);
     return summary?.isActive ? { ...summary, sessionVersion } : null;

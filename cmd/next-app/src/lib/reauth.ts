@@ -3,7 +3,7 @@ import { homeReadMode } from './home-membership-access';
 import { getAuthorizedSites, getCurrentUser } from './auth-checks';
 import { accountsSignInEnabled } from './accounts/accounts-flag';
 import { logEvent } from './observability';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import type { ReauthReason } from './reauth-reason';
 
@@ -35,7 +35,7 @@ async function resolveReason(options: ReauthOptions): Promise<ReauthReason | nul
 
     const canReadHome = async () => options.allowHomeRead && homeReadMode()
         && (await getAuthorizedSites('read')).length > 0;
-    const repo = new UserRepo();
+    const repo = accountOps;
     if (!accountsSignInEnabled()) {
         if (options.requireTesla === false) return null;
         const state = await repo.getTeslaConnectionState(user.id);

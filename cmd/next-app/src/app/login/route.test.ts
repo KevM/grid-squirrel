@@ -15,7 +15,7 @@ vi.mock('@/lib/observability', async (importOriginal) => {
     return { ...actual, logEvent: ((...args: Parameters<typeof actual.logEvent>) => { mocks.logEvent(...args); return actual.logEvent(...args); }) as typeof actual.logEvent };
 });
 vi.mock('@/lib/accounts/mobile-connect-ticket-repo', () => ({ peekMobileConnectTicket: mocks.claim, claimMobileConnectTicket: mocks.consume }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getAuthState = mocks.getAuthState; } }));
+vi.mock('@/lib/user-repo', () => ({ getAuthState: mocks.getAuthState }));
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));

@@ -1,7 +1,7 @@
 import { pausePasskeyPrompt } from '@/lib/accounts/passkey-preference';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth-checks';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const user = await getCurrentUser();
     if (!user) return jsonError('Unauthorized', 401);
 
-    await new UserRepo().signOutEverywhere(user.id);
+    await accountOps.signOutEverywhere(user.id);
 
     const response = NextResponse.json({ ok: true }, {
         headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' },

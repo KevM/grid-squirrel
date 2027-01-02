@@ -14,7 +14,7 @@ import { createTeslaClientForUser } from './tesla-client-factory';
 import { TeslaAuthError } from './tesla-fleet-errors';
 import type { EnergySiteLiveStatus } from './tesla-fleet-contract';
 import { TeslaRefreshBackoffError, TeslaRefreshError } from './tesla-refresh-outcome';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 
 const liveStatus: EnergySiteLiveStatus = {
     percentage_charged: 50, solar_power: 0, backup_capable: true,
@@ -188,7 +188,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
         expect((await storedUser())).toMatchObject({
             is_active: true, tesla_refresh_state: 'reconnect_required',
         });
-        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
+        await accountOps.upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
         expect(await repo.getLockedUserRefreshHandler('owner').refreshHandler('login-R')).toEqual(rotated);
     });
 
@@ -274,23 +274,23 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
         vi.stubEnv('DEV_TESLA_CLIENT_ID', 'synthetic-client');
         vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'synthetic-secret');
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('response lost after consumption'));
-        const sessionVersion = (await new UserRepo().getAuthState('owner'))?.sessionVersion;
+        const sessionVersion = (await accountOps.getAuthState('owner'))?.sessionVersion;
         await expect(repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A')).rejects.toThrow();
         await expect(repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A')).rejects.toBeInstanceOf(TeslaRefreshBackoffError);
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(await new UserRepo().getAuthState('owner')).toMatchObject({ isActive: true, sessionVersion });
-        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now() + 3600000, connectionClient: 'tesla:pwusage' });
+        expect(await accountOps.getAuthState('owner')).toMatchObject({ isActive: true, sessionVersion });
+        await accountOps.upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now() + 3600000, connectionClient: 'tesla:pwusage' });
         expect((await pool.query('SELECT user_id FROM "Site" WHERE id = $1', ['site'])).rows[0].user_id).toBe('owner');
         fetchMock.mockResolvedValue(Response.json(rotated));
         expect(await repo.getLockedUserRefreshHandler('owner').refreshHandler('login-R')).toEqual(rotated);
         expect(fetchMock).toHaveBeenCalledTimes(2);
-        expect(await new UserRepo().getAuthState('owner')).toMatchObject({ isActive: true, sessionVersion });
+        expect(await accountOps.getAuthState('owner')).toMatchObject({ isActive: true, sessionVersion });
     });
 
     it('replaces a stale expiry when an existing account reconnects', async () => {
         await pool.query('UPDATE "User" SET token_expires_at = 1');
         const tokenExpiresAt = Date.now() + 3600000;
-        await new UserRepo().upsertOnTeslaAuth({
+        await accountOps.upsertOnTeslaAuth({
             userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A',
             refreshToken: 'login-R', tokenExpiresAt, connectionClient: 'tesla:gridsquirrel',
         });
@@ -332,7 +332,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
 
     it('OAuth replaces the credential generation without reactivating a suspended account', async () => {
         await pool.query(`UPDATE "User" SET is_active = false, tesla_refresh_state = 'uncertain'`);
-        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
+        await accountOps.upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
         expect((await storedUser())).toMatchObject({
             is_active: false, tesla_refresh_state: 'ready', tesla_credential_generation: 1,
         });

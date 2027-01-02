@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { EnergySiteInfo } from '../tesla-fleet-contract';
 import type { TeslaClient } from '../tesla-client';
 import type { SiteRepo } from '../site-repo';
-import type { UserRepo } from '../user-repo';
+import type * as accountOps from '../user-repo';
 import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 import { settleTeslaSyncAttempts } from '@/features/rate-plans/server/settle-tesla-sync';
 import { siteTariff, buildDefaultTariff } from './tariff-parser';
@@ -10,7 +10,7 @@ import { siteTariff, buildDefaultTariff } from './tariff-parser';
 export async function ensureSite(
     client: Pick<TeslaClient, 'getEnergySiteInfo'>,
     siteRepo: SiteRepo,
-    userRepo: Pick<UserRepo, 'updateLastChecked'>,
+    userRepo: Pick<typeof accountOps, 'updateLastChecked'>,
     siteId: string,
     createdByUserId?: string,
     teslaId = siteId,

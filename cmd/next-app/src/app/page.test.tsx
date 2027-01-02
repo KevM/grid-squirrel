@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Real auth-checks, SiteRepo, UserRepo and AnnouncementRepo run against a fake
+// Real auth-checks, SiteRepo, account operations and AnnouncementRepo run against a fake
 // pool, so these tests count the SQL a Home visit issues on a cold cache.
 const h = vi.hoisted(() => ({
     known: false,

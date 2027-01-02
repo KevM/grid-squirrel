@@ -49,9 +49,7 @@ const importerMock = {
 };
 
 vi.mock('./user-repo', () => ({
-    UserRepo: vi.fn(function UserRepo() {
-        return userRepoMock;
-    }),
+    ...userRepoMock,
 }));
 
 vi.mock('./import-lease', () => siteRepoMock);

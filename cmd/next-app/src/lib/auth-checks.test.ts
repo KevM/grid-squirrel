@@ -21,9 +21,7 @@ vi.mock('./auth-jwt', async importOriginal => ({
 
 vi.mock('./user-repo', () => ({
     isUserActive: vi.fn(),
-    UserRepo: class {
-        getAuthState = mocks.getAuthState;
-    }
+    getAuthState: mocks.getAuthState,
 }));
 
 vi.mock('./site-repo', () => ({

@@ -6,7 +6,7 @@ const { currentUser, getConnectionClient, disconnectTesla, logEvent, flushLogEve
     currentUser: vi.fn(), getConnectionClient: vi.fn(), disconnectTesla: vi.fn(), logEvent: vi.fn(), flushLogEvents: vi.fn(),
 }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUser }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getConnectionClient = getConnectionClient; disconnectTesla = disconnectTesla; } }));
+vi.mock('@/lib/user-repo', () => ({ getConnectionClient: getConnectionClient, disconnectTesla: disconnectTesla }));
 vi.mock('@/lib/observability', () => ({
     observeRoute: (_path: string, handler: unknown) => handler, logEvent, flushLogEvents,
 }));

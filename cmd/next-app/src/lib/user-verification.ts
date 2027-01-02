@@ -4,11 +4,12 @@ import { accountFingerprint, flushLogEvents, logEvent } from './observability';
 import type { TeslaClient } from './tesla-client';
 import { isTeslaAuthError } from './tesla-fleet-errors';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from './tesla-refresh-outcome';
-import { UserRepo, isNeverTeslaAccount } from './user-repo';
+import * as accountOps from './user-repo';
+import { isNeverTeslaAccount } from './user-repo';
 import { verificationStore } from './user-verification-store';
 
 export class UserVerification {
-    constructor(private readonly users: Pick<UserRepo, 'getAllUsers'> = new UserRepo()) {}
+    constructor(private readonly users: Pick<typeof accountOps, 'getAllUsers'> = accountOps) {}
 
     async verifyUserStatus(
         user: Pick<User, 'id' | 'auth_status' | 'is_active' | 'last_checked_at'> & { sites?: Pick<Site, 'id'>[] },

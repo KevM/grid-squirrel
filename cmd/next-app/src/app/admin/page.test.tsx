@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: m.reauth }));
 vi.mock('@/lib/auth-checks', () => ({ isUserAdmin: m.isUserAdmin }));
 vi.mock('next/navigation', () => ({ redirect: m.redirect }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getAllUsers = m.users; } }));
+vi.mock('@/lib/user-repo', () => ({ getAllUsers: m.users }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getHistoryOverview = m.sites; } }));
 vi.mock('./AdminDashboard', () => ({ AdminDashboard: () => null }));
 

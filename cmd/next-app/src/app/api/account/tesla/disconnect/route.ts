@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/lib/auth-checks';
 import { flushLogEvents, logEvent, observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { parseTeslaAppId } from '@/lib/tesla-apps';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!accountsSignInEnabled()) return notFound();
@@ -13,10 +13,10 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     const user = await getCurrentUser();
     if (!user) return json({ error: 'unauthorized' }, 401);
 
-    const repo = new UserRepo();
+    const repo = accountOps;
     // A failed telemetry lookup must never prevent removal of credentials.
     const connectionClient = parseTeslaAppId(await repo.getConnectionClient(user.id).catch(() => null));
-    let outcome: Awaited<ReturnType<UserRepo['disconnectTesla']>> | 'failed';
+    let outcome: Awaited<ReturnType<typeof accountOps['disconnectTesla']>> | 'failed';
     try {
         outcome = await repo.disconnectTesla(user.id);
     } catch {

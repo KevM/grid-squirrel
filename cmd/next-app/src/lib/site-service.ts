@@ -6,7 +6,8 @@ import type { TeslaClientConfig } from './tesla-fleet-transport';
 import { isTeslaAuthError } from './tesla-fleet-errors';
 import { SiteRepo } from './site-repo';
 import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
-import { UserRepo, UserAuthState } from './user-repo';
+import * as accountOps from './user-repo';
+import { UserAuthState } from './user-repo';
 import { createEnergyRepo } from './energy-repo-factory';
 import type { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
@@ -20,7 +21,7 @@ export interface SiteServiceDeps {
     siteRepo: SiteRepo;
     siteAuthToken?: string;
     // DB auth-state resolution (active status + session_version + roles).
-    // Defaults to the real UserRepo.getAuthState; injectable for tests.
+    // Defaults to the real accountOps.getAuthState; injectable for tests.
     getAuthState?: (userId: string) => Promise<UserAuthState | null>;
     energyRepo?: Pick<EnergyRepo, 'hasData' | 'getUsageByTOU'> & Partial<Pick<EnergyRepo, 'getBillOutlook'>>;
     teslaTokenRepo?: Pick<TeslaTokenRepo, 'getLockedUserRefreshHandler'>;
@@ -123,7 +124,7 @@ export class SiteService {
             const config: TeslaClientConfig = {
                 accessToken: accessToken ?? '',
                 beforeRequest: async () => {
-                    const current = ownerId ? await new UserRepo().getTokensForSiteMember(siteId, ownerId) : null;
+                    const current = ownerId ? await accountOps.getTokensForSiteMember(siteId, ownerId) : null;
                     assertTeslaConnection(current);
                     if (!current?.tesla_energy_site_id) throw new Error(`Tesla site mapping missing for ${siteId}`);
                     return current;
@@ -136,7 +137,7 @@ export class SiteService {
                     console.log('Token update callback triggered (Site Page Service).');
                 },
                 baseUrl: site?.fleet_api_base_url,
-                onBaseUrlChange: ownerId ? (baseUrl) => new UserRepo().setFleetApiBaseUrl(ownerId, baseUrl) : undefined
+                onBaseUrlChange: ownerId ? (baseUrl) => accountOps.setFleetApiBaseUrl(ownerId, baseUrl) : undefined
             };
 
             const teslaClient = this.deps.teslaClientCreator
@@ -240,7 +241,7 @@ export class SiteService {
     private async getAuthState(userId: string): Promise<UserAuthState | null> {
         const resolveAuthState = this.deps.getAuthState;
         if (resolveAuthState) return resolveAuthState(userId);
-        return new UserRepo().getAuthState(userId);
+        return accountOps.getAuthState(userId);
     }
 
     private async fetchSitesFromApi(): Promise<Set<string>> {

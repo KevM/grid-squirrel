@@ -6,7 +6,7 @@ import { TeslaAuthService, TeslaCallbackParams } from './tesla-auth-service';
 // Mocked so verifyTeslaIdToken tests can simulate a kid missing from the JWKS
 // without network access; implementation is set inside each test.
 vi.mock('jwks-rsa');
-import { UserRepo } from './user-repo';
+import type * as accountOps from './user-repo';
 import { SiteRepo } from './site-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { TeslaClient } from './tesla-client';
@@ -121,7 +121,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'tesla-user-sub', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -176,7 +176,7 @@ describe('TeslaAuthService', () => {
             mockUserRepo.getById.mockResolvedValue({ id: 'member', roles: ['user'] });
             mockSharedSyncLogin.mockResolvedValue(['shared-home']);
             const service = new TeslaAuthService({
-                userRepo: mockUserRepo as unknown as UserRepo,
+                userRepo: mockUserRepo as unknown as typeof accountOps,
                 siteRepo: mockSiteRepo as unknown as SiteRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
                 teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -226,7 +226,7 @@ describe('TeslaAuthService', () => {
         });
         mockUserRepo.getById.mockResolvedValue({ roles: ['user'] });
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: config => {
@@ -262,7 +262,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'tesla-user-sub', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -315,7 +315,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'tesla-user-sub', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -361,7 +361,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'tesla-user-sub', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -402,7 +402,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'tesla-user-sub', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -442,7 +442,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'tesla-user-sub', roles: ['admin'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -490,7 +490,7 @@ describe('TeslaAuthService', () => {
         mockImporter.ensureSite.mockRejectedValue(new Error('Import error'));
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -536,7 +536,7 @@ describe('TeslaAuthService', () => {
             if (scenario.syncError) mockSharedSyncLogin.mockRejectedValue(scenario.syncError);
             else mockSharedSyncLogin.mockResolvedValue(['shared-home']);
             const service = new TeslaAuthService({
-                userRepo: mockUserRepo as unknown as UserRepo,
+                userRepo: mockUserRepo as unknown as typeof accountOps,
                 siteRepo: mockSiteRepo as unknown as SiteRepo,
                 teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
                 teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -629,7 +629,7 @@ describe('TeslaAuthService', () => {
         );
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -690,7 +690,7 @@ describe('TeslaAuthService', () => {
         });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -735,7 +735,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'tesla-user-sub', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -768,7 +768,7 @@ describe('TeslaAuthService', () => {
             code: 'c', state: 's', savedState: 's', savedNonce: 'n', callbackUrl: 'http://localhost/callback',
         };
         const serviceFor = () => new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -859,7 +859,7 @@ describe('TeslaAuthService', () => {
             createAccount: false,
         };
         const serviceFor = () => new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -916,7 +916,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'user-sub-123', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -972,7 +972,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValueOnce(null).mockResolvedValue({ id: 'user@example.com', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -1031,7 +1031,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'original-sub-uuid-123', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -1314,7 +1314,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValueOnce(null).mockResolvedValue({ id: 'user@example.com', roles: ['user'] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -1440,7 +1440,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'user@example.com', roles: [] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -1499,7 +1499,7 @@ describe('TeslaAuthService', () => {
         mockUserRepo.getById.mockResolvedValue({ id: 'race@example.com', roles: [] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -1535,7 +1535,7 @@ describe('TeslaAuthService', () => {
             savedNonce: 'good-nonce', callbackUrl: 'http://localhost/callback',
         };
         const makeService = (verifyIdToken: (token: string) => Promise<JwtPayload>) => new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -1863,7 +1863,7 @@ describe('ID token verification has no outer timeout race', () => {
 
         // No `verifyIdToken` dep: this is the branch the race lived in.
         return new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -2054,7 +2054,7 @@ describe('ID token audience is compared against the normalized client id', () =>
         mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
 
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient)
@@ -2204,7 +2204,7 @@ describe('authorization code exchange', () => {
 
         const { TeslaAuthService } = await import('./tesla-auth-service');
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -2384,7 +2384,7 @@ describe('authorization code exchange', () => {
 
         const { TeslaAuthService } = await import('./tesla-auth-service');
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -2491,7 +2491,7 @@ describe('TeslaAuthService regional Fleet host', () => {
         const importerClients: TeslaClient[] = [];
         const importer = { ensureSite: vi.fn() };
         const service = new TeslaAuthService({
-            userRepo: userRepo as unknown as UserRepo,
+            userRepo: userRepo as unknown as typeof accountOps,
             siteRepo: siteRepo as unknown as SiteRepo,
             teslaTokenRepo: teslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: (config: TeslaClientConfig) => new TeslaClient(config),
@@ -2618,7 +2618,7 @@ describe('Tesla app of the login attempt', () => {
         mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
         mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
@@ -2651,7 +2651,7 @@ describe('Tesla app of the login attempt', () => {
 
     it('aborts before persisting tokens or importing sites when beforePersist returns false', async () => {
         const service = new TeslaAuthService({
-            userRepo: mockUserRepo as unknown as UserRepo,
+            userRepo: mockUserRepo as unknown as typeof accountOps,
             siteRepo: mockSiteRepo as unknown as SiteRepo,
             teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
             teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),

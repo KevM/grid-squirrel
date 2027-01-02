@@ -22,7 +22,7 @@ vi.mock('@/lib/web-session', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/web-session')>()),
     issueWebSession: mocks.issueWebSession,
 }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { isActive = mocks.isActive; } }));
+vi.mock('@/lib/user-repo', () => ({ isActive: mocks.isActive }));
 vi.mock('@/lib/observability', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/observability')>()),
     logEvent: mocks.logEvent,

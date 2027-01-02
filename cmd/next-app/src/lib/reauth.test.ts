@@ -17,10 +17,8 @@ vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser, getA
 vi.mock('./home-membership-access', () => ({ homeReadMode: mocks.homeReadMode }));
 vi.mock('@/lib/accounts/accounts-flag', () => ({ accountsSignInEnabled: mocks.accountsSignInEnabled }));
 vi.mock('@/lib/user-repo', () => ({
-  UserRepo: class {
-    getTeslaConnectionState = mocks.getTeslaConnectionState;
-    getGateState = mocks.getGateState;
-  },
+  getTeslaConnectionState: mocks.getTeslaConnectionState,
+  getGateState: mocks.getGateState,
 }));
 
 import { resolveReauthReason } from './reauth';

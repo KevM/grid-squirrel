@@ -51,10 +51,8 @@ vi.mock('@/lib/mobile-login-handoff', () => ({
 }));
 
 vi.mock('@/lib/user-repo', () => ({
-    UserRepo: class {
-        getAuthState = mocks.getAuthState;
-        canAttachFirstTeslaLogin = mocks.canAttachFirstTeslaLogin;
-    }
+    getAuthState: mocks.getAuthState,
+    canAttachFirstTeslaLogin: mocks.canAttachFirstTeslaLogin,
 }));
 
 vi.mock('@/lib/web-session', async (importOriginal) => {

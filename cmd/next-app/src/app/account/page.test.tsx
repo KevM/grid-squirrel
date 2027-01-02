@@ -30,7 +30,7 @@ vi.mock('@/lib/auth-checks', () => ({
 }));
 vi.mock('@/lib/accounts/tesla-connection-view', () => ({ loadTeslaConnection: mocks.loadTeslaConnection }));
 vi.mock('@/lib/tesla-revoke-url', () => ({ teslaRevokeConsentUrl: () => 'https://example.com/revoke' }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getAccountDetails = mocks.getAccountDetails; } }));
+vi.mock('@/lib/user-repo', () => ({ getAccountDetails: mocks.getAccountDetails }));
 
 import { BRAND_NAME } from '@/lib/brand';
 import AccountPage, { metadata } from './page';

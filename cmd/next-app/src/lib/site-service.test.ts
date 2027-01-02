@@ -8,7 +8,7 @@ import { TeslaClient } from './tesla-client';
 import { SiteRepo } from './site-repo';
 import { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import * as authJwt from './auth-jwt';
 import * as observability from './observability';
 
@@ -636,11 +636,11 @@ describe('SiteService Security', () => {
                 })
             };
             mockEnergyRepo.hasData.mockResolvedValue(false);
-            const tokens = vi.spyOn(UserRepo.prototype, 'getTokensForSiteMember').mockResolvedValue({
+            const tokens = vi.spyOn(accountOps, 'getTokensForSiteMember').mockResolvedValue({
                 access_token: 'a', refresh_token: 'r', tesla_energy_site_id: '999', fleet_api_base_url: null,
                 is_active: true, auth_status: 'active', tesla_refresh_state: 'ready', refresh_lock_expires: 0, tesla_refresh_retry_after: null
-            } as unknown as Awaited<ReturnType<UserRepo['getTokensForSiteMember']>>);
-            const baseUrl = vi.spyOn(UserRepo.prototype, 'setFleetApiBaseUrl').mockResolvedValue(undefined);
+            } as unknown as Awaited<ReturnType<typeof accountOps['getTokensForSiteMember']>>);
+            const baseUrl = vi.spyOn(accountOps, 'setFleetApiBaseUrl').mockResolvedValue(undefined);
             const teslaClientCreator = vi.fn().mockReturnValue({});
 
             const service = new SiteService({

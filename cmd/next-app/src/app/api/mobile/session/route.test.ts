@@ -12,7 +12,7 @@ vi.mock('@/lib/mobile-login-handoff', () => ({
   isValidMobileLoginExchangeParameters: (attemptId: string, code: string, verifier: string, state: string) =>
     attemptId.length > 0 && code.length === 43 && verifier.length >= 43 && state.length >= 22,
 }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getById = mocks.getById; } }));
+vi.mock('@/lib/user-repo', () => ({ getById: mocks.getById }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = mocks.getSitesForUser; } }));
 vi.mock('@/lib/auth-jwt', () => ({ signSiteToken: mocks.signSiteToken, COOKIE_MAX_AGE_SECONDS: 604800 }));
 

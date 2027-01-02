@@ -3,7 +3,7 @@ import { LEGACY_TESLA_APP, parseTeslaAppId, type TeslaAppId } from '../tesla-app
 import type { TeslaClient } from '../tesla-client';
 import { createTeslaClientForUser } from '../tesla-client-factory';
 import { requiresTeslaReconnect } from '../tesla-refresh-outcome';
-import { UserRepo } from '../user-repo';
+import * as accountOps from '../user-repo';
 
 export type TeslaConnectionView =
     | { state: 'connected'; fullName: string | null; email: string | null; photoUrl: string | null; app: TeslaAppId }
@@ -11,8 +11,8 @@ export type TeslaConnectionView =
     | { state: 'not_connected' };
 
 interface ConnectionDependencies {
-    rememberName?: UserRepo['rememberMemberName'];
-    gateState?: UserRepo['getGateState'];
+    rememberName?: typeof accountOps['rememberMemberName'];
+    gateState?: typeof accountOps['getGateState'];
     client?: (id: string) => Promise<Pick<TeslaClient, 'getUserInfo'> | null>;
     connectionClient?: (id: string) => Promise<TeslaAppId>;
 }
@@ -27,10 +27,10 @@ function profilePhoto(value?: string | null): string | null {
 }
 
 export async function loadTeslaConnection(userId: string, {
-    rememberName = (id, name) => new UserRepo().rememberMemberName(id, name),
-    gateState = id => new UserRepo().getGateState(id),
+    rememberName = (id, name) => accountOps.rememberMemberName(id, name),
+    gateState = id => accountOps.getGateState(id),
     client = createTeslaClientForUser,
-    connectionClient = async id => parseTeslaAppId(await new UserRepo().getConnectionClient(id)) ?? LEGACY_TESLA_APP,
+    connectionClient = async id => parseTeslaAppId(await accountOps.getConnectionClient(id)) ?? LEGACY_TESLA_APP,
 }: ConnectionDependencies = {}): Promise<TeslaConnectionView> {
     const gate = await gateState(userId);
     if (!gate?.has_refresh_token) return { state: 'not_connected' };

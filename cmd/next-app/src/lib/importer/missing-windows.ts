@@ -4,7 +4,7 @@ import { CompactHistoryStore } from '../energy-history/compact-history-store';
 import { DAY_GAP_HEAL_DAYS } from '../energy-history/day-attribution';
 import type { DailyCoverageStat } from '../energy-repo';
 import { createEnergyRepo } from '../energy-repo-factory';
-import { UserRepo } from '../user-repo';
+import * as accountOps from '../user-repo';
 import { planImport, type PlannedWindow } from './import-planner';
 
 /**
@@ -62,5 +62,5 @@ async function reachableSince(
 ): Promise<Date | null> {
     if (site.auth_restored_at !== undefined) return site.auth_restored_at;
     const ageable = coverage.some(c => c.open) && now.getTime() - rangeStart.getTime() > (DAY_GAP_HEAL_DAYS + 1) * 24 * 3600000;
-    return ageable ? new UserRepo().getAuthRestoredAtForSite(site.id) : null;
+    return ageable ? accountOps.getAuthRestoredAtForSite(site.id) : null;
 }

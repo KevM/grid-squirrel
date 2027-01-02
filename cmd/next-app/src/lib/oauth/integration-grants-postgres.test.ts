@@ -30,7 +30,7 @@ vi.mock('../db', async importOriginal => ({
 
 import { authenticateGrantToken, createIntegrationToken, rotateRefreshToken, MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE } from './oauth-repo';
 import { INTEGRATION_RESOURCE } from './types';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 
 const token = 'pwu_int_' + 'a'.repeat(43);
 const tokenHash = createHash('sha256').update(token).digest();
@@ -252,7 +252,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('integration tokens as
     });
 
     it('sign out everywhere revokes the token', async () => {
-        await new UserRepo().signOutEverywhere('user-1');
+        await accountOps.signOutEverywhere('user-1');
         expect(await authenticateGrantToken(`Bearer ${token}`, { kind: 'integration', resource: INTEGRATION_RESOURCE })).toBeNull();
     });
 });

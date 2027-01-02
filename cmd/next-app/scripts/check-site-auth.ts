@@ -81,7 +81,7 @@ async function run(): Promise<void> {
     const args = parseArgs(process.argv.slice(2));
     if (args.json) silenceDiagnostics();
     const { SiteRepo } = await import('../src/lib/site-repo');
-    const { UserRepo } = await import('../src/lib/user-repo');
+    const accountOps = await import('../src/lib/user-repo');
     const { TeslaClient } = await import('../src/lib/tesla-client');
     const { TeslaTokenRepo } = await import('../src/lib/tesla-token-repo');
 
@@ -96,7 +96,7 @@ async function run(): Promise<void> {
         process.exit(2);
     }
 
-    const tokens = await new UserRepo().getTokensForSite(args.siteId);
+    const tokens = await accountOps.getTokensForSite(args.siteId);
     const state = tokens ? {
         connectionUser: fingerprint(tokens.user_id),
         isActive: tokens.is_active ?? null,

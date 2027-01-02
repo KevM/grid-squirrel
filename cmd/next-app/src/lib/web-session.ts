@@ -5,7 +5,7 @@ import { isSecureRequest } from './request-security';
 import { sameSitePath } from './safe-path';
 import { isSessionRevoked } from './session-revocation-repo';
 import { SiteRepo } from './site-repo';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import { CONNECT_NOTICE_COOKIE } from './accounts/connect-notice-cookie';
 import { accountFingerprint, logEvent } from './observability';
 
@@ -28,7 +28,7 @@ export async function issueWebSession(
     let signInVersion: number | undefined;
     // Tesla callbacks already reconcile. Carry-over continues an existing session.
     if (process.env.VERCEL_ENV === 'preview' && (method === 'email' || method === 'passkey')) {
-        const initial = await new UserRepo().getAuthState(userId);
+        const initial = await accountOps.getAuthState(userId);
         if (!initial?.isActive) return false;
         signInVersion = initial.sessionVersion;
         const { reconcilePreviewSignIn } = await import('./site-membership-daily');
@@ -38,7 +38,7 @@ export async function issueWebSession(
     // Without it, sites and roles are read from the DB.
     const [sites, authState] = await Promise.all([
         claims ? null : new SiteRepo().getSitesForUser(userId),
-        new UserRepo().getAuthState(userId),
+        accountOps.getAuthState(userId),
     ]);
     if (signInVersion !== undefined && (!authState?.isActive || authState.sessionVersion !== signInVersion)) return false;
     const siteIds = claims ? claims.siteIds : (sites ?? []).map(site => site.id);

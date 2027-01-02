@@ -10,9 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/user-repo', () => ({
-    UserRepo: class {
-        getAccountDetails = mocks.details;
-    },
+    getAccountDetails: mocks.details,
 }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock('@/features/account-deletion/server/account-deletion-service', () => ({ getAccountDeletionSites: mocks.getSites }));

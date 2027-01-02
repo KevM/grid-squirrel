@@ -1,7 +1,7 @@
 import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 import { SiteRepo, type SiteSummary } from './site-repo';
 import { logSessionRejection } from './observability';
 import { memoizeInRequestContext } from './request-context';
@@ -42,7 +42,7 @@ async function validateSession(): Promise<ValidatedSession | null> {
 
     const [revoked, authState] = await Promise.all([
         decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
-        new UserRepo().getAuthState(decoded.sub),
+        accountOps.getAuthState(decoded.sub),
     ]);
     if (revoked) {
         logSessionRejection('revoked-session', decoded.sub);

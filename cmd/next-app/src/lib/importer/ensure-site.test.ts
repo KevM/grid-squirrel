@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Importer } from './index';
 import { SiteRepo } from '../site-repo';
-import { UserRepo } from '../user-repo';
+import * as accountOps from '../user-repo';
 import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
 import type { TeslaClient } from '../tesla-client';
 import type { EnergySiteInfo, TariffV2 } from '../tesla-fleet-contract';
@@ -22,7 +22,7 @@ describe('Importer.ensureSite initial tariff', () => {
         vi.spyOn(SiteRepo.prototype, 'upsertSite').mockResolvedValue('UTC');
         vi.spyOn(SiteRepo.prototype, 'invalidateCache').mockReturnValue(undefined);
         needsInitialImport = vi.spyOn(SiteRepo.prototype, 'needsInitialImport');
-        vi.spyOn(UserRepo.prototype, 'updateLastChecked').mockResolvedValue(undefined);
+        vi.spyOn(accountOps, 'updateLastChecked').mockResolvedValue(undefined);
         addTariffVersion = vi.spyOn(TariffRepo.prototype, 'addTariffVersion').mockResolvedValue(undefined as never);
         vi.spyOn(console, 'log').mockImplementation(() => {});
     });
@@ -95,7 +95,7 @@ describe('Importer.ensureSite Sync to Tesla settlement', () => {
         vi.spyOn(SiteRepo.prototype, 'upsertSite').mockResolvedValue('UTC');
         vi.spyOn(SiteRepo.prototype, 'invalidateCache').mockReturnValue(undefined);
         vi.spyOn(SiteRepo.prototype, 'needsInitialImport').mockResolvedValue(false);
-        vi.spyOn(UserRepo.prototype, 'updateLastChecked').mockResolvedValue(undefined);
+        vi.spyOn(accountOps, 'updateLastChecked').mockResolvedValue(undefined);
         vi.spyOn(TariffRepo.prototype, 'addTariffVersion').mockResolvedValue(undefined as never);
         vi.spyOn(console, 'log').mockImplementation(() => {});
         listUnconfirmed = vi.spyOn(TeslaTariffSyncRepo.prototype, 'listUnconfirmed').mockResolvedValue([]);

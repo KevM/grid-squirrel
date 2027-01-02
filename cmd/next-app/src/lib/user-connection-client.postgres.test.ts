@@ -4,7 +4,7 @@ import { Pool } from 'pg';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('./db', () => ({ pool: { query } }));
-import { UserRepo } from './user-repo';
+import * as accountOps from './user-repo';
 
 // Run with npm run test:compact -- src/lib/user-connection-client.postgres.test.ts.
 // The runner creates a private local cluster; no .env or production DB is used.
@@ -47,20 +47,20 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.connection_clien
     });
 
     it("new account records the login's app", async () => {
-        expect(await new UserRepo().upsertOnTeslaAuth(login('sub-1', 'tesla:gridsquirrel'))).toBe('saved');
+        expect(await accountOps.upsertOnTeslaAuth(login('sub-1', 'tesla:gridsquirrel'))).toBe('saved');
         expect(await clientOf()).toBe('tesla:gridsquirrel');
     });
 
     it("upsert moves an existing row to the login's app", async () => {
         await pool.query(`INSERT INTO "User" (id, tesla_subject) VALUES ('u1', 'sub-1')`);
         expect(await clientOf()).toBe('tesla:pwusage');
-        expect(await new UserRepo().upsertOnTeslaAuth(login('sub-1', 'tesla:gridsquirrel'))).toBe('saved');
+        expect(await accountOps.upsertOnTeslaAuth(login('sub-1', 'tesla:gridsquirrel'))).toBe('saved');
         expect(await clientOf()).toBe('tesla:gridsquirrel');
     });
 
     it('subject conflict leaves the app unchanged', async () => {
         await pool.query(`INSERT INTO "User" (id, tesla_subject) VALUES ('u1', 'sub-1')`);
-        expect(await new UserRepo().upsertOnTeslaAuth(login('sub-2', 'tesla:gridsquirrel'))).toBe('subject-conflict');
+        expect(await accountOps.upsertOnTeslaAuth(login('sub-2', 'tesla:gridsquirrel'))).toBe('subject-conflict');
         expect(await clientOf()).toBe('tesla:pwusage');
     });
 

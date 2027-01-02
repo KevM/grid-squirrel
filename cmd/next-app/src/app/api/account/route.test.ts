@@ -7,7 +7,7 @@ const { currentUser, details, gate, homes } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getPowerwallsForUser = homes; } }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUser }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getAccountDetails = details; getGateState = gate; } }));
+vi.mock('@/lib/user-repo', () => ({ getAccountDetails: details, getGateState: gate }));
 vi.mock('@/lib/observability', () => ({ observeRoute: (_path: string, handler: unknown) => handler }));
 
 const read = () => GET(new NextRequest('https://example.test/api/account?userId=other'));

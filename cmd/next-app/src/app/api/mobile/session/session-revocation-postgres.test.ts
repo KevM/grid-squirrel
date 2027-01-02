@@ -15,7 +15,7 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = async ()
 import { POST as exchangeSession } from './route';
 import { createCodeChallenge, createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
 import { verifySiteToken } from '@/lib/auth-jwt';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 
 interface Attempt { attemptId: string; code: string; verifier: string; state: string }
 
@@ -54,7 +54,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
         expect((await exchange(attempt)).status).toBe(401);
     });
 
-    const signOutEverywhere = () => new UserRepo().signOutEverywhere('user-1');
+    const signOutEverywhere = () => accountOps.signOutEverywhere('user-1');
 
     beforeAll(async () => {
         local.client = new Client({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439,
@@ -200,10 +200,10 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
     it('never mints the newer version when revocation lands after the handoff is consumed', async () => {
         const attempt = await startLogin();
         // Sign out everywhere commits between the consume and the route's user reload.
-        const getById = UserRepo.prototype.getById;
-        vi.spyOn(UserRepo.prototype, 'getById').mockImplementationOnce(async function (this: UserRepo, id: string) {
+        const getById = accountOps.getById;
+        vi.spyOn(accountOps, 'getById').mockImplementationOnce(async function (id: string) {
             await signOutEverywhere();
-            return getById.call(this, id);
+            return getById(id);
         });
 
         const response = await exchange(attempt);

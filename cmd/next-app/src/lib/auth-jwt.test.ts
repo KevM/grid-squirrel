@@ -13,10 +13,8 @@ const mockGetSitesForUser = vi.fn();
 // are controllable and never touch the real pg pool / database.
 vi.mock('./user-repo', () => {
     return {
-        UserRepo: class {
-            getById(id: string) {
-                return mockGetById(id);
-            }
+        getById(id: string) {
+            return mockGetById(id);
         },
         isUserActive: vi.fn(),
     };
@@ -285,7 +283,7 @@ describe('checkRefreshNeeded', () => {
         expect(rejectionLog.mock.lastCall?.[0]).toBe('inactive-account');
     });
 
-    // Parity with UserRepo.isActive(), which requires is_active === true: a NULL
+    // Parity with accountOps.isActive(), which requires is_active === true: a NULL
     // is_active (column is nullable BOOLEAN DEFAULT TRUE) must be treated as
     // inactive here too, not silently promoted to active.
     it('refuses to refresh when is_active is NULL', async () => {

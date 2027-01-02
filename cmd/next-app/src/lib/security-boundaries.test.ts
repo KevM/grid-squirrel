@@ -22,7 +22,7 @@ vi.mock('./auth-jwt', async importOriginal => ({
     }),
 }));
 vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: fake.revoked }));
-vi.mock('./user-repo', () => ({ UserRepo: class { getAuthState = fake.state; } }));
+vi.mock('./user-repo', () => ({ getAuthState: fake.state }));
 vi.mock('./site-repo', () => ({ SiteRepo: class { getSiteSummariesForUser = fake.sites; } }));
 vi.mock('./web-session', () => ({ issueWebSession: fake.issue }));
 vi.mock('@simplewebauthn/server', () => ({ verifyAuthenticationResponse: fake.verify }));

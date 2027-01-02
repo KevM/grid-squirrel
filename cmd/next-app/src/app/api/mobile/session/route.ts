@@ -4,7 +4,7 @@ import { isSessionLive } from '@/lib/session-revocation-repo';
 import { signSiteToken, COOKIE_MAX_AGE_SECONDS } from '@/lib/auth-jwt';
 import { consumeMobileLoginHandoff, isValidMobileLoginExchangeParameters } from '@/lib/mobile-login-handoff';
 import { SiteRepo } from '@/lib/site-repo';
-import { UserRepo } from '@/lib/user-repo';
+import * as accountOps from '@/lib/user-repo';
 import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
 
 interface ExchangeBody {
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   });
   if (!claims) return jsonError('Login handoff is invalid or expired', 401);
 
-  const user = await new UserRepo().getById(claims.userId);
+  const user = await accountOps.getById(claims.userId);
   if (!user || user.is_active !== true) return jsonError('Account is inactive', 401);
   // A sign out everywhere that commits after the consume above still wins:
   // the handoff's authority ends with the version it was created under.
