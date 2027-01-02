@@ -52,6 +52,7 @@ class EvTripEditor: Identifiable {
     private(set) var isWriting = false
     private(set) var editedForecast: String?
 
+    @ObservationIgnored let undoNow: () -> ContinuousClock.Instant
     var undoDeadline: ContinuousClock.Instant? { undo?.deadline }
 
     func expireUndo(at now: ContinuousClock.Instant) {
@@ -59,7 +60,7 @@ class EvTripEditor: Identifiable {
     }
 
     func updateUndoImpact(_ impact: (String) -> TripCombinationImpact?) {
-        guard let change = undo, change.deadline > .now, case .setCombined(false) = change.action,
+        guard let change = undo, change.deadline > undoNow(), case .setCombined(false) = change.action,
               change.impact == nil, !isWriting else { return }
         undo?.impact = impact(change.key)
     }
@@ -95,8 +96,10 @@ class EvTripEditor: Identifiable {
         api: (any EvTripEditing)?, siteID: String, jobID: String?,
         initialTrips: [EvTripForecast] = [], isCurrent: @escaping @MainActor () -> Bool,
         locationChanged: @escaping @MainActor () -> Bool = { false },
+        undoNow: @escaping () -> ContinuousClock.Instant = { .now },
         onChanged: @escaping @MainActor (EvTripMutationResponse) -> Void
     ) {
+        self.undoNow = undoNow
         self.api = api
         self.siteID = siteID
         self.jobID = jobID
@@ -321,7 +324,7 @@ class EvTripEditor: Identifiable {
                 }
                 setTripsKeepingPending(result.trips)
                 latestResult = result
-                undo = undoing ? nil : TripUndo(key: key, reversing: mutation)
+                undo = undoing ? nil : TripUndo(key: key, reversing: mutation, at: undoNow())
             } catch {
                 undo = nil
                 guard await recoverEditor(from: error) else { return }

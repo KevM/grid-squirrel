@@ -10,9 +10,10 @@ struct TripUndo {
     let key: String
     let action: PendingTripMutation
     var impact: TripCombinationImpact?
-    let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+    let deadline: ContinuousClock.Instant
 
-    init?(key: String, reversing mutation: PendingTripMutation) {
+    init?(key: String, reversing mutation: PendingTripMutation, at now: ContinuousClock.Instant) {
+        deadline = now.advanced(by: .seconds(8))
         self.key = key
         switch mutation {
         case .setExcluded(let value): action = .setExcluded(!value)
@@ -24,7 +25,7 @@ struct TripUndo {
 
 extension EvTripEditor {
     var undoMessage: String? {
-        guard let undo, undo.deadline > .now, !isWriting, isCurrent(),
+        guard let undo, undo.deadline > undoNow(), !isWriting, isCurrent(),
               let trip = trips.first(where: { $0.stableKey == undo.key && $0.skipReason == nil }) else { return nil }
         switch undo.action {
         case .setExcluded(let target) where trip.excluded != target:

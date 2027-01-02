@@ -22,12 +22,19 @@ struct EvTripsModelTests {
     private let api = TripsAPIStub()
     private let session = TripsSession()
 
+    final class UndoClock {
+        var now = ContinuousClock.now
+    }
+
+    let clock = UndoClock()
+
     func make(_ trips: [EvTripForecast], jobID: String? = "car-1") async -> EvTripEditor {
         api.trips = trips
         api.home = Self.home
         let model = EvTripEditor(
             api: api, siteID: "site-1", jobID: jobID,
-            isCurrent: { session.isCurrent }, onChanged: { session.record($0.forecast) })
+            isCurrent: { session.isCurrent }, undoNow: { clock.now },
+            onChanged: { session.record($0.forecast) })
         await model.reload()
         return model
     }
