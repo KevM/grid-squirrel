@@ -24,9 +24,20 @@ export interface SolarAnalysisClaim {
     site_id: string;
     lease_until: Date;
     revision: string | null;
-    result: SolarAnalysisSnapshot | null;
+}
+
+// Leave large JSON columns on the server for unchanged revisions and
+// ineligible phases. An omitted cache in finishSolarAnalysis stays intact.
+interface SolarHealthCache {
     weather: WeatherSnapshot | null;
     health_years: SolarHealthYearCache | null;
+}
+
+export async function readSolarHealthCache(siteId: string): Promise<SolarHealthCache> {
+    const { rows } = await pool.query<SolarHealthCache>(
+        'SELECT weather, health_years FROM "SolarAnalysisSnapshot" WHERE site_id = $1', [siteId],
+    );
+    return rows[0] ?? { weather: null, health_years: null };
 }
 
 export interface SolarAnalysisUpdate {
@@ -55,7 +66,7 @@ export async function claimSolarAnalysis(): Promise<SolarAnalysisClaim | null> {
         )
         UPDATE "SolarAnalysisSnapshot" s SET lease_until = date_trunc('milliseconds', now()) + interval '90 seconds'
         FROM due WHERE s.site_id = due.site_id
-        RETURNING s.site_id, s.lease_until, s.revision, s.result, s.weather, s.health_years
+        RETURNING s.site_id, s.lease_until, s.revision
     `);
     return rows[0] ?? null;
 }
