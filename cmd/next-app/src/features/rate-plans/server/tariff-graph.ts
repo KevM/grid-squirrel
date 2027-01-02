@@ -1,3 +1,4 @@
+import { scheduleSelect, scheduleFromRow, type ScheduleRow } from './schedule-row';
 import type { PoolClient } from 'pg';
 import type { Tariff, TariffSchedule, TariffSeason, TariffSource } from '@/lib/db-types';
 import { tariffContentHash, type ParsedTariff } from '@/lib/importer/tariff-parser';
@@ -56,14 +57,8 @@ export async function hydrateTariffs(
   );
   const seasonIds = seasonsRes.rows.map(s => Number(s.id));
   const schedulesRes = seasonIds.length > 0
-    ? await queryable.query<TariffSchedule>(
-      `SELECT ts.id, ts.season_id, ts.name,
-              COALESCE(ts.buy_rate, s.buy_rate) AS buy_rate,
-              COALESCE(ts.sell_rate, s.sell_rate) AS sell_rate,
-              ts.from_day_of_week, ts.from_hour, ts.from_minute,
-              ts.to_day_of_week, ts.to_hour, ts.to_minute
-       FROM "TariffSchedule" ts
-       JOIN "TariffSeason" s ON ts.season_id = s.id
+    ? await queryable.query<ScheduleRow>(
+      `${scheduleSelect}
        WHERE ts.season_id = ANY($1::int[])
        ORDER BY ts.id ASC`,
       [seasonIds]
@@ -74,19 +69,7 @@ export async function hydrateTariffs(
   for (const row of schedulesRes.rows) {
     const sid = Number(row.season_id);
     const list = schedulesBySeason.get(sid) ?? [];
-    list.push({
-      id: Number(row.id),
-      season_id: sid,
-      name: row.name,
-      buy_rate: row.buy_rate === null ? null : Number(row.buy_rate),
-      sell_rate: row.sell_rate === null ? null : Number(row.sell_rate),
-      from_day_of_week: row.from_day_of_week === null ? null : Number(row.from_day_of_week),
-      from_hour: row.from_hour === null ? null : Number(row.from_hour),
-      from_minute: row.from_minute === null ? null : Number(row.from_minute),
-      to_day_of_week: row.to_day_of_week === null ? null : Number(row.to_day_of_week),
-      to_hour: row.to_hour === null ? null : Number(row.to_hour),
-      to_minute: row.to_minute === null ? null : Number(row.to_minute),
-    });
+    list.push(scheduleFromRow(row));
     schedulesBySeason.set(sid, list);
   }
 

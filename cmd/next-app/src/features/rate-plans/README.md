@@ -17,6 +17,7 @@ Preserve the distinction between the selection that replaced a plan and the orig
 
 ## History and selection
 
+- [Schedule rows](server/schedule-row.ts) share rate inheritance and numeric conversions between billing and version reads. [Reattribution status](server/reattribution-status.ts) formats queue dates and hides idle jobs from both timeline and status responses.
 - [Timeline reads](server/load-timeline.ts) fetch the latest Tesla version and its upgrade notice together. [Selection audit](server/selection-audit.ts) joins originals and viewer-specific verifications by selection ID.
 - [Effective period selection](domain/effective-period.ts) selects the covering plan, then the nearest prior or earliest plan for gaps. Billing, display and export-rate comparisons share this choice. [Timeline response assembly](server/timeline-response.ts) maps loaded rows to the timeline and review snapshots without querying the database.
 - `domain/tariff-timeline.ts` owns calendar spans and schedule validation. [Schedule conversion](domain/tariff-schedules.ts) splits overnight windows and projects stored rules into weekday, weekend and day-specific rates for review and Tesla sync. `domain/tariff-estimates.ts` fits estimates around protected spans.
