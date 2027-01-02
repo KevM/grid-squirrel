@@ -52,6 +52,8 @@ Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site
 
 ## Utility estimates
 
+[Utility requests](../../app/api/site/[id]/utility/utility-request.ts) share site access, eligibility checks and service error responses. History reads allow read-only access. Plan selection and utility searches require write access.
+
 [Selection service](server/tariff-selection-service.ts) loads fresh site context and validates each preview and commit. [Public selection](server/public-selection.ts) owns utility matching, monthly usage and revision expansion before the site lock. The locked commit still checks the reviewed inputs.
 
 [Conversion and matching](domain/urdb) translate utility rates into tariff seasons and compare revisions. [Public plan conversion](server/public-rate-conversion.ts) records currency checks, approximations and export provenance. Selection, history and estimates share [revision rules](server/urdb/revisions.ts), [monthly usage](server/urdb/monthly-usage.ts) and a [request-local client](server/urdb/memoised-api.ts). [Estimate previews](server/urdb/estimate-preview.ts) read a snapshot and calculate proposed changes. Only the [job](server/urdb/estimate-job.ts) claims work and applies those changes. [History candidates](server/urdb/history-candidates.ts) and [expansion](server/urdb/history-expand.ts) serve selection previews. The [URDB client](../../lib/urdb/client.ts), provider types, utility aliases and recorded fixtures stay shared.
