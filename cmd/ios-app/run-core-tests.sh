@@ -40,7 +40,15 @@ if ((${#extra_args[@]} > 0)); then
 fi
 
 if [[ "$slow_parity" == "1" ]]; then
-    PWUSAGE_SOLAR_SLOW_PARITY=1 "${cmd[@]}"
+    export PWUSAGE_SOLAR_SLOW_PARITY=1
+fi
+
+# CPU-heavy solar fixtures can starve async presentation tests on hosted Macs.
+# Use complementary filters on one build. Keep explicit local selections intact.
+if [[ "${PWUSAGE_ISOLATE_SOLAR:-}" == 1 && ${#extra_args[@]} == 0 ]]; then
+    solar='SolarLayout|SolarHealth'
+    "${cmd[@]}" --skip "$solar"
+    "${cmd[@]}" --skip-build --filter "$solar"
 else
     "${cmd[@]}"
 fi

@@ -3,7 +3,8 @@ import PWUsageCore
 
 extension TripCombinationImpact {
     @MainActor
-    init?(key: String, before: EvTimelineModel.Ready, after: EvTimelineModel.Ready) {
+    init?<Editor: EvTripEditor>(key: String, before: SmartShiftTimelineModel<Editor>.Ready,
+                                after: SmartShiftTimelineModel<Editor>.Ready) {
         let old = before.wire
         let new = after.wire
         guard old.vehicleJobId == new.vehicleJobId,

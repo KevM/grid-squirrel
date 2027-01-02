@@ -21,29 +21,10 @@ struct TimelineLevel: View {
     let minimum: Double
     var isPreview = false
 
-    struct Change {
-        let points: Int
-
-        init(before: Double, after: Double) {
-            points = Int((after - before).rounded())
-        }
-
-        var symbol: String {
-            if points == 0 { return "equal" }
-            return points > 0 ? "arrow.up" : "arrow.down"
-        }
-
-        var spoken: String {
-            guard points != 0 else { return "No change" }
-            let direction = points > 0 ? "Up" : "Down"
-            return "\(direction) \(abs(points)) percent"
-        }
-    }
-
     var body: some View {
         if let after = point.afterPct, let before = point.beforePct {
-            let change = Change(before: before, after: after)
-            let warning = after < minimum ? "Below minimum" : after <= minimum + 5 ? "Near minimum" : ""
+            let change = TimelineGauge.Change(before: before, after: after)
+            let warning = TimelineGauge.tone(after, floor: minimum).warning
             let battery = TimelineBattery(percent: after)
             let badge = HStack(spacing: 3) {
                 Image(systemName: change.symbol).imageScale(.small)

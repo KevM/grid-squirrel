@@ -45,7 +45,7 @@ struct SmartShiftTimeline: View {
             if let error = editor.mutationError {
                 Text(error).font(.callout).foregroundStyle(.secondary)
             }
-            if Self.hasNoDriving(days), !simulation.dragging, !ready.updatingTrips {
+            if TimelineDaySection.hasNoDriving(days), !simulation.dragging, !ready.updatingTrips {
                 Text("No trips planned in the next three days.").font(.subheadline).foregroundStyle(.secondary)
             }
             track(sections)
@@ -60,7 +60,7 @@ struct SmartShiftTimeline: View {
         .onChange(of: state.selected) { old, new in
             if new != nil || !simulation.undoing { simulation.cancel() }
             if let point = wire.points.first(where: { $0.key == new }), let key = point.sessionKey,
-               ready.wire.previewToken != nil, canAdjust(point) {
+               ready.wire.previewToken != nil, point.canAdjust(issuedAt: wire.asOf, now: .now) {
                 fetch(key)
             }
             if let old, let new {
@@ -83,12 +83,6 @@ struct SmartShiftTimeline: View {
             if restored { state.selected = nil }
         }
         .onChange(of: keys) { _, values in state.reconcile(keys: values) }
-    }
-
-    static func hasNoDriving(_ days: [EvTimeline.OutlookDay]) -> Bool {
-        !days.isEmpty && days.allSatisfy { day in
-            !day.needsStop && day.events.allSatisfy { $0.kind == .charge }
-        }
     }
 
     private func track(_ sections: [TimelineDaySection]) -> some View {
@@ -221,15 +215,9 @@ struct SmartShiftTimeline: View {
         simulation.fetch(key, ready: ready, api: previewAPI, undo: undo, refresh: refresh)
     }
 
-    private func canAdjust(_ point: EvTimeline.Point) -> Bool {
-        guard let start = EvTimeline.instant(point.startAt), let issued = EvTimeline.instant(wire.asOf),
-              let end = point.endAt.flatMap(EvTimeline.instant), end > .now else { return false }
-        return start > .now || start.timeIntervalSince1970 == floor(issued.timeIntervalSince1970)
-    }
-
     private func handle(_ point: EvTimeline.Point, _ charge: EvPlannedChargeSession) -> ChargeHandle? {
         guard let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
-              canAdjust(point) else { return nil }
+              point.canAdjust(issuedAt: wire.asOf, now: .now) else { return nil }
         func prepare() {
             if simulation.focus != key || simulation.message != nil { fetch(key) }
         }
@@ -248,21 +236,8 @@ struct SmartShiftTimeline: View {
     }
 
     func rows(_ day: EvTimeline.OutlookDay) -> [ChargeRow] {
-        var rows = day.events.map(ChargeRow.event)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        for point in simulation.skippedPoints.values {
-            if let start = EvTimeline.instant(point.startAt), calendar.isDate(day.date, inSameDayAs: start) {
-                rows.append(.skipped(point))
-            }
-        }
-        for option in simulation.moves where simulation.dragging {
-            guard let time = option.charge?.startAt, let start = EvTimeline.instant(time) else { continue }
-            if calendar.isDate(day.date, inSameDayAs: start) { rows.append(.move(option)) }
-        }
-        // A daily allowance may settle during an overnight charge. Draw its
-        // intermediate level before the final charge level, on the same day.
-        return rows.sorted { $0.settledAt < $1.settledAt }
+        ChargeRow.ordered(day, zone: zone, skipped: simulation.skippedPoints.values,
+                          moves: simulation.dragging ? simulation.moves : [])
     }
 
     @ViewBuilder

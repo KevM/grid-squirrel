@@ -167,11 +167,6 @@ private struct DismissChargeBody: Encodable {
     let chargeEndedAt: String
 }
 
-@MainActor
-protocol EvTimelineAPI: AnyObject {
-    func fetchTimeline(siteID: String, jobID: String) async throws -> EvTimeline
-}
-
 extension PWUsageAPI: EvTimelineAPI {
     private struct BaselineRequest: Encodable {
         let vehicleJobId: String
@@ -182,12 +177,6 @@ extension PWUsageAPI: EvTimelineAPI {
         let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/timeline")
         return try await decodeJSON(jsonRequest(url: url, method: "POST", body: BaselineRequest(vehicleJobId: jobID)))
     }
-}
-
-@MainActor
-protocol EvPreviewAPI: AnyObject {
-    func preview(site: String, baseline: EvTimeline, focus: String,
-                 edits: [EvChargeEdit]) async throws -> EvChargePreview
 }
 
 extension PWUsageAPI: EvPreviewAPI {

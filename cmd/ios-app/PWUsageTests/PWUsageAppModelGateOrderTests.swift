@@ -101,29 +101,6 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .signedOut)
     }
 
-    @Test("A gate answer that started earlier but lands later is ignored")
-    func olderGateAnswerIsDropped() async throws {
-        let accounts = AccountsAPIGateFake([Self.accountsOn(.ready)])
-        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
-        let model = try makeOrderModel(api: api, accounts: accounts)
-        await model.bootstrap()
-        #expect(model.screenState == .signedIn)
-
-        accounts.holdStatuses = true
-        let stale = Task { await model.refreshGate() }
-        try await waitUntil { accounts.heldStatusCount == 1 }
-        let fresh = Task { await model.refreshGate() }
-        try await waitUntil { accounts.heldStatusCount == 2 }
-
-        accounts.resumeStatus(1, with: Self.accountsOn(.ready))
-        _ = await fresh.value
-        accounts.resumeStatus(0, with: Self.accountsOn(.confirmEmail))
-        _ = await stale.value
-
-        #expect(model.gate == .ready)
-        #expect(model.screenState == .signedIn)
-    }
-
     @Test("A failed status check and missing session retry without opening Tesla")
     func retryUnknownSignIn() async throws {
         let accounts = AccountsAPIGateFake([nil])

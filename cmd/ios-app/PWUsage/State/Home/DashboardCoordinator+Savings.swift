@@ -66,3 +66,5 @@ extension DashboardCoordinator {
         }
     }
 }
+
+extension SolarHistoryStore: SavingsFlowReading {}

@@ -4,56 +4,6 @@ import Foundation
 import PWUsageCore
 import Testing
 
-/// Answers `authStatus()` from a queue; the last answer repeats. Everything else is unused here.
-@MainActor
-final class AccountsAPIGateFake: AccountsAPI {
-    var statuses: [AuthStatus?]
-    var statusError: (any Error)?
-    private(set) var statusReads = 0
-    var ticket = "tkt-1"
-    var ticketError: (any Error)?
-    private(set) var ticketRequests = 0
-
-    init(_ statuses: [AuthStatus?]) { self.statuses = statuses }
-
-    /// While set, each status read waits for `resumeStatus` instead of answering.
-    var holdStatuses = false
-    private var heldStatuses: [CheckedContinuation<AuthStatus?, Never>] = []
-    var heldStatusCount: Int { heldStatuses.count }
-
-    nonisolated func authStatus() async throws -> AuthStatus? {
-        try await readStatus()
-    }
-
-    private func readStatus() async throws -> AuthStatus? {
-        statusReads += 1
-        if let statusError { throw statusError }
-        if holdStatuses { return await withCheckedContinuation { heldStatuses.append($0) } }
-        return statuses.count > 1 ? statuses.removeFirst() : statuses.first ?? nil
-    }
-
-    /// Answers the held read that started `index`-th.
-    func resumeStatus(_ index: Int, with status: AuthStatus?) {
-        heldStatuses[index].resume(returning: status)
-    }
-
-    nonisolated func startEmailSignIn(email: String) async throws -> String { "" }
-    nonisolated func verifyEmailSignIn(challengeID: String, code: String) async throws -> Bool { false }
-    nonisolated func startEmailConfirmation(email: String) async throws -> String { "" }
-    nonisolated func verifyEmailConfirmation(challengeID: String, code: String) async throws {}
-    nonisolated func passkeySignInOptions() async throws -> Data { Data() }
-    nonisolated func verifyPasskeySignIn(_ response: Data) async throws {}
-    nonisolated func passkeyRegistrationOptions() async throws -> Data { Data() }
-    nonisolated func registerPasskey(_ response: Data) async throws {}
-    nonisolated func connectTicket() async throws -> String {
-        try await MainActor.run {
-            ticketRequests += 1
-            if let ticketError { throw ticketError }
-            return ticket
-        }
-    }
-}
-
 extension PWUsageAppModelTests {
     private static func on(_ gate: AuthGate) -> AuthStatus { AuthStatus(gate: gate, accountsSignIn: true) }
     private static func off(_ gate: AuthGate) -> AuthStatus { AuthStatus(gate: gate, accountsSignIn: false) }
@@ -117,24 +67,6 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .accountGate(.confirmEmail))
     }
 
-    @Test("A nil or failed read keeps the current screen")
-    func testNilGateKeepsTheCurrentScreen() async throws {
-        let accounts = AccountsAPIGateFake([Self.on(.ready), nil])
-        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
-        let model = try makeGateModel(api: api, accounts: accounts)
-        await model.bootstrap()
-        #expect(model.screenState == .signedIn)
-
-        await model.refreshGate()
-        #expect(model.gate == .ready)
-        #expect(model.screenState == .signedIn)
-
-        accounts.statusError = PWUsageAPIError.invalidResponse
-        await model.refreshGate()
-        #expect(model.gate == .ready)
-        #expect(model.screenState == .signedIn)
-    }
-
     @Test("Switch off and signed out shows today's Tesla sign-in")
     func testSwitchOffSignedOutShowsTeslaSignIn() async throws {
         let accounts = AccountsAPIGateFake([Self.off(.teslaSignIn)])
@@ -186,28 +118,15 @@ extension PWUsageAppModelTests {
         let fetches = api.siteFetchCount
 
         api.sitesError = PWUsageAPIError.signInRequired
-        let appliedBefore = model.appliedGateSerial
+        let appliedBefore = model.gateSession.applied
         model.scenePhaseChanged(isActive: false)
         model.scenePhaseChanged(isActive: true)
         // The foreground status read has been applied; from here nothing may leave the gate.
-        try await waitUntil { model.appliedGateSerial > appliedBefore }
+        try await waitUntil { model.gateSession.applied > appliedBefore }
 
         try await staysTrue {
             api.siteFetchCount == fetches && model.screenState == .accountGate(.confirmEmail)
         }
-    }
-
-    @Test("Switching the accounts switch off while gated returns to today's signed-out screen")
-    func switchTurnedOffWhileGatedLeavesTheGate() async throws {
-        let accounts = AccountsAPIGateFake([Self.on(.confirmEmail), Self.off(.teslaSignIn)])
-        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
-        let model = try makeGateModel(api: api, accounts: accounts)
-        await model.bootstrap()
-        #expect(model.screenState == .accountGate(.confirmEmail))
-
-        await model.refreshGate()
-
-        #expect(model.screenState == .signedOut)
     }
 
     @Test("Demo mode never reads the gate")

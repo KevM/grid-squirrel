@@ -4,22 +4,11 @@ import SwiftUI
 
 @MainActor
 final class PWUsageAppModel: ObservableObject {
-    enum ScreenState: Equatable {
-        case bootstrapping
-        case signedOut
-        case signedIn
-        case noSites
-        case unavailable
-        /// Accounts are on and the server wants something before the dashboard. Tasks 8-10 own the screens.
-        case accountGate(AuthGate)
-    }
+    typealias ScreenState = SessionScreen
 
     @Published var screenState: ScreenState = .bootstrapping
     /// The server's last readable answer from `GET /api/auth/status`; `nil` until one arrives.
     @Published var authStatus: AuthStatus?
-    var gate: AuthGate? { authStatus?.gate }
-    /// Whether the server's accounts switch is on, as of the last readable status.
-    var accountsSignIn: Bool { authStatus?.accountsSignIn ?? false }
     @Published var requiredUpdate: AppUpdateRequirement?
     @Published var sites: [MobileSite] = []
     @Published var selectedSiteID: String?
@@ -112,13 +101,7 @@ final class PWUsageAppModel: ObservableObject {
     var revokedHomeGeneration: Int?
     var awaitingDeletionCheck = false
 
-    /// Orders gate reads: each `refreshGate` takes the next number, and an answer older than one
-    /// already applied is dropped, so a slow stale read cannot undo a newer one.
-    var gateRequestSerial = 0
-    var appliedGateSerial = 0
-    /// Whether the last readable sign-in gate offered passkeys; where sign-out lands until the next read.
-    var passkeysAvailableHint = false
-    var suppressPasskeyAfterSignOut = false
+    var gateSession = AccountGateState()
 
     init(
         configuration: AppConfiguration,
