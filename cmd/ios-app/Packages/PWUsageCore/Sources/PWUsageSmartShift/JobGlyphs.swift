@@ -34,7 +34,7 @@ public enum JobGlyphs {
         }
     }
 
-    static func trimmedWhitespace(_ value: String) -> String {
+    package static func trimmedWhitespace(_ value: String) -> String {
         #if canImport(FoundationEssentials)
             let scalars = value.unicodeScalars
             guard let start = scalars.firstIndex(where: { !$0.properties.isWhitespace }),

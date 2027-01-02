@@ -83,7 +83,8 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | [`PWUsageBilling`](Packages/PWUsageCore/Sources/PWUsageBilling/README.md) | Billing cycles, energy flow days, tariff models, pricing and rate resolution |
 | [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Day navigation, scoped history cache, chart points, forecast, axis and gestures |
 | [`EvCalendar`](Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/README.md) | EV calendar contracts, efficiency unit conversion, local charge-nudge planner |
-| [`LoadTiming`](Packages/PWUsageCore/Sources/PWUsageCore/LoadTiming/README.md) | Smart Shift Jobs, estimator, projection choice, diagnostics |
+| [`LoadTiming`](Packages/PWUsageCore/Sources/PWUsageCore/LoadTiming/README.md) | Smart Shift storage, sync, active projection and diagnostics |
+| [`PWUsageSmartShift`](Packages/PWUsageCore/Sources/PWUsageSmartShift/README.md) | Job rules, charging, tariff timelines, projection choice and estimator |
 | [`Savings`](Packages/PWUsageCore/Sources/PWUsageCore/Savings/README.md) | System cost editing, history preferences and the Solar Health adapter |
 | [`PWUsageSavings`](Packages/PWUsageCore/Sources/PWUsageSavings/README.md) | Savings reports, scenario flows, rate growth and payback |
 | [`SharedModels`](Packages/PWUsageCore/Sources/PWUsageCore/SharedModels/README.md) | Live dashboard and other cross-domain contracts, widget snapshot |
