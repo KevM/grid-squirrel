@@ -33,6 +33,9 @@ if [[ "$1 $2" == 'simctl bootstatus' ]]; then
 fi
 if [[ "$1 $2 $3" == 'xcresulttool get log' ]]; then
   [[ "${PWUSAGE_TEST_LOG_FAIL:-0}" != 1 ]] || exit 1
+  if [[ "${PWUSAGE_TEST_BUNDLE:-0}" == 1 ]]; then
+    [[ "${*: -1}" == */TestResults.xcresult && -d "${*: -1}" ]] || exit 1
+  fi
   cat <<'JSON'
 {"startTime":101,"subsections":[
   {"title":"Launch actions","subsections":[
@@ -95,6 +98,11 @@ if [[ "${*: -1}" == build-for-testing ]]; then
   if [[ "${PWUSAGE_TEST_MANIFEST:-}" == multiple ]]; then
     touch "$products/PWUsage_iphonesimulator27.0-x86_64.xctestrun"
   fi
+elif [[ "${*: -1}" == test-without-building && "${PWUSAGE_TEST_BUNDLE:-0}" == 1 ]]; then
+  while [[ $# -gt 0 && "$1" != -resultBundlePath ]]; do shift; done
+  [[ -n "$2" ]] || exit 1
+  mkdir -p "$2" || exit 1
+  exit "${PWUSAGE_TEST_STATUS:-0}"
 fi
 EOF
 # Reports PWUSAGE_TEST_CHANGED (newline-separated, repo-relative) as the branch diff;
@@ -156,6 +164,31 @@ expect_failure() {
   [[ "$status" == "$expected" ]] || { cat "$fixture_dir/output"; echo "Expected exit $expected, got $status" >&2; exit 1; }
   grep -q "$pattern" "$fixture_dir/output" || { cat "$fixture_dir/output"; echo "Expected output matching: $pattern" >&2; exit 1; }
 }
+
+# Exercise timing collection through the runner, including failures in either command.
+(
+  export PWUSAGE_TEST_BUNDLE=1 GITHUB_STEP_SUMMARY="$fixture_dir/runner-summary"
+  "$script_dir/run-tests.sh"
+  grep -qF 'Simulator · Time to first suite' "$GITHUB_STEP_SUMMARY"
+  PWUSAGE_TEST_LOG_FAIL=1 "$script_dir/run-tests.sh" > "$fixture_dir/log-failure" 2>&1
+  grep -qF 'Simulator action timings unavailable' "$fixture_dir/log-failure"
+  PWUSAGE_TEST_STATUS=65 expect_failure 65 'Simulator · Time to first suite' --
+  PWUSAGE_TEST_STATUS=65 PWUSAGE_TEST_LOG_FAIL=1 expect_failure 65 'Simulator action timings unavailable' --
+
+  # Simulate an uncaught helper failure without touching the real reporter.
+  REAL_PYTHON="$(command -v python3)"
+  export REAL_PYTHON
+  cat > "$fixture_dir/bin/python3" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" != ./simulator-timings.py ]] || exit 42
+exec "$REAL_PYTHON" "$@"
+EOF
+  chmod +x "$fixture_dir/bin/python3"
+  "$script_dir/run-tests.sh" > "$fixture_dir/helper-failure" 2>&1
+  grep -qF 'Simulator timings unavailable' "$fixture_dir/helper-failure"
+  PWUSAGE_TEST_STATUS=65 expect_failure 65 'Simulator timings unavailable' --
+  rm "$fixture_dir/bin/python3"
+)
 
 # With restored products, package resolution and compilation finish before boot.
 : > "$PWUSAGE_TEST_CALLS"
