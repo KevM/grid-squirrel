@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSavings
 import Testing
 
 @Suite("Savings Scenario Flows")

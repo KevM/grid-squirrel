@@ -1,5 +1,6 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSavings
+import SavingsTestSupport
 import Testing
 
 @Suite("Savings coverage")

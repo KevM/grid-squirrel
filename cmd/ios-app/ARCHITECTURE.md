@@ -84,7 +84,8 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Day navigation, scoped history cache, chart points, forecast, axis and gestures |
 | [`EvCalendar`](Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/README.md) | EV calendar contracts, efficiency unit conversion, local charge-nudge planner |
 | [`LoadTiming`](Packages/PWUsageCore/Sources/PWUsageCore/LoadTiming/README.md) | Smart Shift Jobs, estimator, projection choice, diagnostics |
-| [`Savings`](Packages/PWUsageCore/Sources/PWUsageCore/Savings/README.md) | Savings report, scenarios, rate growth, payback |
+| [`Savings`](Packages/PWUsageCore/Sources/PWUsageCore/Savings/README.md) | System cost editing, history preferences and the Solar Health adapter |
+| [`PWUsageSavings`](Packages/PWUsageCore/Sources/PWUsageSavings/README.md) | Savings reports, scenario flows, rate growth and payback |
 | [`SharedModels`](Packages/PWUsageCore/Sources/PWUsageCore/SharedModels/README.md) | Live dashboard and other cross-domain contracts, widget snapshot |
 | [`SiteCountry`](Packages/PWUsageCore/Sources/PWUsageCore/SiteCountry/README.md) | Site country from the saved home location |
 | [`SolarForecast`](Packages/PWUsageCore/Sources/PWUsageCore/SolarForecast/README.md) | Solar forecast providers, service, cache and history |

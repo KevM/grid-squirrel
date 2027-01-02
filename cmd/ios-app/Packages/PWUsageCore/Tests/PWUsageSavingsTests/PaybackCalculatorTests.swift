@@ -1,16 +1,12 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSavings
+import SavingsTestSupport
 import Testing
 
 @Suite("Payback Calculator")
 struct PaybackCalculatorTests {
     private static let utc = TimeZone(secondsFromGMT: 0) ?? .gmt
     private static let flatGrowth = RateGrowth(annualRate: 0, isMeasured: true, measuredSince: "2024-01-01")
-    private static let flatChange = SolarHealthReport.ChangeOverTime(
-        years: [], months: [], agingPercentPerYear: 0, expectedAgingPercentPerYear: nil,
-        agingConfidence: .confident, hasEnoughHistoryForTrend: true
-    )
-
     // MARK: Net cost and credits
 
     @Test("Net cost takes the credit after incentives")
@@ -31,41 +27,6 @@ struct PaybackCalculatorTests {
         #expect(PaybackCalculator.defaultTaxCreditPercent(installYear: 2021) == 26)
         #expect(PaybackCalculator.defaultTaxCreditPercent(installYear: 2023) == 30)
         #expect(PaybackCalculator.defaultTaxCreditPercent(installYear: 2026) == nil)
-    }
-
-    // MARK: Solar decline
-
-    @Test("A confident Panel Health measurement sets the solar decline")
-    func solarDeclineUsesConfidentMeasurement() {
-        let change = SolarHealthReport.ChangeOverTime(
-            years: [], months: [], agingPercentPerYear: -0.6, expectedAgingPercentPerYear: nil,
-            agingConfidence: .confident, hasEnoughHistoryForTrend: true
-        )
-        let decline = PaybackCalculator.solarDecline(change)
-        #expect(abs(decline.rate - 0.006) < 1e-9)
-        #expect(decline.measured)
-    }
-
-    @Test("Without confidence the solar decline falls back to the typical rate")
-    func solarDeclineFallsBackWithoutConfidence() {
-        let change = SolarHealthReport.ChangeOverTime(
-            years: [], months: [], agingPercentPerYear: -0.6, expectedAgingPercentPerYear: nil,
-            agingConfidence: nil, hasEnoughHistoryForTrend: true
-        )
-        let decline = PaybackCalculator.solarDecline(change)
-        #expect(decline.rate == PaybackCalculator.defaultSolarDecline)
-        #expect(!decline.measured)
-    }
-
-    @Test("Improving solar output clamps the decline to zero")
-    func improvingOutputClampsToZero() {
-        let change = SolarHealthReport.ChangeOverTime(
-            years: [], months: [], agingPercentPerYear: 0.8, expectedAgingPercentPerYear: nil,
-            agingConfidence: .initial, hasEnoughHistoryForTrend: true
-        )
-        let decline = PaybackCalculator.solarDecline(change)
-        #expect(decline.rate == 0)
-        #expect(decline.measured)
     }
 
     // MARK: Break-even
@@ -382,7 +343,7 @@ struct PaybackCalculatorTests {
         return PaybackCalculator.compute(
             report: report,
             costs: costs,
-            change: Self.flatChange,
+            measuredAgingPercentPerYear: 0,
             timeZone: Self.utc,
             now: try SavingsTestFixtures.makeUTCDate(year: 2026, month: 11, day: 16, hour: 12)
         )

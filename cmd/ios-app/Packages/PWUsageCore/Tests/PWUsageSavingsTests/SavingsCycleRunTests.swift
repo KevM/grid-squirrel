@@ -1,5 +1,6 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSavings
+import SavingsTestSupport
 import Testing
 
 /// Pricing billing cycles in runs with a carried battery state must give exactly the all-days report.
