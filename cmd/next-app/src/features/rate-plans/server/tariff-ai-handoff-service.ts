@@ -3,7 +3,8 @@ import { deriveRatePlanEligibility } from '../domain/rate-plan-eligibility';
 import type { TariffAiHandoffCommitResponse, TariffAiHandoffPreviewResponse } from '../contracts/tariff-contract';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { TariffValidationError } from '../domain/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
+import { TariffNotFoundError } from './timeline-operations';
 import { buildBatchAiHandoffPreview } from './tariff-ai-preview';
 
 export { TariffAiHandoffConflictError } from './tariff-ai-preview';
@@ -11,7 +12,7 @@ export { TariffAiHandoffConflictError } from './tariff-ai-preview';
 export interface TariffAiHandoffServiceDeps {
   now?: () => Date;
   repo?: Pick<
-    TariffTimelineRepo,
+    typeof timelineOps,
     'getSiteUtilityContext' | 'loadAiHandoffSpans' | 'commitAiHandoffSelections'
   >;
 }
@@ -23,7 +24,7 @@ export async function previewAiRatePlanHandoff(
   deps?: TariffAiHandoffServiceDeps
 ): Promise<TariffAiHandoffPreviewResponse> {
   requireHandoffInput(rawBody);
-  const repo = deps?.repo ?? new TariffTimelineRepo();
+  const repo = deps?.repo ?? timelineOps;
   const now = (deps?.now ?? (() => new Date()))();
   const site = await repo.getSiteUtilityContext(siteId);
   if (!site) throw new TariffNotFoundError('Site not found');
@@ -61,7 +62,7 @@ export async function commitAiRatePlanHandoff(
     throw new TariffValidationError('verifiedAgainstBill must be a boolean.');
   }
 
-  const repo = deps?.repo ?? new TariffTimelineRepo();
+  const repo = deps?.repo ?? timelineOps;
   const now = (deps?.now ?? (() => new Date()))();
 
   return repo.commitAiHandoffSelections(siteId, {

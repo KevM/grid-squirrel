@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, observeRoute } from '@/lib/observability';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
 import { utilityNames } from '@/lib/urdb/client';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
@@ -19,7 +19,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
     try {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid request body.' }, 400);
       const input = body as Record<string, unknown>;
-      const repo = new TariffTimelineRepo();
+      const repo = timelineOps;
       let choice: { name: string } | { skipped: true };
       if (Object.keys(input).length === 1 && input.skipped === true) choice = { skipped: true };
       else if (Object.keys(input).length === 1 && typeof input.name === 'string' && input.name.length > 0) {

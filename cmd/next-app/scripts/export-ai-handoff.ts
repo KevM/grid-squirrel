@@ -2,7 +2,7 @@ import './bootstrap-env';
 import { writeFileSync } from 'node:fs';
 import { pool } from '../src/lib/db';
 import { buildRatePlanAiHandoffMarkdown } from '../src/features/rate-plans/presentation/ai-handoff-markdown';
-import { TariffTimelineRepo } from '../src/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '../src/features/rate-plans/server/timeline-operations';
 
 let poolInitialized = false;
 
@@ -54,7 +54,7 @@ async function main() {
     const data = (await res.json()) as { markdown: string };
     markdown = data.markdown;
   } else {
-    const timeline = await new TariffTimelineRepo().getTimeline(site.id, site.user_id);
+    const timeline = await timelineOps.getTimeline(site.id, site.user_id);
     markdown = buildRatePlanAiHandoffMarkdown(timeline);
   }
 

@@ -30,7 +30,7 @@ import { TariffRepo } from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { addCalendarDays } from '@/lib/calendar-day';
 import { resolveTariffForDate } from './tariff-date-reads';
-import { TariffTimelineRepo } from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
 import type { UrdbApi } from './urdb/memoised-api';
 import { runUrdbEstimatesForSite } from '@/features/rate-plans/server/urdb/estimate-job';
 import type { UrdbRate } from '@/lib/urdb/types';
@@ -161,7 +161,7 @@ const chainApi = (rates: UrdbRate[]): UrdbApi => ({
 });
 
 describe.skipIf(!safeActivityTestSocket)('rate plan review matches what the commit and billing do (postgres)', () => {
-  const repo = new TariffTimelineRepo();
+  const repo = timelineOps;
   const tariffRepo = new TariffRepo();
   let siteCounter = 0;
 

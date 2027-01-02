@@ -1,7 +1,8 @@
 import { type PreparedPublicSelection } from './selection-candidates';
 import type { PublicUtilityPlanDTO, PublicUtilityPlansResponse, TariffSelectionRequest } from '../contracts/tariff-contract';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { type SiteUtilityContextResult, type TariffTimelineRepo, UtilityChangedError } from './tariff-timeline-repo';
+import type * as timelineOps from './timeline-operations';
+import { type SiteUtilityContextResult, UtilityChangedError } from './timeline-operations';
 import { isFixedRate } from '@/features/rate-plans/domain/urdb/convert';
 import { followedFixedRevisions, ownerPlanMatchesUtility, referenceDesiredSpans } from './urdb/revisions';
 import { type UrdbApi } from './urdb/memoised-api';
@@ -68,7 +69,7 @@ async function resolvePublicRateForSite(
 }
 
 export async function listPublicPlans(
-  context: PublicPlanContext & { repo: Pick<TariffTimelineRepo, 'loadSitePublicConversionContext'> },
+  context: PublicPlanContext & { repo: Pick<typeof timelineOps, 'loadSitePublicConversionContext'> },
   effectiveDate: string,
 ): Promise<PublicUtilityPlansResponse> {
   const { siteId, repo, urdb, timezone, siteCurrency, today } = context;

@@ -77,20 +77,18 @@ vi.mock('@/features/rate-plans/server/period-commands', () => ({
   deletePeriod: deleteManualPeriodMock,
 }));
 
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/timeline-operations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/timeline-operations')>();
   return {
     ...actual,
-    TariffTimelineRepo: class {
-      getTimeline = getTimelineMock;
-    },
+    getTimeline: getTimelineMock,
   };
 });
 
 import { GET, POST } from './route';
 import { DELETE, PATCH } from './[periodId]/route';
 import { POST as REATTRIBUTE_POST } from './reattribute/route';
-import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const timelineStub = {

@@ -9,7 +9,7 @@ import {
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { scheduleReattribution } from '@/app/api/site/[id]/tariffs/after-reattribution';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 import { startPendingEstimates } from '@/features/rate-plans/server/urdb/start-estimates';
 
 export const dynamic = 'force-dynamic';

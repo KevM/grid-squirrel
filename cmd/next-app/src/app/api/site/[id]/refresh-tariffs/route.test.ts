@@ -29,10 +29,8 @@ vi.mock('@/lib/observability', () => ({
 }));
 vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSite: createClient }));
 vi.mock('@/lib/importer', () => ({ Importer: class { ensureSite = ensureSite; } }));
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({
-  TariffTimelineRepo: class {
-    getTimeline = getTimelineMock;
-  },
+vi.mock('@/features/rate-plans/server/timeline-operations', () => ({
+  getTimeline: getTimelineMock,
 }));
 
 import * as routeModule from './route';

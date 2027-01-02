@@ -4,7 +4,7 @@ import { errorFields, observeRoute } from '@/lib/observability';
 import { json, readRatePlanWrite } from '@/app/api/site/[id]/rate-plan-request';
 import { previewAiRatePlanHandoff } from '@/features/rate-plans/server/tariff-ai-handoff-service';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 
 export const dynamic = 'force-dynamic';
 

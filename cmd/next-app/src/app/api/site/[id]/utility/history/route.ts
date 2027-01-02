@@ -2,7 +2,7 @@ import { json, utilityError, readRatePlanWrite, utilityAccess } from '../utility
 import { NextRequest } from 'next/server';
 import { errorFields, observeRoute } from '@/lib/observability';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
-import { UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { UtilityChangedError } from '@/features/rate-plans/server/timeline-operations';
 import { parseHistoryPeriods } from '@/features/rate-plans/domain/urdb/history-periods';
 import { HistoryPeriodError } from '@/features/rate-plans/server/urdb/history-expand';
 import { HistoryConflict, loadHistoryChoices, saveHistoryChoices } from '@/features/rate-plans/server/urdb/history-service';

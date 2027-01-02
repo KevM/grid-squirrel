@@ -2,7 +2,7 @@ import { json, utilityError, utilityAccess, eligibleUtilitySite } from '../utili
 import { NextRequest } from 'next/server';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, observeRoute } from '@/lib/observability';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
 import { utilityNames } from '@/lib/urdb/client';
 import { searchUtilities } from '@/lib/urdb/utility-lookup';
 
@@ -16,7 +16,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     const query = req.nextUrl.searchParams.get('q')?.trim() ?? '';
     if (query.length < 2 || query.length > 64) return json({ error: 'Enter 2 to 64 characters.' }, 400);
     try {
-      await eligibleUtilitySite(new TariffTimelineRepo(), siteId);
+      await eligibleUtilitySite(timelineOps, siteId);
       const names = await withIoDeadline(30_000, () => utilityNames());
       return json({ utilities: searchUtilities(query, names) });
     } catch (error) {

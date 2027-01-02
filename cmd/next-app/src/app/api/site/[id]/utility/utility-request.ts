@@ -4,7 +4,8 @@ import { setLogContext } from '@/lib/observability';
 import { UrdbUnavailableError } from '@/lib/urdb/client';
 import { assertSiteContextUsEligible, PublicPlansIneligibleError, publicPlansIneligiblePayload } from '@/features/rate-plans/domain/rate-plan-eligibility';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, type TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import type * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 import { json } from '../site-write';
 
 export { json, readRatePlanWrite } from '../rate-plan-request';
@@ -20,7 +21,7 @@ export async function utilityAccess(context: { params: Promise<{ id: string }> }
   return { siteId };
 }
 
-export async function eligibleUtilitySite(repo: TariffTimelineRepo, siteId: string) {
+export async function eligibleUtilitySite(repo: Pick<typeof timelineOps, 'getSiteUtilityContext'>, siteId: string) {
   const site = await repo.getSiteUtilityContext(siteId);
   if (!site) throw new TariffNotFoundError('Site not found');
   assertSiteContextUsEligible(site);

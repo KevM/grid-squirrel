@@ -18,7 +18,7 @@ import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-p
 import { TariffRepo } from './tariff-repo';
 import { commitTariffSelection, previewTariffSelection } from './tariff-selection-service';
 import { compileSeasonsToParsedTariff } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffTimelineRepo } from './tariff-timeline-repo';
+import * as timelineOps from './timeline-operations';
 import { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 
 const TZ = 'America/Chicago';
@@ -67,7 +67,7 @@ const CUSTOM_SEASONS: TariffSeasonInput[] = [
 ];
 
 describe.skipIf(!safeActivityTestSocket)('Sync to Tesla keeps the active plan and the Tesla original (postgres)', () => {
-  const repo = new TariffTimelineRepo();
+  const repo = timelineOps;
   const tariffRepo = new TariffRepo();
 
   beforeAll(async () => {

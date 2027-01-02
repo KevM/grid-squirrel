@@ -9,7 +9,8 @@ import {
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { REATTRIBUTION_HISTORY_START, TariffValidationError, validateEffectiveDates } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +55,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
       });
       scheduleReattribution(siteId);
 
-      const timeline = await new TariffTimelineRepo().getTimeline(siteId, user.id);
+      const timeline = await timelineOps.getTimeline(siteId, user.id);
       return jsonWithETag({ ...timeline, reattribution });
     } catch (error) {
       if (error instanceof TariffValidationError) return json({ error: error.message }, 400);

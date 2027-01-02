@@ -48,10 +48,8 @@ vi.mock('@/lib/history-onboarding', () => ({
   getUserHistoryRetryAfter: mocks.getUserHistoryRetryAfter,
   getStoredHistorySummary: mocks.getStoredHistorySummary,
 }));
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', () => ({
-  TariffTimelineRepo: class {
-    setSiteRateCountry = mocks.setSiteRateCountry;
-  },
+vi.mock('@/features/rate-plans/server/timeline-operations', () => ({
+  setSiteRateCountry: mocks.setSiteRateCountry,
 }));
 
 import { DELETE, PUT } from './route';

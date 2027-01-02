@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, observeRoute } from '@/lib/observability';
 import { listPublicUtilityPlansForSite } from '@/features/rate-plans/server/tariff-selection-service';
-import { UtilityChangedError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { UtilityChangedError } from '@/features/rate-plans/server/timeline-operations';
 
 export const dynamic = 'force-dynamic';
 

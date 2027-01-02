@@ -16,7 +16,8 @@ import {
   TeslaSyncUnavailableError,
   type TeslaTariffSyncDeps,
 } from './tesla-tariff-sync-service';
-import type { ActiveActualPlan, SiteUtilityContextResult, TariffTimelineRepo } from './tariff-timeline-repo';
+import type * as timelineOps from './timeline-operations';
+import type { ActiveActualPlan, SiteUtilityContextResult } from './timeline-operations';
 import type { TeslaTariffSyncRepo } from './tesla-tariff-sync-repo';
 
 const BASE = fixtureJson as unknown as TariffV2;
@@ -155,7 +156,7 @@ function harness(options: {
 
   const deps: TeslaTariffSyncDeps = {
     clientFor: vi.fn(async () => (options.clientNull ? null : (client as unknown as TeslaClient))),
-    repo: repo as unknown as Pick<TariffTimelineRepo, 'getSiteUtilityContext' | 'getTimeline' | 'loadActiveActualPlan'>,
+    repo: repo as unknown as Pick<typeof timelineOps, 'getSiteUtilityContext' | 'getTimeline' | 'loadActiveActualPlan'>,
     syncRepo: syncRepo as unknown as Pick<TeslaTariffSyncRepo, 'beginAttempt' | 'finishAttempt'>,
     connect: vi.fn(async () => tx as unknown as PoolClient),
     importSite,

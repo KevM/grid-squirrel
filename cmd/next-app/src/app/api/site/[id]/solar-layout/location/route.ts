@@ -9,7 +9,7 @@ import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import { SolarLayoutValidationError, validateCoordinates, validateLocationSource } from '@/features/solar/domain/layout-validation';
 import { loadSolarSystemBody } from '@/features/solar/server/solar-system-body';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +47,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
           countryCode: payload.countryCode.trim().toUpperCase(),
           source: 'solar_location',
         });
-        await new TariffTimelineRepo().setSiteRateCountry(siteId, user.id, validatedCountry);
+        await timelineOps.setSiteRateCountry(siteId, user.id, validatedCountry);
       }
 
       let onboarding = await historyOnboarding.getBySiteId(siteId);

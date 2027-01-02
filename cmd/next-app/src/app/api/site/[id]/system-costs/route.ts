@@ -4,7 +4,8 @@ import { errorFields, observeRoute } from '@/lib/observability';
 import { parseSystemCostsInput } from '@/lib/system-costs';
 import { jsonWithETag } from '@/features/rate-plans/server/tariff-etag';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
-import { TariffNotFoundError, TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import * as timelineOps from '@/features/rate-plans/server/timeline-operations';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
     const { siteId, user } = access;
     try {
       const input = parseSystemCostsInput(await req.json().catch(() => null));
-      const timeline = await new TariffTimelineRepo().saveSystemCosts(siteId, user.id, input);
+      const timeline = await timelineOps.saveSystemCosts(siteId, user.id, input);
       return jsonWithETag(timeline);
     } catch (error) {
       if (error instanceof TariffValidationError) return json({ error: error.message }, 400);

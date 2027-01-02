@@ -73,7 +73,7 @@ export function parseSiteBattery(row: {
 
 /**
  * Pure DTO mapping from `TariffEffectivePeriod` + `Tariff` rows to
- * `SiteTariffsTimelineResponse` v2. Shared by `TariffTimelineRepo.getTimeline`
+ * `SiteTariffsTimelineResponse` v2. Shared by `loadTimeline`
  * and fixture generation.
  */
 export function buildSiteTariffsTimelineResponse(

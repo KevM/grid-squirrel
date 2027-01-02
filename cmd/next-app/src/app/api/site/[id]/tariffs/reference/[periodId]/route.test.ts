@@ -45,7 +45,7 @@ vi.mock('@/features/rate-plans/server/period-commands', () => ({
 }));
 
 import { DELETE, PATCH } from './route';
-import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const timelineStub = {

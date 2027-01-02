@@ -50,21 +50,19 @@ vi.mock('@/features/rate-plans/server/tariff-reattribution', () => ({
   runSiteReattribution: mocks.runSiteReattribution,
 }));
 
-vi.mock('@/features/rate-plans/server/tariff-timeline-repo', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>();
+vi.mock('@/features/rate-plans/server/timeline-operations', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/rate-plans/server/timeline-operations')>();
   return {
     ...actual,
-    TariffTimelineRepo: class {
-      getSiteRateCountry = mocks.getSiteRateCountry;
-      setSiteRateCountry = mocks.setSiteRateCountry;
-    },
+    getSiteRateCountry: mocks.getSiteRateCountry,
+    setSiteRateCountry: mocks.setSiteRateCountry,
   };
 });
 
 vi.mock('@/features/rate-plans/server/urdb/start-estimates', () => ({ startPendingEstimates: mocks.startPendingEstimates }));
 
 import { GET, PUT } from './route';
-import { TariffNotFoundError } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { TariffNotFoundError } from '@/features/rate-plans/server/timeline-operations';
 import { TariffValidationError } from '@/features/rate-plans/domain/tariff-timeline';
 
 const context = { params: Promise.resolve({ id: 'site-1' }) };
@@ -156,7 +154,7 @@ describe('/api/site/[id]/rate-country', () => {
   });
 
   it('rejects payloads with coordinates and never logs them', async () => {
-    const actualRepo = await vi.importActual<typeof import('@/features/rate-plans/server/tariff-timeline-repo')>('@/features/rate-plans/server/tariff-timeline-repo');
+    const actualRepo = await vi.importActual<typeof import('@/features/rate-plans/server/timeline-operations')>('@/features/rate-plans/server/timeline-operations');
 
     const res = await PUT(
       put({ countryCode: 'US', source: 'solar_location', latitude: 43.07, longitude: -89.4 }),
@@ -171,7 +169,7 @@ describe('/api/site/[id]/rate-country', () => {
 
     // Repo boundary also rejects coordinate payloads directly before opening a DB connection.
     await expect(
-      new actualRepo.TariffTimelineRepo().setSiteRateCountry('site-1', 'user-1', {
+      actualRepo.setSiteRateCountry('site-1', 'user-1', {
         countryCode: 'US',
         source: 'solar_location',
         lat: 43.07,
