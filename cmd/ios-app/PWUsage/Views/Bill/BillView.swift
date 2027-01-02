@@ -127,18 +127,15 @@ struct BillView: View {
     @ViewBuilder private func outlook(_ response: MobileBillResponse, now: Date) -> some View {
         let context = coordinator.solar.loadPlanningContext ?? coordinator.solar.householdPattern
         let forecast = coordinator.solar.pricingForecastIntervals(at: now)
-        let isPending = !state.isUnavailable && coordinator.billProjectionIsPending(at: now)
-        let result: BillOutlook.ProjectionResult = {
-            guard let history = response.outlook, let context, context.timeZone == timeZone,
-                  !state.isUnavailable, !isPending else { return .empty }
-            return projections.result(history: history, context: context, forecast: forecast, now: now,
-                                      cycleEnd: response.currentBill.cycleEnd)
-        }()
         let bill = response.currentBill
-        let daysLeft = BillOutlookPresentation.daysLeft(now: now, end: bill.cycleEnd, timeZone: timeZone)
-        let header = estimateHeader(response, result: result, daysLeft: daysLeft, isPending: isPending)
-        let supporting = supportingCards(response, projected: result.points, daysLeft: daysLeft)
-        let chart = outlookChart(response, result: result, now: now, isPending: isPending)
+        let screen = BillOutlookScreen(
+            history: response.outlook, context: context, forecast: forecast, now: now,
+            cycleEnd: bill.cycleEnd, soFar: bill.estimatedCost, timeZone: timeZone,
+            unavailable: state.isUnavailable, waiting: coordinator.billProjectionIsPending(at: now),
+            cache: projections)
+        let header = estimateHeader(response, screen: screen)
+        let supporting = supportingCards(response, move: screen.savingsMove)
+        let chart = outlookChart(response, screen: screen, now: now)
         if layout == .wide {
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 16) {
@@ -148,10 +145,10 @@ struct BillView: View {
                 .frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 16) {
                     supporting
-                    if response.outlook?.points.isEmpty == false, !bill.periods.isEmpty {
+                    if screen.chartHistory != nil, !bill.periods.isEmpty {
                         BillRatePeriodTotals(periods: bill.periods, currency: bill.currency)
                     }
-                    billMetadata(response, usesSolar: result.usesSolar)
+                    billMetadata(response, usesSolar: screen.result.usesSolar)
                 }
                 .frame(width: 420)
             }
@@ -162,12 +159,9 @@ struct BillView: View {
         }
     }
 
-    @ViewBuilder private func supportingCards(_ response: MobileBillResponse, projected: [BillOutlookPoint],
-                                              daysLeft: Int?) -> some View {
+    @ViewBuilder private func supportingCards(_ response: MobileBillResponse, move: BillSavingsMove?) -> some View {
         let bill = response.currentBill
-        if let move = BillOutlookPresentation.savingsMove(projected: projected,
-                                                          remaining: response.outlook?.tariffTimeline ?? [],
-                                                          cycleEnd: bill.cycleEnd, daysLeft: daysLeft) {
+        if let move {
             BillSavingsRow(move: move, currency: bill.currency) {
                 sheet = .savings(move, currency: bill.currency)
             }
@@ -186,23 +180,22 @@ struct BillView: View {
         savingsCard(bill)
     }
 
-    @ViewBuilder private func outlookChart(_ response: MobileBillResponse, result: BillOutlook.ProjectionResult,
-                                           now: Date, isPending: Bool) -> some View {
+    @ViewBuilder
+    private func outlookChart(_ response: MobileBillResponse, screen: BillOutlookScreen, now: Date) -> some View {
         let bill = response.currentBill
-        let projected = result.points
-        if let history = response.outlook, !history.points.isEmpty {
-            BillOutlookChart(history: history, projected: projected, cycleStart: bill.cycleStart,
+        if let history = screen.chartHistory {
+            BillOutlookChart(history: history, projected: screen.result.points, cycleStart: bill.cycleStart,
                              cycleEnd: bill.cycleEnd, now: now, timeZone: timeZone,
                              currency: bill.currency,
                              totals: bill.periods, isWide: layout == .wide)
-            if projected.isEmpty && history.complete && !isPending {
+            if screen.showsForecastUnavailable {
                 Text("Forecast unavailable. Showing recorded energy with its original calculation time.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         } else {
             BillRatePeriodTotals(periods: bill.periods, currency: bill.currency)
         }
-        if layout != .wide { billMetadata(response, usesSolar: result.usesSolar) }
+        if layout != .wide { billMetadata(response, usesSolar: screen.result.usesSolar) }
     }
 
     func plannedEvCard(_ forecast: EvCalendarForecast) -> BillPlannedEvCard {
@@ -241,27 +234,13 @@ struct BillView: View {
         }
     }
 
-    private func estimateHeader(_ response: MobileBillResponse, result: BillOutlook.ProjectionResult,
-                                daysLeft: Int?, isPending: Bool) -> some View {
+    private func estimateHeader(_ response: MobileBillResponse, screen: BillOutlookScreen) -> some View {
         let bill = response.currentBill
-        let end = result.points.last
-        let projection: BillEstimateHeader.Projection = end.map {
-            .amount($0.estimatedCost, label: BillOutlookPresentation.projectionLabel(
-                projectedEnd: $0.date, cycleEnd: bill.cycleEnd, timeZone: timeZone))
-        } ?? (isPending ? .pending : .none)
-        let fraction: Double? = {
-            if isPending { return 0 }
-            guard let end, let soFar = bill.estimatedCost else { return nil }
-            return BillOutlookPresentation.fillFraction(soFar: soFar, projected: end.estimatedCost)
-        }()
-        let basis = end.map { _ in
-            BillOutlookPresentation.projectionBasis(usesSolar: result.usesSolar, usesHistory: result.usesHistory)
-        }
         return BillEstimateHeader(
-            soFar: bill.estimatedCost, currency: bill.currency, projection: projection, fillFraction: fraction,
-            daysLeft: daysLeft.map(BillOutlookPresentation.daysLeftLabel), isSelected: isSelected,
+            soFar: bill.estimatedCost, currency: bill.currency, projection: screen.projection,
+            fillFraction: screen.fillFraction, daysLeft: screen.daysLeft, isSelected: isSelected,
             onInfo: {
-                sheet = .details(.init(basis: basis, periods: bill.periods, currency: bill.currency))
+                sheet = .details(.init(basis: screen.basis, periods: bill.periods, currency: bill.currency))
             },
             scrollSpace: scrollSpace,
             onAmountBottomChange: { amountBottom = $0 }

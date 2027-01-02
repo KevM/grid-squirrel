@@ -304,6 +304,8 @@ This runs the same query and the same profile builder as the route and prints th
 
 ## Billing day
 
+Bill’s [outlook model](Packages/PWUsageCore/Sources/PWUsagePresentation/Energy/BillOutlookScreen.swift) selects eligible forecasts and builds the estimate, chart state and savings suggestion from one cached evaluation. Billing day prompt and save state live in the presentation target’s Rates folder.
+
 A site's bill start day defaults to 1 on the server, so a stored 1 cannot say whether anyone chose it. `Site.billing_start_day_confirmed_at` records that a person did (web setup, web settings, or `POST /api/site/[id]/billing-day`), and `/api/sites` returns it as `billingDayConfirmed` beside `billingDay`. While the selected site is unconfirmed, `BillingDayPromptState` has the app show one sheet asking for the day: Confirm saves it, and Not now (or a swipe down) puts it off until the next launch. A day chosen on the web clears the prompt when the app comes forward. A server that predates the fields decodes as confirmed, and the demo never asks. Settings → Utility → Bill start day changes it later.
 
 ## Demo mode

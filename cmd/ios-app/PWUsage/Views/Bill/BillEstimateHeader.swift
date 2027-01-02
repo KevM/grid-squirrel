@@ -2,14 +2,9 @@ import SwiftUI
 
 /// The two totals the Bill tab opens on: the bill so far and where it is heading.
 struct BillEstimateHeader: View {
-    enum Projection: Equatable {
-        case none, pending
-        case amount(Double, label: String)
-    }
-
     let soFar: Double?
     let currency: String
-    let projection: Projection
+    let projection: BillOutlookScreen.Projection
     /// Nil hides the bar, for a credit or a bill the bar cannot show truthfully.
     let fillFraction: Double?
     let daysLeft: String?

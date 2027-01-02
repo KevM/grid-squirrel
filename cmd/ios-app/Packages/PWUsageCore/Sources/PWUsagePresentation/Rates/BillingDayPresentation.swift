@@ -5,6 +5,10 @@ import PWUsageCore
 enum BillingDayPresentation {
     static let days = Array(MobileBillingDay.validDays)
 
+    static func initialDay(_ day: Int) -> Int {
+        days.contains(day) ? day : 1
+    }
+
     static let settingTitle = "Bill start day"
     static let footer = "Your bill starts on this day each month. "
         + "In months with fewer days, it starts on the last day of the month."
