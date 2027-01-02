@@ -9,7 +9,7 @@ struct SavingsCacheKey: Equatable, Sendable {
     private let flowsSignature: FlowsSignature
     private let billingDay: Int
     private let timeZone: TimeZone
-    private let siteLocalDate: String
+    private let siteLocalDate: DateComponents
 
     init(scope: SolarForecastSiteScope, timeline: SiteTariffsTimelineResponse,
          days: [EnergyFlowDay], billingDay: Int, now: Date) {
@@ -18,7 +18,9 @@ struct SavingsCacheKey: Equatable, Sendable {
         flowsSignature = FlowsSignature(days: days)
         self.billingDay = billingDay
         timeZone = TimeZone(identifier: timeline.timezone) ?? .current
-        siteLocalDate = SolarHistoryStore.dayString(now, timeZone: timeZone)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        siteLocalDate = calendar.dateComponents([.year, .month, .day], from: now)
     }
 
     private struct FlowsSignature: Equatable, Sendable {

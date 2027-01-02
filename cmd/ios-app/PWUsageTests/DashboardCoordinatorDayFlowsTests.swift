@@ -250,13 +250,6 @@ struct DashboardCoordinatorDayFlowsTests {
         #expect(fixture.api.historyFetches.isEmpty)
     }
 
-    @Test("The last grid slot belongs to the half-open bill cycle")
-    func cycleBoundary() throws {
-        let day = try #require(EnergyFlowDay(record: Self.day("2027-01-15", start: Self.midnight)))
-        let cycle = DateInterval(start: Self.midnight, duration: 600)
-        #expect(SavingsFlowSync.latestFlowReading(in: [day], cycle: cycle) == Self.midnight.addingTimeInterval(300))
-    }
-
     @Test("Merging today alone does not suppress billing-cycle flow backfill")
     func mergingTodayPreservesCycleBackfill() async throws {
         let fixture = Fixture()

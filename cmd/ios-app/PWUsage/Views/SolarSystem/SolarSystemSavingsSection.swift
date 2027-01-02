@@ -29,59 +29,34 @@ struct SolarSystemSavingsSection: View {
                     onChoose: { onChooseEstimateSetup(estimatePrompt) }
                 )
             }
-            switch state {
-            case .ready(let report):
-                readyRows(year: report.year, lifetime: report.lifetime)
-            case .server(let result):
-                readyRows(year: result.year, lifetime: result.lifetime)
-                if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
-            case .notReady(.serverPending):
-                analysisStatus("Calculating Savings…")
-            case .notReady(.serverUnavailable):
-                analysisStatus("Savings are temporarily unavailable.")
-            case .notReady(.repricing):
-                analysisStatus("Savings are updating after a rate plan change.")
-            case .notReady(.noReferencePlan):
-                Text(SavingsPresentation.solarSetupPrompt)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                planActionButton
-            case .notReady(.flowsMissing):
-                Text("Savings will appear once energy history is available.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                planActionButton
-            case .notReady(.noTimeline):
-                Text("Add a rate plan to calculate savings.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            switch SavingsSectionContent(state) {
+            case .report(let periods, let server):
+                readyRows(periods)
+                if server, let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
+            case .message(let text, let showPlans):
+                Text(text).font(.subheadline).foregroundStyle(.secondary)
+                if showPlans { planActionButton }
             }
         }
     }
 
-    private func analysisStatus(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(.secondary)
-    }
-
     @ViewBuilder
-    private func readyRows(year: SavingsFigures, lifetime: SavingsFigures) -> some View {
-        if year.daysWithData > 0 {
+    private func readyRows(_ periods: SavingsPeriods) -> some View {
+        if let year = periods.year {
             periodBlock(title: "Past Year", figures: year, alwaysShowCoverage: false)
         }
-        if SavingsPresentation.showsCard(lifetime) {
+        if let lifetime = periods.lifetime {
             periodBlock(
                 title: historyCoverage.lifetimeTitle(timeZone: timeZone), figures: lifetime,
                 alwaysShowCoverage: true, historyCoverage: historyCoverage
             )
         }
-        if year.daysWithData == 0, !SavingsPresentation.showsCard(lifetime) {
+        if periods.isEmpty {
             Text("No savings data for recorded days yet.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
-        if !SavingsPresentation.caveats(lifetime).contains(where: { $0.id == "fixed" }) {
-            planActionButton
-        }
+        if periods.showPlans { planActionButton }
     }
 
     private func periodBlock(
@@ -155,7 +130,7 @@ struct SolarSystemSavingsSection: View {
         )
         return List {
             Section("Savings") {
-                section.readyRows(year: year, lifetime: life)
+                section.readyRows(SavingsPeriods(year: year, lifetime: life))
             }
         }
     }

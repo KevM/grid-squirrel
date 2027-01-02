@@ -1,6 +1,7 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsageHistory
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -383,3 +384,5 @@ private final class ComputeRecorder: @unchecked Sendable {
         }
     }
 }
+
+extension SolarHistoryStore: SavingsFlowReading {}
