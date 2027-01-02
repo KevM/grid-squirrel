@@ -13,9 +13,8 @@ export interface SolarForecastCorrectionSummary {
   laterDays?: SolarForecastCorrectionDTO;
 }
 
-export interface SolarForecastCacheRow {
+export interface ForecastCachePayload {
   siteId: string;
-  providerId: string;
   fingerprint: string;
   cacheRevision: string;
   fetchedAt: Date;
@@ -27,6 +26,10 @@ export interface SolarForecastCacheRow {
   correctionSummary: SolarForecastCorrectionSummary;
   correctedAt: Date;
   actualsThrough: Date | null;
+}
+
+export interface SolarForecastCacheRow extends ForecastCachePayload {
+  providerId: string;
   refreshInFlightUntil: Date | null;
   refreshOwner: string | null;
   updatedAt: Date;

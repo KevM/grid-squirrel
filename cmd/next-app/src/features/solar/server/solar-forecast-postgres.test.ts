@@ -37,6 +37,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
       ALTER TABLE "User" ADD COLUMN IF NOT EXISTS refresh_token TEXT DEFAULT 'rt-1';
       ALTER TABLE "User" ADD COLUMN IF NOT EXISTS auth_status TEXT DEFAULT 'active';
       ALTER TABLE "User" ADD COLUMN IF NOT EXISTS tesla_refresh_state TEXT DEFAULT 'ready';
+      ALTER TABLE "Site" ADD COLUMN IF NOT EXISTS timezone TEXT;
       ALTER TABLE "Site" ADD COLUMN IF NOT EXISTS tesla_connection_user_id TEXT;
       INSERT INTO "User" (id, is_active, refresh_token, auth_status, tesla_refresh_state)
       VALUES ('u1', true, 'rt-1', 'active', 'ready');
@@ -452,7 +453,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     );
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
-    expect(await repo.listDueSiteIds()).toEqual([]);
+    expect(await repo.listDueSites()).toEqual([]);
 
     // Stale consumer demand (>7d ago) -> still 0 HTTP calls
     await pool.query(
@@ -460,11 +461,12 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     );
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
-    expect(await repo.listDueSiteIds()).toEqual([]);
+    expect(await repo.listDueSites()).toEqual([]);
 
     // Recent consumer demand stamped via touchForecastDemand -> triggers HTTP call
     await repo.touchForecastDemand('s1');
-    expect(await repo.listDueSiteIds()).toEqual(['s1']);
+    await pool.query(`UPDATE "Site" SET timezone = 'America/Chicago' WHERE id = 's1'`);
+    expect(await repo.listDueSites()).toEqual([{ id: 's1', timezone: 'America/Chicago' }]);
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows.map(r => r.url)).toEqual([
       'https://example.test/api/cron/solar-forecasts',
@@ -498,7 +500,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     });
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
-    expect(await repo.listDueSiteIds()).toEqual([]);
+    expect(await repo.listDueSites()).toEqual([]);
 
     // Nightly 15-day prune removes old history rows and leaves SolarForecastCache intact
     const pruneJob = (

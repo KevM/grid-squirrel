@@ -9,7 +9,7 @@ import type { SolarForecastCacheRow } from './forecast-cache-row';
 import type { Site } from '@/lib/db-types';
 import { logEvent, errorFields } from '@/lib/observability';
 import { OpenMeteoClient, OpenMeteoClientError, openMeteoForecastWindow } from './open-meteo-client';
-import { SiteRepo } from '@/lib/site-repo';
+import { runForecastBatch, type RefreshDueSolarForecastsSummary } from './forecast-batch';
 import { aggregateSolarActuals } from './solar-actuals';
 import { SolarForecastRepo } from './solar-forecast-repo';
 import { computeOpenMeteoForecastWasm, correctSolarForecastWasm } from './solar-forecast-wasm';
@@ -41,7 +41,6 @@ export interface SolarForecastServiceDeps extends Partial<ForecastCorrectionDeps
   forecastRepo?: SolarForecastRepo;
   ledger?: Pick<OpenMeteoLedger, 'reserveOpenMeteoSlot' | 'recordOpenMeteoDeferral' | 'isOpenMeteoDeferred'>;
   openMeteoClient?: OpenMeteoClient;
-  siteRepo?: Pick<SiteRepo, 'getSitesByIds'>;
   maxPerHour?: number;
 }
 
@@ -95,7 +94,6 @@ function resolveDeps(deps?: SolarForecastServiceDeps) {
     history: deps?.history ?? new ForecastHistory(),
     ledger: deps?.ledger ?? new OpenMeteoLedger(),
     openMeteoClient: deps?.openMeteoClient ?? new OpenMeteoClient(),
-    siteRepo: deps?.siteRepo ?? new SiteRepo(),
     readActuals:
       deps?.readActuals ??
       ((params: { siteId: string; timeZone: string; now: Date }) => aggregateSolarActuals(params)),
@@ -245,12 +243,7 @@ export async function refreshSolarForecastForSite(
   }
 }
 
-export interface RefreshDueSolarForecastsSummary {
-  checked: number;
-  refreshed: number;
-  stopped?: 'budget' | 'deferred';
-  sites: Array<{ siteId: string; status: 'ready' | 'none' }>;
-}
+export type { RefreshDueSolarForecastsSummary } from './forecast-batch';
 
 export async function refreshDueSolarForecasts(options: {
   maxTimeMs?: number;
@@ -262,39 +255,10 @@ export async function refreshDueSolarForecasts(options: {
   const maxSites = options.maxSites ?? 10;
   const now = options.now ?? new Date();
   const deps = resolveDeps(options.deps);
-  const startedMs = Date.now();
-
-  const dueSiteIds = await deps.forecastRepo.listDueSiteIds(now, maxSites);
-  const sites: Array<{ siteId: string; status: 'ready' | 'none' }> = [];
-  let refreshed = 0;
-  let stopped: 'budget' | 'deferred' | undefined;
-
-  for (const siteId of dueSiteIds) {
-    if (Date.now() - startedMs >= maxTimeMs) {
-      stopped = 'budget';
-      break;
-    }
-
-    const [site] = await deps.siteRepo.getSitesByIds([siteId]);
-    if (!site) {
-      sites.push({ siteId, status: 'none' });
-      continue;
-    }
-
-    const res = await refreshSolarForecastForSite(site, new Date(), options.deps);
-    sites.push({ siteId, status: res.status });
-    if (res.status === 'ready') {
-      refreshed += 1;
-    } else if (await deps.ledger.isOpenMeteoDeferred(new Date())) {
-      stopped = 'deferred';
-      break;
-    }
-  }
-
-  return {
-    checked: sites.length,
-    refreshed,
-    ...(stopped ? { stopped } : {}),
-    sites,
-  };
+  return runForecastBatch({
+    maxTimeMs,
+    loadDue: () => deps.forecastRepo.listDueSites(now, maxSites),
+    refresh: site => refreshSolarForecastForSite(site, new Date(), options.deps),
+    isDeferred: () => deps.ledger.isOpenMeteoDeferred(new Date()),
+  });
 }

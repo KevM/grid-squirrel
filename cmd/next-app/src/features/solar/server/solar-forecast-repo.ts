@@ -1,29 +1,18 @@
 import type { Pool } from 'pg';
 import { pool } from '@/lib/db';
-import type { SolarForecastIntervalDTO } from '../contracts/forecast';
+import type { ForecastSite } from './forecast-batch';
+import { MAXIMUM_USABLE_AGE_MS } from '../domain/forecast-freshness';
 import { toNullableDate } from './forecast-dates';
 import {
   type RawCacheRow,
   type SolarForecastCacheRow,
-  type SolarForecastCorrectionSummary,
+  type ForecastCachePayload,
   mapCacheRow,
   serializeIntervals,
 } from './forecast-cache-row';
 
-export interface UpsertSolarForecastCacheInput {
-  siteId: string;
+export interface UpsertSolarForecastCacheInput extends ForecastCachePayload {
   providerId?: string;
-  fingerprint: string;
-  cacheRevision: string;
-  fetchedAt: Date;
-  coverageStart: Date;
-  coverageEnd: Date;
-  acClipKw: number | null;
-  rawIntervals: SolarForecastIntervalDTO[];
-  correctedIntervals: SolarForecastIntervalDTO[];
-  correctionSummary: SolarForecastCorrectionSummary;
-  correctedAt: Date;
-  actualsThrough: Date | null;
   /**
    * `SiteSolarLayout.updated_at` the forecast was computed from. The write is
    * skipped when the layout row has changed (or been removed) since.
@@ -194,12 +183,12 @@ export class SolarForecastRepo {
     );
   }
 
-  async listDueSiteIds(now: Date = new Date(), limit = 10): Promise<string[]> {
-    const staleBefore = new Date(now.getTime() - 6 * 3_600_000);
+  async listDueSites(now: Date = new Date(), limit = 10): Promise<ForecastSite[]> {
+    const staleBefore = new Date(now.getTime() - MAXIMUM_USABLE_AGE_MS);
     const coverageMinEnd = new Date(now.getTime() + 24 * 3_600_000);
     const demandSince = new Date(now.getTime() - 7 * 86_400_000);
-    const res = await this.db.query<{ site_id: string }>(
-      `SELECT l.site_id
+    const res = await this.db.query<ForecastSite>(
+      `SELECT l.site_id AS id, s.timezone
        FROM "SiteSolarLayout" l
        JOIN "Site" s ON s.id = l.site_id
        JOIN "User" u ON u.id = COALESCE(s.tesla_connection_user_id, s.user_id)
@@ -233,6 +222,6 @@ export class SolarForecastRepo {
        LIMIT $5`,
       [staleBefore, coverageMinEnd, now, demandSince, limit],
     );
-    return res.rows.map(r => r.site_id);
+    return res.rows;
   }
 }
