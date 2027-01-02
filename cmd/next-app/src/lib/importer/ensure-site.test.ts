@@ -3,7 +3,8 @@ import { Importer } from './index';
 import { SiteRepo } from '../site-repo';
 import { UserRepo } from '../user-repo';
 import { TariffRepo } from '@/features/rate-plans/server/tariff-repo';
-import type { TeslaClient, EnergySiteInfo, TariffV2 } from '../tesla-client';
+import type { TeslaClient } from '../tesla-client';
+import type { EnergySiteInfo, TariffV2 } from '../tesla-fleet-contract';
 import fixtureJson from '../__fixtures__/tesla-tariff-two-season.json';
 import { TeslaTariffSyncRepo, type TeslaSyncAttempt } from '@/features/rate-plans/server/tesla-tariff-sync-repo';
 

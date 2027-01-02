@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TariffV2 } from './tesla-client';
+import type { TariffV2 } from './tesla-fleet-contract';
 import { buildPrecisionProbe, decimalPlaces, listRates } from './tesla-tou-probe';
 
 const tariff = (): TariffV2 => ({

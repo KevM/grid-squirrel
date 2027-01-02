@@ -13,7 +13,8 @@ import {
 import { TeslaTariffSyncRepo, type TeslaSyncFinalStatus } from './tesla-tariff-sync-repo';
 import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 import { ioDelay, withIoDeadline } from '@/lib/io-deadline';
-import type { EnergySiteInfo, TeslaClient } from '@/lib/tesla-client';
+import type { EnergySiteInfo } from '@/lib/tesla-fleet-contract';
+import type { TeslaClient } from '@/lib/tesla-client';
 import { applyTeslaAdjustments } from '../domain/tesla-plan';
 import { classifyTeslaError, storedStatus, TeslaSyncUnavailableError, UNAVAILABLE_COPY } from './tesla-sync-errors';
 import { planMatchesTesla, prepare, prepareForPreview, syncFingerprint, syncProblems, type PreparedSync } from './prepare-tesla-sync';

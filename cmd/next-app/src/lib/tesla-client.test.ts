@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TeslaClient, TeslaApiError, TeslaAuthError, TeslaRateLimitError, TeslaRegionError, isTeslaAuthError } from './tesla-client';
+import { TeslaClient } from './tesla-client';
+import { TeslaApiError, TeslaAuthError, TeslaRateLimitError, TeslaRegionError, isTeslaAuthError } from './tesla-fleet-errors';
 import { errorFields } from './observability';
 
 function makeJsonResponse<T>(payload: T): Response {

@@ -1,4 +1,4 @@
-import type { TariffV2 } from '../tesla-client';
+import type { TariffV2 } from '../tesla-fleet-contract';
 import { siteTariff, type ParsedTariff } from './tariff-parser';
 
 /**

@@ -1,5 +1,6 @@
 import { isTeslaConnectionRequired, TeslaRefreshError, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
-import { type TeslaClient, TeslaAuthError, isTeslaAuthError } from '@/lib/tesla-client';
+import type { TeslaClient } from '@/lib/tesla-client';
+import { TeslaAuthError, isTeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
 import { checkIoDeadline } from '@/lib/io-deadline';
 import type { BatteryHoldRepo } from './battery-hold-repo';

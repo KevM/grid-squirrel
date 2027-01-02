@@ -1,6 +1,6 @@
 import type { SiteWithTariffs } from '../db';
 import { Schedule } from '../schedule';
-import { EnergyHistoryEntry, SoeHistoryEntry } from '../tesla-client';
+import type { EnergyHistoryEntry, SoeHistoryEntry } from '../tesla-fleet-contract';
 import { buildSocSamples, findNearestSoc, SocSample } from './soc-interpolation';
 
 export type { SocSample };

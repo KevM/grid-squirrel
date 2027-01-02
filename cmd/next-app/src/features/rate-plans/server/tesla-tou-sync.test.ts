@@ -2,7 +2,7 @@ import { readTeslaPlan } from './tesla-tou-sync';
 import { describe, expect, it } from 'vitest';
 import type { TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 import fixtureJson from '@/lib/__fixtures__/tesla-tariff-two-season.json';
-import type { TariffV2 } from '@/lib/tesla-client';
+import type { TariffV2 } from '@/lib/tesla-fleet-contract';
 import type { Tariff } from '@/lib/db-types';
 import { parseTariffContent } from '@/lib/importer/tariff-parser';
 import { decompileTariffToSeasons } from '@/features/rate-plans/domain/tariff-timeline';

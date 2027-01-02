@@ -1,5 +1,7 @@
 import type { checkCallbackToken } from './tesla-id-token';
-import { TeslaRegionError, type TeslaClient, type TeslaUserInfo } from './tesla-client';
+import { TeslaRegionError } from './tesla-fleet-errors';
+import type { TeslaClient } from './tesla-client';
+import type { TeslaUserInfo } from './tesla-fleet-contract';
 import type { UserRepo } from './user-repo';
 import { accountFingerprint, logEvent } from './observability';
 

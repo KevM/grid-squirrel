@@ -1,6 +1,7 @@
 import { isArchiveErasurePending } from './history-archive/paused-alias';
 import type { Importer } from './importer';
-import type { EnergySiteInfo, FleetProduct, TeslaClient } from './tesla-client';
+import type { EnergySiteInfo, FleetProduct } from './tesla-fleet-contract';
+import type { TeslaClient } from './tesla-client';
 import { createTeslaClientForUser } from './tesla-client-factory';
 import { logEvent } from './observability';
 import { SiteMembershipJoinRepo, type HardwareMember } from './site-membership-join-repo';

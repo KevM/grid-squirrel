@@ -1,5 +1,7 @@
 import type { SiteWithTariffs } from '../db';
-import { TeslaRateLimitError, type TeslaClient, type SoeHistoryEntry } from '../tesla-client';
+import { TeslaRateLimitError } from '../tesla-fleet-errors';
+import type { TeslaClient } from '../tesla-client';
+import type { SoeHistoryEntry } from '../tesla-fleet-contract';
 import { splitAtSiteMidnight } from './import-planner';
 import { historyContext, transformEnergyPoints, type EnergyDataRow } from './energy-transformer';
 

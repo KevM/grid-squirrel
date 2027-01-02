@@ -19,7 +19,7 @@ vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSite: clientM
 vi.mock('@/lib/importer', () => ({ Importer: class { ensureDataForRange = ensureMock; }, planMissingWindows: planMissingMock }));
 vi.mock('@/features/full-history/server/opt-in', () => ({ isFullHistoryEnabled: enabledMock }));
 
-import { TeslaRateLimitError } from '@/lib/tesla-client';
+import { TeslaRateLimitError } from '@/lib/tesla-fleet-errors';
 import { TeslaConnectionRequiredError, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 import { GET, POST } from './route';
 

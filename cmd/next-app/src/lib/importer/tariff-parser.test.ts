@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseTariffContent, buildDefaultTariff, tariffContentHash, type ParsedTariff } from './tariff-parser';
-import { TariffV2 } from '../tesla-client';
+import type { TariffV2 } from '../tesla-fleet-contract';
 
 const SIMPLE_TARIFF: TariffV2 = {
     code: 'E1',

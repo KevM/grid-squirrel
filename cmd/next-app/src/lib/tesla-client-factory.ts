@@ -1,5 +1,6 @@
 import { assertTeslaConnection, requiresTeslaReconnect, TeslaConnectionRequiredError } from './tesla-refresh-outcome';
-import { TeslaClient, type TeslaClientConfig } from './tesla-client';
+import { TeslaClient } from './tesla-client';
+import type { TeslaClientConfig } from './tesla-fleet-transport';
 import { UserRepo } from './user-repo';
 import { SiteRepo } from './site-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';

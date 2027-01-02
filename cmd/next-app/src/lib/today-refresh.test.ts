@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImportLockOptions, ImportLockResult } from './import-lock';
-import type { EnergyHistoryEntry, EnergySiteLiveStatus } from './tesla-client';
+import type { EnergyHistoryEntry, EnergySiteLiveStatus } from './tesla-fleet-contract';
 
 interface ImportLockTestRepo {
     acquireImportLock(params: {

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { TeslaClient, type TeslaClientConfig } from './tesla-client';
+import { TeslaClient } from './tesla-client';
+import type { TeslaClientConfig } from './tesla-fleet-transport';
 import { reconcilePreviewSignIn } from './site-membership-daily';
 
 const h = vi.hoisted(() => ({ client: vi.fn(), suspend: vi.fn(), commit: vi.fn() }));

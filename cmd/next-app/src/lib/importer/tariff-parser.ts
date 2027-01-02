@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { Season, TariffV2 } from '../tesla-client';
+import type { Season, TariffV2 } from '../tesla-fleet-contract';
 
 export interface ParsedSchedule {
     name: string;

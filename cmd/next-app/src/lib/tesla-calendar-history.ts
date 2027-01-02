@@ -1,32 +1,4 @@
-export interface EnergyHistoryEntry {
-    timestamp: string;
-    solar_energy_exported: number;
-    generator_energy_exported: number;
-    grid_energy_imported: number;
-    grid_services_energy_imported: number;
-    grid_services_energy_exported: number;
-    grid_energy_exported_from_solar: number;
-    grid_energy_exported_from_generator: number;
-    grid_energy_exported_from_battery: number;
-    battery_energy_exported: number;
-    battery_energy_imported_from_grid: number;
-    battery_energy_imported_from_solar: number;
-    battery_energy_imported_from_generator: number;
-    consumer_energy_imported_from_grid: number;
-    consumer_energy_imported_from_solar: number;
-    consumer_energy_imported_from_battery: number;
-    consumer_energy_imported_from_generator: number;
-    total_home_usage: number;
-    total_solar_generation: number;
-    total_battery_charge: number;
-    total_battery_discharge: number;
-    total_grid_energy_exported: number;
-}
-
-export interface SoeHistoryEntry {
-    timestamp: string;
-    percentage_charged: number;
-}
+import type { EnergyHistoryEntry, SoeHistoryEntry } from './tesla-fleet-contract';
 
 interface RawSoeHistoryEntry {
     timestamp?: string;

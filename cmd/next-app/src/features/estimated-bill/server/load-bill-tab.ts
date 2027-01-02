@@ -6,7 +6,7 @@ import { loadHouseholdPatternForSite } from '@/features/load-planning/server/hou
 import { summarizeBillUsage } from '@/features/billing/domain/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { getSolarForecastForSite } from '@/features/solar/server/solar-forecast-service';
-import type { EnergySiteInfo } from '@/lib/tesla-client';
+import type { EnergySiteInfo } from '@/lib/tesla-fleet-contract';
 import { getEvCalendarForecastForSite } from '@/features/ev-calendar/server/ev-calendar-forecast-service';
 import type { EvCalendarForecastDTO } from '@/features/ev-calendar/contracts/forecast';
 import { pricePreviewBill } from '@/features/billing/server/bill-pricing-wasm';

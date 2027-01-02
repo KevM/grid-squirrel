@@ -1,4 +1,4 @@
-import type { TariffV2 } from './tesla-client';
+import type { TariffV2 } from './tesla-fleet-contract';
 
 /** How many decimal places a rate carries (1e-5 steps and finer included). */
 export function decimalPlaces(value: number): number {

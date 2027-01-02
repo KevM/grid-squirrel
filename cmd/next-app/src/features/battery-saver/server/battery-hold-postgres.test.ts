@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { restoreBattery, type RestoreDeps } from './battery-hold-service';
 import { verifyBatteryReserves } from './battery-reserve-verification';
-import { TeslaAuthError } from '@/lib/tesla-client';
+import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
 
 const readback = vi.hoisted(() => ({ create: vi.fn(), event: vi.fn() }));
 vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSite: readback.create }));

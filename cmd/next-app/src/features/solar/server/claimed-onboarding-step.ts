@@ -16,7 +16,7 @@ import { SolarLayoutRepo } from '@/features/solar/server/solar-layout-repo';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
 import { assessHistoryCheckpoint, priorAssessment } from './history-checkpoint';
-import { isTeslaAuthError, TeslaRateLimitError } from '@/lib/tesla-client';
+import { isTeslaAuthError, TeslaRateLimitError } from '@/lib/tesla-fleet-errors';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 

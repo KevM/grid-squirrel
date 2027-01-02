@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {Importer} from './index';
-import type {TeslaClient} from '../tesla-client';
+import type { TeslaClient } from '../tesla-client';
 const {coverage,rawQuery}=vi.hoisted(()=>({coverage:vi.fn(),rawQuery:vi.fn<(...args:unknown[])=>Promise<{rows:Record<string,unknown>[]}>>(async()=>{throw new Error('Unexpected direct query');})}));
 vi.mock('../db',()=>({pool:{query:rawQuery,connect:async()=>({query:rawQuery,release:vi.fn()})}}));
 vi.mock('../site-repo',()=>({SiteRepo:class {async getSite(){return {id:'site',timezone:'UTC',installed:new Date('2026-01-01'),tariffs:[]};}}}));

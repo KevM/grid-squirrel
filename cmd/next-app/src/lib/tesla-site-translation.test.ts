@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TeslaClient, type StoredTeslaCredentials } from './tesla-client';
+import { TeslaClient } from './tesla-client';
+import type { StoredTeslaCredentials } from './tesla-fleet-transport';
 
 const start = new Date('2026-11-08T06:00:00Z');
 const end = new Date('2026-11-09T06:00:00Z');

@@ -1,9 +1,10 @@
-import { TeslaAuthError } from './tesla-client';
+import { TeslaAuthError } from './tesla-fleet-errors';
 
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { SiteService } from './site-service';
 import { Site } from './db';
-import { FleetProduct, TeslaClient } from './tesla-client';
+import type { FleetProduct } from './tesla-fleet-contract';
+import { TeslaClient } from './tesla-client';
 import { SiteRepo } from './site-repo';
 import { EnergyRepo } from './energy-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';

@@ -11,7 +11,8 @@ vi.mock('./tesla-auth', async importOriginal => ({
 }));
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { createTeslaClientForUser } from './tesla-client-factory';
-import { TeslaAuthError, type EnergySiteLiveStatus } from './tesla-client';
+import { TeslaAuthError } from './tesla-fleet-errors';
+import type { EnergySiteLiveStatus } from './tesla-fleet-contract';
 import { TeslaRefreshBackoffError, TeslaRefreshError } from './tesla-refresh-outcome';
 import { UserRepo } from './user-repo';
 

@@ -17,7 +17,7 @@ vi.mock('./tesla-auth', async importOriginal => ({
 }));
 
 import { TeslaTokenRepo } from './tesla-token-repo';
-import { isTeslaAuthError } from './tesla-client';
+import { isTeslaAuthError } from './tesla-fleet-errors';
 
 describe('TeslaTokenRepo refresh wait', () => {
     let tokenRepo: TeslaTokenRepo;

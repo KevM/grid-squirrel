@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { restoreBattery, type RestoreDeps } from './battery-hold-service';
 import type { BatteryHold } from '@/lib/db';
-import { TeslaAuthError, TeslaClient } from '@/lib/tesla-client';
+import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
+import { TeslaClient } from '@/lib/tesla-client';
 const NOW = new Date('2026-10-14T12:00:00Z');
 function setup(overrides: Partial<BatteryHold> = {}) {
   const hold = { id: 1, original_reserve: 20, target_reserve: 100, created_at: new Date(NOW.getTime() - 3600000), ...overrides } as BatteryHold;

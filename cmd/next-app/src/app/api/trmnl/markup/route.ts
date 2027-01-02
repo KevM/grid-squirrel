@@ -6,7 +6,7 @@ import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { after, NextResponse } from 'next/server';
 import { SiteRepo } from '@/lib/site-repo';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
-import type { EnergySiteLiveStatus } from '@/lib/tesla-client';
+import type { EnergySiteLiveStatus } from '@/lib/tesla-fleet-contract';
 import { refreshTodayData, refreshLiveStatus } from '@/lib/today-refresh';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { withRequestContext } from '@/lib/request-context';

@@ -2,7 +2,7 @@ import type { SiteWithTariffs } from '../db';
 import type { SiteRepo } from '../site-repo';
 import type { SiteRefreshRepo } from '../site-refresh-repo';
 import { withImportLock } from '../import-lock';
-import { TeslaRateLimitError } from '../tesla-client';
+import { TeslaRateLimitError } from '../tesla-fleet-errors';
 import type { DateWindow } from './import-planner';
 import type { EnergyDataRow } from './energy-transformer';
 

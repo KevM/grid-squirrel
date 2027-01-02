@@ -8,7 +8,7 @@ import { changeControl, isPaused, readControls } from './emergency-controls';
 import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
 import { parkBattery, restoreBattery, type ParkDeps } from '@/features/battery-saver/server/battery-hold-service';
 import { verifyBatteryReserves } from '@/features/battery-saver/server/battery-reserve-verification';
-import { TeslaAuthError } from './tesla-client';
+import { TeslaAuthError } from './tesla-fleet-errors';
 import { GET } from '../app/api/health/route';
 
 const local = vi.hoisted(() => ({
@@ -22,7 +22,7 @@ vi.mock('./auth-checks', () => ({ isUserAdmin: async () => false }));
 vi.mock('@/features/battery-saver/server/battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => false }));
 vi.mock('./tesla-client-factory', () => ({ createTeslaClientForSite: local.client }));
-vi.mock('./tesla-client', () => {
+vi.mock('./tesla-fleet-errors', () => {
   class TeslaAuthError extends Error {
     constructor(message: string, readonly status: number) { super(message); }
   }

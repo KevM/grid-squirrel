@@ -1,6 +1,6 @@
 import type { BillOutlookHistory } from '@/features/billing/domain/bill-outlook-history';
 import type { LoadTimingTimelineSegment } from '@/features/load-planning/domain/load-timing-timeline';
-import type { EnergySiteLiveStatus } from './tesla-client';
+import type { EnergySiteLiveStatus } from './tesla-fleet-contract';
 import type { LoadTimingView } from '@/features/load-planning/domain/load-timing';
 import type { ReattributionStatusDTO } from '@/features/rate-plans/contracts/tariff-contract';
 

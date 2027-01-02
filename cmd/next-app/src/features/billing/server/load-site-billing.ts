@@ -7,7 +7,7 @@ import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { timePageStage } from '@/lib/observability';
 import { readProjectionSchedule } from '@/lib/projection-schedule';
 import { Schedule } from '@/lib/schedule';
-import type { EnergySiteInfo } from '@/lib/tesla-client';
+import type { EnergySiteInfo } from '@/lib/tesla-fleet-contract';
 import { getCurrentCycleStart, getNextCycleStart } from '../domain/billing-cycle';
 import { buildMobileBillOutlook } from '../domain/mobile-bill-summary';
 import { billCurrencySymbol, billNavigation } from '../presentation/bill-navigation';

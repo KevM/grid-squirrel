@@ -5,12 +5,10 @@ import { checkCallbackToken } from './tesla-id-token';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { SiteRepo } from './site-repo';
 import { UserRepo, type MemberConnectSession } from './user-repo';
-import {
-    TeslaClient,
-    TeslaClientConfig,
-    TeslaRegionError,
-    type FleetProduct,
-} from './tesla-client';
+import { TeslaClient } from './tesla-client';
+import type { TeslaClientConfig } from './tesla-fleet-transport';
+import { TeslaRegionError } from './tesla-fleet-errors';
+import type { FleetProduct } from './tesla-fleet-contract';
 import type { Importer } from './importer';
 import { isUniqueViolation } from './db';
 import { exchangeTeslaCode, type ExchangedTokens } from './tesla-code-exchange';

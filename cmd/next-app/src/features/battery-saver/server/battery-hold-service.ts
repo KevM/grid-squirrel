@@ -1,7 +1,8 @@
 import { isNotAppliedFailure, recordCommandAccess, reserveFailure, validReserve } from './reserve-access';
 import { randomUUID } from 'node:crypto';
 import { withIoDeadline } from '@/lib/io-deadline';
-import { TeslaClient, TeslaAuthError } from '@/lib/tesla-client';
+import { TeslaClient } from '@/lib/tesla-client';
+import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { BatteryHoldRepo, START_LEASE_MS } from './battery-hold-repo';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import type { BatteryHold } from '@/lib/db';

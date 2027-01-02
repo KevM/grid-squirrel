@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { refreshAccessToken } from './tesla-auth';
 import * as observability from './observability';
 import { TeslaRefreshError } from './tesla-refresh-outcome';
-import { isTeslaAuthError, TeslaAuthError } from './tesla-client';
+import { isTeslaAuthError, TeslaAuthError } from './tesla-fleet-errors';
 
 const ORIGINAL_ENV = {
     DEV_TESLA_CLIENT_ID: process.env.DEV_TESLA_CLIENT_ID,

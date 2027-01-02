@@ -437,7 +437,7 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
 
     it('maps thrown Tesla auth errors to 409 TESLA_CONNECTION_REQUIRED', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        const { TeslaAuthError } = await import('@/lib/tesla-client');
+        const { TeslaAuthError } = await import('@/lib/tesla-fleet-errors');
         versionsMock.mockRejectedValueOnce(new TeslaAuthError('revoked', 401));
 
         const res = await callRefresh({});

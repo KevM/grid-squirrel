@@ -11,7 +11,7 @@ import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { findReauthRefetchDays, healMonthBeforeArchive, refetchReauthDays, type HealDeps } from './heal-before-archive';
 import { TeslaConnectionRequiredError } from '../tesla-refresh-outcome';
-import { TeslaRateLimitError } from '../tesla-client';
+import { TeslaRateLimitError } from '../tesla-fleet-errors';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../../db-migrations/', import.meta.url);

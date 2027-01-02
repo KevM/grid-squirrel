@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
-import { TeslaRateLimitError, type TeslaClient } from '../tesla-client';
+import { TeslaRateLimitError } from '../tesla-fleet-errors';
+import type { TeslaClient } from '../tesla-client';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
