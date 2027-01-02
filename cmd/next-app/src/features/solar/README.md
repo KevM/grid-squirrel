@@ -12,6 +12,8 @@ Solar owns panel layout, generation forecasts, panel health, savings and payback
 
 ## Analysis checkpoints
 
+[Phase planning](server/analysis-phases.ts) checks eligibility before reading month digests. Savings waits for completed health work so it can use measured aging. A checkpoint carries caches and statistics without a publishable snapshot.
+
 [Panel health](server/solar-analysis-health.ts) caches completed months by year. [Savings](server/solar-analysis-savings.ts) caches billing cycles. Both phases share the [refresh budget](server/analysis-budget.ts) and [cache key encoding](server/analysis-cache-key.ts). Preserve valid later years when pausing for the next invocation.
 
 ## Forecast storage

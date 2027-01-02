@@ -126,6 +126,17 @@ it.each([
     }));
 });
 
+it('skips digest and cache reads when neither phase is eligible', async () => {
+    mocks.timeline.mockResolvedValue({ ...timeline, periods: [] });
+    await refreshNextSolarAnalysis(now);
+    expect(mocks.query.mock.calls.some(([sql]) => sql.includes('to_char('))).toBe(false);
+    expect(mocks.healthCache).not.toHaveBeenCalled();
+    expect(mocks.savingsCycles).not.toHaveBeenCalled();
+    expect(mocks.finish.mock.calls[0][2].result).toMatchObject({
+        solarHealthUnavailable: 'no_location', savingsUnavailable: 'no_rate_plan', weatherComplete: null,
+    });
+});
+
 it('marks Savings unavailable during repricing', async () => {
     mocks.timeline.mockResolvedValue({ ...timeline, reattribution: { status: 'pending' } });
     await refreshNextSolarAnalysis(now);
