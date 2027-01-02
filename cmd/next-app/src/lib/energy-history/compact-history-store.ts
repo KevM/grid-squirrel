@@ -1,3 +1,4 @@
+import { ArchiveLifecycle, type ArchivePointer } from './archive-lifecycle';
 /** Day-record persistence (`EnergyDayArchive` + `EnergyDaySummary`): the only energy history store. */
 import { deepStrictEqual } from 'node:assert';
 import { createHash,randomUUID } from 'node:crypto';
@@ -26,7 +27,7 @@ import { beginTransaction } from '../pg-transaction';
 import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
 import { objectStoreFromEnv } from '../history-archive/config';
 import { checksumHexSql } from '../history-archive/checksum-columns';
-import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } from '../history-archive/payload-resolver';
+import { resolveArchivedPayloads } from '../history-archive/payload-resolver';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '@/lib/calendar-day';
 import { resolveTariffForDate } from '@/features/rate-plans/server/tariff-date-reads';
@@ -44,17 +45,6 @@ export type { DayVersion, SolarHistoryDay, EnergyHistoryDay, EnergyHistorySample
  * `empty`: Tesla answered with no samples for a day that has a record, which were kept.
  */
 export interface DayWriteResult { status:'busy'|'empty'|'checked-empty'|'written'|'unchanged'|'superseded'; revision?:string; attributionComplete?:boolean; dayStatus?:DayStatus }
-/** Where an archived day's payload lives in the object store. */
-export interface ArchivePointer { bucket: string; object: string; offset: number; length: number }
-/** The site's writer lock is held by a day write, re-attribution or maintenance run; retry later. */
-export class ArchiveBusyError extends Error {
-    constructor(siteId: string) {
-        super(`Archive writer lock busy for site ${siteId}`);
-        this.name = 'ArchiveBusyError';
-    }
-}
-/** A non-empty day with its payload in hand (stored inline or fetched from its object). */
-export interface MonthArchiveDay { dayStart: Date; revision: string; payload: Buffer; payloadChecksum: string; pointer: ArchivePointer | null }
 export interface ReattributeArchiveChunkParams {
     siteId: string;
     timezone: string;
@@ -70,6 +60,8 @@ type PreparedDay={archive:DayArchive;summaries:DayRollup[];attributionComplete:b
     latest:{data:LatestMetadata;checksum:string};record:{attribution:DayAttribution;status:DayStatus;fetchedAt:Date}};
 
 export class CompactHistoryStore extends HistoryReads {
+    readonly archive: ArchiveLifecycle;
+
     constructor(
         pool: Pool,
         private readonly transactionTimeoutMs?: number,
@@ -78,17 +70,23 @@ export class CompactHistoryStore extends HistoryReads {
     ) {
         super(pool, objectStore);
         if(transactionTimeoutMs!==undefined&&(!Number.isInteger(transactionTimeoutMs)||transactionTimeoutMs<1||transactionTimeoutMs>15000))throw new Error('Invalid archive transaction budget');
+        this.archive = new ArchiveLifecycle(pool, (client, siteId) => this.beginMutation(client, siteId), transactionTimeoutMs !== undefined);
     }
-    private async boundTransaction(client:PoolClient):Promise<void> {
+
+    /** Empty re-attribution checkpoints still need the guard but do not contend for a site writer. */
+    private async beginMutation(client: PoolClient, siteId?: string): Promise<boolean> {
+        await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
         if(this.transactionTimeoutMs!==undefined) {
             // A transaction timeout terminates the backend. Consume its asynchronous
             // connection error as well as the query rejection; destroy on release.
             client.on('error',()=>undefined);
             await client.query("SELECT set_config('transaction_timeout',$1,true)",[`${this.transactionTimeoutMs}ms`]);
         }
-    }
+        await client.query("SET LOCAL statement_timeout = '15s'");
+        await client.query("SET LOCAL lock_timeout = '3s'");
+        await this.mutationGuard?.(client);
+        if (siteId === undefined) return true;
 
-    private async claimMutation(client:PoolClient,siteId:string):Promise<boolean> {
         const global=await client.query<{acquired:boolean}>("SELECT pg_try_advisory_xact_lock_shared(hashtextextended('compact-energy-maintenance',0)) AS acquired");
         if(!global.rows[0].acquired)return false;
         return (await client.query<{acquired:boolean}>("SELECT pg_try_advisory_xact_lock(hashtextextended('compact-energy:'||$1::text,0)) AS acquired",[siteId])).rows[0].acquired;
@@ -104,12 +102,10 @@ export class CompactHistoryStore extends HistoryReads {
     async writeDay(siteId:string,start:Date,samples:EnergySample[],fetchedAt:Date,now=new Date()):Promise<DayWriteResult> {
         const client=await this.pool.connect();
         try {
-            await beginTransaction(client,'ISOLATION LEVEL READ COMMITTED');
-            await this.boundTransaction(client);
-            await client.query("SET LOCAL statement_timeout = '15s'");
-            await client.query("SET LOCAL lock_timeout = '3s'");
-            await this.mutationGuard?.(client);
-            if(!await this.claimMutation(client,siteId)) {await client.query('ROLLBACK');return {status:'busy'};}
+            if (!await this.beginMutation(client, siteId)) {
+                await client.query('ROLLBACK');
+                return { status: 'busy' };
+            }
             // The owner's last Tesla access restore restarts the gap-heal window for status.
             const site=(await client.query<{timezone:string;auth_restored_at:Date|null}>(
                 `SELECT s.timezone,${siteAuthRestoredSql()} AS auth_restored_at FROM "Site" s LEFT JOIN "User" u ON u.id=${siteConnectionUserSql()} WHERE s.id=$1`,[siteId])).rows[0];
@@ -185,16 +181,11 @@ export class CompactHistoryStore extends HistoryReads {
         const client = await this.pool.connect();
         let rewrittenDays = 0;
         try {
-            await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
-            await this.boundTransaction(client);
-            await client.query("SET LOCAL statement_timeout = '15s'");
-            await client.query("SET LOCAL lock_timeout = '3s'");
-            await this.mutationGuard?.(client);
+            if (!await this.beginMutation(client, candidates.length ? siteId : undefined)) {
+                await client.query('ROLLBACK');
+                return { status: 'busy', rewrittenDays: 0 };
+            }
             if (candidates.length > 0) {
-                if (!await this.claimMutation(client, siteId)) {
-                    await client.query('ROLLBACK');
-                    return { status: 'busy', rewrittenDays: 0 };
-                }
                 const site = (await client.query<{ auth_restored_at: Date | null }>(
                     `SELECT ${siteAuthRestoredSql()} AS auth_restored_at FROM "Site" s LEFT JOIN "User" u ON u.id=${siteConnectionUserSql()} WHERE s.id=$1`,
                     [siteId]
@@ -252,115 +243,6 @@ export class CompactHistoryStore extends HistoryReads {
             throw error;
         } finally {
             client.release(this.transactionTimeoutMs !== undefined);
-        }
-    }
-
-    /** Every non-empty day record starting in `[monthStart, monthEnd)`, payloads resolved; call outside any transaction. */
-    async readMonthForArchive(siteId: string, monthStart: Date, monthEnd: Date): Promise<MonthArchiveDay[]> {
-        if (!siteId || !Number.isSafeInteger(+monthStart) || !Number.isSafeInteger(+monthEnd) || monthStart >= monthEnd) throw new Error('Invalid archive month');
-        const found = (await this.pool.query<PointerColumns & { day_start: Date; revision: string }>(
-            `SELECT day_start,revision,payload,${POINTER_COLUMNS_SQL} FROM "EnergyDayArchive"
-             WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND ${HAS_SAMPLES_SQL()} AND ${checksumHexSql('payload_checksum')} IS NOT NULL
-             ORDER BY day_start`, [siteId, monthStart, monthEnd])).rows;
-        const rows = await this.withPayloads(found);
-        return rows.map(r => ({
-            dayStart: new Date(r.day_start),
-            revision: r.revision,
-            payload: r.payload,
-            payloadChecksum: r.payload_checksum as string,
-            pointer: r.archive_object === null ? null
-                : { bucket: r.archive_bucket as string, object: r.archive_object, offset: Number(r.archive_offset), length: Number(r.archive_length) },
-        }));
-    }
-
-    /**
-     * Points days at their packed object and drops the inline payload and the latest-sample projection
-     * (an archived day is settled; the latest readers decode its payload if they ever reach it). A day whose revision changed
-     * since it was packed is skipped and keeps its payload. Throws ArchiveBusyError when the site's writer lock is held.
-     */
-    async attachArchivePointers(siteId: string, entries: Array<{ dayStart: Date; revision: string; pointer: ArchivePointer }>): Promise<{ attached: number; skipped: number }> {
-        if (!entries.length) return { attached: 0, skipped: 0 };
-        const client = await this.pool.connect();
-        try {
-            await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
-            await this.boundTransaction(client);
-            await client.query("SET LOCAL statement_timeout = '15s'");
-            await client.query("SET LOCAL lock_timeout = '3s'");
-            await this.mutationGuard?.(client);
-            if (!await this.claimMutation(client, siteId)) {
-                await client.query('ROLLBACK');
-                throw new ArchiveBusyError(siteId);
-            }
-            let attached = 0;
-            for (const e of entries) {
-                const result = await client.query(
-                    `UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$4,archive_object=$5,archive_offset=$6,archive_length=$7,
-                        latest_metadata=NULL,latest_checksum_bin=NULL
-                     WHERE site_id=$1 AND day_start=$2 AND revision=$3 AND ${HAS_SAMPLES_SQL()} AND ${checksumHexSql('payload_checksum')} IS NOT NULL`,
-                    [siteId, e.dayStart, e.revision, e.pointer.bucket, e.pointer.object, e.pointer.offset, e.pointer.length]);
-                attached += result.rowCount ?? 0;
-            }
-            await client.query('COMMIT');
-            return { attached, skipped: entries.length - attached };
-        } catch (error) {
-            await client.query('ROLLBACK').catch(() => undefined);
-            throw error;
-        } finally {
-            client.release(this.transactionTimeoutMs !== undefined);
-        }
-    }
-
-    /** Account deletion must see the completed upload in its final prefix scan. */
-    async withLiveArchiveSite(siteId: string, days: MonthArchiveDay[], bucket: string, plainKey: string,
-        upload: (queued: boolean) => Promise<void>): Promise<void> {
-        const client = await this.pool.connect();
-        try {
-            await client.query('BEGIN');
-            const live = await client.query('SELECT 1 FROM "Site" WHERE id=$1 FOR KEY SHARE', [siteId]);
-            if (!live.rowCount) throw new Error('Archive home no longer available');
-            // A verified deletion can free this Tesla ID between packing and locking.
-            // Newly imported days have fresh revision UUIDs even for identical samples.
-            const matching = await client.query(`
-                SELECT 1 FROM "EnergyDayArchive" a
-                JOIN unnest($2::timestamptz[], $3::uuid[]) AS packed(day_start, revision)
-                  USING (day_start, revision)
-                WHERE a.site_id = $1`, [siteId, days.map(d => d.dayStart), days.map(d => d.revision)]);
-            if (matching.rowCount !== days.length) throw new ArchiveBusyError(siteId);
-            // Serialize the missing-site check in late cleanup with plain key reuse.
-            await this.lockArchiveKey(client, bucket, plainKey);
-            const queued = await client.query(
-                'SELECT 1 FROM "ArchiveObjectTombstone" WHERE bucket=$1 AND object_key=$2', [bucket, plainKey]);
-            await upload(!!queued.rowCount);
-            await client.query('COMMIT');
-        } catch (error) {
-            await client.query('ROLLBACK').catch(() => undefined);
-            throw error;
-        } finally {
-            client.release();
-        }
-    }
-
-    private async lockArchiveKey(client: PoolClient, bucket: string, key: string) {
-        await client.query("SELECT pg_advisory_xact_lock(hashtext('archive-upload'), hashtext($1))", [bucket + '/' + key]);
-    }
-
-    async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<void> {
-        const client = await this.pool.connect();
-        try {
-            await client.query('BEGIN');
-            await this.lockArchiveKey(client, bucket, objectKey);
-            await client.query(
-                `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
-                 VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3 FOR KEY SHARE))
-                 ON CONFLICT (bucket,object_key) DO UPDATE
-                    SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now`,
-                [bucket, objectKey, siteId]);
-            await client.query('COMMIT');
-        } catch (error) {
-            await client.query('ROLLBACK').catch(() => undefined);
-            throw error;
-        } finally {
-            client.release();
         }
     }
 

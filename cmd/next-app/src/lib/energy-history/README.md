@@ -2,6 +2,7 @@
 
 This is the production day-record store. A day is keyed by site and site-local midnight.
 
+- [Archive lifecycle](../energy-history/archive-lifecycle.ts) coordinates uploads with account deletion, attaches pointers under the day writer lock and queues cleanup. [History reads](../energy-history/history-reads.ts) load the month before packing.
 - [Day fetch](compact-day-fetch.ts) prepares Tesla samples. [Day attribution](day-attribution.ts) assigns the tariff timeline and classifies coverage.
 - [Compact energy](compact-energy.ts) encodes and decodes samples. [Day metadata](compact-day-metadata.ts) and [latest metadata](compact-latest-metadata.ts) support reads that can skip the payload.
 - [Day SQL](day-sql.ts) defines the shared sample, metadata and attribution expressions. [Closed-day cache](closed-day-cache.ts) owns tags and invalidation after writes. Callers can use both without loading the store.

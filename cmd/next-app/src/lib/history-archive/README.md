@@ -3,6 +3,7 @@
 Moves settled day-record payloads (`EnergyDayArchive.payload`) from Postgres into Cloudflare R2.
 Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 
+- [Archive lifecycle](../energy-history/archive-lifecycle.ts) coordinates uploads with account deletion, attaches pointers under the day writer lock and queues cleanup. [History reads](../energy-history/history-reads.ts) load the month before packing.
 - `local-archive.ts` — `dev.sh` selects S3Mock only with a local database. Without
   that explicit selection, loopback databases and development servers disable archive
   storage. The sandbox never returns signed loopback URLs to a phone. Clients use
