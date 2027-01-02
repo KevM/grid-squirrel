@@ -3,21 +3,12 @@ import { pool } from '@/lib/db';
 import { SiteRepo } from '@/lib/site-repo';
 import { enqueueReattributionOnClient, logReattributionEnqueued } from './tariff-reattribution-queue';
 import { bumpSiteTimelineRevisionOnClient } from './tariff-selection-store';
-import { maxEnd, minDate } from '../domain/period-dates';
+import { affectedHistory } from '../domain/affected-history';
+export { affectedHistory } from '../domain/affected-history';
 
 import { tryRollback } from '@/lib/pg-transaction';
 
 type Range = { from: string; to: string | null };
-
-export function affectedHistory(ranges: readonly Range[]) {
-  if (!ranges.length) return null;
-  let { from: fromDate, to: toDate } = ranges[0];
-  for (const range of ranges) {
-    fromDate = minDate(fromDate, range.from);
-    toDate = maxEnd(toDate, range.to);
-  }
-  return { fromDate, toDate };
-}
 
 export async function writeUtilityChange(
   siteId: string,
