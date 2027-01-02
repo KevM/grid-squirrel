@@ -16,10 +16,12 @@ each depend on [Layout](Sources/PWUsageSolarLayout/README.md), which depends on
 [Calendar](Sources/PWUsageCalendar/). Core re-exports the portable models to the app and widget.
 Apple builds keep networking, CryptoKit caches and integration tests.
 
-On ready PRs [solar-test-scope.sh](../../solar-test-scope.sh) selects Linux suites before pulling Swift.
+On ready PRs [portable-test-scope.sh](../../portable-test-scope.sh) selects Linux suites before pulling Swift.
 Forecast and Health changes run their own suites. Layout or calendar source changes run all three.
 Test and fixture changes run their owning suite. Package or workflow changes run all three.
-Unrelated changes skip the Linux build. Update the selector and [its tests](../../test-solar-test-scope.sh)
+Unrelated changes skip the Linux build. A nonempty PR confined to these portable sources,
+tests and fixtures skips both Mac jobs, including their lint and integration steps. Mixed PRs,
+shared Apple test support, package settings and unknown paths retain both Mac jobs. Update the selector and [its tests](../../test-portable-test-scope.sh)
 when changing dependencies. Main and manual runs exercise all three suites on Linux and macOS.
 
 Run `PWUSAGE_SOLAR_SLOW_PARITY=1 swift test -c release` here on Linux. Set

@@ -30,35 +30,57 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    name: Select iOS checks
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.paths.outputs.scope }}
+      portable_only: ${{ steps.paths.outputs.portable_only }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Select suites from the PR merge result
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ./cmd/ios-app/test-portable-test-scope.sh
+          # Only a verified PR merge can opt out of macOS. Main, manual and unknown diffs run everything.
+          if [[ "$EVENT_NAME" == pull_request && -n "$PR_HEAD" ]] &&
+             [[ "$(git rev-parse --verify HEAD^2)" == "$PR_HEAD" ]] &&
+             git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"; then
+            ./cmd/ios-app/portable-test-scope.sh < "$RUNNER_TEMP/paths" > "$RUNNER_TEMP/plan"
+          else
+            printf 'scope=all\nportable_only=false\n' > "$RUNNER_TEMP/plan"
+          fi
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan" >> "$GITHUB_STEP_SUMMARY"
+
   solar-tests:
     name: Solar package tests (Linux)
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: plan
+    if: needs.plan.outputs.scope != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Compare the PR merge result to its first parent, including deleted files.
-          fetch-depth: 2
       - name: Run affected portable tests
+        env:
+          SCOPE: ${{ needs.plan.outputs.scope || 'all' }}
         run: |
-          ./cmd/ios-app/test-solar-test-scope.sh
-          scope=all
-          if [[ "${{ github.event_name }}" == pull_request ]]; then
-            if git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/paths"; then
-              scope=$(./cmd/ios-app/solar-test-scope.sh < "$RUNNER_TEMP/paths")
-            fi
-          fi
-          echo "Linux solar suites: $scope" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$scope" == none ]]; then exit 0; fi
           docker run --rm -v "$PWD/cmd/ios-app/Packages/PWUsageCore:/core" -w /core \
-            -e PWUSAGE_SOLAR_SCOPE="$scope" -e PWUSAGE_SOLAR_SLOW_PARITY=1 \
+            -e PWUSAGE_SOLAR_SCOPE="$SCOPE" -e PWUSAGE_SOLAR_SLOW_PARITY=1 \
             swift:6.4.3-noble swift test -c release
 
   core-tests:
     name: Run Core Package Tests (macOS)
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: plan
+    if: needs.plan.outputs.portable_only != 'true'
     runs-on: macos-15
     timeout-minutes: 30
 
@@ -140,7 +162,8 @@ jobs:
 
   test:
     name: Run iOS Tests
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: plan
+    if: needs.plan.outputs.portable_only != 'true'
     # GitHub-hosted only. A self-hosted runner would execute fork PR code on a
     # personal machine once the repository is public.
     runs-on: macos-15
