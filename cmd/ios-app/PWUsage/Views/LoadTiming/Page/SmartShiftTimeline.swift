@@ -18,10 +18,6 @@ struct SmartShiftTimeline: View {
     @Environment(\.smartShiftOutlookWidth) private var outlookWidth
 
     private var wire: EvTimeline { simulation.display(ready) }
-    var days: [EvTimeline.OutlookDay] {
-        let source = simulation.chosen == nil ? ready.days : wire.outlook ?? ready.days
-        return EvTimeline.displayDays(source, joined: ready.joined, current: editor.trips)
-    }
     private var editor: EvTripsModel { ready.editor }
     private var zone: TimeZone { TimeZone(identifier: wire.timeZone) ?? .gmt }
     private var gaugeWidth: CGFloat {
@@ -29,28 +25,27 @@ struct SmartShiftTimeline: View {
     }
 
     var body: some View {
-        let days = self.days
-        let keys = days.flatMap { $0.events.map(\.key) }
-        let sections = TimelineDaySection.visible(days, rows: rows)
+        let outlook = simulation.outlook(ready)
+        let sections = outlook.sections
         VStack(alignment: .leading, spacing: 12) {
-            heading(expandable: Set(sections.filter { !$0.compact }.map(\.id)))
+            heading(expandable: outlook.expandable)
             if simulation.dragging, let explanation = simulation.moveExplanation {
                 Text(explanation).font(.callout)
             }
             if let message = simulation.message { Text(message).font(.callout) }
-            if wire.needsChargingStop, !days.contains(where: \.needsStop) {
+            if outlook.needsLaterStop {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
             }
             if let error = editor.mutationError {
                 Text(error).font(.callout).foregroundStyle(.secondary)
             }
-            if TimelineDaySection.hasNoDriving(days), !simulation.dragging, !ready.updatingTrips {
+            if outlook.showsEmptyMessage {
                 Text("No trips planned in the next three days.").font(.subheadline).foregroundStyle(.secondary)
             }
             track(sections)
                 .modifier(TimelineWeather(ready: ready, sections: sections, folded: state.folded, stops: stops))
-            footer(days)
+            footer(outlook)
         }
         .sheet(isPresented: $adjusting) {
             ChargeTimePicker(simulation: simulation, zone: zone, currency: wire.currencyCode,
@@ -58,31 +53,22 @@ struct SmartShiftTimeline: View {
         }
         .environment(\.timeZone, zone)
         .onChange(of: state.selected) { old, new in
-            if new != nil || !simulation.undoing { simulation.cancel() }
-            if let point = wire.points.first(where: { $0.key == new }), let key = point.sessionKey,
-               ready.wire.previewToken != nil, point.canAdjust(issuedAt: wire.asOf, now: .now) {
-                fetch(key)
-            }
-            if let old, let new {
-                let groups = days.flatMap { TimelineGroup.rows(rows($0), trips: editor.trips) }
-                if TimelineGroup.shouldReveal(from: old, to: new, in: groups) { reveal(new) }
-            }
+            if let key = simulation.selectionChanged(to: new, ready: ready, now: .now) { fetch(key) }
+            if let old, let new, simulation.outlook(ready).shouldReveal(from: old, to: new) { reveal(new) }
         }
         .task(id: returning.wrappedValue) {
             guard let key = returning.wrappedValue else { return }
             defer { returning.wrappedValue = nil }
-            guard let trip = editor.trips.first(where: { $0.stableKey == key }),
-                  let day = days.first(where: { $0.events.contains { $0.tripId == trip.id } }),
-                  let point = day.events.first(where: { $0.tripId == trip.id }) else { return }
-            state.restore(day: day.id, key: point.key)
+            guard let target = outlook.destination(for: key) else { return }
+            state.restore(day: target.day, key: target.key)
             await Task.yield()
-            reveal(point.key)
+            reveal(target.key)
         }
         .onChange(of: editor.isWriting) { _, writing in if writing { simulation.tripWriteBegan() } }
         .onChange(of: simulation.chosen == nil) { _, restored in
             if restored { state.selected = nil }
         }
-        .onChange(of: keys) { _, values in state.reconcile(keys: values) }
+        .onChange(of: outlook.keys) { _, values in state.reconcile(keys: values) }
     }
 
     private func track(_ sections: [TimelineDaySection]) -> some View {
@@ -124,19 +110,15 @@ struct SmartShiftTimeline: View {
         }
     }
 
-    @ViewBuilder private func footer(_ days: [EvTimeline.OutlookDay]) -> some View {
-        if let id = wire.reasonTripId, let trip = ready.joined.first(where: { $0.id == id }),
-           !ready.days.contains(where: { $0.events.contains { $0.tripId == id } }) {
-            let date = EvCalendarDateFormatting.coveredThrough(trip.date, locale: .current) ?? trip.date
-            Text("This charge also helps with \(trip.displayTitle) on \(date).")
-                .font(.callout)
+    @ViewBuilder private func footer(_ outlook: TimelineOutlook) -> some View {
+        if let explanation = outlook.laterTripMessage {
+            Text(explanation).font(.callout)
         }
-        if editor.trips.contains(where: { !$0.excluded && $0.skipReason == "location_not_found" }) {
+        if outlook.hasMissingLocations {
             Text("Some trips are missing a location and aren’t included.").font(.callout).foregroundStyle(.secondary)
         }
         Button {
-            let id = days.lazy.flatMap(\.events).first { $0.key == state.selected }?.tripId
-            openTrips(editor.trips.first { $0.id == id }?.stableKey)
+            openTrips(outlook.tripKey(for: state.selected))
         } label: {
             Label("All Trips", systemImage: "list.bullet").frame(maxWidth: .infinity, minHeight: 44)
         }
@@ -216,8 +198,7 @@ struct SmartShiftTimeline: View {
     }
 
     private func handle(_ point: EvTimeline.Point, _ charge: EvPlannedChargeSession) -> ChargeHandle? {
-        guard let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
-              point.canAdjust(issuedAt: wire.asOf, now: .now) else { return nil }
+        guard previewAPI != nil, let key = simulation.adjustableKey(point, ready: ready, now: .now) else { return nil }
         func prepare() {
             if simulation.focus != key || simulation.message != nil { fetch(key) }
         }
@@ -233,11 +214,6 @@ struct SmartShiftTimeline: View {
     private func apply(_ option: EvChargeOption) {
         simulation.use(option, ready: ready)
         state.selected = nil
-    }
-
-    func rows(_ day: EvTimeline.OutlookDay) -> [ChargeRow] {
-        ChargeRow.ordered(day, zone: zone, skipped: simulation.skippedPoints.values,
-                          moves: simulation.dragging ? simulation.moves : [])
     }
 
     @ViewBuilder
@@ -268,16 +244,14 @@ struct SmartShiftTimeline: View {
 
     @ViewBuilder
     private func skipControls(_ key: String) -> some View {
-        let skip = simulation.options.first { $0.edit.kind == "skip" && $0.timeline != nil }
-        if let next = wire.nextCharge(for: key, among: simulation.options),
-           let charge = next.charge, let start = EvTimeline.instant(charge.startAt) {
-            let time = start.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).hour().minute())
-            Button("Skip to \(time)") { apply(next) }.frame(minHeight: 44)
-            if let skip {
+        let choices = TimelineSkipChoices(key: key, wire: wire, options: simulation.options)
+        if let next = choices.later {
+            Button(next.label) { apply(next.option) }.frame(minHeight: 44)
+            if let skip = choices.skip {
                 DisclosureGroup("Skip entirely") { skipEffect(skip) }
                     .id(key)
             }
-        } else if let skip {
+        } else if let skip = choices.skip {
             if !simulation.moves.isEmpty { Text("No later window fits this charge.").foregroundStyle(.secondary) }
             skipEffect(skip)
         }

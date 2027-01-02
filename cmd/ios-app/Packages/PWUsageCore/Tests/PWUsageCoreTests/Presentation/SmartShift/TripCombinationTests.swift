@@ -1,10 +1,12 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
 struct TripCombinationTests {
+    typealias EvTimelineModel = SmartShiftTimelineModel<EvTripEditor>
+
     private final class TimelineAPI: EvTimelineAPI {
         init(wire: EvTimeline) { self.wire = wire }
         let wire: EvTimeline
@@ -45,7 +47,7 @@ struct TripCombinationTests {
     @Test("Combine compares driving even when the starting charge changes", arguments: [true, false])
     func combined(removesCharge: Bool) async throws {
         let service = TripsAPIStub()
-        let editor = EvTripsModel(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
+        let editor = EvTripEditor(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
         let model = EvTimelineModel()
         func load(_ request: EvTimelineModel.Request) async throws -> EvTimeline {
             let wire = EvTimeline.demo(plan: request.plan, trips: service.trips, efficiency: 0.8, zone: .gmt, now: now)

@@ -26,7 +26,7 @@ enum SmartShiftScreenRoute: Equatable {
     }
 }
 
-/// Decide whether to consult a saved timeline before resolving the page. The app still checks
+/// Decide whether to consult a saved timeline before resolving the page. The timeline model checks
 /// the snapshot's scope and age before reporting a match.
 struct SmartShiftPageTransition {
     let waiting: Bool
