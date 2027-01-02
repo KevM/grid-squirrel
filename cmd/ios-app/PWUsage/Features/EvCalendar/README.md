@@ -7,11 +7,14 @@ across a home switch must check the session generation as well as the home ID be
 | Folder | Responsibility |
 | --- | --- |
 | EvCalendarModel+Forecast | Session validation, plan persistence and reminder integration |
-| Trips | All Trips UI, MapKit routes and timeline impact for undo |
+| Trips | All Trips UI, MapKit routes and the app trip editor |
 | Map | WeatherKit adapter for the rounded destination supplied by the calendar |
 | Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
 | Settings | Feed transport, session integration and settings views |
-| Timeline | Loading the car timeline and simulating alternative charging sessions |
+| Timeline | Connect the MapKit editor and saved choices to the Smart Shift presentation models |
+
+Smart Shift presentation owns timeline requests, editor reuse, expiry, trip undo impact and charge
+simulation. The app supplies the editor with routes and the account-scoped store for saved choices.
 
 [Calendar presentation](../../../Packages/PWUsageCore/Sources/PWUsagePresentation/EvCalendar/)
 owns subscription and ignored-place changes, edit ordering, link checks, provider guidance and sync summaries.

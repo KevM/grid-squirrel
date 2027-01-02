@@ -20,21 +20,3 @@ extension LoadTimingView {
         await simulation.resumeSavedCharges(ready, store: store, scope: scope, api: api, now: coordinator.now)
     }
 }
-
-extension EvSimulationModel {
-    func resumeSavedCharges(_ ready: EvTimelineModel.Ready, store: EvPlanStore, scope: SolarForecastSiteScope,
-                            api: any EvPreviewAPI, now: () -> Date) async {
-        let job = ready.request.plan.id
-        do {
-            guard let saved = try store.choices(for: scope)[job] else { return }
-            try await resume(saved, ready: ready, api: api, now: now)
-        } catch EvSimulationModel.SaveError.unavailable {
-            guard !Task.isCancelled, ready.editor.isCurrent() else { return }
-            restoreRecommendation(ready)
-            message = "Your saved times no longer fit. Showing the recommendation."
-        } catch {
-            guard !Task.isCancelled, ready.editor.isCurrent(), ready.expiry > now() else { return }
-            recovery = "Couldn’t check your saved plan."
-        }
-    }
-}

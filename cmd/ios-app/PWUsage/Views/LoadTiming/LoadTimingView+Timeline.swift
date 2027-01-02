@@ -2,34 +2,8 @@ import PWUsageCore
 import SwiftUI
 
 extension LoadTimingView {
-    // Presentation only. Never use the previous reading to validate a charge or restore reminders.
-    struct TimelineScope: Equatable {
-        var job: String?
-        var site: String?
-        var account: String?
-        var generation: Int
-        var location: Int
-    }
-
-    struct TimelineSnapshot {
-        let id = UUID()
-        let baseline: EvTimelineModel.Ready
-        let answer: SmartShiftAnswer
-        var refreshed = false
-
-        @MainActor
-        func snapshot(scope: TimelineScope, now: Date, pending: Bool) -> EvTimelineModel.Ready? {
-            let request = baseline.request
-            guard !refreshed || pending, baseline.expiry > now, baseline.editor.isCurrent(),
-                  scope == TimelineScope(job: request.plan.id, site: request.site, account: request.account,
-                                         generation: request.generation, location: request.location) else {
-                return nil
-            }
-            var snapshot = baseline
-            snapshot.updatingTrips = true
-            return snapshot
-        }
-    }
+    typealias TimelineSnapshot = EvTimelineModel.TimelineSnapshot
+    typealias TimelineScope = EvTimelineModel.TimelineScope
 
     struct TimelineTask: Equatable {
         let active: Bool
@@ -46,15 +20,11 @@ extension LoadTimingView {
 
     func timelineRequest(_ pass: SmartShiftPass) -> EvTimelineModel.Request? {
         guard coordinator.canRequestAccountData, coordinator.selectedSiteID == site.id,
-              evCalendar.api is any EvTimelineAPI,
-              !evCalendar.awaitingLocationForecast, let plan = pass.priced.plan,
-              let forecast = evCalendar.forecast.live, forecast.siteId == site.id,
-              forecast.hasCalendars, forecast.hasStaleTripEstimates != true,
-              forecastsBeforeEdit[plan.id] != forecast.generatedAt,
-              forecast.vehicles.contains(plan) else { return nil }
-        return .init(site: site.id, account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
-                     location: evCalendar.locationRevision, forecast: forecast.generatedAt,
-                     zone: forecast.timeZone, plan: plan, trips: evCalendar.trips)
+              evCalendar.api is any EvTimelineAPI, !evCalendar.awaitingLocationForecast else { return nil }
+        let scope = TimelineScope(job: pass.priced.plan?.id, site: site.id, account: coordinator.accountScopeID,
+                                  generation: coordinator.siteGeneration, location: evCalendar.locationRevision)
+        return .live(scope: scope, forecast: evCalendar.forecast.live, plan: pass.priced.plan,
+                     beforeEdit: forecastsBeforeEdit, trips: evCalendar.trips)
     }
 
     func loadTimeline(_ request: EvTimelineModel.Request?) async {
@@ -64,21 +34,8 @@ extension LoadTimingView {
         }
         let editor = timeline.retainedEditor(for: request) ?? EvTripsPresentation(
             calendar: evCalendar, siteID: site.id, jobID: request.plan.id, api: evCalendar.api).model
-        while !Task.isCancelled, editor.isCurrent() {
-            let expiry: Date
-            if let ready = timeline.current(request, now: coordinator.now()) {
-                expiry = ready.expiry
-            } else {
-                guard let loaded = await timeline.load(request, api: api, editor: editor,
-                                                       now: coordinator.now, refresh: {
-                                                           await evCalendar.refreshAfterTripEdit()
-                                                       }) else { return }
-                expiry = loaded
-            }
-            let delay = max(1, expiry.timeIntervalSince(coordinator.now()))
-            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            guard !Task.isCancelled, timeline.isLoaded(request) else { return }
-            timeline.reset()
+        await timeline.watch(request, api: api, editor: editor, now: coordinator.now) {
+            await evCalendar.refreshAfterTripEdit()
         }
     }
 }
