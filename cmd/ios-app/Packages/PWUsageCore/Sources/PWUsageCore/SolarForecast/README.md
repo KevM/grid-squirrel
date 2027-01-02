@@ -1,7 +1,8 @@
 # SolarForecast
 
-The solar forecast: Open-Meteo client and provider, the forecast service, the request ledger and
-automatic cache, history and correction, and site-local day math (`SiteLocalDays`).
+Core owns the Open-Meteo client and provider, forecast service, request ledger, automatic cache,
+history and site-local day math (`SiteLocalDays`). It re-exports
+[PWUsageSolarForecast](../../PWUsageSolarForecast/README.md) for weather conversion and correction.
 `AutomaticSolarSite` validates the layout inputs and builds the same local-day request window for foreground and background refreshes.
 
 iOS owns its provider calls, cache and backoff. Web uses the same conversion and correction through

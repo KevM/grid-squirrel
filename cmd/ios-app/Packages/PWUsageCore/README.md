@@ -11,18 +11,19 @@ SwiftPM does not warn about it.
 
 ## Solar tests on Linux and Apple
 
-[Health](Sources/PWUsageSolarHealth/README.md) depends on [Layout](Sources/PWUsageSolarLayout/README.md),
-which depends on [Calendar](Sources/PWUsageCalendar/). Core re-exports the portable models to app and widget.
-Apple builds keep the CryptoKit cache and integration tests.
+[Forecast](Sources/PWUsageSolarForecast/README.md) and [Health](Sources/PWUsageSolarHealth/README.md)
+each depend on [Layout](Sources/PWUsageSolarLayout/README.md), which depends on
+[Calendar](Sources/PWUsageCalendar/). Core re-exports the portable models to the app and widget.
+Apple builds keep networking, CryptoKit caches and integration tests.
 
 On ready PRs [solar-test-scope.sh](../../solar-test-scope.sh) selects Linux suites before pulling Swift.
-Health changes run Health. Layout or calendar source changes run both. Test and fixture changes run
-their owning suite. Package or workflow changes run both. Unrelated changes skip the Linux build.
-Update the selector and [its tests](../../test-solar-test-scope.sh) when changing dependencies.
-Main and manual runs exercise both suites on Linux and macOS.
+Forecast and Health changes run their own suites. Layout or calendar source changes run all three.
+Test and fixture changes run their owning suite. Package or workflow changes run all three.
+Unrelated changes skip the Linux build. Update the selector and [its tests](../../test-solar-test-scope.sh)
+when changing dependencies. Main and manual runs exercise all three suites on Linux and macOS.
 
 Run `PWUSAGE_SOLAR_SLOW_PARITY=1 swift test -c release` here on Linux. Set
-`PWUSAGE_SOLAR_SCOPE=health` or `PWUSAGE_SOLAR_SCOPE=layout` for a single suite.
+`PWUSAGE_SOLAR_SCOPE` to a comma-separated subset of `layout,health,forecast` for a narrower run.
 
 ## Energy history on macOS
 

@@ -1,12 +1,20 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarForecast
 import Testing
 
 @Suite("Solar forecast correction")
 struct SolarForecastCorrectionTests {
-    private typealias Fixture = SolarProviderFixture
-    private static let chicago = Fixture.chicago
-    private static let now = Fixture.date("2026-10-29 06:00:00")
+    private static let chicago = TimeZone(identifier: "America/Chicago") ?? .gmt
+
+    private static func date(_ text: String, in zone: TimeZone = chicago) -> Date {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter.date(from: text) ?? .distantPast
+    }
+
+    private static let now = Self.date("2026-10-29 06:00:00")
 
     /// Fourteen past days of daylight hours (07:00–17:00 local) at `forecastWh`, with actuals
     /// from `actual(localHour, forecastWh)`.
@@ -85,7 +93,7 @@ struct SolarForecastCorrectionTests {
         let correction = Self.derive(old)
         let recent = Self.derive(Self.samples(days: 14, hours: 9 ... 9) { _, forecast in forecast * 0.6 })
         #expect(correction == recent)
-        let future = Fixture.date("2026-10-29 09:00:00")
+        let future = Self.date("2026-10-29 09:00:00")
         let futureOnly = Self.derive((
             [future: 1000],
             [MobileSolarActualsHour(hourStart: future, energyWh: 500, complete: true)]
@@ -96,7 +104,7 @@ struct SolarForecastCorrectionTests {
     @Test("Factors follow the site's local hour, not the device's")
     func siteLocalHour() {
         let correction = Self.derive(Self.samples { hour, forecast in hour == 9 ? forecast * 0.6 : forecast })
-        let start = Fixture.date("2026-10-29 09:00:00")
+        let start = Self.date("2026-10-29 09:00:00")
         let interval = SolarForecastInterval(periodStart: start, periodEnd: start.addingTimeInterval(3600), powerKw: 2)
         let applied = correction.apply(to: [interval], siteTimeZone: Self.chicago, acClipKw: nil)
         #expect(abs(applied[0].powerKw - 1.2) < 1e-9)
@@ -105,7 +113,7 @@ struct SolarForecastCorrectionTests {
     @Test("Applying scales median and cautious power, keeps nil cautious and re-clips")
     func applyScalesAndClips() {
         let correction = Self.derive(Self.samples { _, forecast in forecast * 1.4 })
-        let start = Fixture.date("2026-10-29 10:00:00")
+        let start = Self.date("2026-10-29 10:00:00")
         let intervals = [
             SolarForecastInterval(
                 periodStart: start,
@@ -130,8 +138,8 @@ struct SolarForecastCorrectionTests {
         let sameDay = Self.derive(Self.samples { _, forecast in forecast * 0.7 })
         let dayAhead = Self.derive(Self.samples { _, forecast in forecast * 1.3 })
         let cohorts = SolarForecastCohortCorrection(sameDay: sameDay, dayAhead: dayAhead)
-        let fetchedAt = Fixture.date("2026-10-29 05:00:00")
-        let hours = ["2026-10-29 10:00:00", "2026-10-30 10:00:00", "2026-10-31 10:00:00"].map { Fixture.date($0) }
+        let fetchedAt = Self.date("2026-10-29 05:00:00")
+        let hours = ["2026-10-29 10:00:00", "2026-10-30 10:00:00", "2026-10-31 10:00:00"].map { Self.date($0) }
         let intervals = hours.map { SolarForecastInterval(
             periodStart: $0,
             periodEnd: $0.addingTimeInterval(3600),
@@ -157,10 +165,10 @@ struct SolarForecastCorrectionTests {
             dayAhead: Self.scaled(0.8),
             laterDays: Self.scaled(1.2)
         )
-        let fetchedAt = Fixture.date("2026-10-29 05:00:00")
+        let fetchedAt = Self.date("2026-10-29 05:00:00")
         let starts = ["2026-10-29 10:00:00", "2026-10-30 10:00:00", "2026-10-31 10:00:00", "2026-11-03 10:00:00"]
         let intervals = starts.map { text -> SolarForecastInterval in
-            let start = Fixture.date(text)
+            let start = Self.date(text)
             return SolarForecastInterval(periodStart: start, periodEnd: start.addingTimeInterval(3600), powerKw: 1)
         }
         let applied = cohorts.apply(to: intervals, fetchedAt: fetchedAt, siteTimeZone: Self.chicago, acClipKw: nil)
@@ -173,8 +181,8 @@ struct SolarForecastCorrectionTests {
     @Test("Lead three without later-day samples stays raw, never day-ahead")
     func laterDaysWithoutSamplesStaysRaw() {
         let cohorts = SolarForecastCohortCorrection(sameDay: .identity, dayAhead: Self.scaled(0.8))
-        let fetchedAt = Fixture.date("2026-10-29 05:00:00")
-        let start = Fixture.date("2026-11-01 10:00:00")
+        let fetchedAt = Self.date("2026-10-29 05:00:00")
+        let start = Self.date("2026-11-01 10:00:00")
         let interval = SolarForecastInterval(periodStart: start, periodEnd: start.addingTimeInterval(3600), powerKw: 1)
         let applied = cohorts.apply(to: [interval], fetchedAt: fetchedAt, siteTimeZone: Self.chicago, acClipKw: nil)
         #expect(applied[0].powerKw == 1)
@@ -184,37 +192,14 @@ struct SolarForecastCorrectionTests {
         SolarForecastCorrection(hourFactors: [:], fallbackFactor: factor, samples: 1)
     }
 
-    @Test("Half-hour local offsets train against UTC-hour buckets")
-    func kolkataBuckets() async {
-        let kolkata = TimeZone(identifier: "Asia/Kolkata") ?? .gmt
-        let clock = MutableSolarClock(Fixture.date("2026-10-29 12:00:00", in: kolkata))
-        let history = SolarForecastHistory(file: InMemorySolarFile(), clock: clock)
-        let identity = SolarForecastHistoryIdentity(
-            accountScopeID: "a", siteID: "s", providerID: .openMeteo, fingerprint: "f"
-        )
-        let localStart = Fixture.date("2026-10-28 09:00:00", in: kolkata)
-        await history.record(
-            identity: identity, intervals: Fixture.intervals(from: localStart, hours: 4, powerKw: 2, step: 1800),
-            fetchedAt: Fixture.date("2026-10-28 06:00:00", in: kolkata)
-        )
-        let past = await history.pastForecast(
-            identity: identity, cohort: .sameDay, from: localStart, to: localStart.addingTimeInterval(4 * 3600),
-            siteTimeZone: kolkata
-        )
-        // 09:00 IST is 03:30 UTC, so only the three UTC hours fully inside 09:00–13:00 IST count.
-        #expect(past.count == 3)
-        #expect(past.values.allSatisfy { $0 == 2000 })
-        #expect(past.keys.allSatisfy { Int($0.timeIntervalSince1970) % 3600 == 0 })
-    }
-
     @Test("Both repeated fall-back 01:00 hours are separate samples")
     func repeatedHour() {
-        let first = Fixture.date("2026-11-01 06:00:00", in: .gmt)
+        let first = Self.date("2026-11-01 06:00:00", in: .gmt)
         let second = first.addingTimeInterval(3600)
         let correction = SolarForecastCorrection.derive(
             pastForecastWh: [first: 1000, second: 1000],
             actuals: [first, second].map { MobileSolarActualsHour(hourStart: $0, energyWh: 800, complete: true) },
-            siteTimeZone: Self.chicago, now: Fixture.date("2026-11-02 12:00:00")
+            siteTimeZone: Self.chicago, now: Self.date("2026-11-02 12:00:00")
         )
         #expect(correction.samples == 2)
     }

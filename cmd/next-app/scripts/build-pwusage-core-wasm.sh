@@ -46,7 +46,7 @@ cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingAnch
    "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
    "$core_dir"/SolarLayout/SiteHistoryCheckpoints.swift "$core_dir"/../PWUsageSolarLayout/*.swift \
    "$core_dir"/../PWUsageCalendar/*.swift "$core_dir"/../PWUsageSolarHealth/*.swift \
-   "$core_dir"/SolarForecast/{OpenMeteoClientError,OpenMeteoWeather,SolarForecast,SolarForecastCorrection}.swift \
+   "$core_dir"/../PWUsageSolarForecast/*.swift \
    "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,ChargeWindowRules,EnergyFlowProjection,JobGlyphs,JobRules,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
    "$core_dir"/EvCalendar/CarDrivingUnits.swift \
    "$build_dir/Sources/PWUsageCoreWasm/"

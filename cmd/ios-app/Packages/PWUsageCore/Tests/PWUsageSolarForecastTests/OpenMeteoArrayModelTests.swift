@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarForecast
 import Testing
 
 @Suite("Open-Meteo on-device solar array model")
