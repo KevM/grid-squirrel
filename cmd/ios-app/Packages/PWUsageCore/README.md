@@ -12,10 +12,10 @@ SwiftPM does not warn about it.
 ## Energy history on macOS
 
 [PWUsageHistory](Sources/PWUsageHistory/) is an internal SwiftPM target for the app's energy
-archive and sync code. It depends only on PWUsageCore. The app compiles these same sources
+archive, sync code and saved EV charging plans. It depends only on PWUsageCore. The app compiles these same sources
 directly. [History tests](Tests/PWUsageCoreTests/History/) can exercise internal queue tokens,
 migration and year files without exposing those details to the core library’s clients.
-On iOS, history writes use file protection until first unlock. On both platforms they are atomic.
+On iOS, EV plans use complete file protection. Energy history uses protection until first unlock. On both platforms they are atomic.
 
 ## App presentation on macOS
 
