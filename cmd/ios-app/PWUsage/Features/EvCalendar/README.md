@@ -8,7 +8,7 @@ across a home switch must check the session generation as well as the home ID be
 | --- | --- |
 | Forecast | Live and saved charging plans, shared requests, expiry, cooldown and protected storage |
 | Trips | All Trips UI, MapKit routes and timeline impact for undo |
-| Map | Map views and destination weather |
+| Map | WeatherKit adapter for the rounded destination supplied by the calendar |
 | Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
 | Settings | Feed transport, subscription edits, ignored places and settings views |
 | Timeline | Loading the car timeline and simulating alternative charging sessions |
@@ -17,6 +17,10 @@ across a home switch must check the session generation as well as the home ID be
 owns the link check state machine, provider guidance, draft fields, sync summaries and row content.
 The Add sheet injects the app’s ephemeral URL session fetcher. Native tests inject a fake feed and
 exercise validation and out-of-order responses without networking or a simulator.
+
+Trip weather presentation owns opt-in scope, attribution retries, cache expiry and the current request. The
+app supplies WeatherKit and displays the attribution. Map pins and home coordinates are never substitutes
+for a missing weather location.
 
 The model extensions coordinate these parts. A calendar sync includes both the forecast and its trips.
 A failed session check keeps offline readings while cancelling network work. A changed location hides
