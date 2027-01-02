@@ -58,7 +58,7 @@ Forecasts read household feed presence and viewer-owned subscriptions in one que
 
 ## Charge planning
 
-[planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. For changes to a specific decision, start with these modules.
+[planVehicleCharges](planning/charge-planner.ts) coordinates the first deadline, compares full and split charges, and carries the selected sessions forward. [Charge plan results](planning/charge-plan-result.ts) own session ordering on the wire, empty replay fields and avoided-charge labels. For changes to a specific decision, start with these modules.
 
 | Decision | Owner |
 | --- | --- |
