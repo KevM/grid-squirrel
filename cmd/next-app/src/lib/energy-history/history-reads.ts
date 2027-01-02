@@ -1,3 +1,4 @@
+import type { MonthArchiveDay } from './archive-lifecycle';
 import type { CycleAggregateRow } from '@/features/billing/domain/usage-types';
 import type { Pool, PoolClient } from 'pg';
 import type { LatestEnergySnapshot, DailyCoverageStat } from './history-reader';
@@ -97,6 +98,24 @@ export class HistoryReads implements HistorySnapshotStore {
         } finally {
             client.release(discard);
         }
+    }
+
+    /** Every non-empty day record starting in `[monthStart, monthEnd)`, payloads resolved; call outside any transaction. */
+    async readMonthForArchive(siteId: string, monthStart: Date, monthEnd: Date): Promise<MonthArchiveDay[]> {
+        if (!siteId || !Number.isSafeInteger(+monthStart) || !Number.isSafeInteger(+monthEnd) || monthStart >= monthEnd) throw new Error('Invalid archive month');
+        const found = (await this.pool.query<PointerColumns & { day_start: Date; revision: string }>(
+            `SELECT day_start,revision,payload,${POINTER_COLUMNS_SQL} FROM "EnergyDayArchive"
+             WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND ${HAS_SAMPLES_SQL()} AND ${checksumHexSql('payload_checksum')} IS NOT NULL
+             ORDER BY day_start`, [siteId, monthStart, monthEnd])).rows;
+        const rows = await this.withPayloads(found);
+        return rows.map(r => ({
+            dayStart: new Date(r.day_start),
+            revision: r.revision,
+            payload: r.payload,
+            payloadChecksum: r.payload_checksum as string,
+            pointer: r.archive_object === null ? null
+                : { bucket: r.archive_bucket as string, object: r.archive_object, offset: Number(r.archive_offset), length: Number(r.archive_length) },
+        }));
     }
 
     /** Fetches archived payloads from the object store; call after the read transaction commits. */
