@@ -1,7 +1,13 @@
 import { addCalendarDays } from '@/lib/calendar-day';
 
+export const RATE_PLAN_HISTORY_START = '2015-01-01';
+
+export function spanContainsDate(from: string, to: string | null, date: string): boolean {
+  return from <= date && (to === null || to >= date);
+}
+
 export function effectiveDateBounds(today: string) {
-  return { min: '2015-01-01', today, maxStart: addCalendarDays(today, 365) };
+  return { min: RATE_PLAN_HISTORY_START, today, maxStart: addCalendarDays(today, 365) };
 }
 
 /** Site-local dates are inclusive. A null end sorts after every finite date. */

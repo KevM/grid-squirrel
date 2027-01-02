@@ -1,3 +1,4 @@
+import { RATE_PLAN_HISTORY_START } from '../domain/period-dates';
 import type {
   SiteTariffsTimelineResponse,
   TariffPeriodDTO,
@@ -224,7 +225,7 @@ export function buildRatePlanAiHandoffMarkdown(
     `- \`schema\`: Must be \`"${schema}"\`.`,
     `- Include at least one period overall and up to ${MAX_PERIODS_PER_SCOPE} periods each in actualPeriods and referencePeriods. Dates within each array must not overlap.`,
     '- `name`: 1–64 characters.',
-    `- \`effectiveFrom\`: \`YYYY-MM-DD\` between \`2015-01-01\` and 1 year after \`${exportedAt}\`.`,
+    `- \`effectiveFrom\`: \`YYYY-MM-DD\` between \`${RATE_PLAN_HISTORY_START}\` and 1 year after \`${exportedAt}\`.`,
     '- `effectiveTo`: `YYYY-MM-DD` (on or after `effectiveFrom`) or `null` if the plan is currently ongoing.',
     '- `seasons`: 1–6 seasons per plan. `fromMonth` and `toMonth` are integers `1`..`12` (wrapping across year-end like `fromMonth: 10, toMonth: 5` is supported). All 12 months (`1`..`12`) must be covered across the plan’s seasons without gaps or overlaps.',
     '- `weekdayPeriods` (Mon–Fri) and `weekendPeriods` (Sat–Sun & observed holidays): 1–48 time windows each. Must cover all 24 hours (`0:00` to `24:00`) without gaps or overlaps.',

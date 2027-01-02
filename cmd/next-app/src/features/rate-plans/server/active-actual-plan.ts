@@ -1,3 +1,4 @@
+import { spanContainsDate } from '../domain/period-dates';
 import type { PoolClient } from 'pg';
 import type { TariffSource } from '@/lib/db-types';
 import type { TariffSeasonInput } from '../contracts/tariff-contract';
@@ -27,7 +28,7 @@ export async function loadActiveActualPlanOnClient(
 ): Promise<ActiveActualPlan | null> {
   const rows = await loadScopePeriodRows(client, siteId, 'actual');
   const row = rows.find(r =>
-    r.effective_from.slice(0, 10) <= today && (r.effective_to === null || r.effective_to.slice(0, 10) >= today)
+    spanContainsDate(r.effective_from.slice(0, 10), r.effective_to?.slice(0, 10) ?? null, today)
   );
   if (!row) return null;
   const tariffId = Number(row.tariff_id);

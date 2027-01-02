@@ -6,7 +6,7 @@ export { compileSeasonsToParsedTariff, decompileTariffToSeasons } from './tariff
 import type { TariffPeriodName, TariffSeasonInput, TimePeriodWindowInput } from '@/features/rate-plans/contracts/tariff-contract';
 
 /** Start of history for a re-attribution that must reach back before the earliest plan. */
-export const REATTRIBUTION_HISTORY_START = '2015-01-01';
+export { RATE_PLAN_HISTORY_START as REATTRIBUTION_HISTORY_START } from './period-dates';
 
 export const MAX_EFFECTIVE_PERIODS_PER_SITE = 50;
 const VALID_TOU_NAMES = new Set<TariffPeriodName>(['ON_PEAK', 'PARTIAL_PEAK', 'OFF_PEAK', 'SUPER_OFF_PEAK']);

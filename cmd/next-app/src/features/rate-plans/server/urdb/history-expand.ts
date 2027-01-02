@@ -1,3 +1,4 @@
+import { spansOverlap } from '../../domain/period-dates';
 import type { HistoryPeriodInput } from '../../domain/urdb/history-periods';
 import type { TariffSeasonInput } from '@/features/rate-plans/contracts/tariff-contract';
 import { isFixedRate, urdbRateToSeasons, type ConvertContext } from '@/features/rate-plans/domain/urdb/convert';
@@ -43,7 +44,7 @@ export async function expandHistoryPeriod(period: HistoryPeriodInput, ctx: Expan
   const walked = await walkSupersedes(newest, fetchByLabel, { endBefore: null, maxSteps: MAX_WALK_STEPS, timeZone: ctx.timeZone });
   // The owner says they were on this plan: the oldest known prices are the best guess before them.
   const spans = walked.map((span, index) => index === 0 && span.effectiveFrom > period.from ? { ...span, effectiveFrom: period.from } : span)
-    .filter(span => (period.to === null || span.effectiveFrom <= period.to) && (span.effectiveTo === null || span.effectiveTo >= period.from))
+    .filter(span => spansOverlap(span.effectiveFrom, span.effectiveTo, period.from, period.to))
     .map(span => ({ ...span, effectiveFrom: span.effectiveFrom < period.from ? period.from : span.effectiveFrom, effectiveTo: period.to !== null && (span.effectiveTo === null || span.effectiveTo > period.to) ? period.to : span.effectiveTo }));
   const converted = spans.map(span => urdbRateToSeasons(span.rate, convertForDate(ctx, span.effectiveFrom)));
   const usable = (index: number, date: string) => {

@@ -16,7 +16,7 @@ import {
 import { loadExistingSpans, applySpanMutationPlan, healVacatedIntervalWithTesla } from './tariff-period-store';
 import { applyEstimatesOnClient } from './tariff-estimate-store';
 import { TariffNotFoundError } from './tariff-not-found';
-import { maxEnd, minDate } from '../domain/period-dates';
+import { maxEnd, minDate, spanContainsDate } from '../domain/period-dates';
 import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient } from './tariff-restoration';
 import {
   editPeriod,
@@ -151,7 +151,7 @@ export async function deleteManualPeriod(
 
     // Ensure today stays covered if a Tesla fallback tariff exists and today became uncovered.
     const afterHeal = await loadExistingSpans(client, siteId);
-    const coversToday = afterHeal.some(s => s.effectiveFrom <= today && (s.effectiveTo === null || s.effectiveTo >= today));
+    const coversToday = afterHeal.some(s => spanContainsDate(s.effectiveFrom, s.effectiveTo, today));
     if (!coversToday) {
       const latestTesla = await client.query<{ id: number }>(
         `SELECT id FROM "Tariff" WHERE site_id = $1 AND source = 'tesla' ORDER BY id DESC LIMIT 1`,
