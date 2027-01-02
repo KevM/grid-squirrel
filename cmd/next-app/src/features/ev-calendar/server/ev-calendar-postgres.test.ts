@@ -285,6 +285,22 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect((await read())[0].homeChanged).toBe(true);
     });
 
+    it('recalculates each car with its own efficiency and preserves the return share', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await replace('s1', sub.id, ['ioniq', 'm3'].map(vehicleJobId => planned(vehicleJobId, {
+            vehicleJobId, distanceMiles: 20, estimatedWallKwh: 8, returnWallKwh: 2,
+        })));
+        await pool.query(`UPDATE "SiteLoadProfile"
+            SET car_settings = car_settings || jsonb_build_object('chargingEfficiency', 0.8,
+                'efficiencyMiPerKwh', CASE WHEN id = 'ioniq' THEN 2.5 ELSE 5 END)
+            WHERE site_id = 's1' AND kind = 'car'`);
+        await repo.invalidateCarForecasts('s1', new Date('2026-12-07'));
+        const trips = await repo.listTripForecasts('s1');
+        expect(trips.map(t => [t.vehicleJobId, t.estimatedWallKwh, t.returnWallKwh])).toEqual([
+            ['ioniq', 10, 2.5], ['m3', 5, 1.25],
+        ]);
+    });
+
     it('recalculates saved routes for both owners and rejects in-flight stale plans', async () => {
         const other = new EvCalendarRepo(pool, undefined, 'u2');
         const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });

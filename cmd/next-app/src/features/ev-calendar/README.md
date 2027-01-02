@@ -9,6 +9,8 @@ Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC e
 
 The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. [Transient map stops](server/transient-map-stops.ts) use the requesting member’s feeds, filter by date before geocoding and recheck current trips before returning coordinates. Coordinates live only during the request.
 
+[Calendar reads](server/calendar-reads.ts) own trip visibility and return times. [Member edits](server/calendar-edits.ts) resolve the owner’s trip before locking and use its stable identity after a sync. [Shared car edits](server/car-forecast-invalidation.ts) invalidate every feed and recalculate all cars in a single update.
+
 Routed trips and maps are independent of charge plans. Missing driving efficiency uses the crossover estimate (3.3 mi/kWh) for calculations only, including saved routes and baseline miles. The job stays unset until the owner supplies a value. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
 Energy is recalculated from distance using the current or estimated efficiency, preserving the estimated
 return share. A trip edit saves exclusion and chaining together under the site lock. Omitting the override preserves it. Sending null restores automatic chaining. Restoring an excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
