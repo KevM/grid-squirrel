@@ -19,6 +19,7 @@ Source changes also run downstream tests. Test and fixture changes run their own
 
 | Source target | Additional suites |
 | --- | --- |
+| [Battery Saver](Sources/PWUsageCore/BatteryHold/README.md) | None |
 | [Calendar](Sources/PWUsageCalendar/README.md) | All |
 | [Layout](Sources/PWUsageSolarLayout/README.md) | Health, Forecast, Smart Shift, Day Chart |
 | [Forecast](Sources/PWUsageSolarForecast/README.md) | Smart Shift, Day Chart |
@@ -33,7 +34,7 @@ shared Apple test support, package settings and unknown paths retain both Mac jo
 when changing dependencies. Main and manual runs exercise all suites on Linux and macOS.
 
 Run `PWUSAGE_SOLAR_SLOW_PARITY=1 swift test -c release` here on Linux. Set
-`PWUSAGE_PORTABLE_SCOPE` to a comma-separated subset of `layout,health,forecast,billing,savings,shift,day` for a narrower run.
+`PWUSAGE_PORTABLE_SCOPE` to a comma-separated subset of `layout,health,forecast,billing,savings,shift,day,battery` for a narrower run.
 
 ## Energy history on macOS
 

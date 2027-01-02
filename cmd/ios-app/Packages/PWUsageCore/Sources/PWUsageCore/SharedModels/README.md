@@ -12,6 +12,7 @@ Wire contracts and value types more than one domain or target uses:
   `cmd/next-app/src/lib/solar-analysis-contract.ts` and its Wasm results.
 - The optional `/api/sites` Home admin notice key is for signed-in presentation only and omitted from offline snapshots.
 - Site, bill and planning context contracts, and `MobileContractDecoder` (build one per response).
+- `BatteryHoldValidation` re-exports PWUsageBatterySaver and translates validation errors for API callers.
 - `PWUsageAPIError` and `AppUpdateRequirement` (HTTP 426 minimum-version gate payload).
 - Billing day responses and the save protocol (`MobileBillingDay.swift`).
 - [Billing](../../PWUsageBilling/README.md) supplies tariff timelines, metadata and energy flow days. This folder owns site day-record and backfill contracts (`SiteDaysResponse`,

@@ -1,9 +1,7 @@
 import Foundation
+import PWUsageCore
 
-enum BatteryHoldFailure: Equatable {
-    case startsPaused
-    case reserveSyncPending, needsReauthentication, needsChoice, noStateOfCharge, noActiveHold, unavailable
-
+extension BatteryHoldFailure {
     var message: String {
         switch self {
         case .startsPaused:

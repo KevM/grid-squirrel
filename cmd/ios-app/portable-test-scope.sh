@@ -11,6 +11,7 @@ health=false
 forecast=false
 shift=false
 day=false
+battery=false
 portable_only=true
 core=cmd/ios-app/Packages/PWUsageCore
 while IFS= read -r -d '' path; do
@@ -20,6 +21,8 @@ while IFS= read -r -d '' path; do
         .github/workflows/ios.yml|cmd/ios-app/*portable-test-scope.sh|"$core"/Package.*)
             all=true
             portable_only=false ;;
+        "$core"/Sources/PWUsageCore/BatteryHold/*|"$core"/Tests/PWUsageBatterySaverTests/*)
+            battery=true ;;
         "$core"/Sources/PWUsageCalendar/*)
             all=true ;;
         "$core"/Sources/PWUsageSavings/*|"$core"/Tests/PWUsageSavingsTests/*)
@@ -78,6 +81,7 @@ if $billing; then suites+=(billing); fi
 if $savings; then suites+=(savings); fi
 if $shift; then suites+=(shift); fi
 if $day; then suites+=(day); fi
+if $battery; then suites+=(battery); fi
 if $all; then
     scope=all
 elif ((${#suites[@]} == 0)); then

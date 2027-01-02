@@ -83,7 +83,7 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | Core domain | Owns |
 | --- | --- |
 | [`Accounts`](Packages/PWUsageCore/Sources/PWUsageCore/Accounts/README.md) | Sign-in gate from `/api/auth/status`, one-time email code, WebAuthn JSON for passkeys |
-| [`BatteryHold`](Packages/PWUsageCore/Sources/PWUsageCore/BatteryHold/README.md) | Battery Saver wire models, commands, reserve plan |
+| [`PWUsageBatterySaver`](Packages/PWUsageCore/Sources/PWUsageCore/BatteryHold/README.md) | Portable wire models, commands, reserve plan, status and recovery rules |
 | [`BillPricing`](Packages/PWUsageCore/Sources/PWUsageCore/BillPricing/README.md) | Bill outlook, rate plan editing, tariff storage and network contracts |
 | [`PWUsageBilling`](Packages/PWUsageCore/Sources/PWUsageBilling/README.md) | Billing cycles, energy flow days, tariff models, pricing and rate resolution |
 | [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Live and widget sparkline integration |

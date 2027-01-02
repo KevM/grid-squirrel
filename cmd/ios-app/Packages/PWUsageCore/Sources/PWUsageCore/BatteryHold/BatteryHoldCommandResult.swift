@@ -16,16 +16,13 @@ public struct BatteryHoldCommandResult: Decodable, Equatable, Sendable {
         self.current = current
     }
 
-    public func validating(siteID: String, command: BatteryHoldCommand) throws -> Self {
-        _ = try hold?.validating(siteID: siteID, status: .active)
+    package func isValid(siteID: String, command: BatteryHoldCommand) -> Bool {
+        guard hold?.isValid(siteID: siteID, status: .active) ?? true else { return false }
         switch (command, status) {
-        case (.park, .succeeded), (.park, .alreadyActive):
-            guard hold != nil else { throw PWUsageAPIError.invalidResponse }
-        case (.restore, .reserveChanged):
-            guard let current, (0 ... 100).contains(current) else { throw PWUsageAPIError.invalidResponse }
-        case (.restore, .succeeded), (.dismiss, .succeeded): break
-        default: throw PWUsageAPIError.invalidResponse
+        case (.park, .succeeded), (.park, .alreadyActive): return hold != nil
+        case (.restore, .reserveChanged): return current.map { (0 ... 100).contains($0) } ?? false
+        case (.restore, .succeeded), (.dismiss, .succeeded): return true
+        default: return false
         }
-        return self
     }
 }

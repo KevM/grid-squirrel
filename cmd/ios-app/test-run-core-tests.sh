@@ -17,7 +17,7 @@ check_split() {
     local mode=$1 config=$2 parity=$3
     local prefix="$parity test --package-path Packages/PWUsageCore -c $config"
     if [[ "${PWUSAGE_PORTABLE_TESTS_ON_LINUX:-}" == 1 ]]; then
-        prefix+=' --skip PWUsage(Billing|DayChart|Savings|SmartShift|SolarLayout|SolarHealth|SolarForecast)Tests\.'
+        prefix+=' --skip PWUsage(BatterySaver|Billing|DayChart|Savings|SmartShift|SolarLayout|SolarHealth|SolarForecast)Tests\.'
     fi
     ./run-core-tests.sh "$mode" >"$sandbox/actual"
     diff -u - "$sandbox/actual" <<EXPECTED

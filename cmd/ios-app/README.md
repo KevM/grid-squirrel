@@ -394,8 +394,9 @@ The tariff sheet reads saved seasons, periods, rates, and current activity with 
 
 `PWUsagePresentation/BatteryHold` owns the command lifecycle, reserve reads and sheet decisions. The dashboard supplies the active session and the API clients.
 
-`State/BatteryHold/BatteryHoldModel.swift` owns status, polling, reserve previews,
-command verification and recovery. The dashboard supplies the current session,
+`PWUsageBatterySaver` owns status, freshness and command recovery rules.
+`PWUsagePresentation/BatteryHold/BatteryHoldModel.swift` drives polling, reserve previews and
+command verification. The dashboard supplies the current session,
 charge readings and activity updates. Smart Shift checks once while idle and
 keeps polling an active hold. The sheet polls throughout setup. After an
 interruption the model reconciles with saved status and never resends a command.

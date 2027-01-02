@@ -3,6 +3,9 @@ import PackageDescription
 
 // Linux runs the portable tests without compiling the Apple-only app targets.
 let portableTargets: [Target] = [
+    // Preserve the Embedded Swift web build's path to BatteryHoldReservePlan.
+    .target(name: "PWUsageBatterySaver", path: "Sources/PWUsageCore/BatteryHold", exclude: ["README.md"]),
+    .testTarget(name: "PWUsageBatterySaverTests", dependencies: ["PWUsageBatterySaver"]),
     .target(name: "PWUsageCalendar", exclude: ["README.md"]),
     .target(name: "PWUsageBilling", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
     .testTarget(name: "PWUsageBillingTests", dependencies: ["PWUsageBilling"]),
@@ -48,6 +51,7 @@ let package = Package(
     // Unrecognized scopes or dependency forms fall back to the full package.
     func selectedTargets(_ scope: String, from targets: [Target]) -> [Target] {
         let names = [
+            "battery": "PWUsageBatterySaverTests",
             "billing": "PWUsageBillingTests", "savings": "PWUsageSavingsTests",
             "layout": "PWUsageSolarLayoutTests", "forecast": "PWUsageSolarForecastTests",
             "health": "PWUsageSolarHealthTests", "shift": "PWUsageSmartShiftTests", "day": "PWUsageDayChartTests"
@@ -76,13 +80,13 @@ let package = Package(
         .target(
             name: "PWUsageCore",
             dependencies: [
-                "PWUsageBilling", "PWUsageDayChart", "PWUsageSavings", "PWUsageSmartShift",
+                "PWUsageBatterySaver", "PWUsageBilling", "PWUsageDayChart", "PWUsageSavings", "PWUsageSmartShift",
                 "PWUsageSolarLayout", "PWUsageSolarHealth", "PWUsageSolarForecast"
             ],
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [
                 "Accounts/README.md",
-                "BatteryHold/README.md",
+                "BatteryHold",
                 "BillPricing/README.md",
                 "DayChart/README.md",
                 "EvCalendar/README.md",
