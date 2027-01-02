@@ -29,7 +29,7 @@ import { checksumHexSql } from '../history-archive/checksum-columns';
 import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } from '../history-archive/payload-resolver';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '@/lib/calendar-day';
-import { TariffTimelineRepo } from '@/features/rate-plans/server/tariff-timeline-repo';
+import { resolveTariffForDate } from '@/features/rate-plans/server/tariff-date-reads';
 import { invalidateCycleRollupCache } from '../cycle-rollup-cache';
 import { invalidateClosedDayDerivedCaches } from './closed-day-cache';
 import { DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from './day-sql';
@@ -142,7 +142,7 @@ export class CompactHistoryStore extends HistoryReads {
             if(stored?.fetched_at&&stored.status!=='empty'&&+fetchedAt<=+stored.fetched_at) {await client.query('COMMIT');return {status:'superseded',revision:stored.revision};}
             const sorted=samples.map(toSample).sort((a,b)=>+a.timestamp-+b.timestamp);
             const siteLocalDate = siteLocalDateString(start, timezone);
-            const {tariffs}=await new TariffTimelineRepo().resolveTariffForDate(client,siteId,siteLocalDate);
+            const {tariffs}=await resolveTariffForDate(client,siteId,siteLocalDate);
             const prepared=this.prepareSamples(siteId,timezone,start,end,sorted,tariffs,fetchedAt,now,site.auth_restored_at);
             // An archived day whose stored bytes match is only trusted while its object still reads back:
             // a lost or corrupt object makes this refetch the repair, writing the fresh bytes inline.
