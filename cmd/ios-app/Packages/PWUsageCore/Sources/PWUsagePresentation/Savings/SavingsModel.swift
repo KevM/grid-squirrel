@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import PWUsageCore
 
+protocol SavingsFlowReading: Actor {
+    func flowDays(scope: SolarForecastSiteScope, from start: Date, to end: Date) throws -> [EnergyFlowDay]?
+}
+
 @Observable
 @MainActor
 final class SavingsModel {
@@ -13,11 +17,11 @@ final class SavingsModel {
     private var lastCacheKey: SavingsCacheKey?
     private var refreshGeneration: UInt64 = 0
 
-    private let store: SolarHistoryStore
+    private let store: any SavingsFlowReading
     private let computeReport: ComputeReport
 
     init(
-        store: SolarHistoryStore = .shared,
+        store: any SavingsFlowReading,
         computeReport: @escaping ComputeReport = SavingsCalculator.compute
     ) {
         self.store = store

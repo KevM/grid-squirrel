@@ -215,7 +215,9 @@ The app supplies account identity in `PWUsage/State/Solar/ServerSolarLayoutRecor
 and Settings. It tracks unread findings and checks bill cycle boundaries. The dashboard supplies
 the verified account and home, cancels requests when access changes and restores offline snapshots.
 
-`SavingsFlowSync` checks local coverage before starting a billing-cycle backfill. It cancels on a home change and checks access before refreshing dependent charts.
+`PWUsagePresentation/Savings` owns report refresh, caching and section visibility. The dashboard supplies a flow reader backed by the history store.
+
+`PWUsageHistory/SavingsFlowSync` checks local coverage before starting a billing-cycle backfill. It cancels on a home change and checks access before refreshing dependent charts.
 
 `UsualUseWindow` reads the previous 28 site-local days for household use. Failed reads preserve the last estimate, while a successful read with fewer than seven complete days clears it.
 
