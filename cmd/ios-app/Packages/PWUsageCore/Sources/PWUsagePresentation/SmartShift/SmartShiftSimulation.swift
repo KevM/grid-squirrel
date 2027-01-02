@@ -290,6 +290,24 @@ final class SmartShiftSimulation<Editor: EvTripEditor> {
         chosen = result
     }
 
+    /// Switching jobs or tabs retires the old persistence callback before any
+    /// restored edit can be applied to the next timeline.
+    func open(_ ready: Ready?, selected: Bool, scope: SolarForecastSiteScope?,
+              api: (any EvPreviewAPI)?, persistence: Persistence) async {
+        reset()
+        write = nil
+        guard selected, !Task.isCancelled, let ready, let scope, let api,
+              ready.request.account == scope.accountScopeID, ready.request.site == scope.siteID else { return }
+        persistChanges(store: persistence.store, scope: scope, now: persistence.now, onChange: persistence.onChange)
+        await resumeSavedCharges(ready, store: persistence.store, scope: scope, api: api, now: persistence.now)
+    }
+
+    struct Persistence {
+        let store: any ChargeChoiceStore
+        let now: () -> Date
+        let onChange: () -> Void
+    }
+
     func resumeSavedCharges(_ ready: Ready, store: any ChargeChoiceStore, scope: SolarForecastSiteScope,
                             api: any EvPreviewAPI, now: () -> Date) async {
         let job = ready.request.plan.id
