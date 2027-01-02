@@ -5,7 +5,7 @@ import {
     type FinishedTripForDeduction, type VehiclePruneCar,
 } from '../domain/finished-drives';
 import type { Pool, PoolClient } from 'pg';
-import { insertVehicleSocSnapshot, readVehicleSnapshots } from './vehicle-soc-repo';
+import { insertVehicleSocSnapshot, readVehicleSnapshots } from './vehicle-snapshots';
 import { numberOrNull, storedTripEnergy } from './forecast-trips';
 
 // One statement gives the idle decision a consistent snapshot. Never use these

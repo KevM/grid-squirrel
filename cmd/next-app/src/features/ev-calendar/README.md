@@ -36,7 +36,7 @@ fall back to the forecast when a moved time needs rechecking, without sharing ev
 
 [Finished drives](domain/finished-drives.ts) groups trips by vehicle and applies driving deductions from the latest battery reading. Routing, sync and deductions use the same [trip identity](domain/trip-key.ts) so a shared event stays distinct for each car.
 
-[Vehicle snapshots](server/vehicle-soc-repo.ts) selects the latest reading per car. The forecast reads current snapshots, confirmed anchors and the optional charge dismissal in one database round trip. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
+[Charge anchors](server/charge-anchors.ts) save a confirmed reading and clear superseded drift in one transaction. Detected confirmations and dismissals share the site charge lock. [Vehicle snapshot storage](server/vehicle-snapshots.ts) selects the latest reading per car. The forecast reads current snapshots, confirmed anchors and the optional charge dismissal in one database round trip. Charge detection ignores drift. Finished drives also ignore detected charges when checking for mid-trip corrections.
 
 [Calendar transactions](server/calendar-transaction.ts) lock feeds in ID order. Replacement locks active feeds and rolls back stale forecasts. Edits and retention lock all feeds, including suspended ones.
 

@@ -22,6 +22,7 @@ vi.mock('./vehicle-soc-repo', async () => {
         ...actual,
         VehicleSocRepo: class {
             record = recordSocMock;
+            recordManualCharge = recordSocMock;
             latest = latestSocMock;
         },
     };
@@ -101,11 +102,7 @@ describe('syncEvCalendarAfterJobChange', () => {
             patch: { quickEditCarCharge: { current: 65 } },
         });
 
-        expect(recordSocMock).toHaveBeenCalledWith('site-1', 'car-1', expect.objectContaining({
-            socPct: 65,
-            source: 'manual',
-            confidence: 'anchored',
-        }));
+        expect(recordSocMock).toHaveBeenCalledWith('site-1', 'car-1', 65, expect.any(Date));
         expect(syncSiteCalendarsMock).not.toHaveBeenCalled();
     });
 
