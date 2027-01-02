@@ -11,6 +11,9 @@
 - [Smart Shift](Packages/PWUsageCore/Sources/PWUsagePresentation/SmartShift/) — `SmartShiftPass` prices the jobs once and defers unused estimates until diagnostics open. `SmartShiftPageTransition` decides when a saved timeline can be considered. The [screen](PWUsage/Views/LoadTiming/) checks scope and age, owns refresh tasks and renders the result.
 - `Views/<Feature>/` — Feature screens, sheets, and feature-specific views.
 - `Views/Shared/` — Cross-feature primitives (`CardContainer`, `SectionTheme`, `View+PortableModifiers`, `Clipboard`, `AvailabilityBanner`, `EmptyCard`, `LoadingCard`, `EmptyStateScreen`).
+- [Dashboard lifecycle](Packages/PWUsageCore/Sources/PWUsagePresentation/Home/) owns foreground
+  scheduling, freshness and access recovery. The coordinator persists snapshots and connects
+  battery, widget, reminder and planning services.
 - `State/<Feature>/` — Feature coordinators/stores/actors.
 - `Models/<Feature>/` — App-side feature types: presentation, copy and observable editor models. Value types
   and contracts go in `PWUsageCore` (see [Where code goes](#where-code-goes)).
