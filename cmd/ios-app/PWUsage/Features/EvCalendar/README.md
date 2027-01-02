@@ -10,7 +10,7 @@ across a home switch must check the session generation as well as the home ID be
 | EvCalendarModel | Device storage and notification adapters for the calendar session |
 | Trips | All Trips UI, MapKit routes and the app trip editor |
 | Map | WeatherKit adapter for the rounded destination supplied by the calendar |
-| Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
+| Reminders | System permission requests, notification delivery and cleanup, and debug controls |
 | Settings | Feed transport, session integration and settings views |
 | Timeline | Connect the MapKit editor and saved choices to the Smart Shift presentation models |
 
@@ -29,7 +29,9 @@ for a missing weather location.
 
 `PWUsagePresentation/EvCalendar/EvForecastModel` owns shared requests, expiry, cooldown and Smart Shift prompts.
 `PWUsageHistory/EvPlanStore` owns protected snapshots, saved choices and location markers.
-The native session coordinates these parts. A calendar sync includes both the forecast and its trips.
+The native `ChargeReminderSession` owns permission response ordering and decides when to read
+saved choices or reconcile a live forecast. The app adapts the system notification scheduler.
+The native calendar session coordinates these parts. A calendar sync includes both the forecast and its trips.
 A failed session check keeps offline readings while cancelling network work. A changed location hides
 old distances until a fresh forecast validates them. Sign-out clears the in-memory plan and reminders.
 Only a live forecast may drive a detected-charge prompt or schedule a reminder.

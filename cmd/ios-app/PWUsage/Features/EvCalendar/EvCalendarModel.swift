@@ -1,8 +1,5 @@
 import Foundation
 
-extension EvPlanStore: EvCalendarPlanStorage {}
-extension EvChargeReminders: EvCalendarReminders {}
-
 typealias EvCalendarModel = EvCalendarSession<EvChargeReminders>
 
 extension EvCalendarSession where Reminders == EvChargeReminders {
