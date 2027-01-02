@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Battery hold Live Activity presentation")
@@ -34,12 +34,6 @@ struct BatteryHoldActivityPresentationTests {
         #expect(!activity.canDisplay(using: access, at: start.addingTimeInterval(604800)))
         activity.accessScope = "second"
         #expect(!activity.canDisplay(using: access, at: start))
-    }
-
-    @Test("The Live Activity is branded with the squirrel; Control Center keeps its own symbol")
-    func glyph() {
-        #expect(Presentation.glyphName == "squirrel-glyph")
-        #expect(BatteryHoldControlIdentity.symbolName == "bolt.batteryblock")
     }
 
     private func status(_ state: Presentation.State, stale: Bool = false,

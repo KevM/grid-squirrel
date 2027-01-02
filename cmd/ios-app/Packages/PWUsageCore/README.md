@@ -12,7 +12,8 @@ SwiftPM does not warn about it.
 ## App presentation on macOS
 
 `Sources/PWUsagePresentation` is a separate target depending on `PWUsageCore`. It has no library
-product. XcodeGen includes the same Swift files in the app and just `SharedText` in the widget.
+product. XcodeGen includes the same Swift files in the app and the `SharedText`
+and `BatteryHold/Activity` folders in the widget.
 This keeps display policy and wording out of the core library. Keep the target free of UI frameworks,
 app services and storage. No conditional imports or simulator copies are needed.
 

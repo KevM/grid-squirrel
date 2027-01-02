@@ -5,7 +5,7 @@ import Testing
 
 extension BatteryHoldCoordinatorTests {
     private static func replacementHold() throws -> BatteryHold {
-        let json = BatteryHoldTests.holdJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
+        let json = BatteryHoldFixture.holdJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
         return try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(json.utf8))
     }
 

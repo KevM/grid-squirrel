@@ -360,11 +360,7 @@ struct BatteryHoldCoordinatorTests {
     }
 
     static func hold(cancelled: Bool = false) throws -> BatteryHold {
-        let json = cancelled ? BatteryHoldTests.holdJSON
-            .replacingOccurrences(of: "\"active\"", with: "\"cancelled\"")
-            .replacingOccurrences(of: "\"cancelled_observed_reserve\":null",
-                                  with: "\"cancelled_observed_reserve\":45") : BatteryHoldTests.holdJSON
-        return try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(json.utf8))
+        try BatteryHoldFixture.hold(cancelled: cancelled)
     }
 }
 

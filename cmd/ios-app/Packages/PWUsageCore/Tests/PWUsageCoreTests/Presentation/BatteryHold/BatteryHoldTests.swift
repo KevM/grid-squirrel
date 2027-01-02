@@ -1,14 +1,10 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("Battery hold")
 struct BatteryHoldTests {
-    static let holdJSON = #"{"id":1,"site_id":"site-1","status":"active","mode":"auto","original_reserve":20,"# +
-        #""target_reserve":80,"created_at":"2026-10-02T12:00:00.000Z","# +
-        #""safety_expires_at":"2026-10-02T20:00:00.000Z","cancelled_observed_reserve":null}"#
-
     @Test("Hold controls require current status, fresh charge and a tariff")
     func availability() {
         let now = Date.now
@@ -25,13 +21,13 @@ struct BatteryHoldTests {
 
     @Test("Automatic and timer holds explain restoration without assuming it happened")
     func restorationCopy() throws {
-        let hold = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(Self.holdJSON.utf8))
+        let hold = try BatteryHoldFixture.hold()
         #expect(BatteryHoldPresentation.restorationText(hold, timeZone: "UTC", at: hold.createdAt) ==
             "Restores your backup reserve automatically when the job finishes.")
         #expect(BatteryHoldPresentation.safetyText(hold, timeZone: "UTC").contains("eight hours"))
         let timer = try MobileContractDecoder.make().decode(
             BatteryHold.self,
-            from: Data(Self.holdJSON.replacingOccurrences(of: "\"auto\"", with: "\"timer\"").utf8)
+            from: Data(BatteryHoldFixture.holdJSON.replacingOccurrences(of: "\"auto\"", with: "\"timer\"").utf8)
         )
         #expect(BatteryHoldPresentation.restorationText(timer, timeZone: "UTC", at: timer.createdAt)
             .contains("Scheduled"))
@@ -77,7 +73,7 @@ struct BatteryHoldTests {
 
     @Test("Toolbar reserve is shown only for a currently confirmed active hold")
     func toolbarReserve() throws {
-        let hold = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(Self.holdJSON.utf8))
+        let hold = try BatteryHoldFixture.hold()
         let now = Date.now
         var state = BatteryHoldState()
         state.confirm(.init(hold: hold, notice: nil), asOf: state.departures, at: now)

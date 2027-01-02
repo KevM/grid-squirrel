@@ -1,4 +1,3 @@
-import ActivityKit
 import Foundation
 import PWUsageCore
 
@@ -9,7 +8,7 @@ import PWUsageCore
 /// The server never sends attributes (there is no push-to-start), so they can
 /// carry what only the app knows: the site's name and time zone, and the
 /// registration identifier the server keys this activity's push token by.
-struct BatteryHoldActivityAttributes: ActivityAttributes {
+struct BatteryHoldActivityAttributes: Codable, Hashable, Sendable {
     /// Apple ends a standard Live Activity eight hours after it starts. A fixed
     /// hold can run 24 hours; the activity says so instead of restarting itself.
     static let displayLimit: TimeInterval = 8 * 60 * 60
@@ -21,10 +20,6 @@ struct BatteryHoldActivityAttributes: ActivityAttributes {
     let timeZoneIdentifier: String
     let activityStartedAt: Date
     var accessScope: String?
-
-    var canDisplay: Bool {
-        canDisplay(using: OfflineAccessFile.shared?.read(), at: Date())
-    }
 
     func canDisplay(using access: OfflineAccess?, at now: Date) -> Bool {
         access?.permitsActivity(siteID: siteID, scope: accessScope, at: now) == true
