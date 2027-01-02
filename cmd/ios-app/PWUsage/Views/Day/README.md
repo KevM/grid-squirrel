@@ -7,7 +7,8 @@ The day energy screen and the chart behind the Home preview.
   (compact 2×2 metric totals that double as chart series toggles). In landscape it switches to a
   full-bleed canvas with `DayLandscapeTopBar` floating above the charts. The screen owns
   animations, the date picker, chart bindings and the SwiftUI task lifetime.
-- `DayEnergyBrowser` in `PWUsagePresentation/Energy` owns selection and the clock. It requests historical
+- `DayEnergyBrowser` in `PWUsagePresentation/Energy` owns selection, swipe limits, chart inspection
+  and the clock. It requests historical
   readings through `DashboardCoordinator.flowDay(for:timeZone:)` in the order planned by
   `DayHistory` in PWUsageCore. The selected day loads before adjacent days. A new selection
   cancels the old task, and only the current request can finish the loading indicator.

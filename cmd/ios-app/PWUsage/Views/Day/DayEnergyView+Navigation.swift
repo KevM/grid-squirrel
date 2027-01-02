@@ -18,27 +18,22 @@ extension DayEnergyView {
             }
     }
 
-    /// Whether a later day is allowed: forward stops at `DayEnergyNavigation.maxDaysAhead`.
-    var canStepForward: Bool {
-        DayEnergyNavigation.canStepForward(from: browser.selection, now: coordinator.now(), timeZone: timeZone)
-    }
-
     func handleSwipeChanged(_ translation: CGFloat) {
-        swipeOffset = DayEnergyScreen.swipeOffset(translation, canStepForward: canStepForward)
+        browser.drag(translation, now: coordinator.now(), timeZone: timeZone)
     }
 
     func handleSwipeEnded(_ delta: Int) {
-        if delta == 0 || (delta > 0 && !canStepForward) {
-            withAnimation(.snappy(duration: 0.22)) { swipeOffset = 0 }
-            return
+        let now = coordinator.now()
+        let move = browser.destination(by: delta, now: now, timeZone: timeZone)
+        withAnimation(.snappy(duration: move == .none ? 0.22 : 0.28)) {
+            browser.finishSwipe(move, now: now, timeZone: timeZone)
         }
-        stepDay(by: delta)
     }
 
     var dayTransition: AnyTransition {
-        let slide: AnyTransition = if transitionDirection < 0 {
+        let slide: AnyTransition = if browser.direction == .earlier {
             .asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .trailing))
-        } else if transitionDirection > 0 {
+        } else if browser.direction == .later {
             .asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading))
         } else {
             .opacity
@@ -46,28 +41,9 @@ extension DayEnergyView {
         return slide.combined(with: .opacity)
     }
 
-    func stepDay(by delta: Int) {
-        if delta > 0, !canStepForward { return }
-        let target = DayEnergyNavigation.stepped(
-            browser.selection, by: delta, now: coordinator.now(), timeZone: timeZone
-        )
-        transitionDirection = delta < 0 ? -1 : 1
-        selectDay(target, animated: true)
-    }
-
     func selectDay(_ date: Date?, animated: Bool = false) {
-        let now = coordinator.now()
-        landscapeSelectedTime = nil
-        landscapeVisibleRange = nil
-        if !animated {
-            transitionDirection = 0
-            swipeOffset = 0
-            browser.select(date, now: now, timeZone: timeZone)
-            return
-        }
-        withAnimation(.snappy(duration: 0.28)) {
-            swipeOffset = 0
-            browser.select(date, now: now, timeZone: timeZone)
+        withAnimation(animated ? .snappy(duration: 0.28) : nil) {
+            browser.select(date, now: coordinator.now(), timeZone: timeZone)
         }
     }
 }
