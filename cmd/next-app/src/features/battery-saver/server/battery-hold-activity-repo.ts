@@ -1,3 +1,6 @@
+import * as registrations from './register-activity';
+import type { ActivityRegistration, ApnsEnvironment } from '../domain/activity-registration';
+export { MAX_LIVE_REGISTRATIONS_PER_HOLD, type ActivityRegistration, type ApnsEnvironment } from '../domain/activity-registration';
 import { mappedHomeGuard } from '@/lib/home-membership-access';
 import { PAUSED_SITE_IDS } from '@/lib/history-archive/paused-alias';
 import { pool } from '@/lib/db';
@@ -12,15 +15,7 @@ function siteAccessPredicate(): string {
   return `(${access}) AND s.id NOT IN (${PAUSED_SITE_IDS})`;
 }
 
-export const APNS_ENVIRONMENTS = ['sandbox', 'production'] as const;
-export type ApnsEnvironment = typeof APNS_ENVIRONMENTS[number];
-export type ActivityDeliveryState = 'pending' | 'current' | 'ended' | 'disabled';
-// 8h live Live Activity + up to 4h ended display on the Lock Screen.
-export const ACTIVITY_LIFETIME_HOURS = 12;
-export const ENDED_HOLD_REGISTRATION_WINDOW_MS = 4 * 60 * 60 * 1000;
 export const ACTIVITY_SYNC_BUDGET_MS = 2000;
-// Devices one user may observe a hold from; bounds the rows every reconcile scans.
-export const MAX_LIVE_REGISTRATIONS_PER_HOLD = 5;
 // Disabled or expired rows are deleted after this, so the table stays small.
 export const ACTIVITY_RETENTION_HOURS = 24;
 // A delivery claim outlives any run (see the delivery service budget), so only a dead worker's rows are re-claimed.
@@ -52,18 +47,10 @@ const SNAPSHOT = `jsonb_build_object(
   'restored_at', ${iso('h.restored_at')}, 'restore_reason', h.restore_reason,
   'cancelled_observed_reserve', h.cancelled_observed_reserve, 'monitoring', h.monitoring)`;
 
-/** A registration's delivery state, or why the registration was refused. */
-export type RegisterResult = ActivityDeliveryState | 'conflict' | 'limit' | 'hold_ended';
-
 /** One claimed registration and exactly the desired version it must send. */
 export interface ClaimedActivity {
   id: number; pushToken: string; apnsEnvironment: ApnsEnvironment;
   version: number; snapshot: unknown; expiresAt: Date; attempts: number;
-}
-
-export interface ActivityRegistration {
-  holdId: number; userId: string; registrationId: string;
-  pushToken: string; apnsEnvironment: ApnsEnvironment;
 }
 
 export class BatteryHoldActivityRepo {
@@ -75,70 +62,12 @@ export class BatteryHoldActivityRepo {
     return rows.length === 1;
   }
 
-  /** `latest` is false once a newer hold exists for the site (a site has at most one active hold). */
-  async getHoldForSite(holdId: number, siteId: string): Promise<{ id: number; status: string; restored_at: Date | null; latest: boolean } | null> {
-    const { rows } = await pool.query(`SELECT h.id, h.status, h.restored_at,
-        NOT EXISTS (SELECT 1 FROM "BatteryHold" n WHERE n.site_id = h.site_id AND n.id > h.id) AS latest
-      FROM "BatteryHold" h WHERE h.id = $1 AND h.site_id = $2`, [holdId, siteId]);
-    if (!rows.length) return null;
-    return { id: Number(rows[0].id), status: rows[0].status, restored_at: rows[0].restored_at ? new Date(rows[0].restored_at) : null, latest: rows[0].latest };
+  getHoldForSite(holdId: number, siteId: string) {
+    return registrations.getHoldForSite(holdId, siteId);
   }
 
-  /**
-   * Idempotent per (user, registration); a repeat rotates the token. Returns the
-   * delivery state; 'conflict' when the registration id belongs to another hold
-   * or APNs environment; 'limit' when a new registration would exceed
-   * MAX_LIVE_REGISTRATIONS_PER_HOLD for this user. A disabled or expired
-   * registration stays disabled and loses its token; an ended one keeps none. 'hold_ended' means the
-   * hold was superseded or is outside the ended registration window.
-   */
-  async register(r: ActivityRegistration): Promise<RegisterResult> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Same site-first lock order as createHold. Recheck in a separate statement
-      // after acquiring it, so a replacement committed during the wait is visible.
-      await client.query(`SELECT s.id FROM "Site" s JOIN "BatteryHold" h ON h.site_id = s.id
-        WHERE h.id = $1 FOR NO KEY UPDATE OF s`, [r.holdId]);
-      // Also lock the hold against terminal transitions and serialize its quota.
-      const { rows: [hold] } = await client.query<{ status: string; restored_at: Date | null; latest: boolean }>(
-        `SELECT h.status, h.restored_at,
-            NOT EXISTS (SELECT 1 FROM "BatteryHold" n WHERE n.site_id = h.site_id AND n.id > h.id) AS latest
-          FROM "BatteryHold" h WHERE h.id = $1 FOR NO KEY UPDATE OF h`, [r.holdId]);
-      if (!hold || !hold.latest || (hold.status !== 'active'
-        && (hold.restored_at === null || Date.now() - hold.restored_at.getTime() > ENDED_HOLD_REGISTRATION_WINDOW_MS))) {
-        await client.query('ROLLBACK');
-        return 'hold_ended';
-      }
-      const existing = await client.query(`SELECT 1 FROM "BatteryHoldActivity" WHERE user_id = $1 AND registration_id = $2::uuid`,
-        [r.userId, r.registrationId]);
-      if (!existing.rows.length) {
-        const { rows: [{ live }] } = await client.query(`SELECT count(*)::int AS live FROM "BatteryHoldActivity"
-          WHERE user_id = $1 AND hold_id = $2 AND delivery_state <> 'disabled' AND expires_at > now()`, [r.userId, r.holdId]);
-        if (live >= MAX_LIVE_REGISTRATIONS_PER_HOLD) {
-          await client.query('ROLLBACK');
-          return 'limit';
-        }
-      }
-      const { rows } = await client.query(`INSERT INTO "BatteryHoldActivity" AS a
-          (hold_id, user_id, registration_id, push_token, apns_environment, expires_at)
-        VALUES ($1, $2, $3::uuid, $4, $5, now() + make_interval(hours => $6))
-        ON CONFLICT (user_id, registration_id) DO UPDATE
-          SET push_token = CASE WHEN a.delivery_state IN ('ended', 'disabled') OR a.expires_at <= now() THEN NULL ELSE EXCLUDED.push_token END,
-              delivery_state = CASE WHEN a.expires_at <= now() THEN 'disabled' ELSE a.delivery_state END,
-              disabled_reason = CASE WHEN a.delivery_state <> 'disabled' AND a.expires_at <= now() THEN 'expired' ELSE a.disabled_reason END,
-              updated_at = now()
-          WHERE a.hold_id = EXCLUDED.hold_id AND a.apns_environment = EXCLUDED.apns_environment
-        RETURNING delivery_state`,
-      [r.holdId, r.userId, r.registrationId, r.pushToken, r.apnsEnvironment, ACTIVITY_LIFETIME_HOURS]);
-      await client.query('COMMIT');
-      return rows.length ? rows[0].delivery_state as ActivityDeliveryState : 'conflict';
-    } catch (e) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw e;
-    } finally {
-      client.release();
-    }
+  register(r: ActivityRegistration) {
+    return registrations.register(r);
   }
 
   async remove(userId: string, siteId: string, registrationId: string): Promise<boolean> {

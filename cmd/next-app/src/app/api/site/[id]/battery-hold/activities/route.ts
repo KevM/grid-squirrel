@@ -1,33 +1,26 @@
+import { APNS_ENVIRONMENTS, canRegisterActivity, type ActivityRegistration, type ApnsEnvironment } from '@/features/battery-saver/domain/activity-registration';
 export const dynamic = 'force-dynamic';
 
 import { isJsonContentType } from '@/lib/json-content-type';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import {
-  APNS_ENVIRONMENTS,
   BatteryHoldActivityRepo,
-  ENDED_HOLD_REGISTRATION_WINDOW_MS,
   activityErrorTag,
   allowedApnsEnvironments,
-  type ApnsEnvironment,
 } from '@/features/battery-saver/server/battery-hold-activity-repo';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // ActivityKit push tokens are hex-encoded.
 const PUSH_TOKEN_PATTERN = /^(?:[0-9a-f]{2}){32,256}$/i;
 
-interface ActivityRegistration {
-  holdId: number;
-  registrationId: string;
-  pushToken: string;
-  apnsEnvironment: ApnsEnvironment;
-}
+type RegistrationBody = Omit<ActivityRegistration, 'userId'>;
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
 
-function parseRegistration(body: unknown): ActivityRegistration | null {
+function parseRegistration(body: unknown): RegistrationBody | null {
   if (!body || typeof body !== 'object') return null;
   const { holdId, registrationId, pushToken, apnsEnvironment } = body as Record<string, unknown>;
   if (typeof holdId !== 'number' || !Number.isSafeInteger(holdId) || holdId <= 0) return null;
@@ -61,10 +54,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const hold = await repo.getHoldForSite(registration.holdId, id);
     if (!hold) return json({ error: 'hold_not_found' }, 404);
 
-    // Only the site's latest hold (a site has at most one active hold) can be observed.
-    const ended = !hold.latest || (hold.status !== 'active'
-      && (hold.restored_at === null || Date.now() - hold.restored_at.getTime() > ENDED_HOLD_REGISTRATION_WINDOW_MS));
-    if (ended) return json({ error: 'hold_ended' }, 410);
+    if (!canRegisterActivity(hold)) return json({ error: 'hold_ended' }, 410);
 
     const result = await repo.register({
       holdId: hold.id,
