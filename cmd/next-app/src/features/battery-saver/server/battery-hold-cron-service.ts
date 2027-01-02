@@ -1,4 +1,4 @@
-import { BatteryHoldRepo } from './battery-hold-repo';
+import * as holdStore from './battery-hold-repo';
 import { monitorBatteryHolds } from './battery-hold-monitor-service';
 import {
   deliverBatteryHoldActivities, DELIVERY_SEND_BUDGET_MS, type DeliverySummary,
@@ -43,7 +43,7 @@ export async function runBatteryHoldCron(deps: BatteryHoldCronDeps = {}): Promis
     monitor: null, monitorError: null, delivery: null, deliveryError: null, deliverySkipped: false, failed: false,
   };
   try {
-    const holds = await (deps.loadHolds ?? (() => withIoDeadline(HOLDS_LOAD_BUDGET_MS, () => new BatteryHoldRepo().getAllActiveHolds())))();
+    const holds = await (deps.loadHolds ?? (() => withIoDeadline(HOLDS_LOAD_BUDGET_MS, () => holdStore.getAllActiveHolds())))();
     result.monitor = await (deps.monitor ?? monitorBatteryHolds)(holds);
   } catch (e) {
     result.monitorError = e;

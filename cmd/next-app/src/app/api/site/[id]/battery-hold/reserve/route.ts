@@ -1,5 +1,5 @@
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 
@@ -23,7 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // Same strict personal mapping as tariff sync, including suspension and reconnect checks.
     const client = await createMemberCommandClient(id, user.id, { rateLimit: 'surface' });
     if (!client) return unavailable();
-    const repo = new BatteryHoldRepo();
+    const repo = holdStore;
     const hardware = await repo.getStartClaimKey(id);
     const checkedAt = new Date();
     const info = await client.getEnergySiteInfo(id);

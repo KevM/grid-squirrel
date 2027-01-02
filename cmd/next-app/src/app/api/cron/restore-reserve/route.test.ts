@@ -6,9 +6,11 @@ const { getAllMock, rawMock, evalMock, refreshMock, createClientMock, restoreMoc
   order: [] as string[],
 }));
 
-vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({ BatteryHoldRepo: class { claimReserveChecks = async () => { order.push('verify'); return []; }; getAllActiveHolds = getAllMock; recordMonitoring = recordMock;
-  getActiveHold = async (siteId: string) => (await getAllMock()).find((hold: { site_id: string }) => hold.site_id === siteId);
-  claimHold = async () => true; releaseHold = async () => undefined; } }));
+vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
+  claimReserveChecks: async () => { order.push('verify'); return []; }, getAllActiveHolds: getAllMock, recordMonitoring: recordMock,
+  getActiveHold: async (siteId: string) => (await getAllMock()).find((hold: { site_id: string }) => hold.site_id === siteId),
+  claimHold: async () => true, releaseHold: async () => undefined,
+}));
 vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: () => ({ getRawEnergyData: rawMock }) }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = async (id: string) => ({ id, timezone: 'America/Chicago' }); } }));
 vi.mock('@/features/battery-saver/domain/battery-hold-detection', async importOriginal => ({ ...await importOriginal<typeof import('@/features/battery-saver/domain/battery-hold-detection')>(), evaluateHold: evalMock }));

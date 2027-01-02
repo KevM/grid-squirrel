@@ -38,17 +38,16 @@ vi.mock('./tesla-fleet-errors', () => ({ TeslaAuthError: class extends Error {},
 vi.mock('@/features/battery-saver/server/battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: vi.fn() }));
 vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
     START_LEASE_MS: 60000,
-    BatteryHoldRepo: class {
-        getActiveHold = mocks.active;
-        claimHold = async () => true;
-        ownsHold = async () => true;
-        releaseHold = mocks.release;
-        getRestoreCandidates = mocks.candidates;
-        recordRestoreAttempt = mocks.attempt;
-        markRestored = mocks.restored;
-        markCancelled = async () => true;
-        clearCommandsDenied = vi.fn();
-    },
+
+  getActiveHold: mocks.active,
+  claimHold: async () => true,
+  ownsHold: async () => true,
+  releaseHold: mocks.release,
+  getRestoreCandidates: mocks.candidates,
+  recordRestoreAttempt: mocks.attempt,
+  markRestored: mocks.restored,
+  markCancelled: async () => true,
+  clearCommandsDenied: vi.fn(),
 }));
 
 const home = { id: 'grove', shared: true, activeHoldOriginalReserve: 25, hasOtherUsableMember: false };

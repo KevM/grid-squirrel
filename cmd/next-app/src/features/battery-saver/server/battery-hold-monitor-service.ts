@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BatteryHoldRepo } from './battery-hold-repo';
+import * as holdStore from './battery-hold-repo';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
 import { noLoadConfirmed, summarizeHoldMonitoring, type BatteryHoldMonitoring, type HoldLiveStatus } from '@/features/battery-saver/domain/battery-hold-monitoring';
@@ -38,7 +38,7 @@ async function readLiveStatus(siteId: string): Promise<HoldLiveStatus | null> {
 }
 
 async function processHold(hold: BatteryHold): Promise<MonitorResult> {
-  const repo = new BatteryHoldRepo();
+  const repo = holdStore;
   const owner = randomUUID();
   const record = async (monitoring: BatteryHoldMonitoring) => {
     try { await repo.recordMonitoring(hold.id, monitoring); }

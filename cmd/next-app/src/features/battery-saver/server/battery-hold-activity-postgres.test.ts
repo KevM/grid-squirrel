@@ -7,7 +7,7 @@ vi.mock('@/lib/db', () => ({ pool: {
   query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args),
   connect: () => local.database.connect(),
 } }));
-import { BatteryHoldRepo } from './battery-hold-repo';
+import * as holdStore from './battery-hold-repo';
 import * as activityStore from './battery-hold-activity-repo';
 import { MAX_LIVE_REGISTRATIONS_PER_HOLD, allowedApnsEnvironments, reconcileBatteryHoldActivities, type ActivityRegistration } from './battery-hold-activity-repo';
 import { restoreBattery } from './battery-hold-service';
@@ -23,7 +23,7 @@ const monitoring = (checked_at: string): BatteryHoldMonitoring => ({
 
 describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
   let repo: typeof activityStore;
-  let holdRepo: BatteryHoldRepo;
+  let holdRepo: typeof holdStore;
   let holdId: number;
 
   const rows = async () => (await local.database.query('SELECT * FROM "BatteryHoldActivity" ORDER BY id')).rows;
@@ -47,7 +47,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
   beforeAll(async () => {
     local.database = await createDeliveryTestDatabase('battery_hold_activity_test');
     repo = activityStore;
-    holdRepo = new BatteryHoldRepo();
+    holdRepo = holdStore;
   });
 
   afterAll(async () => { await local.database?.end(); });
@@ -197,7 +197,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
       await holdRepo.markRestored(holdId, 'manual');
       const blocker = await local.database.connect();
       let pending: ReturnType<typeof activityStore['register']> | undefined;
-      let replacement: ReturnType<BatteryHoldRepo['createHold']> | undefined;
+      let replacement: ReturnType<typeof holdStore['createHold']> | undefined;
       try {
         await blocker.query('BEGIN');
         await blocker.query('SELECT 1 FROM "BatteryHold" WHERE id = $1 FOR NO KEY UPDATE', [holdId]);

@@ -1,5 +1,5 @@
 import type { SiteWithTariffs } from '@/lib/db-types';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { energyToAveragePower } from '@/lib/energy-utils';
@@ -11,7 +11,7 @@ import { errorFields, logEvent } from '@/lib/observability';
 
 export async function loadLiveDetail(site: SiteWithTariffs, scheduleBackground: (task: () => Promise<void>) => void) {
     const now = new Date();
-    const holdRepo = new BatteryHoldRepo();
+    const holdRepo = holdStore;
 
     const [initialStore, billingResult, activeHold, activeNotice, forecastResult] = await Promise.all([
         loadAuthorizedSiteStoreData(site.id),

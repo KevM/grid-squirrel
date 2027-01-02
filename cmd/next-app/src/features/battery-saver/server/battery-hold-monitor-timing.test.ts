@@ -2,12 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import type { BatteryHold } from '@/lib/db';
 const state = vi.hoisted(() => ({ active: 0, peak: 0, attempted: new Set<number>(), reconciles: 0, holds: [] as BatteryHold[] }));
-vi.mock('./battery-hold-repo', () => ({ BatteryHoldRepo: class {
-  async claimHold(id: number) { state.active++; state.peak = Math.max(state.peak, state.active); state.attempted.add(id); return true; }
-  async getActiveHold(siteId: string) { return state.holds.find(hold => hold.site_id === siteId) ?? null; }
-  async releaseHold() { state.active--; }
+vi.mock('./battery-hold-repo', () => ({
+  async claimHold(id: number) { state.active++; state.peak = Math.max(state.peak, state.active); state.attempted.add(id); return true; },
+  async getActiveHold(siteId: string) { return state.holds.find(hold => hold.site_id === siteId) ?? null; },
+  async releaseHold() { state.active--; },
   async recordMonitoring() {}
-} }));
+}));
 vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: () => ({}) }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
 // The reconcile consumes its whole real budget, so the 60 s guard tracks ACTIVITY_SYNC_BUDGET_MS.

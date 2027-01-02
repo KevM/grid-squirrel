@@ -12,7 +12,7 @@ vi.mock('../tesla-client-factory', () => ({ createTeslaClientForUser }));
 
 import { accountForConfirmedEmail, confirmEmailForAccount } from './account-for-email';
 import { reconcileDueMemberships } from '../site-membership-daily';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { SiteRepo } from '../site-repo';
 import { UserRepo } from '../user-repo';
 
@@ -305,7 +305,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         expect(createTeslaClientForUser.mock.calls.map(call => call[0])).toEqual(['u1']);
 
         // Battery Saver: an expired hold whose only member has no token is retired.
-        expect(await new BatteryHoldRepo().retireUnrestorableHold(1)).toBe(true);
+        expect(await holdStore.retireUnrestorableHold(1)).toBe(true);
 
         // History import: the gap heal picks the token account's site only.
         const healed = await new SiteRepo().getSitesForGapHeal(Date.now() - 60_000, 0);

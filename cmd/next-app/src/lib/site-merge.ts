@@ -2,7 +2,7 @@ import { homeReadMode } from './home-membership-access';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from './db';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { invalidateClosedDayDerivedCaches } from './energy-history/closed-day-cache';
 import { SiteRepo } from './site-repo';
 import { secondaryDayCoverage } from './site-duplicate-report';
@@ -105,7 +105,7 @@ export async function mergeEmptyDuplicateSite(options: MergeEmptyDuplicateOption
 
     // A Battery Saver start sends its command before creating its hold, so without the claim a start
     // in progress could be using the row we are about to delete.
-    const holds = new BatteryHoldRepo();
+    const holds = holdStore;
     const claimKey = await holds.getStartClaimKey(primaryId);
     const owner = randomUUID();
     if (!(await holds.claimStart(claimKey, owner))) {

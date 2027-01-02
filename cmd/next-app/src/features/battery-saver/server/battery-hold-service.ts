@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { TeslaClient } from '@/lib/tesla-client';
 import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
-import { BatteryHoldRepo, START_LEASE_MS } from './battery-hold-repo';
+import type * as holdStore from './battery-hold-repo';
+import { START_LEASE_MS } from './battery-hold-repo';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import type { BatteryHold } from '@/lib/db';
 import { seedHoldMonitoring } from '@/features/battery-saver/domain/battery-hold-monitoring';
@@ -35,7 +36,7 @@ export type ParkResult =
   | { status: 'error'; message: string };
 
 export interface ParkDeps {
-  client: TeslaClient; repo: BatteryHoldRepo; siteId: string; now?: Date;
+  client: TeslaClient; repo: typeof holdStore; siteId: string; now?: Date;
   userId?: string;
   mode?: 'auto' | 'timer';
   durationHours?: number;

@@ -12,7 +12,7 @@ vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: async () => ({ status:
 vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: () => ({ getRawEnergyData: async () => [] }) }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = async (id: string) => ({ id, timezone: 'America/Chicago' }); } }));
 
-import { BatteryHoldRepo } from './battery-hold-repo';
+import * as holdStore from './battery-hold-repo';
 import * as activityStore from './battery-hold-activity-repo';
 import { type ActivityRegistration } from './battery-hold-activity-repo';
 import { deliverBatteryHoldActivities, type DeliveryDeps } from './battery-hold-activity-delivery-service';
@@ -32,7 +32,7 @@ const monitoring = (checked_at: string): BatteryHoldMonitoring => ({
 
 describe.skipIf(!safeActivityTestSocket)('Live Activity delivery against a mock APNs', () => {
   const repo = activityStore;
-  const holdRepo = new BatteryHoldRepo();
+  const holdRepo = holdStore;
   let apple: Awaited<ReturnType<typeof startMockApns>> | undefined;
   let holdId: number;
 

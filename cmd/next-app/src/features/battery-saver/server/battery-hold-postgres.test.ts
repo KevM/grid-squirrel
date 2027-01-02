@@ -14,12 +14,12 @@ vi.mock('@/lib/observability', async original => ({
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as import('pg').Pool }));
 vi.mock('@/lib/db', () => ({ pool: { query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args) } }));
-import { BatteryHoldRepo } from './battery-hold-repo';
+import * as holdStore from './battery-hold-repo';
 const socket = process.env.BATTERY_HOLD_TEST_SOCKET;
 const safeSocket = socket && /^\/(?:private\/)?tmp\/battery-hold-pg-[a-zA-Z0-9]+$/.test(socket);
 if (socket && !safeSocket) throw new Error('Battery hold tests require a disposable private local socket');
 describe.skipIf(!safeSocket)('BatteryHold isolated PostgreSQL claims', () => {
-  let repo: BatteryHoldRepo;
+  let repo: typeof holdStore;
   let id: number;
   beforeAll(async () => {
     local.database = new Pool({ host: socket, port: 55440, user: process.env.USER, database: 'postgres', max: 5 });
@@ -30,7 +30,7 @@ describe.skipIf(!safeSocket)('BatteryHold isolated PostgreSQL claims', () => {
     // BatteryHold.started_by_user_id comes from the SiteMember migration, whose Site/User schema this fixture lacks.
     await local.database.query('ALTER TABLE "BatteryHold" ADD COLUMN IF NOT EXISTS started_by_user_id text');
     await local.database.query('ALTER TABLE "Site" ADD COLUMN tesla_hardware_id text');
-    repo = new BatteryHoldRepo();
+    repo = holdStore;
   });
   afterAll(async () => { await local.database?.end(); });
   beforeEach(async () => {

@@ -1,4 +1,4 @@
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { logEvent } from '@/lib/observability';
 import type { Diagnostics, HealthResponse } from '../contracts/health';
 import { checkStorage, databaseTime, storageCounts } from './health-repo';
@@ -7,7 +7,7 @@ import { checkStorage, databaseTime, storageCounts } from './health-repo';
 // Keep individual household incidents out of the public availability response.
 async function checkBatteryRestoration() {
     try {
-        const counts = await new BatteryHoldRepo().restoreHealth();
+        const counts = await holdStore.restoreHealth();
         if (counts.expired || counts.stale || counts.uncertain || counts.verificationLate) {
             logEvent('warn', 'battery-hold.watchdog.overdue', { ...counts });
         } else {

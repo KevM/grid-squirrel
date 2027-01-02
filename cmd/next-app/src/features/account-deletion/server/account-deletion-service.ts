@@ -1,6 +1,6 @@
 import { isSafeDeletionSelection } from '@/features/account-deletion/contracts/deletion';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { createSiteTeslaClient, restoreBattery, type RestoreResult } from '@/features/battery-saver/server/battery-hold-service';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { verifyAfterAccountDeletion } from '@/lib/history-archive/post-delete-sweep';
@@ -37,7 +37,7 @@ export async function getAccountDeletionSites(userId: string): Promise<AccountDe
     }));
 }
 
-async function restoreSiteBatterySaver(siteId: string, userId: string, repo: BatteryHoldRepo): Promise<RestoreResult> {
+async function restoreSiteBatterySaver(siteId: string, userId: string, repo: typeof holdStore): Promise<RestoreResult> {
     // The departing member's own grant first: on a shared site the connection user may be
     // read-only (commands denied) while the leaving member can still send commands.
     const client = (await createTeslaClientForSiteMember(siteId, userId)) ?? (await createSiteTeslaClient(siteId));
@@ -55,7 +55,7 @@ export async function deleteAccount(userId: string, legacySelection?: unknown): 
     const accountId = accountFingerprint(userId);
     const deletionRepo = new AccountDeletionRepo();
     const siteRepo = new SiteRepo();
-    const holdRepo = new BatteryHoldRepo();
+    const holdRepo = holdStore;
 
     function blocked(reason: string) {
         logEvent('warn', 'user.account-deletion.blocked', {

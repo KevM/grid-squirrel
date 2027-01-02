@@ -16,7 +16,7 @@ import { objectStoreFromEnv } from '@/lib/history-archive/config';
 import { LOCAL_BUCKET, LOCAL_PREFIX } from '@/lib/history-archive/local-archive';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 
 // Mirrors the production foreign keys for the tables this test creates by hand.
@@ -689,7 +689,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
           AND verify_due_at IS NOT NULL AND status = 'restored' AND verify_result = $1`, [result]);
         expect(retry.rowCount).toBe(1);
       }
-      const holds = new BatteryHoldRepo();
+      const holds = holdStore;
       const check = (await holds.claimReserveChecks()).find(row => row.site_id === 'restore-home');
       if (!check) throw new Error('Expected a queued restore check');
       expect(check.expected).toBe(20);
@@ -885,7 +885,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         await deletion.query('BEGIN');
         await deletion.query('SELECT id FROM "Site" WHERE id = \'site-claim-race\' FOR UPDATE');
 
-        const claim = new BatteryHoldRepo().claimStart('hw-site-claim-race', randomUUID());
+        const claim = holdStore.claimStart('hw-site-claim-race', randomUUID());
         let claimed: boolean | undefined;
         void claim.then(value => { claimed = value; });
         const deadline = Date.now() + 5000;

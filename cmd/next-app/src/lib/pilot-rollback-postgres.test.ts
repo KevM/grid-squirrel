@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { activityTestSocket, createDeliveryTestDatabase, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { controls, type Control } from './emergency-control-types';
 import { changeControl, isPaused, readControls } from './emergency-controls';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { parkBattery, restoreBattery, type ParkDeps } from '@/features/battery-saver/server/battery-hold-service';
 import { verifyBatteryReserves } from '@/features/battery-saver/server/battery-reserve-verification';
 
@@ -50,7 +50,7 @@ it.skipIf(!phase)('carries held work across a rollback', async () => {
         const client = { getEnergySiteInfo: read, setBackupReserve: write,
             getLiveStatus: async () => ({ percentage_charged: 99, load_power: 500 }) };
         local.client.mockResolvedValue(client);
-        const deps: ParkDeps = { siteId: 'home', repo: new BatteryHoldRepo(), client: client as unknown as ParkDeps['client'] };
+        const deps: ParkDeps = { siteId: 'home', repo: holdStore, client: client as unknown as ParkDeps['client'] };
         expect(keys).toHaveLength(7);
         if (phase === 'seed') {
             await seed();
