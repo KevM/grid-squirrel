@@ -30,6 +30,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  solar-layout:
+    name: Solar layout tests (Linux)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: swift:6.4.3-noble
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run detector and year fixtures
+        working-directory: cmd/ios-app/Packages/PWUsageCore
+        env:
+          PWUSAGE_SOLAR_SLOW_PARITY: "1"
+        run: swift test -c release
+
   core-tests:
     name: Run Core Package Tests (macOS)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -64,6 +79,8 @@ jobs:
 
       - name: Run PWUsageCore Tests
         env:
+          # Linux runs the detector on every PR. Main and manual runs also verify it on Apple.
+          PWUSAGE_SOLAR_TESTS_ON_LINUX: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           PWUSAGE_ISOLATE_SOLAR: "1"
@@ -77,8 +94,7 @@ jobs:
               Packages/PWUsageCore/Sources/PWUsageCore/SolarLayout \
               Packages/PWUsageCore/Sources/PWUsageCore/SolarHealth \
               Packages/PWUsageCore/Tests/PWUsageCoreTests/SolarLayout \
-              Packages/PWUsageCore/Tests/PWUsageCoreTests/SolarHealth \
-              Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/SolarLayout)"; then
+              Packages/PWUsageCore/Tests/PWUsageCoreTests/SolarHealth)"; then
               mode="--full"
             elif [[ -n "$diff_out" ]]; then
               mode="--full"

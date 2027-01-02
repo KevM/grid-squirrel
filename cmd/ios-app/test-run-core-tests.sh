@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 export PATH="$sandbox:$PATH" PWUSAGE_ISOLATE_SOLAR=1
-unset PWUSAGE_SOLAR_SLOW_PARITY
+unset PWUSAGE_SOLAR_SLOW_PARITY PWUSAGE_SOLAR_TESTS_ON_LINUX
 cat >"$sandbox/swift" <<'STUB'
 #!/usr/bin/env bash
 echo "${PWUSAGE_SOLAR_SLOW_PARITY:-0} $*"
@@ -16,6 +16,9 @@ chmod +x "$sandbox/swift"
 check_split() {
     local mode=$1 config=$2 parity=$3
     local prefix="$parity test --package-path Packages/PWUsageCore -c $config"
+    if [[ "${PWUSAGE_SOLAR_TESTS_ON_LINUX:-}" == 1 ]]; then
+        prefix+=' --skip PWUsageSolarLayoutTests\.'
+    fi
     ./run-core-tests.sh "$mode" >"$sandbox/actual"
     diff -u - "$sandbox/actual" <<EXPECTED
 $prefix --skip SolarLayout|SolarHealth
@@ -25,6 +28,9 @@ EXPECTED
 
 check_split --debug debug 0
 check_split --full release 1
+# On PRs, exclude only the Linux test module from both macOS passes.
+PWUSAGE_SOLAR_TESTS_ON_LINUX=1 check_split --debug debug 0
+PWUSAGE_SOLAR_TESTS_ON_LINUX=1 check_split --full release 1
 [[ "$(./run-core-tests.sh --filter UtilityPickerModelTests)" == \
     "0 test --package-path Packages/PWUsageCore -c release --filter UtilityPickerModelTests" ]]
 STUB_EXIT=42 ./run-core-tests.sh --debug >"$sandbox/failed" && exit 1

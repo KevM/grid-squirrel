@@ -1,5 +1,5 @@
 import Foundation
-@testable import PWUsageCore
+@testable import PWUsageSolarLayout
 import Testing
 
 @Suite("Solar layout clear-day pass")
@@ -40,8 +40,7 @@ struct SolarLayoutClearDaysTests {
     }
 }
 
-/// Fixture parity runs the non-linear fit across multi-month datasets. Gated behind
-/// quick-test-skips.txt and run-tests.sh detector change detection.
+/// Fixture parity runs the non-linear fit across multi-month datasets.
 @Suite("Solar layout clear-day fixture parity")
 struct SolarLayoutClearDaysParityTests {
     private static func classify(_ fixture: SolarLayoutFixture) throws -> SolarDayClassification {

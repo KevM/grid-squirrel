@@ -1,7 +1,7 @@
 # Solar layout reference detector (Python)
 
 `detector.py` is the Python + pvlib reference for the solar layout detector,
-which now runs on the phone (`cmd/ios-app/PWUsage/Models/Solar/LayoutDetection/`).
+which runs on the server through the Swift Wasm bridge.
 It infers a site's panel planes (azimuth, tilt, effective size), AC clip and
 shading from 5-minute production history and an approximate location. The
 detector was first ported to TypeScript and checked against this reference
@@ -27,7 +27,7 @@ the 5-minute interval).
 
 ## Parity with the Swift port
 
-`SolarLayoutResearchParityTests` in `cmd/ios-app/PWUsageTests` reads
+`SolarLayoutResearchParityTests` in `cmd/ios-app/Packages/PWUsageCore/Tests/PWUsageSolarLayoutTests` reads
 `site-*.csv` files (`timestamp,solar_wh`) plus an `inputs.json`
 (`{ "sites": { "site-a": { "timezone", "lat", "lon" } } }`) from the folder in
 `PWUSAGE_SOLAR_PARITY_DIR`, and writes `<site>.swift.json` beside each CSV.
@@ -35,7 +35,7 @@ Convert parquet exports to CSV outside the repo, then run the test:
 
 ```bash
 .venv/bin/python -c "import glob,pandas as pd; [pd.read_parquet(f)[['timestamp','solar_wh']].assign(timestamp=lambda d: pd.to_datetime(d.timestamp, utc=True).dt.strftime('%Y-%m-%dT%H:%M:%SZ')).to_csv(f[:-8]+'.csv', index=False) for f in glob.glob('site-*.parquet')]"
-cd cmd/ios-app && TEST_RUNNER_PWUSAGE_SOLAR_PARITY_DIR=/path/outside/repo ./run-tests.sh
+cd cmd/ios-app && PWUSAGE_SOLAR_PARITY_DIR=/path/outside/repo ./run-core-tests.sh --filter SolarLayoutResearchParityTests
 ```
 
 Differences in the port, by design: altitude 0 and a fixed Linke turbidity of
@@ -44,7 +44,7 @@ IAM integrated numerically.
 
 ## Swift fixtures
 
-The JSON fixtures in `cmd/ios-app/PWUsageTests/Fixtures/SolarLayout` were
+The JSON fixtures in `cmd/ios-app/Packages/PWUsageCore/Tests/PWUsageSolarLayoutTests/Fixtures/SolarLayout` were
 written once by the TypeScript detector (seeded synthetic cases, test-only
 data). Each holds the input samples as base64 little-endian Float32, the stage
 values (sun, POA, selection, fit) and the final result, so the Swift port is

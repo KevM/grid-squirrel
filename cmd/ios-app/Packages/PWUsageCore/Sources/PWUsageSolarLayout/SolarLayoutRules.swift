@@ -1,40 +1,40 @@
 /// Domain bounds for the iOS editor and Web uploads. Check Doubles before integer conversion.
-enum ManualSolarLimits {
-    static let maxSystems = 10
-    static let maxFaces = 20
+package enum ManualSolarLimits {
+    package static let maxSystems = 10
+    package static let maxFaces = 20
 
     private static func whole(_ value: Double) -> Bool { value.rounded(.towardZero) == value }
 
-    static func systems(_ value: Double) -> Bool { value >= 1 && value <= Double(maxSystems) }
-    static func faces(_ value: Double) -> Bool { value >= 1 && value <= Double(maxFaces) }
-    static func labelLength(_ value: Double) -> Bool { value <= 80 }
-    static func month(_ value: Double) -> Bool { whole(value) && (1 ... 12).contains(value) }
-    static func year(_ value: Double) -> Bool { whole(value) && (1990 ... 2100).contains(value) }
-    static func inverter(_ value: Double) -> Bool { value > 0 && value <= 500 }
-    static func panels(_ value: Double) -> Bool { whole(value) && (1 ... 10000).contains(value) }
-    static func watts(_ value: Double) -> Bool { value > 0 && value <= 5000 }
-    static func azimuth(_ value: Double) -> Bool { (0 ... 360).contains(value) }
-    static func tilt(_ value: Double) -> Bool { (0 ... 90).contains(value) }
+    package static func systems(_ value: Double) -> Bool { value >= 1 && value <= Double(maxSystems) }
+    package static func faces(_ value: Double) -> Bool { value >= 1 && value <= Double(maxFaces) }
+    package static func labelLength(_ value: Double) -> Bool { value <= 80 }
+    package static func month(_ value: Double) -> Bool { whole(value) && (1 ... 12).contains(value) }
+    package static func year(_ value: Double) -> Bool { whole(value) && (1990 ... 2100).contains(value) }
+    package static func inverter(_ value: Double) -> Bool { value > 0 && value <= 500 }
+    package static func panels(_ value: Double) -> Bool { whole(value) && (1 ... 10000).contains(value) }
+    package static func watts(_ value: Double) -> Bool { value > 0 && value <= 5000 }
+    package static func azimuth(_ value: Double) -> Bool { (0 ... 360).contains(value) }
+    package static func tilt(_ value: Double) -> Bool { (0 ... 90).contains(value) }
 }
 
 /// Operational forecasts include every configured system. Historical analysis filters by install date.
-enum ForecastLayoutRules {
-    enum Source: Int32 {
+package enum ForecastLayoutRules {
+    package enum Source: Int32 {
         case unavailable, detected, manual
     }
 
-    static func source(manual: Bool, detected: Bool, high: Bool, medium: Bool) -> Source {
+    package static func source(manual: Bool, detected: Bool, high: Bool, medium: Bool) -> Source {
         if manual { return .manual }
         return detected && (high || medium) ? .detected : .unavailable
     }
 
-    static func prefers(_ candidate: Double, over current: Double) -> Bool { candidate > current }
-    static let defaultAzimuth = 180.0
-    static let defaultTilt = 20.0
-    static func capacity(_ panels: Double, _ watts: Double) -> Double { panels * watts / 1000 }
+    package static func prefers(_ candidate: Double, over current: Double) -> Bool { candidate > current }
+    package static let defaultAzimuth = 180.0
+    package static let defaultTilt = 20.0
+    package static func capacity(_ panels: Double, _ watts: Double) -> Double { panels * watts / 1000 }
 
     /// An unknown inverter invalidates the entire cap. A partial cap clips too early.
-    static func adding(_ rating: Double?, to total: Double?) -> Double? {
+    package static func adding(_ rating: Double?, to total: Double?) -> Double? {
         guard let total, let rating, rating.isFinite, rating > 0 else { return nil }
         return total + rating
     }

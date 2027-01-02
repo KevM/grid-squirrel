@@ -9,6 +9,13 @@ domain folder under `Sources/PWUsageCore/` has a README that says what it owns a
 lives. A new domain folder gets one too, listed in the target's `exclude` in `Package.swift` so
 SwiftPM does not warn about it.
 
+## Solar layout on Linux and Apple
+
+[PWUsageSolarLayout](Sources/PWUsageSolarLayout/README.md) has no app dependencies.
+Linux builds just this target and its tests. PRs run its detector and year fixtures on Linux,
+while macOS retains layout integration, Solar Health and the other Core tests. Main and manual
+runs also exercise the detector on macOS. Local Mac runs include it by default.
+
 ## Energy history on macOS
 
 [PWUsageHistory](Sources/PWUsageHistory/) is an internal SwiftPM target for the app's energy
