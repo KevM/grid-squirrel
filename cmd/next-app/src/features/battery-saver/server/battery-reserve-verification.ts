@@ -1,11 +1,12 @@
-import { BatteryHoldRepo, type ReserveCheck, type ReserveResult } from './battery-hold-repo';
+import * as holdStore from './battery-hold-repo';
+import { type ReserveCheck, type ReserveResult } from './battery-hold-repo';
 import { readReserveWithFailover, validReserve } from './reserve-access';
 import { checkIoDeadline, withIoDeadline } from '@/lib/io-deadline';
 import { logEvent } from '@/lib/observability';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 
-async function readReserve(check: ReserveCheck, repo: BatteryHoldRepo): Promise<ReserveResult> {
+async function readReserve(check: ReserveCheck, repo: typeof holdStore): Promise<ReserveResult> {
   const reserve = await readReserveWithFailover(check.site_id, () => createTeslaClientForSite(check.site_id), async () => {
     if (!siteMembershipEnabled() && check.status !== 'restored') return [];
     const holdId = Number(check.id);
@@ -16,7 +17,7 @@ async function readReserve(check: ReserveCheck, repo: BatteryHoldRepo): Promise<
 }
 
 // A mismatch could be a stale read or an intentional change. Never issue a write.
-export async function verifyBatteryReserves(repo = new BatteryHoldRepo()): Promise<void> {
+export async function verifyBatteryReserves(repo = holdStore): Promise<void> {
   const checks = await repo.claimReserveChecks();
   checkIoDeadline();
   const outcomes = await Promise.allSettled(checks.map(async check => {

@@ -3,7 +3,7 @@ import { TeslaConnectionRequiredError, TeslaRefreshBackoffError, TeslaRefreshErr
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeTargetReserve, parkBattery, restoreBattery, START_COMMAND_DEADLINE_MS, START_LEASE_MS, type ParkDeps } from './battery-hold-service';
 import type { BatteryHold } from '@/lib/db';
-import type { BatteryHoldRepo } from './battery-hold-repo';
+import type * as holdStore from './battery-hold-repo';
 import type { TeslaClient } from '@/lib/tesla-client';
 
 const activity = vi.hoisted(() => ({ reconcile: vi.fn() }));
@@ -47,7 +47,7 @@ function fakeRepo(active: BatteryHold | null) {
 
 /** Present the fakes as the dependency types parkBattery declares, without `any`. */
 function asDeps(repo: ReturnType<typeof fakeRepo>, client: ReturnType<typeof fakeClient>): Pick<ParkDeps, 'repo' | 'client'> {
-  return { repo: repo as unknown as BatteryHoldRepo, client: client as unknown as TeslaClient };
+  return { repo: repo as unknown as typeof holdStore, client: client as unknown as TeslaClient };
 }
 
 function fakeClient(over: Record<string, unknown> = {}) {
@@ -250,7 +250,7 @@ describe('parkBattery', () => {
   it('returns error if timer mode is requested with invalid or missing durationHours', async () => {
     const repo = fakeRepo(null);
     const client = fakeClient({ getLiveStatus: vi.fn() });
-    
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res1 = await parkBattery({ client: client as any, repo: repo as any, siteId: 's', mode: 'timer', durationHours: undefined });
     expect(res1.status).toBe('error');
@@ -300,7 +300,7 @@ describe('parkBattery', () => {
   it('attempts compensating restore back to original reserve when database write fails', async () => {
     const repo = fakeRepo(null);
     repo.createHold = vi.fn().mockRejectedValue(new Error('DB Connection Timeout'));
-    
+
     const client = fakeClient({
       getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 25 }),
       setBackupReserve: vi.fn().mockResolvedValue({ Code: 200, Message: 'OK' }),
@@ -308,7 +308,7 @@ describe('parkBattery', () => {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await parkBattery({ client: client as any, repo: repo as any, siteId: 's', mode: 'auto', reserveChoice: 100 });
-    
+
     expect(res).toEqual({ status: 'error', message: 'Database error: DB Connection Timeout' });
     expect(client.setBackupReserve).toHaveBeenCalledTimes(2);
     expect(client.setBackupReserve.mock.calls[0]).toEqual(['s', 100]);

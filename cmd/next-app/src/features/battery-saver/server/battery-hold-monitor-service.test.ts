@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BatteryHold } from '@/lib/db';
 const mocks = vi.hoisted(() => ({ claim: vi.fn(), release: vi.fn(), record: vi.fn(), getActive: vi.fn(), raw: vi.fn(), refresh: vi.fn(), client: vi.fn(), restore: vi.fn(), reconcile: vi.fn(), live: vi.fn(), createRepo: vi.fn(), site: vi.fn() }));
 vi.mock('./battery-hold-activity-repo', () => ({ reconcileBatteryHoldActivities: mocks.reconcile }));
-vi.mock('./battery-hold-repo', () => ({ BatteryHoldRepo: class { claimHold = mocks.claim; releaseHold = mocks.release; recordMonitoring = mocks.record; getActiveHold = mocks.getActive; } }));
+vi.mock('./battery-hold-repo', () => ({
+  claimHold: mocks.claim, releaseHold: mocks.release, recordMonitoring: mocks.record, getActiveHold: mocks.getActive,
+}));
 vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: mocks.createRepo }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = mocks.site; } }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: mocks.refresh, refreshLiveStatus: mocks.live }));

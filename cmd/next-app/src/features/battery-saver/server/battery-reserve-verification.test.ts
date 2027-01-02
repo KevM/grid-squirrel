@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BatteryHoldRepo, ReserveCheck } from './battery-hold-repo';
+import type * as holdStore from './battery-hold-repo';
+import type { ReserveCheck } from './battery-hold-repo';
 import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 
@@ -55,7 +56,7 @@ describe('verifyBatteryReserves shared-home failover', () => {
         return { backup_reserve_percent: reading };
       },
     });
-    await verifyBatteryReserves(repo as unknown as BatteryHoldRepo);
+    await verifyBatteryReserves(repo as unknown as typeof holdStore);
     expect(repo.finishReserveCheck).toHaveBeenCalledWith(check, result);
     expect(repo.getRestoreCandidates).not.toHaveBeenCalled();
     expect(mocks.createTeslaClientForSiteMember).not.toHaveBeenCalled();
@@ -73,7 +74,7 @@ describe('verifyBatteryReserves shared-home failover', () => {
     mocks.createTeslaClientForSiteMember.mockResolvedValueOnce({
       getEnergySiteInfo: async () => ({ backup_reserve_percent: 20 }),
     });
-    await verifyBatteryReserves(repo as unknown as BatteryHoldRepo);
+    await verifyBatteryReserves(repo as unknown as typeof holdStore);
     expect(repo.finishReserveCheck.mock.calls[0][1]).toBe('confirmed');
   });
 
@@ -93,7 +94,7 @@ describe('verifyBatteryReserves shared-home failover', () => {
         getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 20 }),
       });
 
-    await verifyBatteryReserves(repo as unknown as BatteryHoldRepo);
+    await verifyBatteryReserves(repo as unknown as typeof holdStore);
 
     expect(repo.getRestoreCandidates).toHaveBeenCalledWith(42);
     expect(mocks.createTeslaClientForSiteMember).toHaveBeenCalledWith('site-1', 'member-a');
@@ -115,7 +116,7 @@ describe('verifyBatteryReserves shared-home failover', () => {
       getEnergySiteInfo: vi.fn().mockRejectedValue(new TeslaAuthError('Unauthorized', 401)),
     });
 
-    await verifyBatteryReserves(repo as unknown as BatteryHoldRepo);
+    await verifyBatteryReserves(repo as unknown as typeof holdStore);
 
     expect(repo.finishReserveCheck).toHaveBeenCalledWith(check, 'unavailable');
   });

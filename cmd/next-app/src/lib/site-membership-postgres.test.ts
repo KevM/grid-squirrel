@@ -17,7 +17,7 @@ vi.mock('./site-membership-service', () => ({
 }));
 import { changeControl, readControls, isPaused } from './emergency-controls';
 import { restoreBattery } from '@/features/battery-saver/server/battery-hold-service';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import * as activityStore from '@/features/battery-saver/server/battery-hold-activity-repo';
 import { SiteRepo } from './site-repo';
 import { reconcileDueMemberships } from './site-membership-daily';
@@ -36,7 +36,7 @@ if (socket && !safeSocket) throw new Error('Site membership tests require a disp
 const migration = 'db-migrations/20261109135834_add_site_member.sql';
 
 describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () => {
-  const repo = new BatteryHoldRepo();
+  const repo = holdStore;
   let backfill: { tesla_hardware_id: string; tesla_connection_user_id: string; tesla_energy_site_id: string };
 
   // Compare both directions, including null timestamps and any unexpected extra rows.
@@ -902,7 +902,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
     try {
       if (!known) await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
-      const repo = new BatteryHoldRepo();
+      const repo = holdStore;
       const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
         parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
       let identified = false;

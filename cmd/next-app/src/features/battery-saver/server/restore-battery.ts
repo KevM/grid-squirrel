@@ -6,7 +6,7 @@ import { TeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
 import { logEvent } from '@/lib/observability';
-import type { BatteryHoldRepo } from './battery-hold-repo';
+import type * as holdStore from './battery-hold-repo';
 import { reconcileBatteryHoldActivities } from './battery-hold-activity-repo';
 import { readReserveWithFailover, isNotAppliedFailure, recordCommandAccess, reserveFailure, validReserve } from './reserve-access';
 
@@ -20,7 +20,7 @@ export type RestoreResult =
 export interface RestoreDeps {
   /** Account deletion is not an explicit request to override a changed reserve. */
   accountDeletion?: boolean;
-  client: TeslaClient | null; repo: BatteryHoldRepo; siteId: string;
+  client: TeslaClient | null; repo: typeof holdStore; siteId: string;
   actorUserId?: string;
   reason: RestoreReason;
   expectedHoldId?: number;

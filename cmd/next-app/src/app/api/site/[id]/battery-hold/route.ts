@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { isJsonContentType } from '@/lib/json-content-type';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { createSiteTeslaClient, parkBattery, restoreBattery } from '@/features/battery-saver/server/battery-hold-service';
 import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
@@ -15,7 +15,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!(await verifySiteAccess(id, 'read'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
-  const repo = new BatteryHoldRepo();
+  const repo = holdStore;
   const [hold, notice] = await Promise.all([repo.getActiveHold(id), repo.getLatestCancelledUnacked(id)]);
   return NextResponse.json({ hold, notice });
 }
@@ -41,7 +41,7 @@ async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: 
     action?: string; expectedHoldId?: unknown; mode?: string; durationHours?: unknown; reserveChoice?: unknown;
   };
   const action = body?.action;
-  const repo = new BatteryHoldRepo();
+  const repo = holdStore;
 
   if (action === 'dismiss') {
     const notice = await repo.getLatestCancelledUnacked(id);

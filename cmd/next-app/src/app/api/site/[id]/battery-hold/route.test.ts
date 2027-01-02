@@ -13,11 +13,9 @@ vi.mock('@/features/battery-saver/server/battery-hold-service', () => ({
   parkBattery: parkMock, restoreBattery: restoreMock, createSiteTeslaClient: createClientMock,
 }));
 vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
-  BatteryHoldRepo: class {
-    getActiveHold = getActiveMock;
-    getLatestCancelledUnacked = getNoticeMock;
-    acknowledge = ackMock;
-  },
+  getActiveHold: getActiveMock,
+  getLatestCancelledUnacked: getNoticeMock,
+  acknowledge: ackMock,
 }));
 
 import { GET, POST } from './route';

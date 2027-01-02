@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { activityTestSocket, ensureRoles, safeActivityTestSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 import { controls, type Control } from './emergency-control-types';
 import { changeControl, isPaused, readControls } from './emergency-controls';
-import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
+import * as holdStore from '@/features/battery-saver/server/battery-hold-repo';
 import { parkBattery, restoreBattery, type ParkDeps } from '@/features/battery-saver/server/battery-hold-service';
 import { verifyBatteryReserves } from '@/features/battery-saver/server/battery-reserve-verification';
 import { TeslaAuthError } from './tesla-fleet-errors';
@@ -37,7 +37,7 @@ const migrations = [
   '20261014133344_battery_hold_monitor_claim', '20261218144822_battery_saver_start_control',
   '20261218181607_battery_reserve_verification', '20261218184759_emergency_controls',
 ];
-const repo = new BatteryHoldRepo();
+const repo = holdStore;
 const sql = (statement: string) => local.db.query(statement);
 const pause = (key: Control, paused: boolean, revision: number) =>
   changeControl(key, paused, revision, 'drill');
@@ -257,7 +257,7 @@ describe.skipIf(!safeActivityTestSocket)('emergency rehearsal', () => {
 
   it('reports a failed checker and recovers even if its warning reaches the sink late', async () => {
     const healthy = await sample();
-    vi.spyOn(BatteryHoldRepo.prototype, 'restoreHealth').mockRejectedValueOnce(new Error('offline'));
+    vi.spyOn(holdStore, 'restoreHealth').mockRejectedValueOnce(new Error('offline'));
     const failed = await sample();
     const recovered = await sample();
     expect(failed).toBe('battery-hold.watchdog.failed');

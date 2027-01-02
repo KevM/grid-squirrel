@@ -3,7 +3,7 @@ import type { TeslaClient } from '@/lib/tesla-client';
 import { TeslaAuthError, isTeslaAuthError } from '@/lib/tesla-fleet-errors';
 import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
 import { checkIoDeadline } from '@/lib/io-deadline';
-import type { BatteryHoldRepo } from './battery-hold-repo';
+import type * as holdStore from './battery-hold-repo';
 
 /** Failures that prove the command (or read) was never accepted: Tesla rejected the member's access,
  * or their refresh was rejected/backed off/unavailable before or right after a 401. Unlike a timeout,
@@ -55,7 +55,7 @@ export async function readReserveWithFailover(
 
 // Permission bookkeeping must never obscure the actual command outcome.
 export async function recordCommandAccess(
-  repo: BatteryHoldRepo, siteId: string, userId: string, access: 'allowed' | 'denied',
+  repo: typeof holdStore, siteId: string, userId: string, access: 'allowed' | 'denied',
 ) {
   try {
     if (access === 'allowed') await repo.clearCommandsDenied(siteId, userId);

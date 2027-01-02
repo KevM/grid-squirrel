@@ -21,7 +21,6 @@ vi.mock('@/lib/site-repo', () => ({
     },
 }));
 vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
-    BatteryHoldRepo: class {},
 }));
 vi.mock('@/features/battery-saver/server/battery-hold-service', () => ({
     createSiteTeslaClient: mocks.createClient,

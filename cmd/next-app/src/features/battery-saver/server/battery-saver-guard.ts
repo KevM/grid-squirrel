@@ -23,7 +23,7 @@ export const OTHER_USABLE_MEMBER_EXISTS = `
 
 /**
  * Call after locking the user and keep the locks through credential removal.
- * BatteryHoldRepo.claimStart takes a conflicting share lock on these sites.
+ * claimStart takes a conflicting share lock on these sites.
  */
 export async function lockBatterySaverSites(
     client: PoolClient, userId: string, deleteSiteIds: string[], allowFailover = true,

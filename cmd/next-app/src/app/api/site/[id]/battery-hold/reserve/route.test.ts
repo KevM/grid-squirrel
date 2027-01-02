@@ -7,11 +7,9 @@ const mock = vi.hoisted(() => ({
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mock.user, verifySiteAccess: mock.access }));
 vi.mock('@/lib/tesla-client-factory', () => ({ createMemberCommandClient: mock.member }));
 vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
-  BatteryHoldRepo: class {
-    getStartClaimKey() { return 'device'; }
-    getActiveHoldForClaim = mock.active;
-    getLatestRestoredHoldForClaim = mock.restored;
-  },
+  getStartClaimKey() { return 'device'; },
+  getActiveHoldForClaim: mock.active,
+  getLatestRestoredHoldForClaim: mock.restored,
 }));
 
 function lookup(headers?: HeadersInit) {

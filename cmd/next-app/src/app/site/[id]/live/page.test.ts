@@ -24,10 +24,8 @@ vi.mock('@/lib/site-repo', () => ({
     },
 }));
 vi.mock('@/features/battery-saver/server/battery-hold-repo', () => ({
-    BatteryHoldRepo: class {
-        getActiveHold = m.getActiveHold;
-        getLatestCancelledUnacked = m.getLatestCancelledUnacked;
-    },
+  getActiveHold: m.getActiveHold,
+  getLatestCancelledUnacked: m.getLatestCancelledUnacked,
 }));
 vi.mock('@/features/site-state/server/load-site-store-initial', () => ({
     loadAuthorizedSiteStoreData: m.loadAuthorizedStore,
