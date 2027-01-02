@@ -5,7 +5,7 @@ import { INTEGRATION_RESOURCE } from '@/lib/oauth/types';
 import { readCurrentBilling } from '@/features/billing/server/current-billing-service';
 import { checkGrantRateLimit, grantRateLimitRejection, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
 import { errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
-import { computeJsonETag, ifNoneMatchMatches } from '@/features/rate-plans/server/tariff-etag';
+import { computeJsonETag, requestMatchesETag } from '@/lib/http-etag';
 import { withRequestContext } from '@/lib/request-context';
 
 export const dynamic = 'force-dynamic';
@@ -54,7 +54,7 @@ async function handleGET(request: Request) {
             const result = await readCurrentBilling(siteId, {
                 refreshStale: true,
                 includeLoadTimingTimeline: false,
-                acceptRevision: (revision, latest) => ifNoneMatchMatches(request, revisionTag(revision, latest)),
+                acceptRevision: (revision, latest) => requestMatchesETag(request, revisionTag(revision, latest)),
             });
             if (result.status === 'not-found') {
                 return NextResponse.json({ error: 'Site not found' }, { status: 404, headers: PRIVATE_RESPONSE });
@@ -72,7 +72,7 @@ async function handleGET(request: Request) {
                     sources: { energyDataThrough: result.summary.sources.energyDataThrough },
                 }).etag}`;
             const headers = billingHeaders(etag);
-            if (ifNoneMatchMatches(request, etag)) {
+            if (requestMatchesETag(request, etag)) {
                 return new NextResponse(null, { status: 304, headers });
             }
             return NextResponse.json(result.summary, { headers });

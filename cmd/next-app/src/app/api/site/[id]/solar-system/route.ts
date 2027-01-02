@@ -1,3 +1,4 @@
+import { ifNoneMatchMatches } from '@/lib/http-etag';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
@@ -9,17 +10,6 @@ export const dynamic = 'force-dynamic';
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
-
-const stripWeak = (tag: string) => (tag.startsWith('W/') ? tag.slice(2) : tag);
-
-function matchesIfNoneMatch(header: string | null, etag: string): boolean {
-  if (!header) return false;
-  const current = stripWeak(etag);
-  return header
-    .split(',')
-    .map(part => part.trim())
-    .some(part => part === '*' || stripWeak(part) === current);
-}
 
 export function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-system', async () => {
@@ -44,7 +34,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     const body = composeSolarSystemBody(site, rows);
     const etag = solarSystemEtag(body);
     const headers = { ETag: etag, 'Cache-Control': 'private, no-cache' };
-    if (matchesIfNoneMatch(req.headers.get('if-none-match'), etag)) {
+    if (ifNoneMatchMatches(req.headers.get('if-none-match'), etag)) {
       return new NextResponse(null, { status: 304, headers });
     }
     return NextResponse.json(body, { status: 200, headers });
