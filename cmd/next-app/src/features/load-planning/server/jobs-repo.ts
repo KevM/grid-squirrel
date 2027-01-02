@@ -1,3 +1,4 @@
+import { applyJobOrder, restoreJobSelection, selectJob } from './job-list';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
@@ -197,36 +198,8 @@ export class SmartShiftJobsRepo {
             await client.query(`DELETE FROM "SiteLoadProfile" WHERE site_id = $1 AND id = $2`, [siteId, jobId]);
 
             const remaining = rows.filter(r => r.id !== jobId);
-            for (let i = 0; i < remaining.length; i += 1) {
-                if (remaining[i].sortOrder !== i) {
-                    await client.query(
-                        `UPDATE "SiteLoadProfile" SET sort_order = $3 WHERE site_id = $1 AND id = $2`,
-                        [siteId, remaining[i].id, i],
-                    );
-                }
-            }
-
-            let nextSelectedId = remaining.find(r => r.isSelected)?.id ?? null;
-            if (target.isSelected && remaining.length > 0) {
-                nextSelectedId = remaining[0].id;
-                await client.query(
-                    `UPDATE "SiteLoadProfile" SET is_selected = true, updated_at = now() WHERE site_id = $1 AND id = $2`,
-                    [siteId, nextSelectedId],
-                );
-            }
-
-            if (target.isLastEv) {
-                const cars = remaining.filter(r => r.kind === 'car');
-                const nextEv =
-                    (nextSelectedId ? cars.find(c => c.id === nextSelectedId) : undefined) ?? cars[0] ?? null;
-                if (nextEv) {
-                    await client.query(
-                        `UPDATE "SiteLoadProfile" SET is_last_ev = true, updated_at = now() WHERE site_id = $1 AND id = $2`,
-                        [siteId, nextEv.id],
-                    );
-                }
-            }
-
+            await applyJobOrder(client, siteId, remaining.map(row => row.id), 'compact');
+            await restoreJobSelection(client, siteId, target, remaining);
             return readOrdered(client, siteId);
         });
     }
@@ -245,13 +218,8 @@ export class SmartShiftJobsRepo {
             const copyName = `${source.name} copy`.slice(0, 120);
             const copyId = randomUUID();
 
-            // Shift subsequent items down by 1 so copy lands right after source.
-            for (let i = rows.length - 1; i > sourceIndex; i -= 1) {
-                await client.query(
-                    `UPDATE "SiteLoadProfile" SET sort_order = $3 WHERE site_id = $1 AND id = $2`,
-                    [siteId, rows[i].id, i + 1],
-                );
-            }
+            const tail = rows.slice(sourceIndex + 1).map(row => row.id);
+            await applyJobOrder(client, siteId, tail, 'shift', sourceIndex + 2);
 
             const carSettings = source.carSettings ? { ...source.carSettings } : null;
             if (carSettings) delete carSettings.isDefaultCalendarCar;
@@ -276,13 +244,7 @@ export class SmartShiftJobsRepo {
                 throw new SmartShiftJobsValidationError('Ordered job ids must match existing jobs.');
             }
 
-            for (let i = 0; i < orderedIds.length; i += 1) {
-                await client.query(
-                    `UPDATE "SiteLoadProfile" SET sort_order = $3, updated_at = now() WHERE site_id = $1 AND id = $2`,
-                    [siteId, orderedIds[i], i],
-                );
-            }
-
+            await applyJobOrder(client, siteId, orderedIds, 'reorder');
             return readOrdered(client, siteId);
         });
     }
@@ -295,26 +257,7 @@ export class SmartShiftJobsRepo {
                 throw new SmartShiftJobsNotFoundError();
             }
 
-            await client.query(
-                `UPDATE "SiteLoadProfile" SET is_selected = false WHERE site_id = $1 AND is_selected = true`,
-                [siteId],
-            );
-            await client.query(
-                `UPDATE "SiteLoadProfile" SET is_selected = true, updated_at = now() WHERE site_id = $1 AND id = $2`,
-                [siteId, jobId],
-            );
-
-            if (target.kind === 'car') {
-                await client.query(
-                    `UPDATE "SiteLoadProfile" SET is_last_ev = false WHERE site_id = $1 AND is_last_ev = true`,
-                    [siteId],
-                );
-                await client.query(
-                    `UPDATE "SiteLoadProfile" SET is_last_ev = true, updated_at = now() WHERE site_id = $1 AND id = $2`,
-                    [siteId, jobId],
-                );
-            }
-
+            await selectJob(client, siteId, target);
             return readOrdered(client, siteId);
         });
     }
