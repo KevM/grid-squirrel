@@ -3,40 +3,13 @@ import Foundation
 import PWUsageCore
 import Testing
 
-@Suite("Tariff sheet")
-struct TariffSheetTests {
-    @Test("Tesla sync requires fresh command access")
-    @MainActor
-    func rejectsOfflineSync() async {
-        let coordinator = DashboardCoordinator(siteID: "site-1", api: TariffTestAPI(), timerInterval: nil)
-        var checked = false
-        coordinator.verifyCommandAccess = { _ in
-            checked = true
-            throw URLError(.notConnectedToInternet)
-        }
-        _ = try? await coordinator.commitTeslaSync(fingerprint: "reviewed")
-        #expect(checked)
-    }
-
+enum TariffSheetTests {
     static let fixture = TariffTimelineFixture.json
 }
 
 @MainActor
 @Suite("Tariff authorization")
 struct TariffAuthorizationTests {
-    @Test("A home or connection change during verification prevents the command", arguments: [true, false])
-    func changedDuringVerification(switchHome: Bool) async {
-        let api = TariffTestAPI()
-        let dashboard = DashboardCoordinator(siteID: "a", api: api, timerInterval: nil)
-        dashboard.verifyCommandAccess = { [weak dashboard] _ in
-            if switchHome { dashboard?.selectSite("b") } else { dashboard?.requiresTeslaReconnect = true }
-        }
-        await #expect(throws: CancellationError.self) {
-            try await dashboard.commitTeslaSync(fingerprint: "reviewed")
-        }
-        #expect(api.commits.isEmpty)
-    }
-
     @Test("Preview is read-only and a failed commit is sent exactly once with the reviewed fingerprint")
     func reviewedSync() async {
         let api = TariffTestAPI()

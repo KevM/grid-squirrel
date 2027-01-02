@@ -358,7 +358,7 @@ in the core BillPricing domain validates pasted responses. The app supplies erro
 `RatePlanHistoryQuestion` builds the guide’s choices and defaults. `RatePlanHistoryReview` keeps
 visible rows tied to their original spans for edits. The core flow owns answers, undo and saved periods.
 
-`TariffTimelineRepository` in `PWUsage/State/Home` pairs saved rate plans with their ETags.
+`TariffTimelineRepository` in `PWUsagePresentation/Rates` pairs saved rate plans with their ETags.
 Edits preserve the full receipt, validate the returned home and compare pricing inputs before the dashboard reprices a bill.
 `TariffTimelineRow` pairs each saved period with gaps and comparison prices. The period presentation
 keeps attribution separate from review and verification details.

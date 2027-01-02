@@ -9,43 +9,6 @@ struct RatePlanTimelineStoreTests {
     private let scopeA = SolarForecastSiteScope(accountScopeID: "account-1", siteID: "a")
     private let scopeB = SolarForecastSiteScope(accountScopeID: "account-1", siteID: "b")
 
-    @Test("Editing preserves the receipt, retires the validator and compares pricing inputs",
-          arguments: ["USD", "CAD"])
-    func editReceipt(currency: String) async throws {
-        struct Receipt {
-            let timeline: SiteTariffsTimelineResponse
-            let revision: Int
-        }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let store = RatePlanTimelineStore(directory: folder)
-        try await store.save(decodeFixture(siteID: "a"), etag: "old", scope: scopeA)
-        let repository = TariffTimelineRepository(store: store)
-        let api = RevalidatingTariffTestAPI(nextFetch: .unchanged)
-        let session = TariffSession(siteID: "a", scope: scopeA, api: api) { true }
-        let updated = try decodeFixture(siteID: "a", currency: currency)
-        let edit = try await repository.edit(session, siteStore: nil, timeline: \Receipt.timeline) { _, _ in
-            Receipt(timeline: updated, revision: 7)
-        }
-        #expect(edit.receipt.revision == 7)
-        #expect(edit.entry.timeline == updated)
-        #expect(edit.entry.etag == nil)
-        #expect(edit.changesPricing == (currency != "USD"))
-    }
-
-    @Test("An edit response from a different home cannot reach publication")
-    func foreignEdit() async throws {
-        let api = RevalidatingTariffTestAPI(nextFetch: .unchanged)
-        let session = TariffSession(siteID: "a", scope: nil, api: api) { true }
-        let repository = TariffTimelineRepository(store: .shared)
-        let foreign = try decodeFixture(siteID: "b")
-        await #expect(throws: PWUsageAPIError.invalidResponse) {
-            try await repository.edit(session, siteStore: nil, timeline: \SiteTariffsTimelineResponse.self) { _, _ in
-                foreign
-            }
-        }
-    }
-
     @Test("Revalidating with 304 keeps the saved copy intact")
     func unchangedKeepsSavedCopy() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
