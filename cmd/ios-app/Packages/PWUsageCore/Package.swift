@@ -3,7 +3,7 @@ import PackageDescription
 
 // Linux runs the portable tests without compiling the Apple-only app targets.
 let portableTargets: [Target] = [
-    .target(name: "PWUsageCalendar"),
+    .target(name: "PWUsageCalendar", exclude: ["README.md"]),
     .target(name: "PWUsageSolarLayout", dependencies: ["PWUsageCalendar"], exclude: ["README.md"]),
     .target(name: "PWUsageSolarHealth", dependencies: ["PWUsageSolarLayout"], exclude: ["README.md"]),
     .target(name: "SolarHealthTestSupport", dependencies: ["PWUsageSolarHealth"], path: "Tests/SolarHealthTestSupport"),
