@@ -80,18 +80,19 @@ struct RatePlanSeasonsEditorView: View {
         }
     }
 
+    @ViewBuilder
     private func boundaryStepperRow(index: Int) -> some View {
-        let nextIndex = (index + 1) % state.draft.seasons.count
-        let nextMonth = state.draft.seasons[nextIndex].fromMonth
-        return HStack(spacing: 8) {
-            Text("End month").font(.caption2).foregroundStyle(.secondary)
-            Spacer()
-            Button("-1m") { state.draft.moveSeasonBoundary(afterIndex: index, toStartMonth: nextMonth - 1) }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-            Button("+1m") { state.draft.moveSeasonBoundary(afterIndex: index, toStartMonth: nextMonth + 1) }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+        if let nextMonth = RateSeasonTrack.nextStart(after: index, in: state.draft.seasons) {
+            HStack(spacing: 8) {
+                Text("End month").font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Button("-1m") { state.draft.moveSeasonBoundary(afterIndex: index, toStartMonth: nextMonth - 1) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                Button("+1m") { state.draft.moveSeasonBoundary(afterIndex: index, toStartMonth: nextMonth + 1) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+            }
         }
     }
 
@@ -178,7 +179,7 @@ private struct MonthPartitionSlider: View {
     private static let trackSpace = "seasonMonthTrack"
 
     private func monthRow(month: Int) -> some View {
-        let ownerIndex = ownerSeasonIndex(forMonth: month)
+        let ownerIndex = RateSeasonTrack.owner(of: month, in: seasons)
         return ZStack {
             RatePlanSeasonsEditorView.seasonColor(at: ownerIndex).opacity(0.24)
             Text(RatePlanTimelineFormatting.monthAbbreviation(month))
@@ -190,37 +191,25 @@ private struct MonthPartitionSlider: View {
 
     @ViewBuilder
     private func boundaryHandle(afterIndex index: Int) -> some View {
-        let nextIndex = (index + 1) % seasons.count
-        let startMonth = seasons[nextIndex].fromMonth
-        let yOffset = CGFloat(startMonth - 1) * rowHeight - 10
-        Capsule()
-            .fill(Color.primary.opacity(0.85))
-            .frame(width: 56, height: 18)
-            .overlay {
-                Image(systemName: "line.3.horizontal")
-                    .font(.caption2)
-                    .foregroundStyle(Color.white)
-            }
-            .offset(y: max(-4, min(rowHeight * 12 - 14, yOffset)))
-            .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.trackSpace))
-                    .onChanged { value in
-                        let monthIndex = Int((value.location.y / rowHeight).rounded()) + 1
-                        let clamped = max(1, min(12, monthIndex))
-                        onMoveBoundary(index, clamped)
-                    }
-            )
-            .accessibilityLabel("Adjust season boundary near \(RatePlanTimelineFormatting.fullMonthName(startMonth))")
-    }
-
-    private func ownerSeasonIndex(forMonth month: Int) -> Int {
-        for (index, season) in seasons.enumerated() {
-            if season.fromMonth <= season.toMonth {
-                if month >= season.fromMonth && month <= season.toMonth { return index }
-            } else if month >= season.fromMonth || month <= season.toMonth {
-                return index
-            }
+        if let startMonth = RateSeasonTrack.nextStart(after: index, in: seasons) {
+            let yOffset = CGFloat(startMonth - 1) * rowHeight - 10
+            Capsule()
+                .fill(Color.primary.opacity(0.85))
+                .frame(width: 56, height: 18)
+                .overlay {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.caption2)
+                        .foregroundStyle(Color.white)
+                }
+                .offset(y: max(-4, min(rowHeight * 12 - 14, yOffset)))
+                .gesture(
+                    DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.trackSpace))
+                        .onChanged { value in
+                            onMoveBoundary(index, RateSeasonTrack.month(at: value.location.y / rowHeight))
+                        }
+                )
+                .accessibilityLabel(
+                    "Adjust season boundary near \(RatePlanTimelineFormatting.fullMonthName(startMonth))")
         }
-        return 0
     }
 }
