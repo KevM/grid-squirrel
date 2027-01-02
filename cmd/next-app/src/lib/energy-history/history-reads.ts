@@ -1,7 +1,8 @@
 import type { MonthArchiveDay } from './archive-lifecycle';
-import type { CycleAggregateRow } from '@/features/billing/domain/usage-types';
+import { summariesByRevision, type SummaryRecord } from './day-summaries';
+import { readScalarRows } from './scalar-snapshot';
 import type { Pool, PoolClient } from 'pg';
-import type { LatestEnergySnapshot, DailyCoverageStat } from './history-reader';
+import type { LatestEnergySnapshot } from './history-reader';
 import type {EnergyDayRecord} from './compact-day-record';
 import { decodeDayFlows, decodeDaySolar, type DayArchive, type DayRollup, type EnergySample } from './compact-energy';
 import { energyCandidate, timestampCandidate, type Candidate } from './latest-sample';
@@ -13,7 +14,7 @@ import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } fro
 import type { HistoryReadStats } from '../history-read-stats';
 import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot, FinalizedHistoryDay, HistorySnapshot, HistorySnapshotStore } from './compact-history-reader';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
-import { DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL, MODERN_METADATA_SQL, SETTLED_ARCHIVE_DAY_SQL } from './day-sql';
+import { DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from './day-sql';
 import {
     type DetailArchiveRecord,
     type WithPayload,
@@ -42,22 +43,14 @@ export interface EnergyHistorySample { timestamp:Date; solarWh:number; loadWh:nu
 export interface EnergyHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:EnergyHistorySample[] }
 /** A stored day's identity without its samples: `revision` and `payloadChecksum` change whenever the samples do. */
 export interface DayVersion { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; revision:string; payloadChecksum:string|null; settledEmpty:boolean }
-interface SummaryRecord extends Omit<DayRollup, 'day'> { day_start: Date; revision: string }
-function summary(s: SummaryRecord): DayRollup {
-    return { site_id:s.site_id, day:new Date(s.day_start), tariff_id:Number(s.tariff_id),
-        tariff_schedule_id:s.tariff_schedule_id===null ? null : Number(s.tariff_schedule_id),
-        load_power:Number(s.load_power), solar_power:Number(s.solar_power), grid_power:Number(s.grid_power), battery_power:Number(s.battery_power),
-        sample_import_wh:Number(s.sample_import_wh), sample_export_wh:Number(s.sample_export_wh),
-        sample_charge_wh:Number(s.sample_charge_wh), sample_discharge_wh:Number(s.sample_discharge_wh), sample_count:Number(s.sample_count) };
-}
 /** A day's chart payload and summaries for the reader; format 2 carries its segment timeline. */
-function detailDay(a:ResolvedDetail,summaries:SummaryRecord[]):FinalizedHistoryDay {
+function detailDay(a:ResolvedDetail,summaries:DayRollup[]):FinalizedHistoryDay {
     if((a.format_version!==2||a.metadata_version!==3)||!a.attribution)throw new Error('Unsupported archive version');
     return {siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end),attributionComplete:a.attribution_complete,archive:archiveOf(a),
-        summaries:summaries.filter(s=>s.revision===a.revision).map(summary),attribution:a.attribution};
+        summaries,attribution:a.attribution};
 }
 
-type DetailRows = { rows: DetailArchiveRecord[]; summaries: SummaryRecord[] };
+type DetailRows = { rows: DetailArchiveRecord[]; summaries: ReturnType<typeof summariesByRevision> };
 
 function validateWindow(siteId: string, start: Date, end: Date) {
     if (!siteId || !Number.isSafeInteger(+start) || !Number.isSafeInteger(+end) || +end - +start > 366 * 86400000) {
@@ -115,7 +108,7 @@ export class HistoryReads implements HistorySnapshotStore {
 
     private async resolveDetail(read: DetailRows): Promise<HistorySnapshot> {
         const rows = await this.withPayloads(read.rows);
-        return { days: rows.map(row => detailDay(row, read.summaries)) };
+        return { days: rows.map(row => detailDay(row, read.summaries.get(row.revision) ?? [])) };
     }
 
     async readSnapshot(siteId: string, start: Date, end: Date): Promise<HistorySnapshot> {
@@ -128,7 +121,7 @@ export class HistoryReads implements HistorySnapshotStore {
                 JOIN "EnergyDayArchive" a USING (site_id,day_start,revision)
                 WHERE a.site_id=$1 AND a.day_start < $3 AND a.day_end > $2
                 ORDER BY s.day_start,s.tariff_id,s.tariff_schedule_id NULLS FIRST`, [siteId,start,end]);
-            return { rows: archives.rows, summaries: summaries.rows };
+            return { rows: archives.rows, summaries: summariesByRevision(summaries.rows) };
         });
         return this.resolveDetail(read);
     }
@@ -185,12 +178,13 @@ export class HistoryReads implements HistorySnapshotStore {
                 AND NOT (day_start >= $2 AND day_end <= $3 AND ${checksumHexSql('metadata_checksum')} IS NOT NULL) AND ${HAS_SAMPLES_SQL()} ORDER BY day_start`,[siteId,start,end]);
             const summaries=(await client.query<SummaryRecord>(`SELECT s.* FROM "EnergyDaySummary" s JOIN "EnergyDayArchive" a USING (site_id,day_start,revision)
                 WHERE a.site_id=$1 AND a.day_start<$3 AND a.day_end>$2 ORDER BY s.day_start,s.tariff_id,s.tariff_schedule_id NULLS FIRST`,[siteId,start,end])).rows;
+            const byRevision = summariesByRevision(summaries);
             const fullDays=full.rows.map(a=>({siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end),attributionComplete:a.attribution_complete,
                 sampleCount:a.sample_count,first:new Date(a.first_timestamp??NaN),last:new Date(a.last_timestamp??NaN),
-                maxInteriorGapMs:a.max_interior_gap_ms??NaN,checksum:a.metadata_checksum??'',checksumVersion:a.metadata_version,summaries:summaries.filter(s=>s.revision===a.revision).map(summary),
+                maxInteriorGapMs:a.max_interior_gap_ms??NaN,checksum:a.metadata_checksum??'',checksumVersion:a.metadata_version,summaries:byRevision.get(a.revision) ?? [],
                 attribution:a.attribution!}));
             if (full.rows.some(a=>a.format_version!==2||a.metadata_version!==3)) throw new Error('Unsupported archive version');
-            return {snapshot:{timezone:site.rows[0]?.timezone??null,fullDays,detail:{days:[]}},partial:{rows:partial.rows,summaries}};
+            return {snapshot:{timezone:site.rows[0]?.timezone??null,fullDays,detail:{days:[]}},partial:{rows:partial.rows,summaries:byRevision}};
         });
         return partial ? { ...snapshot, detail: await this.resolveDetail(partial) } : snapshot;
     }
@@ -198,65 +192,9 @@ export class HistoryReads implements HistorySnapshotStore {
     async readScalarSnapshot(siteId:string,start:Date,end:Date,mode:ScalarHistoryMode):Promise<ScalarHistorySnapshot> {
         validateWindow(siteId, start, end);
         if(start>=end) return {timezone:null,aggregates:[],coverage:[],detail:{days:[]}};
-        const { snapshot, partial } = await this.readTransaction(async client => {
-            const currentDay = mode.currentDay;
-            if (currentDay) {
-                // Prove the whole-day projection answers the original sample window.
-                // Repeatable read keeps the proof, digest and totals on one revision.
-                const guard = await client.query<{ compatible: boolean }>(`SELECT NOT EXISTS (
-                    SELECT 1 FROM "EnergyDayArchive" a WHERE a.site_id=$1
-                        AND a.day_start >= $2 AND a.day_start < $4 AND ${HAS_SAMPLES_SQL('a.')}
-                        AND (a.day_start = $2 AND a.day_end = $3 AND ${MODERN_METADATA_SQL('a.')}
-                            AND a.axis='grid' AND a.last_timestamp < $4 AND a.attribution_complete
-                            AND ${DAY_ATTRIBUTION_SQL('a.')}->'segments' = $5::jsonb) IS NOT TRUE
-                ) AS compatible`, [siteId, currentDay.start, end, currentDay.cutoff, JSON.stringify(currentDay.segments)]);
-                if (!guard.rows[0]?.compatible) {
-                    return { snapshot: { currentDayCompatible: false, timezone: null, aggregates: [], coverage: [], detail: { days: [] } }, partial: null };
-                }
-            }
-            // verify_compact_day_range checks every whole modern day in one query (raising on a
-            // mismatch); only billing reads need the attribution lookup.
-            const site=await client.query<{timezone:string;has_detail:boolean;verified:boolean;attribution_complete?:boolean}>(`SELECT timezone,
-                EXISTS (SELECT 1 FROM "EnergyDayArchive" a WHERE a.site_id=$1 AND a.day_start<$3 AND a.day_end>$2
-                    AND NOT(a.day_start >= $2 AND a.day_end <= $3 AND ${MODERN_METADATA_SQL('a.')}) AND ${HAS_SAMPLES_SQL('a.')}) AS has_detail,
-                public.verify_compact_day_range($1,$2,$3) AS verified${mode.billing?`,
-                COALESCE((SELECT bool_and(a.attribution_complete AND NOT EXISTS (
-                    SELECT 1 FROM "EnergyDaySummary" s WHERE s.site_id=a.site_id AND s.day_start=a.day_start AND s.revision=a.revision AND s.tariff_schedule_id IS NULL
-                )) FROM "EnergyDayArchive" a WHERE a.site_id=$1 AND a.day_start >= $2 AND a.day_end <= $3
-                    AND ${MODERN_METADATA_SQL('a.')}),true) AS attribution_complete`:''}
-                FROM "Site" WHERE id=$1`,[siteId,start,end]);
-            if(site.rows[0] && !site.rows[0].verified) throw new Error('Day metadata mismatch');
-            const timezone=site.rows[0]?.timezone??null;
-            const aggregates:CycleAggregateRow[]=[];const coverage:DailyCoverageStat[]=[];
-            const eligible=`SELECT a.site_id,a.day_start,a.revision,a.first_timestamp,a.last_timestamp,a.sample_count,a.max_interior_gap_ms,
-                ${SETTLED_ARCHIVE_DAY_SQL} AS settled,(a.metadata_version=3 AND a.status='open') AS is_open,a.fetched_at FROM "EnergyDayArchive" a WHERE a.site_id=$1 AND a.day_start >= $2 AND a.day_end <= $3
-                AND ${MODERN_METADATA_SQL('a.')}`;
-            if(mode.billing) {
-                const result=await client.query<CycleAggregateRow>(`WITH eligible AS MATERIALIZED (${eligible})
-                    SELECT s.day_start AS day,s.tariff_id,s.tariff_schedule_id,s.load_power,s.solar_power,s.grid_power,s.battery_power
-                    FROM "EnergyDaySummary" s JOIN eligible a USING(site_id,day_start,revision) ORDER BY day,tariff_id,tariff_schedule_id`,[siteId,start,end]);
-                aggregates.push(...result.rows.map(r=>({...r,day:new Date(r.day),tariff_id:Number(r.tariff_id),tariff_schedule_id:r.tariff_schedule_id===null?null:Number(r.tariff_schedule_id),
-                    load_power:Number(r.load_power),solar_power:Number(r.solar_power),grid_power:Number(r.grid_power),battery_power:Number(r.battery_power)})));
-            }
-            if ((mode.coverage || currentDay) && timezone) {
-                const currentDayOnly = currentDay && !mode.coverage;
-                const result=await client.query<{key:string;count:number;first:Date;last:Date;gap:number;settled:boolean;is_open:boolean;fetched_at:Date|null}>(`WITH eligible AS MATERIALIZED (${eligible})
-                    SELECT to_char(day_start AT TIME ZONE $4::text,'YYYY-MM-DD') AS key,sample_count AS count,
-                        first_timestamp AS first,last_timestamp AS last,max_interior_gap_ms AS gap,settled,is_open,fetched_at
-                    FROM eligible ${currentDayOnly ? 'WHERE day_start=$5' : ''} ORDER BY day_start`,
-                    currentDayOnly ? [siteId,start,end,timezone,currentDay.start] : [siteId,start,end,timezone]);
-                coverage.push(...result.rows.map(r=>({localDayKey:r.key,count:r.count,first:new Date(r.first),last:new Date(r.last),maxInteriorGapMs:r.gap,archived:r.settled,
-                    ...(r.is_open?{open:true}:{}),...(r.fetched_at?{fetchedAt:new Date(r.fetched_at)}:{})})));
-            }
-            const partial=site.rows[0]?.has_detail?await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<$3 AND day_end>$2
-                AND NOT (day_start >= $2 AND day_end <= $3 AND ${MODERN_METADATA_SQL()}) AND ${HAS_SAMPLES_SQL()} ORDER BY day_start`,[siteId,start,end]):{rows:[]};
-            const summaries=partial.rows.length?(await client.query<SummaryRecord>(`SELECT s.* FROM "EnergyDaySummary" s JOIN "EnergyDayArchive" a USING(site_id,day_start,revision)
-                WHERE a.site_id=$1 AND a.day_start<$3 AND a.day_end>$2 AND NOT (a.day_start >= $2 AND a.day_end <= $3 AND ${MODERN_METADATA_SQL('a.')})
-                ORDER BY s.day_start,s.tariff_id,s.tariff_schedule_id NULLS FIRST`,[siteId,start,end])).rows:[];
-            return {snapshot:{...(currentDay ? {currentDayCompatible: true} : {}),
-                ...(mode.billing?{attributionComplete:site.rows[0]?.attribution_complete??true}:{}),timezone,aggregates,coverage,detail:{days:[]}},
-                partial:{rows:partial.rows,summaries}};
-        });
+        const { snapshot, partial } = await this.readTransaction(client =>
+            readScalarRows(client, siteId, start, end, mode)
+        );
         return partial ? { ...snapshot, detail: await this.resolveDetail(partial) } : snapshot;
     }
 
