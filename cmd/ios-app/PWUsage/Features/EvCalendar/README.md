@@ -6,7 +6,7 @@ across a home switch must check the session generation as well as the home ID be
 
 | Folder | Responsibility |
 | --- | --- |
-| Forecast | Live and saved charging plans, shared requests, expiry, cooldown and protected storage |
+| EvCalendarModel+Forecast | Session validation, plan persistence and reminder integration |
 | Trips | All Trips UI, MapKit routes and the app trip editor |
 | Map | WeatherKit adapter for the rounded destination supplied by the calendar |
 | Reminders | Permission, saved charge choices, scheduling, notification cleanup and debug controls |
@@ -26,6 +26,8 @@ Trip weather presentation owns opt-in scope, attribution retries, cache expiry a
 app supplies WeatherKit and displays the attribution. Map pins and home coordinates are never substitutes
 for a missing weather location.
 
+`PWUsagePresentation/EvCalendar/EvForecastModel` owns shared requests, expiry, cooldown and Smart Shift prompts.
+`PWUsageHistory/EvPlanStore` owns protected snapshots, saved choices and location markers.
 The model extensions coordinate these parts. A calendar sync includes both the forecast and its trips.
 A failed session check keeps offline readings while cancelling network work. A changed location hides
 old distances until a fresh forecast validates them. Sign-out clears the in-memory plan and reminders.

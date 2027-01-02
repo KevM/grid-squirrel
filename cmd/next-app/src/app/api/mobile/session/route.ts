@@ -59,8 +59,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError('Login handoff is invalid or expired', 401);
   }
 
-  const currentSites = await new SiteRepo().getSitesForUser(claims.userId);
-  const currentSiteIds = new Set(currentSites.map(site => site.id));
+  const currentSiteIds = new Set(await new SiteRepo().getSiteIdsForUser(claims.userId));
   const siteIds = claims.siteIds.filter(siteId => currentSiteIds.has(siteId));
   const roles = user.roles || [];
   // A handoff issued for a connect may end on an account with no sites; the app then shows its no-sites screen.

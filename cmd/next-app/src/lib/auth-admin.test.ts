@@ -13,6 +13,7 @@ const activeUser = async () => ({ isActive: true, sessionVersion: 0, roles: ['us
 const activeAdmin = async () => ({ isActive: true, sessionVersion: 0, roles: ['admin'] });
 let siteTable: Site[] = [];
 const mockEnergyRepo = {
+    getSiteIdsForUser: vi.fn(async (userId: string) => siteTable.filter(site => site.user_id === userId).map(site => site.id)),
     getSitesForUser: vi.fn(async (userId: string) => siteTable.filter(site => site.user_id === userId)),
     getSites: vi.fn(async () => { throw new Error('all-sites loader must not be called'); }),
     getSitesByIds: vi.fn(async (ids: string[]) => siteTable.filter(site => ids.includes(site.id))),

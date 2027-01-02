@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     cookieDelete: vi.fn(),
     cookieGet: vi.fn(),
     getAuthState: vi.fn(),
-    getSitesForUser: vi.fn(),
+    getSiteIdsForUser: vi.fn(),
     logEvent: vi.fn(),
     isSessionRevoked: vi.fn(),
 }));
@@ -26,7 +26,7 @@ vi.mock('./user-repo', () => ({
 
 vi.mock('./site-repo', () => ({
     SiteRepo: class {
-        getSitesForUser = mocks.getSitesForUser;
+        getSiteIdsForUser = mocks.getSiteIdsForUser;
     },
 }));
 
@@ -48,7 +48,7 @@ describe('issueWebSession', () => {
         mocks.cookies.mockResolvedValue({ set: mocks.cookieSet, delete: mocks.cookieDelete, get: mocks.cookieGet });
         mocks.cookieGet.mockReturnValue(undefined);
         mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 3, roles: ['user'] });
-        mocks.getSitesForUser.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
+        mocks.getSiteIdsForUser.mockResolvedValue(['s1', 's2']);
         mocks.isSessionRevoked.mockResolvedValue(false);
     });
 
@@ -58,7 +58,7 @@ describe('issueWebSession', () => {
             await issueWebSession('user-1', new Request('https://pwusage.test/x'), method);
             if (method === 'email' || method === 'passkey') {
                 expect(mocks.reconcile).toHaveBeenCalledWith('user-1');
-                expect(mocks.reconcile).toHaveBeenCalledBefore(mocks.getSitesForUser);
+                expect(mocks.reconcile).toHaveBeenCalledBefore(mocks.getSiteIdsForUser);
             } else {
                 expect(mocks.reconcile).not.toHaveBeenCalled();
             }
@@ -104,7 +104,7 @@ describe('issueWebSession', () => {
     });
 
     it('issues a session for an account with no sites', async () => {
-        mocks.getSitesForUser.mockResolvedValue([]);
+        mocks.getSiteIdsForUser.mockResolvedValue([]);
 
         await issueWebSession('email-only-user', new NextRequest('https://pwusage.test/login'), 'email');
 
@@ -119,7 +119,7 @@ describe('issueWebSession', () => {
             roles: ['admin'],
         });
 
-        expect(mocks.getSitesForUser).not.toHaveBeenCalled();
+        expect(mocks.getSiteIdsForUser).not.toHaveBeenCalled();
         expect(verifySiteToken(issuedToken())).toMatchObject({
             sites: ['from-login'],
             roles: ['admin'],
@@ -190,7 +190,7 @@ describe('issueWebSession', () => {
 
     it('does not continue a session for a deleted account', async () => {
         mocks.getAuthState.mockResolvedValue(null);
-        mocks.getSitesForUser.mockResolvedValue([]);
+        mocks.getSiteIdsForUser.mockResolvedValue([]);
         const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
             undefined, { continuingSessionVersion: 0 });
         expect(issued).toBe(false);
