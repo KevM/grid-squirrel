@@ -347,3 +347,20 @@ export function offersTeslaSyncAfterApplying(
   if (request.effectiveFrom > today) return false;
   return request.effectiveTo === null || today <= request.effectiveTo;
 }
+
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** Says which plan is newer, matching the iOS banner. */
+export function teslaDivergenceCopy(sync: SiteTariffsTimelineResponse['teslaSync']): { title: string; detail: string } {
+  const planName = sync.latestTariffName ? `"${sync.latestTariffName}"` : 'Its plan';
+  const ours = sync.activeManualUpdatedAt ? Date.parse(sync.activeManualUpdatedAt) : NaN;
+  const theirs = sync.latestUpdatedAt ? Date.parse(sync.latestUpdatedAt) : NaN;
+  if (!Number.isNaN(ours) && !Number.isNaN(theirs)) {
+    return ours >= theirs
+      ? { title: "Your custom plan is newer than Tesla's", detail: `${planName} in your Tesla account hasn't changed since ${formatDay(sync.latestUpdatedAt as string)}.` }
+      : { title: 'Tesla changed its plan after your custom plan', detail: `${planName} was updated in your Tesla account on ${formatDay(sync.latestUpdatedAt as string)}; yours was saved ${formatDay(sync.activeManualUpdatedAt as string)}.` };
+  }
+  return { title: "Tesla's plan differs from your custom plan", detail: `${planName} is saved in your Tesla account.` };
+}

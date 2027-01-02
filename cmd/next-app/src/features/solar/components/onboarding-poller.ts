@@ -1,3 +1,4 @@
+import { isOnboardingActive } from '../domain/onboarding-state';
 import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/features/solar/contracts/history-onboarding';
 import type { SiteSolarLayoutRow } from '../contracts/layout';
 import type { SolarSystemPresentation } from '../presentation/solar-system-presentation';
@@ -38,7 +39,7 @@ function nextDelay(status: number, step: StepResponse, surface: keyof typeof tim
     return Math.max(new Date(step.onboarding.nextAttemptAt).getTime() - Date.now(), 5000);
   }
   // An edit can invalidate a final snapshot without cancelling server backoff.
-  if (superseded || step.onboarding?.status === 'active' || step.onboarding?.status === 'running') {
+  if (superseded || isOnboardingActive(step.onboarding?.status)) {
     return timing[surface].active;
   }
   return null;

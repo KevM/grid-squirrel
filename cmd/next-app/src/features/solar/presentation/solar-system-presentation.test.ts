@@ -59,6 +59,28 @@ function makeLayout(overrides: Partial<SiteSolarLayoutRow> = {}): SiteSolarLayou
 }
 
 describe('solar-system-presentation', () => {
+  it('prioritizes reconnect over missing coordinates and waiting', () => {
+    const pres = buildSolarSystemPresentation({
+      onboarding: makeOnboarding({ status: 'paused', pauseReason: 'reconnect_tesla' }),
+      solarLayout: null,
+      now: new Date('2026-11-28T12:00:00Z'),
+      userRetryAfter: new Date('2026-11-28T13:00:00Z'),
+    });
+    expect(pres).toMatchObject({ phase: 'needsReconnect', action: 'reconnectTesla', showsBanner: false });
+  });
+
+  it('uses the later retry deadline without exposing internal state', () => {
+    const pres = buildSolarSystemPresentation({
+      onboarding: makeOnboarding({ nextAttemptAt: new Date('2026-11-28T14:00:00Z') }),
+      solarLayout: makeLayout(),
+      now: new Date('2026-11-28T12:00:00Z'),
+      userRetryAfter: new Date('2026-11-28T13:00:00Z'),
+    });
+    expect(pres).toMatchObject({ phase: 'waiting', showsBanner: true });
+    expect(pres.statusLine).toContain('2:00');
+    expect(pres).not.toHaveProperty('waitingUntil');
+  });
+
   it('formats compass directions', () => {
     expect(SolarSystemCompass.abbreviation(180)).toBe('S');
     expect(SolarSystemCompass.abbreviation(202)).toBe('SSW');

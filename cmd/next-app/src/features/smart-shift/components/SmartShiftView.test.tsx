@@ -1232,6 +1232,22 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect((screen.getByLabelText('Target charge (%)') as HTMLInputElement).value).toBe('65');
   });
 
+  it('keeps the current home when a deferred calendar response belongs to another site', async () => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const forecast = pendingForecast();
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/forecast') ? pending : Response.json({ trips: [] })));
+    render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
+      initialEvForecast={forecast} />);
+    await act(async () => finish(Response.json({
+      forecast: { ...forecast, siteId: 'other', syncPending: false, hasStaleTripEstimates: true },
+    })));
+    expect(screen.getByText(/No planned drives found/i)).toBeTruthy();
+    expect(screen.queryByText(/Trip estimates need an update/)).toBeNull();
+  });
+
   it('refetches the EV forecast in place when SSR deferred a stale calendar sync (syncPending)', async () => {
     const car = makeCarJob('car-1', 'EV', true, 0);
     const model = makeReadyModel([car], 'car-1');

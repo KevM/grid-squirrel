@@ -183,6 +183,10 @@ describe('oauth-repo', () => {
             expect.stringContaining('UPDATE "OAuthGrant"'),
             ['grant-99'],
         );
+        expect(mockClientQuery.mock.calls.slice(-2)).toEqual([
+            [expect.stringContaining('UPDATE "OAuthToken"'), ['grant-99']],
+            ['COMMIT'],
+        ]);
     });
 
     it('rotateRefreshToken rotates tokens and caps refresh expiry at grant max_expires_at', async () => {
@@ -267,6 +271,10 @@ describe('oauth-repo', () => {
             expect.stringContaining('UPDATE "OAuthGrant"'),
             ['grant-compromised'],
         );
+        expect(mockClientQuery.mock.calls.slice(-2)).toEqual([
+            [expect.stringContaining('UPDATE "OAuthToken"'), ['grant-compromised']],
+            ['COMMIT'],
+        ]);
     });
 
     it('authenticateGrantToken rejects non-pwu_oat_ tokens and intersects live SiteMember', async () => {

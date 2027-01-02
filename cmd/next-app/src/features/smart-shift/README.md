@@ -36,4 +36,4 @@ access and HTTP responses. [Job commands](server/job-commands.ts) coordinate Loa
 and EV calendar invalidation. Keep this orchestration here so neither shared feature needs to
 import Smart Shift. A failed calendar refresh is logged separately from a successful write.
 
-[Job selection](presentation/job-selection.ts) reconciles server renders and in-flight replies with the job on screen. The [pricing client](components/pricing-client.ts) owns pricing reads and job write payloads for the view and background revalidation. The view controls debounce and when to apply a reply.
+[Job selection](presentation/job-selection.ts) reconciles server renders and in-flight replies with the job on screen. The [pricing client](components/pricing-client.ts) owns pricing reads and job write payloads for the view and background revalidation. The view controls charge edit debounce and pricing replies. [EV forecast state](components/use-smart-shift-forecast.ts) owns deferred calendar reads, retries, and reconciliation with charge confirmations. Both background and explicit reads verify the site before updating the card.

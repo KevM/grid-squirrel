@@ -6,7 +6,7 @@ import Testing
 /// What the page shows (loading, answer or blocked), which details it opens, and the sheet bookkeeping.
 struct SmartShiftPageContentTests {
     typealias Menu = SmartShiftTitleMenuTests
-    typealias Base = SmartShiftPresentationTests
+    typealias Base = SmartShiftJobFixtures
 
     static let saved = EvPlanSnapshot(
         forecast: EvPlanFixtures.forecast(vehicles: [Menu.planned]), trips: [], savedAt: Base.now)

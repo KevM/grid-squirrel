@@ -6,18 +6,20 @@ Start with `components/TariffList.tsx` for the plan list, `RatePlanChangeDialog.
 - `domain/rate-plan-editor.ts` owns schedule and price drafts. [Plan dates](domain/rate-plan-dates.ts) shares start limits with server validation and indexes gaps by period. [Review state](domain/rate-plan-review.ts) handles preview and apply transitions independently of the schedule engine. Use `domain/rate-plan-eligibility.ts` to determine available sources.
 - `presentation/rate-plan-presentation.ts` formats plan dates, ranges and sync status.
 
+[Period lists](components/RatePlanPeriods.tsx) place edit and gap actions on actual and comparison plans. [Plan details](components/RatePlanDetails.tsx) render source, verification, prices and schedules for both.
+
 ## Restoring Tesla rates
 
 [Selection spans](server/selection-spans.ts) split a displayed plan at saved original boundaries.
 [Restoration](server/tariff-restoration.ts) records the covered parts of each original and resolves
-them when the owner restores a plan. Both use [inclusive site dates](domain/period-dates.ts).
+them when the owner restores a plan. [Inclusive site dates](domain/period-dates.ts) define which pieces survive replacement in the selection review, AI batch preview and stored timeline.
 Preserve the distinction between the selection that replaced a plan and the original Tesla selection.
 
 ## History and selection
 
 - [Timeline reads](server/load-timeline.ts) fetch the latest Tesla version and its upgrade notice together. [Selection audit](server/selection-audit.ts) joins originals and viewer-specific verifications by selection ID.
 - [Effective period selection](domain/effective-period.ts) selects the covering plan, then the nearest prior or earliest plan for gaps. Billing, display and export-rate comparisons share this choice. [Timeline response assembly](server/timeline-response.ts) maps loaded rows to the timeline and review snapshots without querying the database.
-- `domain/tariff-timeline.ts` owns calendar spans and schedule validation. `domain/tariff-estimates.ts` fits estimates around protected spans.
+- `domain/tariff-timeline.ts` owns calendar spans and schedule validation. [Schedule conversion](domain/tariff-schedules.ts) splits overnight windows and projects stored rules into weekday, weekend and day-specific rates for review and Tesla sync. `domain/tariff-estimates.ts` fits estimates around protected spans.
 - `server/tariff-repo.ts` stores [append-only tariff versions](../../../../../DesignDecisions.md#2-append-only-tariff-versioning). Use `server/tariff-selection-service.ts` for preview and selection. Direct selections, reviewed changes and [AI imports](server/apply-handoff.ts) share a [selection transaction](server/selection-transaction.ts). Lock the site before review, queue affected actual history before commit and invalidate changed sites after release.
 - [Tariff graph storage](server/tariff-graph.ts) reads and appends complete versions. [Period storage](server/tariff-period-store.ts) uses one read and mutation path for actual and comparison periods. [Estimate storage](server/tariff-estimate-store.ts) reconciles automatic spans. [Selection storage](server/tariff-selection-store.ts) records choices, verifications and revisions. Pass the caller’s transaction client to each write.
 - [Actual period edits](server/actual-period-edits.ts) queue affected history. [Comparison edits](server/reference-period-edits.ts) refresh reference estimates. Both use [the period transaction](server/period-edit.ts) for site locking, revision updates and cache invalidation after commit. Reload the timeline after releasing the connection.
@@ -39,13 +41,15 @@ intervals and passes the reviewed inputs to the [review hash](server/review-hash
 
 ## Tesla sync
 
-Use `server/tesla-tariff-sync-service.ts` for preview and commit. The repository records attempts. The importer passes fresh site information to `server/settle-tesla-sync.ts`, which compares each outstanding attempt against its original payload.
+Use `server/tesla-tariff-sync-service.ts` for preview and commit. [Preparation](server/prepare-tesla-sync.ts) builds the payload and fingerprint shared by preview and commit. [Failure classification](server/tesla-sync-errors.ts) distinguishes definite refusals from ambiguous writes that require a read-back. The repository records attempts. The importer passes fresh site information to `server/settle-tesla-sync.ts`, which compares each outstanding attempt against its original payload.
 
 `domain/tesla-plan.ts` validates, adjusts and compares rates and builds the outbound payload. `server/tesla-tou-sync.ts` parses the stored tariff once, retaining the weekday-specific flag alongside the projected seasons. A weekday/weekend summary alone cannot establish a match.
 
 Use [calendar days](../../lib/calendar-day.ts) for plain day arithmetic and site-local labels shared with history sync. Keep tariff-specific validity rules in the timeline.
 
 ## Utility estimates
+
+[Selection service](server/tariff-selection-service.ts) loads fresh site context and validates each preview and commit. [Public selection](server/public-selection.ts) owns utility matching, monthly usage and revision expansion before the site lock. The locked commit still checks the reviewed inputs.
 
 [Conversion and matching](domain/urdb) translate utility rates into tariff seasons and compare revisions. [Public plan conversion](server/public-rate-conversion.ts) records currency checks, approximations and export provenance. Selection, history and estimates share [revision rules](server/urdb/revisions.ts), [monthly usage](server/urdb/monthly-usage.ts) and a [request-local client](server/urdb/memoised-api.ts). [Estimate previews](server/urdb/estimate-preview.ts) read a snapshot and calculate proposed changes. Only the [job](server/urdb/estimate-job.ts) claims work and applies those changes. [History candidates](server/urdb/history-candidates.ts) and [expansion](server/urdb/history-expand.ts) serve selection previews. The [URDB client](../../lib/urdb/client.ts), provider types, utility aliases and recorded fixtures stay shared.
 
@@ -55,6 +59,8 @@ utility and site-local history window for previews and saves. Expand actual rate
 rates under one deadline. [History writes](server/write-rate-history.ts), [country changes](server/write-rate-country.ts) and
 [utility settings](server/write-site-utility.ts) share a [transaction](server/utility-transaction.ts).
 Queue the full changed date range before commit and release the connection before invalidating the cache.
+
+[Tesla export credits](server/tesla-rate-fallback.ts) prefer the plan covering the requested date, then a preserved original, then the latest real Tesla tariff. The history guide uses the last option directly.
 
 ## AI handoff files
 

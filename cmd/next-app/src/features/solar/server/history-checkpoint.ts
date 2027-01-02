@@ -3,13 +3,14 @@ import type { readSolarHistoryDays } from '@/lib/history-day-reads';
 import type { SolarLayoutRepo } from './solar-layout-repo';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
 import type { classifySolarDaysWasm, detectSolarLayoutWasm, evaluateHistoryCheckpointWasm } from '@/features/solar/server/solar-layout-wasm';
+import { hasUsableLocation } from '../domain/onboarding-state';
 import { encodeDayLedger } from '@/features/solar/domain/day-ledger';
 import type { SiteHistoryFinishReason, SolarLayoutSample } from '@/features/solar/contracts/layout';
 import { isUsableDetectedResult } from '@/features/solar/domain/effective-layout';
 
 import {
   RECENT_DAYS, INITIAL_CHECKPOINT_DAYS, hasHighConfidenceLayout,
-  hasUsableLocation, isCoarseCheckpointCrossed,
+  isCoarseCheckpointCrossed,
 } from '../domain/history-range';
 
 function mapFinishReason(reason: SiteHistoryFinishReason | null): OnboardingFinishReason | null {

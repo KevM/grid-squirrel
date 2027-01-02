@@ -1,5 +1,6 @@
 'use client';
 
+import { useSmartShiftForecast } from './use-smart-shift-forecast';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
@@ -46,7 +47,7 @@ export function SmartShiftView({
     const [presentation, setPresentation] = useState<SmartShiftScreenPresentation | null>(
         initialPresentation,
     );
-    const [evForecast, setEvForecast] = useState<EvCalendarForecastDTO | null>(initialEvForecast);
+    const { evForecast, refreshEvForecast, retryForecast, applyForecastUpdate } = useSmartShiftForecast(siteId, syncedInitial);
     const [selectedJobId, setSelectedJobId] = useState(() => defaultJobId(initialModel));
     const [selectedChoice, setSelectedChoice] = useState<SmartShiftChoiceID>('recommended');
 
@@ -71,7 +72,6 @@ export function SmartShiftView({
         setPresentation(reconciled.presentation);
         setSelectedJobId(reconciled.selectedJobId);
         setSelectedChoice(reconciled.selectedChoice);
-        setEvForecast(initialEvForecast);
     }
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
     const [manageOpen, setManageOpen] = useState<boolean | string>(false);
@@ -85,18 +85,6 @@ export function SmartShiftView({
     const activeAbortRef = useRef<AbortController | null>(null);
     const pricingVersion = useRef(0);
     const requestSeqRef = useRef(0);
-    // Monotonic guard so a background syncPending refetch never overwrites a newer user update.
-    const evForecastVersionRef = useRef(0);
-    // Each rendered card captures its generation. A retry can restore fresh distances
-    // before a write from a previous card returns, so the stale flag alone is insufficient.
-    const retryGenerationRef = useRef(0);
-    const [retryGeneration, setRetryGeneration] = useState(0);
-    // An action can finish in the same render batch as the read that invalidated distances.
-    const staleDistances = useRef(Boolean(initialEvForecast?.hasStaleTripEstimates));
-    useEffect(() => {
-        evForecastVersionRef.current += 1;
-        staleDistances.current = Boolean(initialEvForecast?.hasStaleTripEstimates);
-    }, [initialEvForecast, initialModel, initialPresentation]);
     // Read by async server updates, which must not act on the selection their closure captured.
     const selectedJobIdRef = useRef(selectedJobId);
     useEffect(() => {
@@ -133,48 +121,6 @@ export function SmartShiftView({
         isBusy: confirmingCharge || isUpdating || hasPendingCarEdit,
         onModel: applyServerUpdate,
     });
-
-    const refreshEvForecast = async (syncIfStale = false): Promise<'idle' | 'failed' | 'stale'> => {
-        if (evForecast === null && initialEvForecast === null) return 'failed';
-        const version = ++evForecastVersionRef.current;
-        const path = `/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast`;
-        try {
-            const res = await fetch(syncIfStale ? path : `${path}?sync=0`, { cache: 'no-store' });
-            if (!res.ok || evForecastVersionRef.current !== version) return 'failed';
-            const { forecast } = (await res.json()) as { forecast: EvCalendarForecastDTO };
-            if (evForecastVersionRef.current !== version || forecast?.siteId !== siteId) return 'failed';
-            staleDistances.current = Boolean(forecast.hasStaleTripEstimates);
-            setEvForecast(forecast);
-            return staleDistances.current ? 'stale' : 'idle';
-        } catch {
-            return 'failed';
-        }
-    };
-
-    // When SSR served a cached EV forecast while a stale calendar sync was deferred,
-    // fetch the synced forecast in the background so charge recommendations update in place.
-    const pendingEvSync = Boolean(evForecast?.syncPending);
-    const evForecastGeneratedAt = evForecast?.generatedAt ?? null;
-    useEffect(() => {
-        if (!pendingEvSync) return undefined;
-        const controller = new AbortController();
-        const version = evForecastVersionRef.current;
-        void fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast`, {
-            cache: 'no-store',
-            signal: controller.signal,
-        })
-            .then(async res => {
-                if (!res.ok || controller.signal.aborted) return;
-                const data = (await res.json()) as { forecast?: EvCalendarForecastDTO };
-                if (controller.signal.aborted || evForecastVersionRef.current !== version || !data.forecast) return;
-                staleDistances.current = Boolean(data.forecast?.hasStaleTripEstimates);
-                setEvForecast(data.forecast);
-            })
-            .catch(() => {
-                // Keep the cached forecast on transient refresh failure.
-            });
-        return () => controller.abort();
-    }, [siteId, pendingEvSync, evForecastGeneratedAt]);
 
     const refreshSmartShift = async (jobIdOverride?: string | null, refreshForecast = true) => {
         const version = ++pricingVersion.current;
@@ -326,30 +272,10 @@ export function SmartShiftView({
                     siteId={siteId}
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
-                    onRetry={() => {
-                        retryGenerationRef.current += 1;
-                        setRetryGeneration(retryGenerationRef.current);
-                        return refreshEvForecast(true);
-                    }}
+                    onRetry={retryForecast}
                     onConfirmingCharge={setConfirmingCharge}
                     onForecastUpdated={(next, jobs, confirmedJobId) => {
-                        evForecastVersionRef.current += 1;
-                        // The mutation may predate a home move or be the sync that fixed it.
-                        // Verify distances independently of the pricing request.
-                        const recheck = staleDistances.current || retryGeneration !== retryGenerationRef.current;
-                        if (recheck) {
-                            if (confirmedJobId) {
-                                // Use the saved job charge until the new forecast arrives.
-                                setEvForecast(current => current && ({
-                                    ...current,
-                                    vehicles: current.vehicles.filter(v => v.vehicleJobId !== confirmedJobId),
-                                }));
-                            }
-                            void refreshEvForecast();
-                        } else {
-                            staleDistances.current = Boolean(next?.hasStaleTripEstimates);
-                            setEvForecast(next);
-                        }
+                        const recheck = applyForecastUpdate(next, confirmedJobId);
                         if (!jobs) return;
                         // Both outcomes return current jobs, even if pricing later fails.
                         setModel(current => current && { ...current, jobs });
