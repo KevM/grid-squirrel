@@ -1,18 +1,6 @@
 import PWUsageCore
 import SwiftUI
 
-extension DestinationHour {
-    var visiblePrecipitationChance: Double? {
-        let percent = (chance * 100).rounded()
-        return percent > 0 ? percent / 100 : nil
-    }
-
-    func formattedTemperature(locale: Locale) -> String {
-        temperature.formatted(.measurement(width: .abbreviated, usage: .weather,
-                                           numberFormatStyle: .number.precision(.fractionLength(0))).locale(locale))
-    }
-}
-
 private struct TripConditions: View {
     @Environment(\.locale) private var locale
     let hour: DestinationHour
@@ -42,14 +30,8 @@ private struct TripPrecipitation: View {
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(precipitationDescription)
+            .accessibilityLabel(hour.precipitationDescription)
         }
-    }
-
-    private var precipitationDescription: String {
-        guard let chance = hour.visiblePrecipitationChance else { return "" }
-        let type = hour.precipitation == .none ? "precipitation" : hour.precipitation.description
-        return "\(chance.formatted(.percent)) chance of \(type)"
     }
 }
 

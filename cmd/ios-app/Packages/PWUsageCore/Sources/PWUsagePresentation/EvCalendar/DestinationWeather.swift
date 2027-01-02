@@ -1,6 +1,6 @@
 import CoreLocation
+import Foundation
 import PWUsageCore
-import WeatherKit
 
 struct DestinationHour: Sendable {
     let start: Date
@@ -8,7 +8,23 @@ struct DestinationHour: Sendable {
     let condition: String
     let temperature: Measurement<UnitTemperature>
     let chance: Double
+    enum Precipitation { case none, rain, snow, hail, sleet, mixed }
     var precipitation: Precipitation = .none
+    var precipitationName = "precipitation"
+
+    var visiblePrecipitationChance: Double? {
+        let percent = (chance * 100).rounded()
+        return percent > 0 ? percent / 100 : nil
+    }
+
+    func formattedTemperature(locale: Locale) -> String {
+        temperature.formatted(.measurement(width: .abbreviated, usage: .weather,
+                                           numberFormatStyle: .number.precision(.fractionLength(0))).locale(locale))
+    }
+    var precipitationDescription: String {
+        guard let chance = visiblePrecipitationChance else { return "" }
+        return "\(chance.formatted(.percent)) chance of \(precipitationName)"
+    }
 
     var precipitationSymbol: String {
         switch precipitation {
@@ -16,7 +32,6 @@ struct DestinationHour: Sendable {
         case .hail: "cloud.hail.fill"
         case .sleet, .mixed: "cloud.sleet.fill"
         case .rain, .none: "drop.fill"
-        @unknown default: "drop.fill"
         }
     }
 
@@ -52,7 +67,7 @@ actor DestinationWeather {
 
     private var forecasts: [Forecast] = []
 
-    init(fetch: @escaping Fetch = DestinationWeather.hourly) {
+    init(fetch: @escaping Fetch) {
         self.fetch = fetch
     }
 
@@ -61,18 +76,6 @@ actor DestinationWeather {
     static func forecastWindow(now: Date) -> DateInterval {
         let start = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
         return DateInterval(start: start, duration: 75 * 3600)
-    }
-
-    private static func hourly(_ point: EvLatLng) async throws -> [DestinationHour] {
-        let place = CLLocation(latitude: point.latitude, longitude: point.longitude)
-        let window = forecastWindow(now: .now)
-        let hours = try await WeatherService.shared.weather(
-            for: place, including: .hourly(startDate: window.start, endDate: window.end))
-        return hours.map {
-            DestinationHour(start: $0.date, symbol: $0.symbolName, condition: $0.condition.description,
-                            temperature: $0.temperature, chance: $0.precipitationChance,
-                            precipitation: $0.precipitation)
-        }
     }
 
     // A folded day can reopen near the end of a cached forecast’s lifetime.
