@@ -1,4 +1,4 @@
-import { preparePeriodPatch, replacePeriod } from './period-patch';
+import { preparePeriodPatch, recordPeriodSelection, replacePeriod } from './period-patch';
 import type { PoolClient } from 'pg';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
@@ -26,7 +26,6 @@ import { maxEnd, minDate } from '../domain/period-dates';
 import { collectReplacedOriginalsOnClient, storeSelectionOriginalsOnClient } from './tariff-restoration';
 import {
   editPeriod,
-  publicSelectionFields,
   assertCanDeletePeriod,
   assertPeriodLimit,
   assertLegacyMutationPreservesProtectedSpans,
@@ -127,32 +126,11 @@ export async function updatePeriod(
       scope: 'actual', siteId, userId, today, existing, target, patch,
     });
     const {
-      nextFrom, nextTo, targetTariffId, seasonCount, nextSource, nextContentHash, protectedPublicMeta, protectedTeslaMeta,
+      nextFrom, nextTo, targetTariffId, seasonCount,
     } = prepared;
 
     const replacedOriginals = await collectReplacedOriginalsOnClient(client, existing, nextFrom, nextTo);
-    const selectionId = await insertTariffSelectionOnClient(client, {
-      siteId,
-      scope: 'actual',
-      tariffId: targetTariffId,
-      effectiveFrom: nextFrom,
-      effectiveTo: nextTo,
-      source: nextSource,
-      choiceKind: 'owner',
-      candidateKind: nextSource === 'tesla'
-        ? (protectedTeslaMeta?.candidateKind ?? 'tesla_sync')
-        : nextSource === 'estimated'
-          ? 'public'
-          : 'manual',
-      selectedByUserId: userId,
-      restoredFromSelectionId: protectedTeslaMeta?.restoredFromSelectionId ?? null,
-      ...(protectedPublicMeta
-        ? publicSelectionFields(protectedPublicMeta)
-        : {
-            exportRateProvenance: nextSource === 'tesla' ? 'tesla' : 'manual',
-          }),
-      selectedContentHash: nextContentHash,
-    });
+    const selectionId = await recordPeriodSelection(client, prepared);
     await storeSelectionOriginalsOnClient(client, siteId, 'actual', selectionId, replacedOriginals);
 
     await replacePeriod(client, prepared, selectionId);

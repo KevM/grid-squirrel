@@ -1,4 +1,4 @@
-import { preparePeriodPatch, replacePeriod } from './period-patch';
+import { preparePeriodPatch, recordPeriodSelection, replacePeriod } from './period-patch';
 import { tariffContentHash } from '@/lib/importer/tariff-parser';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import {
@@ -14,7 +14,6 @@ import { insertTariffSelectionOnClient } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';
 import {
   editPeriod,
-  publicSelectionFields,
   assertCanDeletePeriod,
   assertPeriodLimit,
   assertLegacyMutationPreservesProtectedSpans,
@@ -86,26 +85,10 @@ export async function updateReferencePeriod(
       scope: 'reference', siteId, userId, today, existing, target, patch,
     });
     const {
-      nextFrom, nextTo, targetTariffId, seasonCount, nextSource, nextContentHash, protectedPublicMeta,
+      nextFrom, nextTo, targetTariffId, seasonCount,
     } = prepared;
 
-    const selectionId = await insertTariffSelectionOnClient(client, {
-      siteId,
-      scope: 'reference',
-      tariffId: targetTariffId,
-      effectiveFrom: nextFrom,
-      effectiveTo: nextTo,
-      source: nextSource,
-      choiceKind: 'owner',
-      candidateKind: nextSource === 'estimated' ? 'public' : 'manual',
-      selectedByUserId: userId,
-      ...(protectedPublicMeta
-        ? publicSelectionFields(protectedPublicMeta)
-        : {
-            exportRateProvenance: 'manual',
-          }),
-      selectedContentHash: nextContentHash,
-    });
+    const selectionId = await recordPeriodSelection(client, prepared);
 
     await replacePeriod(client, prepared, selectionId);
     await applyEstimatesOnClient(client, siteId, today, 'reference');
