@@ -833,6 +833,8 @@ that sort before the new tip, and run fresh checks against the new merge commit.
 
 ## Cron Jobs
 
+[Site cron routes](src/app/api/cron/site-cron.ts) share authorization, a 50-second I/O deadline and lifecycle logging for history onboarding, tariff repricing, solar forecasts and utility estimates. Each route sets its work budget and selects the site fields included in completion logs.
+
 Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.
 
 - **Calendar retention** (`/api/cron/calendar-retention`): every minute when trips have ended, return times have expired or legacy processed hashes remain. See [calendar retention](src/features/ev-calendar/README.md#retention).
