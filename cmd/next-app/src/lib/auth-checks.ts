@@ -1,24 +1,13 @@
 import { cache } from 'react';
 import { cookies } from 'next/headers';
-import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
-import * as accountOps from './user-repo';
+import { validateSiteSession, type ValidatedSession } from './accounts/validate-session';
 import { SiteRepo, type SiteSummary } from './site-repo';
 import { logSessionRejection } from './observability';
 import { memoizeInRequestContext } from './request-context';
-import { isSessionRevoked } from './session-revocation-repo';
 
 const SITE_AUTH_COOKIE = 'site_auth';
 const SESSION_CONTEXT_KEY = Symbol('pwusage.validatedSession');
 const RESOLVED_AUTH_CONTEXT_KEY = Symbol('pwusage.resolvedAuth');
-
-interface ValidatedSession {
-    userId: string;
-    roles: string[];
-    /** The session_version this session was validated at (DB-checked tokens only). */
-    sessionVersion?: number;
-    sessionId?: string;
-    originalIat?: number;
-}
 
 interface ResolvedAuth extends ValidatedSession {
     siteIds: string[];
@@ -37,35 +26,7 @@ async function validateSession(): Promise<ValidatedSession | null> {
         return null;
     }
 
-    const decoded = verifySiteToken(token);
-    if (!decoded?.sub) return null;
-
-    const [revoked, authState] = await Promise.all([
-        decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
-        accountOps.getAuthState(decoded.sub),
-    ]);
-    if (revoked) {
-        logSessionRejection('revoked-session', decoded.sub);
-        return null;
-    }
-
-    const rejection = validateSessionAgainstAuthState(
-        { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
-        authState
-    );
-    if (rejection) {
-        logSessionRejection(rejection, decoded.sub);
-        return null;
-    }
-    if (!authState) return null;
-
-    return {
-        userId: decoded.sub,
-        roles: authState.roles,
-        sessionVersion: decoded.sv ?? 0,
-        sessionId: decoded.sid,
-        originalIat: decoded.orig_iat,
-    };
+    return (await validateSiteSession(token)).session;
 }
 
 // The connection gate needs a validated identity, not a membership list.

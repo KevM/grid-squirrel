@@ -1,11 +1,10 @@
-import { isSessionRevoked } from './session-revocation-repo';
+import { validateSiteSession } from './accounts/validate-session';
 import { assertTeslaConnection, isTeslaConnectionRequired } from './tesla-refresh-outcome';
 import type { Site } from './db';
 import { TeslaClient } from './tesla-client';
 import type { TeslaClientConfig } from './tesla-fleet-transport';
 import { isTeslaAuthError } from './tesla-fleet-errors';
 import { SiteRepo } from './site-repo';
-import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
 import * as accountOps from './user-repo';
 import { UserAuthState } from './user-repo';
 import { createEnergyRepo } from './energy-repo-factory';
@@ -54,27 +53,15 @@ export class SiteService {
 
     async getAuthorizedSites(options?: AuthorizedSitesOptions): Promise<Site[]> {
         if (this.deps.siteAuthToken) {
-            const decoded = verifySiteToken(this.deps.siteAuthToken);
-            if (!decoded?.sub) throw new Error('Unauthorized: Invalid site token');
-            const [revoked, authState] = await Promise.all([
-                decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
-                this.getAuthState(decoded.sub),
-            ]);
-            if (revoked) throw new Error('Unauthorized: Revoked session');
-            const rejection = validateSessionAgainstAuthState(
-                { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
-                authState
-            );
-            if (rejection) {
-                logSessionRejection(rejection, decoded.sub);
-                if (rejection === 'revoked-session') {
-                    throw new Error('Unauthorized: Revoked session');
-                }
+            const check = await validateSiteSession(this.deps.siteAuthToken, this.deps.getAuthState);
+            if (!check.session) {
+                if (check.reason === 'invalid-token') throw new Error('Unauthorized: Invalid site token');
+                if (check.reason === 'revoked-session') throw new Error('Unauthorized: Revoked session');
                 throw new Error('Unauthorized: Revoked or inactive user');
             }
             // Close stale claims: derive site membership from the DB, not the JWT.
             // The user-scoped query already returns the rows, so no second read.
-            return this.deps.siteRepo.getSitesForUser(decoded.sub, { includeJson: options?.includeJson });
+            return this.deps.siteRepo.getSitesForUser(check.session.userId, { includeJson: options?.includeJson });
         }
 
         if (!this.deps.teslaClient) throw new Error('Unauthorized: No authentication provided');
@@ -202,24 +189,11 @@ export class SiteService {
 
     async validateSiteAccess(siteId: string): Promise<boolean> {
         if (this.deps.siteAuthToken) {
-            const decoded = verifySiteToken(this.deps.siteAuthToken);
-            if (!decoded?.sub) return false;
-            const [revoked, authState] = await Promise.all([
-                decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
-                this.getAuthState(decoded.sub),
-            ]);
-            if (revoked) return false;
-            const rejection = validateSessionAgainstAuthState(
-                { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
-                authState
-            );
-            if (rejection || !authState) {
-                logSessionRejection(rejection ?? 'missing-account', decoded.sub);
-                return false;
-            }
-            const userSites = await this.deps.siteRepo.getSitesForUser(decoded.sub);
+            const { session } = await validateSiteSession(this.deps.siteAuthToken, this.deps.getAuthState);
+            if (!session) return false;
+            const userSites = await this.deps.siteRepo.getSitesForUser(session.userId);
             const allowed = userSites.some(s => s.id === siteId);
-            if (!allowed) logSessionRejection('site-not-assigned', decoded.sub);
+            if (!allowed) logSessionRejection('site-not-assigned', session.userId);
             return allowed;
         }
 
@@ -236,12 +210,6 @@ export class SiteService {
 
         if (!this.deps.siteAuthToken) logSessionRejection('missing-cookie');
         return false;
-    }
-
-    private async getAuthState(userId: string): Promise<UserAuthState | null> {
-        const resolveAuthState = this.deps.getAuthState;
-        if (resolveAuthState) return resolveAuthState(userId);
-        return accountOps.getAuthState(userId);
     }
 
     private async fetchSitesFromApi(): Promise<Set<string>> {

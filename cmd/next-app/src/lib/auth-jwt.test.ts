@@ -6,15 +6,15 @@ const { rejectionLog } = vi.hoisted(() => ({ rejectionLog: vi.fn() }));
 vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: vi.fn().mockResolvedValue(false) }));
 vi.mock('./observability', () => ({ logSessionRejection: rejectionLog }));
 
-const mockGetById = vi.fn();
+const mockGetAuthState = vi.fn();
 const mockGetSitesForUser = vi.fn();
 
 // Mock user-repo and site-repo so the refresh path's claim re-derivation and revocation checks
 // are controllable and never touch the real pg pool / database.
 vi.mock('./user-repo', () => {
     return {
-        getById(id: string) {
-            return mockGetById(id);
+        getAuthState(id: string) {
+            return mockGetAuthState(id);
         },
         isUserActive: vi.fn(),
     };
@@ -51,7 +51,7 @@ function nowSeconds() {
 
 describe('verifySiteToken', () => {
     beforeEach(() => {
-        mockGetById.mockResolvedValue({ is_active: true, roles: [] });
+        mockGetAuthState.mockResolvedValue({ isActive: true, roles: [] });
         mockGetSitesForUser.mockResolvedValue([]);
     });
 
@@ -139,7 +139,7 @@ describe('verifySiteToken', () => {
 describe('checkRefreshNeeded', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mockGetById.mockResolvedValue({ id: 'u1', is_active: true, roles: ['user'], session_version: 0 });
+        mockGetAuthState.mockResolvedValue({ id: 'u1', isActive: true, roles: ['user'], sessionVersion: 0 });
         mockGetSitesForUser.mockResolvedValue([{ id: 's1' }]);
     });
 
@@ -173,7 +173,7 @@ describe('checkRefreshNeeded', () => {
         );
 
         // DB state shows user was demoted to 'user' role and s2 was unassigned
-        mockGetById.mockResolvedValue({ id: 'u1', is_active: true, roles: ['user'], session_version: 0 });
+        mockGetAuthState.mockResolvedValue({ id: 'u1', isActive: true, roles: ['user'], sessionVersion: 0 });
         mockGetSitesForUser.mockResolvedValue([{ id: 's1' }]);
 
         const refreshed = await checkRefreshNeeded(expiringSoon);
@@ -186,7 +186,7 @@ describe('checkRefreshNeeded', () => {
     });
 
     it('stamps the DB session_version into the refreshed token', async () => {
-        mockGetById.mockResolvedValue({ id: 'u1', is_active: true, roles: ['user'], session_version: 2 });
+        mockGetAuthState.mockResolvedValue({ id: 'u1', isActive: true, roles: ['user'], sessionVersion: 2 });
         mockGetSitesForUser.mockResolvedValue([{ id: 's1' }]);
 
         const expiringSoon = jwt.sign(
@@ -205,7 +205,7 @@ describe('checkRefreshNeeded', () => {
     // sign-out-everywhere. Refresh must NOT re-stamp the new sv — that would
     // auto-un-revoke a stolen/old session on its next refresh window.
     it('refuses to refresh a session revoked by a session_version bump', async () => {
-        mockGetById.mockResolvedValue({ id: 'u1', is_active: true, roles: ['user'], session_version: 1 });
+        mockGetAuthState.mockResolvedValue({ id: 'u1', isActive: true, roles: ['user'], sessionVersion: 1 });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const revokedToken = jwt.sign(
@@ -220,7 +220,7 @@ describe('checkRefreshNeeded', () => {
     });
 
     it('treats a legacy token without sv as version 0 and refuses refresh once the DB version is bumped', async () => {
-        mockGetById.mockResolvedValue({ id: 'u1', is_active: true, roles: ['user'], session_version: 1 });
+        mockGetAuthState.mockResolvedValue({ id: 'u1', isActive: true, roles: ['user'], sessionVersion: 1 });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const legacyToken = jwt.sign(
@@ -235,7 +235,7 @@ describe('checkRefreshNeeded', () => {
     });
 
     it('gracefully migrates a legacy token (no sv) to the current DB version when it is still 0', async () => {
-        mockGetById.mockResolvedValue({ id: 'u1', is_active: true, roles: ['user'], session_version: 0 });
+        mockGetAuthState.mockResolvedValue({ id: 'u1', isActive: true, roles: ['user'], sessionVersion: 0 });
         mockGetSitesForUser.mockResolvedValue([{ id: 's1' }]);
 
         const legacyToken = jwt.sign(
@@ -268,7 +268,7 @@ describe('checkRefreshNeeded', () => {
     // their session extended, otherwise JWT-only authz paths that don't recheck
     // user status keep honoring the cookie until the 90-day absolute cap.
     it('refuses to refresh and records rejection when the user has been revoked/deactivated', async () => {
-        mockGetById.mockResolvedValue({ id: 'revoked-user', is_active: false, roles: ['user'] });
+        mockGetAuthState.mockResolvedValue({ id: 'revoked-user', isActive: false, roles: ['user'] });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const expiringSoon = jwt.sign(
@@ -278,7 +278,7 @@ describe('checkRefreshNeeded', () => {
         );
 
         expect(await checkRefreshNeeded(expiringSoon)).toBeNull();
-        expect(mockGetById).toHaveBeenCalledWith('revoked-user');
+        expect(mockGetAuthState).toHaveBeenCalledWith('revoked-user');
         expect(warn.mock.calls.length).toBe(0);
         expect(rejectionLog.mock.lastCall?.[0]).toBe('inactive-account');
     });
@@ -286,8 +286,18 @@ describe('checkRefreshNeeded', () => {
     // Parity with accountOps.isActive(), which requires is_active === true: a NULL
     // is_active (column is nullable BOOLEAN DEFAULT TRUE) must be treated as
     // inactive here too, not silently promoted to active.
+    it('rejects a session that predates a recreated account before reading sites', async () => {
+        const now = Math.floor(Date.now() / 1000);
+        const token = jwt.sign({ sub: 'recreated', sites: [], iat: now - DAY, orig_iat: now - DAY }, TEST_SECRET, { expiresIn: DAY + 60 });
+        mockGetAuthState.mockResolvedValue({ isActive: true, sessionVersion: 0, roles: [], createdAtSeconds: now });
+        mockGetSitesForUser.mockClear();
+        expect(await checkRefreshNeeded(token)).toBeNull();
+        expect(rejectionLog).toHaveBeenCalledWith('revoked-session', 'recreated');
+        expect(mockGetSitesForUser).not.toHaveBeenCalled();
+    });
+
     it('refuses to refresh when is_active is NULL', async () => {
-        mockGetById.mockResolvedValue({ id: 'null-active-user', is_active: null, roles: ['user'] });
+        mockGetAuthState.mockResolvedValue({ id: 'null-active-user', isActive: null, roles: ['user'] });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const expiringSoon = jwt.sign(
@@ -297,13 +307,13 @@ describe('checkRefreshNeeded', () => {
         );
 
         expect(await checkRefreshNeeded(expiringSoon)).toBeNull();
-        expect(mockGetById).toHaveBeenCalledWith('null-active-user');
+        expect(mockGetAuthState).toHaveBeenCalledWith('null-active-user');
         expect(warn.mock.calls.length).toBe(0);
         expect(rejectionLog.mock.lastCall?.[0]).toBe('inactive-account');
     });
 
     it('refuses to refresh and records rejection when the user is not found in DB', async () => {
-        mockGetById.mockResolvedValue(null);
+        mockGetAuthState.mockResolvedValue(null);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const expiringSoon = jwt.sign(
@@ -313,7 +323,7 @@ describe('checkRefreshNeeded', () => {
         );
 
         expect(await checkRefreshNeeded(expiringSoon)).toBeNull();
-        expect(mockGetById).toHaveBeenCalledWith('deleted-user');
+        expect(mockGetAuthState).toHaveBeenCalledWith('deleted-user');
         expect(warn.mock.calls.length).toBe(0);
         expect(rejectionLog.mock.lastCall?.[0]).toBe('missing-account');
     });
