@@ -1,5 +1,6 @@
+import { loadRetryRecords, matchesVerification } from './selection-retry-records';
 import type { PoolClient } from 'pg';
-import type { TariffSelectionRow, TariffSelectionScope, TariffSource } from '@/lib/db-types';
+import type { TariffSelectionScope, TariffSource } from '@/lib/db-types';
 import {
   type CandidateRevision,
   type ExistingTimelineSpanInput,
@@ -161,26 +162,17 @@ export async function findIdempotentRetryOnClient(
     }
 
     const matchedSelectionIds = [...new Set(matchedSpans.map(m => Number(m.span.selectionId)))];
-    const selRes = await client.query<TariffSelectionRow & { created_at_text?: string | null }>(
-      `SELECT id, site_id, scope, tariff_id, effective_from::text, effective_to::text,
-              source, choice_kind, candidate_kind, selected_by_user_id,
-              urdb_label, utility_name, revision_start::text, export_rate_provenance,
-              holidays_use_weekend, approximation_notes, selected_content_hash,
-              restored_from_selection_id, review_hash, timeline_revision, created_at, created_at::text AS created_at_text
-       FROM "TariffSelection"
-       WHERE site_id = $1 AND scope = $2 AND id = ANY($3::int[])`,
-      [siteId, scope, matchedSelectionIds]
-    );
-    if (selRes.rows.length !== matchedSelectionIds.length) return null;
+    const records = await loadRetryRecords(client, siteId, scope, matchedSelectionIds);
+    if (!records || records.byId.size !== matchedSelectionIds.length) return null;
 
-    const firstCreatedMs = new Date(selRes.rows[0].created_at).getTime();
+    const firstCreatedMs = new Date(records.first.created_at).getTime();
     const firstTimelineRevision =
-      selRes.rows[0].timeline_revision !== undefined && selRes.rows[0].timeline_revision !== null
-        ? Number(selRes.rows[0].timeline_revision)
+      records.first.timeline_revision !== undefined && records.first.timeline_revision !== null
+        ? Number(records.first.timeline_revision)
         : null;
 
     for (const m of matchedSpans) {
-      const sel = selRes.rows.find(r => Number(r.id) === Number(m.span.selectionId));
+      const sel = records.byId.get(Number(m.span.selectionId));
       if (!sel) return null;
       if (sel.selected_by_user_id !== userId) return null;
       if (sel.choice_kind !== 'owner' || sel.candidate_kind !== 'restore_tesla') return null;
@@ -198,35 +190,10 @@ export async function findIdempotentRetryOnClient(
       const selTo = sel.effective_to ? sel.effective_to.slice(0, 10) : null;
       if (selTo !== m.target.effectiveTo) return null;
       if (sel.selected_content_hash !== m.target.original.contentHash) return null;
-    }
-
-    const verRes = await client.query<{
-      selection_id: number;
-      tariff_id: number;
-      tariff_content_hash: string;
-      effective_from: string;
-      effective_to: string | null;
-      verified_by_user_id: string | null;
-    }>(
-      `SELECT selection_id, tariff_id, tariff_content_hash, effective_from::text, effective_to::text, verified_by_user_id
-       FROM "TariffSelectionVerification"
-       WHERE selection_id = ANY($1::int[])`,
-      [matchedSelectionIds]
-    );
-
-    if (verifiedAgainstBill) {
-      for (const m of matchedSpans) {
-        const ver = verRes.rows.find(v => Number(v.selection_id) === Number(m.span.selectionId));
-        if (!ver) return null;
-        if (ver.verified_by_user_id !== userId) return null;
-        if (Number(ver.tariff_id) !== m.target.original.tariffId) return null;
-        if (ver.tariff_content_hash !== m.target.original.contentHash) return null;
-        if (ver.effective_from.slice(0, 10) !== m.target.effectiveFrom) return null;
-        const vTo = ver.effective_to ? ver.effective_to.slice(0, 10) : null;
-        if (vTo !== m.target.effectiveTo) return null;
-      }
-    } else if (verRes.rows.length > 0) {
-      return null;
+      if (!matchesVerification(
+        records.verificationById.get(Number(sel.id)), verifiedAgainstBill, userId,
+        m.target.original.tariffId, m.target.original.contentHash, m.target,
+      )) return null;
     }
 
     const maxSelectionId = Math.max(...matchedSelectionIds);
@@ -236,7 +203,7 @@ export async function findIdempotentRetryOnClient(
         siteId,
         scope,
         maxSelectionId,
-        selRes.rows[0].created_at_text ?? selRes.rows[0].created_at,
+        records.first.created_at_text ?? records.first.created_at,
         matchedSelectionIds,
         firstTimelineRevision
       )
@@ -266,23 +233,15 @@ export async function findIdempotentRetryOnClient(
   }
   const selectionIds = matches.map(match => match.coalesced.selectionId);
 
-  const selRes = await client.query<TariffSelectionRow & { created_at_text?: string | null }>(
-    `SELECT id, site_id, scope, tariff_id, effective_from::text, effective_to::text,
-            source, choice_kind, candidate_kind, selected_by_user_id,
-            urdb_label, utility_name, revision_start::text, export_rate_provenance,
-            holidays_use_weekend, approximation_notes, selected_content_hash,
-            restored_from_selection_id, review_hash, timeline_revision, created_at, created_at::text AS created_at_text
-     FROM "TariffSelection"
-     WHERE site_id = $1 AND scope = $2 AND id = ANY($3::int[])`,
-    [siteId, scope, selectionIds]
-  );
+  const records = await loadRetryRecords(client, siteId, scope, selectionIds);
+  if (!records) return null;
   const reviewed = [];
   for (const { revision, coalesced } of matches) {
     const { effectiveFrom, effectiveTo, plan: candidatePlan } = revision;
     if (existingSpans.some(span => span.plan.selectionId === coalesced.selectionId && span.plan.name !== candidatePlan.name)) {
       return null;
     }
-    const sel = selRes.rows.find(row => Number(row.id) === coalesced.selectionId);
+    const sel = records.byId.get(coalesced.selectionId);
     if (!sel || sel.selected_by_user_id !== userId || sel.choice_kind !== 'owner' || sel.candidate_kind !== candidate.kind) {
       return null;
     }
@@ -305,31 +264,10 @@ export async function findIdempotentRetryOnClient(
       return null;
     }
 
-    const verRes = await client.query<{
-      tariff_id: number;
-      tariff_content_hash: string;
-      effective_from: string;
-      effective_to: string | null;
-      verified_by_user_id: string | null;
-    }>(
-      `SELECT tariff_id, tariff_content_hash, effective_from::text, effective_to::text, verified_by_user_id
-       FROM "TariffSelectionVerification"
-       WHERE selection_id = $1`,
-      [coalesced.selectionId]
-    );
-    const ver = verRes.rows[0];
-    if (verifiedAgainstBill) {
-      if (!ver) return null;
-      if (ver.verified_by_user_id !== userId) return null;
-      if (Number(ver.tariff_id) !== coalesced.tariffId) return null;
-      if (ver.tariff_content_hash !== candidatePlan.contentHash) return null;
-      if (ver.effective_from.slice(0, 10) !== effectiveFrom) return null;
-      const vTo = ver.effective_to ? ver.effective_to.slice(0, 10) : null;
-      if (vTo !== effectiveTo) return null;
-    } else if (ver) {
-      return null;
-    }
-
+    if (!matchesVerification(
+      records.verificationById.get(coalesced.selectionId), verifiedAgainstBill, userId,
+      coalesced.tariffId, candidatePlan.contentHash, revision,
+    )) return null;
   }
 
   // A batch may have left an already-identical revision untouched. Any such selection must

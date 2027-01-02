@@ -10,7 +10,7 @@ afterEach(() => {
 
 it('keeps creation fields and the private URL out of edits and resets both drafts on a home switch', async () => {
     const subscription = { id: 'one', label: 'Work', taggedOnly: true, maxRoundTripMiles: 85 };
-    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) =>
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () =>
         Response.json({ subscriptions: [subscription], ignoredLocations: [] }));
     vi.stubGlobal('fetch', fetcher);
     const view = render(<EvCalendarSettings siteId="a" />);
