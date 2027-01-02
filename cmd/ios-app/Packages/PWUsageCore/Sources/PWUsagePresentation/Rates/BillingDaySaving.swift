@@ -8,6 +8,14 @@ final class BillingDaySaving {
     private(set) var failed = false
     private(set) var savedDay: Int?
 
+    func buttonTitle(for day: Int, default title: String) -> String {
+        savedDay == day ? "Saved" : title
+    }
+
+    func canSave(_ day: Int) -> Bool {
+        savedDay != day && !isSaving
+    }
+
     /// Returns whether the day was saved. A second call while one is running does nothing.
     func run(day: Int, save: (Int) async throws -> Void) async -> Bool {
         guard !isSaving else { return false }

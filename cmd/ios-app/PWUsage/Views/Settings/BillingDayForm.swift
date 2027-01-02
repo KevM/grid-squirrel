@@ -20,7 +20,7 @@ struct BillingDayForm: View {
         saving: BillingDaySaving? = nil
     ) {
         _saving = State(initialValue: saving ?? BillingDaySaving())
-        _day = State(initialValue: BillingDayPresentation.days.contains(initialDay) ? initialDay : 1)
+        _day = State(initialValue: BillingDayPresentation.initialDay(initialDay))
         self.title = title
         self.message = message
         self.buttonTitle = buttonTitle
@@ -44,9 +44,9 @@ struct BillingDayForm: View {
             }
             Section {
                 ProminentActionButton(
-                    title: saving.savedDay == day ? "Saved" : buttonTitle,
+                    title: saving.buttonTitle(for: day, default: buttonTitle),
                     busyTitle: BillingDayPresentation.savingTitle, isBusy: saving.isSaving,
-                    isEnabled: saving.savedDay != day, fillsWidth: sizeClass != .regular, action: submit
+                    isEnabled: saving.canSave(day), fillsWidth: sizeClass != .regular, action: submit
                 )
                 .accessibilityIdentifier("billing-day.save")
                 if saving.failed {
