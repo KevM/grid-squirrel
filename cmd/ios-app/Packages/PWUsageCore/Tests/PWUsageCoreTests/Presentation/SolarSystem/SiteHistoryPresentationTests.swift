@@ -29,17 +29,6 @@ struct SiteHistoryPresentationTests {
         return types
     }
 
-    private static func result(_ confidence: String) -> DetectedSolarLayout {
-        DetectedSolarLayout(
-            status: confidence == "low" ? .lowConfidence : .detected, confidence: confidence, reasons: [],
-            planes: [
-                .init(azimuth: 202, tilt: 22, dcKwp: 6.2, effectiveKw: 5.3, azimuthRange90: [190, 214],
-                      tiltRange90: [20, 24]),
-                .init(azimuth: 110, tilt: 18, dcKwp: 2.6, effectiveKw: 2.2, azimuthRange90: [90, 130],
-                      tiltRange90: [15, 21])],
-            acClipKw: nil, historyDays: 120, clearDays: 30, firstDay: nil, lastDay: nil)
-    }
-
     private static let foundSummary = "Solar system: 8.8 kilowatts, two panel groups, "
         + "main group facing south-southwest, tilted 22 degrees, medium confidence."
 
@@ -105,7 +94,7 @@ struct SiteHistoryPresentationTests {
     }
 
     @Test func aUsableLayoutStillLoadingIsImproving() {
-        let improving = present(progress(), result: Self.result("medium"))
+        let improving = present(progress(), result: SolarDetectionExamples.result("medium"))
         #expect(improving.phase == .foundImproving)
         #expect(improving.rowValue == "Improving")
         #expect(!improving.showsBanner)
@@ -113,10 +102,10 @@ struct SiteHistoryPresentationTests {
     }
 
     @Test func highConfidenceOrAFinishedSearchIsFinal() {
-        let high = present(progress(), result: Self.result("high"))
+        let high = present(progress(), result: SolarDetectionExamples.result("high"))
         #expect(high.phase == .foundFinal)
         #expect(high.rowValue == "Found")
-        let finished = present(progress(.finished(.reachedOneYear)), result: Self.result("medium"))
+        let finished = present(progress(.finished(.reachedOneYear)), result: SolarDetectionExamples.result("medium"))
         #expect(finished.phase == .foundFinal)
         #expect(finished.accessibilitySummary == Self.foundSummary)
     }
@@ -124,8 +113,8 @@ struct SiteHistoryPresentationTests {
     /// The System card says all of this, so no status line sits under the render.
     @Test func aFoundSystemHasNoStatusLineOrAction() {
         let estimated = SolarHomeLocation(latitude: 43.4, longitude: -87.9, source: .estimated)
-        let improving = present(progress(), result: Self.result("medium"), location: estimated)
-        let final = present(progress(), result: Self.result("high"), location: estimated)
+        let improving = present(progress(), result: SolarDetectionExamples.result("medium"), location: estimated)
+        let final = present(progress(), result: SolarDetectionExamples.result("high"), location: estimated)
         for found in [improving, final] {
             #expect(found.statusLine.isEmpty)
             #expect(found.action == nil)
@@ -133,7 +122,7 @@ struct SiteHistoryPresentationTests {
     }
 
     @Test func aFoundSystemWaitingOnReconnectStillAsksForIt() {
-        let paused = present(progress(.paused(.reconnectTesla)), result: Self.result("medium"))
+        let paused = present(progress(.paused(.reconnectTesla)), result: SolarDetectionExamples.result("medium"))
         #expect(paused.phase == .needsReconnect)
         #expect(paused.statusLine == "Reconnect Tesla to keep loading history")
         #expect(paused.action == .reconnectTesla)

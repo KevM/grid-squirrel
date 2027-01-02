@@ -23,7 +23,7 @@ struct SolarSystemPaybackSection: View {
                         coverage: historyCoverage, notePath: \.paybackNote, onAction: onHistoryAction
                     )
                     Button("Edit System Costs", action: onEditCosts)
-                } else if let result {
+                } else if let result = state.payback(costs: costs, change: change, timeZone: timeZone, now: .now) {
                     paybackRows(result)
                     if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
                 } else if case .server = state, costs?.solar != nil || costs?.powerwall != nil {
@@ -36,17 +36,6 @@ struct SolarSystemPaybackSection: View {
                     emptyRows
                 }
             }
-        }
-    }
-
-    private var result: PaybackResult? {
-        switch state {
-        case .server(let report): report.payback
-        case .ready(let report):
-            costs.flatMap { PaybackCalculator.compute(
-                report: report, costs: $0, change: change, timeZone: timeZone, now: .now
-            ) }
-        case .notReady: nil
         }
     }
 

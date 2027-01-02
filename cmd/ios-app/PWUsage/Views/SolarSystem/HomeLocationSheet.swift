@@ -10,7 +10,7 @@ struct HomeLocationSheet: View {
     let onSaved: (SolarLocationShareResult) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var search = HomeLocationSearchModel()
+    @State private var search = HomeLocationSearchModel(completer: MapKitHomeLocationCompleter())
     @State private var editor: HomeLocationEditor
     @State private var locationTask: Task<Void, Never>?
 
@@ -160,7 +160,10 @@ struct HomeLocationMapStep: View {
                 ProminentActionButton(
                     title: "Use This Location", busyTitle: "Saving…", isBusy: isSaving, isEnabled: center != nil
                 ) {
-                    if let center { onConfirm(HomeLocationSearchModel.pinned(center, searched: searched)) }
+                    if let center {
+                        onConfirm(HomeLocationSearchModel.pinned(
+                            HomeLocationPoint(center), searched: searched.map(HomeLocationPoint.init)))
+                    }
                 }
                 .controlSize(.large)
                 .padding()

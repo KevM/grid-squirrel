@@ -1,10 +1,6 @@
 import Foundation
 import PWUsageCore
 
-protocol SolarAnalysisAPI: Sendable {
-    func fetchSolarAnalysis(siteID: String) async throws -> SolarAnalysisSnapshot?
-}
-
 extension PWUsageAPI: SolarAnalysisAPI {
     func fetchSolarAnalysis(siteID: String) async throws -> SolarAnalysisSnapshot? {
         let data = try await transport.get(makeSiteURL(siteID: siteID, suffix: "solar-analysis"))

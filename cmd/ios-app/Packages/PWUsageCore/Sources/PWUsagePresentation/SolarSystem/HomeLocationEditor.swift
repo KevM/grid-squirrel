@@ -1,6 +1,19 @@
 import Observation
 import PWUsageCore
 
+enum SolarLocationShareResult: Equatable {
+    case shared
+    case denied
+    case restricted
+    case unavailable
+    case failed
+    /// The originating screen is no longer current. A submitted save may have completed.
+    case cancelled
+
+    /// Only a permission the user can change in Settings gets the Open Settings button.
+    var offersOpenSettings: Bool { self == .denied || self == .restricted }
+}
+
 /// One presentation belongs to the site session that opened it, including after a trip to the map.
 @MainActor
 @Observable
@@ -33,17 +46,6 @@ final class HomeLocationEditor {
         self.current = current
         self.locate = locate
         self.save = save
-    }
-
-    convenience init(coordinator: DashboardCoordinator) {
-        let site = coordinator.selectedSiteID
-        let generation = coordinator.siteGeneration
-        self.init(
-            current: { coordinator.isCurrentSession(siteID: site, generation: generation) },
-            locate: {
-                await coordinator.shareHomeLocation(confirmedSiteID: site, provider: DeviceHomeLocationProvider())
-            },
-            save: { await coordinator.saveHomeLocation($0, confirmedSiteID: site) })
     }
 
     func choose(_ suggestion: HomeLocationSuggestion,

@@ -1,25 +1,24 @@
-import CoreLocation
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
 private final class StubCompleter: HomeLocationCompleting {
     var onResults: (([HomeLocationSuggestion]) -> Void)?
     private(set) var queries: [String] = []
-    var coordinates: [String: CLLocationCoordinate2D] = [:]
+    var coordinates: [String: HomeLocationPoint] = [:]
 
     func search(_ query: String) { queries.append(query) }
 
-    func coordinate(for suggestion: HomeLocationSuggestion) async throws -> CLLocationCoordinate2D {
+    func coordinate(for suggestion: HomeLocationSuggestion) async throws -> HomeLocationPoint {
         guard let coordinate = coordinates[suggestion.id] else { throw HomeLocationSearchError.notFound }
         return coordinate
     }
 }
 
 @MainActor
-@Suite("Home location search and saving")
+@Suite("Home location search")
 struct HomeLocationSearchTests {
     @Test func typingAsksForSuggestionsAndAnEmptyQueryClearsThem() {
         let completer = StubCompleter()
@@ -35,7 +34,7 @@ struct HomeLocationSearchTests {
 
     @Test func aChosenSuggestionBecomesARoundedSearchedLocation() async throws {
         let completer = StubCompleter()
-        completer.coordinates["a"] = CLLocationCoordinate2D(latitude: 43.04123, longitude: -87.90987)
+        completer.coordinates["a"] = HomeLocationPoint(latitude: 43.04123, longitude: -87.90987)
         let model = HomeLocationSearchModel(completer: completer)
         let location = try await model.location(
             for: HomeLocationSuggestion(id: "a", title: "Milwaukee", subtitle: ""))
@@ -43,9 +42,9 @@ struct HomeLocationSearchTests {
     }
 
     @Test func aPinnedPointIsAMapLocationUnlessItIsTheSearchedOne() {
-        let searched = CLLocationCoordinate2D(latitude: 43.04123, longitude: -87.90987)
+        let searched = HomeLocationPoint(latitude: 43.04123, longitude: -87.90987)
         #expect(HomeLocationSearchModel.pinned(searched, searched: searched).source == .searched)
-        let moved = CLLocationCoordinate2D(latitude: 43.06, longitude: -87.95)
+        let moved = HomeLocationPoint(latitude: 43.06, longitude: -87.95)
         let pinned = HomeLocationSearchModel.pinned(moved, searched: searched)
         #expect(pinned == SolarHomeLocation(latitude: 43.06, longitude: -87.95, source: .map))
         #expect(HomeLocationSearchModel.pinned(moved, searched: nil).source == .map)
@@ -62,28 +61,5 @@ struct HomeLocationSearchTests {
         #expect(SolarLocationSource.searched.isExact)
         #expect(SolarLocationSource.map.isExact)
         #expect(!SolarLocationSource.estimated.isExact)
-    }
-
-    @Test func savingAChosenLocationSendsItRoundedToTheServer() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false)
-        let url = try #require(Bundle(for: SolarFixtureAnchor.self)
-            .url(forResource: "server-solar-system", withExtension: "json"))
-        let data = try Data(contentsOf: url)
-        let system = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
-        await harness.setupAPI.setWriteNext(.body(system, data: data, etag: "\"v1\""))
-        await harness.coordinator.loadTimingDetailAppeared()
-
-        let chosen = SolarHomeLocation(latitude: 43.04123, longitude: -87.90987, source: .searched)
-        let result = await harness.coordinator.saveHomeLocation(chosen, confirmedSiteID: "site-a")
-
-        #expect(result == .shared)
-        #expect(await harness.setupAPI.lastLocation
-            == SolarHomeLocation(latitude: 43.04, longitude: -87.91, source: .searched))
-    }
-
-    @Test func savingForASiteNoLongerSelectedDoesNothing() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false)
-        let chosen = SolarHomeLocation(latitude: 43.04, longitude: -87.91, source: .map)
-        #expect(await harness.coordinator.saveHomeLocation(chosen, confirmedSiteID: "site-b") == .cancelled)
     }
 }

@@ -7,8 +7,6 @@ import PWUsageCore
 @MainActor
 @Observable
 final class SolarHealthModel {
-    static let seenKeyPrefix = "solarHealthSeenFindings."
-
     typealias PassRunner = @Sendable (
         SolarForecastSiteScope, SolarHistoryStore, SolarLayoutRecord, SolarHealthCache, Date
     ) async throws -> SolarHealthResult?
@@ -89,7 +87,7 @@ final class SolarHealthModel {
     func markFindingsSeen() {
         guard let scope, let report else { return }
         let ids = report.visibleFindings.map(\.id)
-        defaults.set(ids, forKey: Self.seenKeyPrefix + scope.storageHash)
+        defaults.set(ids, forKey: SolarAnalysisModel.seenKeyPrefix + scope.storageHash)
         hasUnreadFinding = false
     }
 
@@ -108,7 +106,7 @@ final class SolarHealthModel {
     func forget(scope target: SolarForecastSiteScope) async {
         if scope == target { end() }
         try? cache.remove(scope: target)
-        defaults.removeObject(forKey: Self.seenKeyPrefix + target.storageHash)
+        defaults.removeObject(forKey: SolarAnalysisModel.seenKeyPrefix + target.storageHash)
     }
 
     private func perform(scope target: SolarForecastSiteScope, runID id: UInt64) async {
@@ -129,7 +127,7 @@ final class SolarHealthModel {
         lastAnalyzedSampleCount = sampleCount
         self.result = result
         report = classified
-        let seen = Set(defaults.stringArray(forKey: Self.seenKeyPrefix + target.storageHash) ?? [])
+        let seen = Set(defaults.stringArray(forKey: SolarAnalysisModel.seenKeyPrefix + target.storageHash) ?? [])
         hasUnreadFinding = classified.visibleFindings.contains { !seen.contains($0.id) }
     }
 }
