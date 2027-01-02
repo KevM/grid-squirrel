@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -100,6 +100,10 @@ struct RatePlanReviewModelTests {
         model.session.isAcknowledged = true
         await model.apply()
         #expect(model.preview?.reviewHash == "hash-1")
+        let preview = try #require(model.preview)
+        let footer = model.confirmationFooter(preview)
+        #expect(footer.isError)
+        #expect(footer.text == model.applyError)
         #expect(model.applyError != nil)
     }
 
@@ -113,6 +117,10 @@ struct RatePlanReviewModelTests {
         let model = RatePlanReviewModel(request: restore, actions: spy.actions)
         await model.load()
         model.session.isAcknowledged = true
+        let preview = try #require(model.preview)
+        let footer = model.confirmationFooter(preview)
+        #expect(!footer.isError)
+        #expect(footer.text == "There’s no saved Tesla plan to restore for these dates.")
         #expect(!model.canApply)
     }
 

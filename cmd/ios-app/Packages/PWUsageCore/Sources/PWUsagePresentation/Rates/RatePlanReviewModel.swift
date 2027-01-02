@@ -45,6 +45,14 @@ final class RatePlanReviewModel {
     }
 
     /// A restoration with no saved Tesla original in range has nothing to apply.
+    func confirmationFooter(_ preview: TariffSelectionPreviewResponse) -> (text: String, isError: Bool) {
+        if let applyError { return (applyError, true) }
+        if isRestoration, !preview.restoration.canApplyRestoration {
+            return ("There’s no saved Tesla plan to restore for these dates.", false)
+        }
+        return ("Applying saves this change in \(Brand.name) only.", false)
+    }
+
     var canApply: Bool {
         guard session.canApply, let preview else { return false }
         return !isRestoration || preview.restoration.canApplyRestoration

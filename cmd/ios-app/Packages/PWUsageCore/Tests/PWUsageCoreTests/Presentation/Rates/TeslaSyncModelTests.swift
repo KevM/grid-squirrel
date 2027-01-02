@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -228,7 +228,7 @@ struct TeslaSyncModelTests {
         #expect(spy.commits.count == 1)
     }
 
-    @Test("Only a plan that covers today from PWUsage's own actual plan prompts a sync after applying")
+    @Test("Only a plan that covers today from the app’s own actual plan prompts a sync after applying")
     func postApplyPromptRules() throws {
         let covering = TariffSelectionRequest(
             scope: .actual, candidate: .publicPlan(label: "abc"), effectiveFrom: "2000-01-01", effectiveTo: nil

@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @Suite("RatePlanEditorFlow state and wizard navigation")
@@ -136,7 +136,7 @@ struct RatePlanEditorFlowTests {
 
         let timeline = try MobileContractDecoder.make().decode(
             SiteTariffsTimelineResponse.self,
-            from: Data(TariffSheetTests.fixture.utf8)
+            from: Data(TariffTimelineFixture.json.utf8)
         )
         let period = try #require(timeline.periods.first)
         let editing = RatePlanEditorState(mode: .edit(period), timeZone: timeZone, currency: "USD")

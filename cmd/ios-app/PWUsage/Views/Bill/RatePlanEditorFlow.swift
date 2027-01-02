@@ -46,7 +46,7 @@ struct RatePlanEditorFlow: View {
                 destinationView(for: route)
             }
         }
-        .interactiveDismissDisabled(state.hasUnsavedChanges || state.isSaving)
+        .interactiveDismissDisabled(state.dismissal != .dismiss)
         .background(SheetDismissAttemptObserver(onAttempt: requestDismiss))
         .confirmationDialog(
             "Discard changes to this rate plan?", isPresented: $isConfirmingDiscard, titleVisibility: .visible
@@ -57,11 +57,10 @@ struct RatePlanEditorFlow: View {
     }
 
     private func requestDismiss() {
-        guard !state.isSaving else { return }
-        if state.hasUnsavedChanges {
-            isConfirmingDiscard = true
-        } else {
-            dismiss()
+        switch state.dismissal {
+        case .blocked: return
+        case .confirmDiscard: isConfirmingDiscard = true
+        case .dismiss: dismiss()
         }
     }
 
@@ -114,7 +113,7 @@ private struct RatePlanSummaryScreen: View {
             seasonsSection
             impactSection
         }
-        .navigationTitle(screenTitle)
+        .navigationTitle(state.screenTitle)
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -143,24 +142,16 @@ private struct RatePlanSummaryScreen: View {
             }
     }
 
-    private var screenTitle: String {
-        switch state.mode {
-        case .add: "New Rate Plan"
-        case .copy: "Customize Rate Plan"
-        case .edit: "Edit Rate Plan"
-        }
-    }
-
     /// At the top so a reason Save is unavailable (or a failed save) is never scrolled out of sight.
     @ViewBuilder
     private var problemSection: some View {
-        if let message = state.saveError ?? state.validationError {
+        if let problem = state.problem {
             Section {
-                Label(message, systemImage: "exclamationmark.circle.fill")
+                Label(problem.message, systemImage: "exclamationmark.circle.fill")
                     .font(.subheadline)
                     .foregroundStyle(.red)
             } header: {
-                Text(state.saveError != nil ? "Couldn't Save" : "Needs Attention")
+                Text(problem.title)
             }
         }
     }
@@ -210,9 +201,7 @@ private struct RatePlanSummaryScreen: View {
 
     private var impactSection: some View {
         Section {
-            Text(state.selection != nil
-                ? "Next, you’ll review exactly what changes before anything is saved."
-                : "Historical energy days covered by these dates will update in the background after saving.")
+            Text(state.impactMessage)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

@@ -45,6 +45,32 @@ final class RatePlanEditorState {
         initialDraft = named
     }
 
+    var screenTitle: String {
+        switch mode {
+        case .add: "New Rate Plan"
+        case .copy: "Customize Rate Plan"
+        case .edit: "Edit Rate Plan"
+        }
+    }
+
+    enum Dismissal { case blocked, confirmDiscard, dismiss }
+
+    var dismissal: Dismissal {
+        if isSaving { return .blocked }
+        return hasUnsavedChanges ? .confirmDiscard : .dismiss
+    }
+
+    var problem: (title: String, message: String)? {
+        if let saveError { return ("Couldn't Save", saveError) }
+        return validationError.map { ("Needs Attention", $0) }
+    }
+
+    var impactMessage: String {
+        selection != nil
+            ? "Next, you’ll review exactly what changes before anything is saved."
+            : "Historical energy days covered by these dates will update in the background after saving."
+    }
+
     /// True once the user has changed anything, so a stray swipe cannot throw the work away.
     var hasUnsavedChanges: Bool { draft != initialDraft }
 

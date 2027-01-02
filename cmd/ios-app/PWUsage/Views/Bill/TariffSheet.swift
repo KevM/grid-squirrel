@@ -110,7 +110,7 @@ struct TariffSheet: View {
             },
             onChoosePlan: { route.activeModal = .estimates(.pickPlan) }
         )
-        if let actionError = model.actionError ?? model.refreshError {
+        if let actionError = model.visibleError {
             errorBanner(actionError)
         }
         if let reattribution = data.reattribution {
@@ -132,7 +132,7 @@ struct TariffSheet: View {
                 data.teslaSync, isSyncing: model.isSyncing, onCheck: syncFromTesla, onSend: openTeslaSync
             )
         }
-        if model.offersTeslaSyncAfterApply, data.teslaSync.syncAvailable {
+        if model.showsSyncOffer(for: data) {
             teslaSyncPromptCard(onSend: openTeslaSync, onNotNow: { model.dismissSyncOffer() })
         }
         ActiveRatePlanCardView(timeline: data, now: model.minuteTick, onChangePlan: data.supportsRatePlanSelection

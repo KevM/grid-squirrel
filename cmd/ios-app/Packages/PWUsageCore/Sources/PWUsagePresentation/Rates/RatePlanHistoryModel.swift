@@ -34,6 +34,11 @@ final class RatePlanHistoryModel {
         self.saveHistory = saveHistory
     }
 
+    var navigationTitle: String {
+        guard case .ready(let flow) = state else { return RatePlanHistoryPresentation.flowTitle }
+        return RatePlanHistoryPresentation.navigationTitle(flow)
+    }
+
     /// Loads the history once. A view's `.task` can run again (a sheet re-appears), so an
     /// in-progress flow is never discarded: use `reload()` to start over.
     func load() async {

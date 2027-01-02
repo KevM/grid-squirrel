@@ -31,6 +31,12 @@ final class TariffTimelineModel {
     @ObservationIgnored private var didCheckTesla = false
     @ObservationIgnored private var revision = 0
 
+    var visibleError: String? { actionError ?? refreshError }
+
+    func showsSyncOffer(for data: SiteTariffsTimelineResponse) -> Bool {
+        offersTeslaSyncAfterApply && data.teslaSync.syncAvailable
+    }
+
     func accept(_ response: SiteTariffsTimelineResponse) {
         revision += 1
         timeline = response
