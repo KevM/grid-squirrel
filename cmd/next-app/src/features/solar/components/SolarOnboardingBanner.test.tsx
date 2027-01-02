@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SiteHistoryOnboardingRow } from '@/features/solar/contracts/history-onboarding';
 import { readStepResponse } from './onboarding-poller';
-import { shouldStepOnboardingOnLoad } from './SolarOnboardingBanner';
+import { shouldStepOnboardingOnLoad } from '../domain/onboarding-state';
 
 function makeOnboarding(status: SiteHistoryOnboardingRow['status']): SiteHistoryOnboardingRow {
   return {
@@ -34,16 +34,23 @@ function makeOnboarding(status: SiteHistoryOnboardingRow['status']): SiteHistory
 }
 
 describe('shouldStepOnboardingOnLoad', () => {
+  it('requires a location only for the first settings step', () => {
+    const missing = { hasManualLayout: false, hasLocation: false };
+    expect(shouldStepOnboardingOnLoad(null, missing, 'settings')).toBe(false);
+    expect(shouldStepOnboardingOnLoad(null, { ...missing, hasLocation: true }, 'settings')).toBe(true);
+    expect(shouldStepOnboardingOnLoad(makeOnboarding('running'), missing, 'settings')).toBe(true);
+  });
+
   it('bootstraps onboarding when no row exists yet and no manual layout is configured', () => {
-    expect(shouldStepOnboardingOnLoad(null, { hasManualLayout: false })).toBe(true);
-    expect(shouldStepOnboardingOnLoad(null, { hasManualLayout: true })).toBe(false);
+    expect(shouldStepOnboardingOnLoad(null, { hasManualLayout: false, hasLocation: false }, 'banner')).toBe(true);
+    expect(shouldStepOnboardingOnLoad(null, { hasManualLayout: true, hasLocation: false }, 'banner')).toBe(false);
   });
 
   it('steps active/running onboarding and skips finished/paused onboarding', () => {
-    expect(shouldStepOnboardingOnLoad(makeOnboarding('active'), { hasManualLayout: false })).toBe(true);
-    expect(shouldStepOnboardingOnLoad(makeOnboarding('running'), { hasManualLayout: false })).toBe(true);
-    expect(shouldStepOnboardingOnLoad(makeOnboarding('finished'), { hasManualLayout: false })).toBe(false);
-    expect(shouldStepOnboardingOnLoad(makeOnboarding('paused'), { hasManualLayout: false })).toBe(false);
+    expect(shouldStepOnboardingOnLoad(makeOnboarding('active'), { hasManualLayout: false, hasLocation: false }, 'banner')).toBe(true);
+    expect(shouldStepOnboardingOnLoad(makeOnboarding('running'), { hasManualLayout: false, hasLocation: false }, 'banner')).toBe(true);
+    expect(shouldStepOnboardingOnLoad(makeOnboarding('finished'), { hasManualLayout: false, hasLocation: false }, 'banner')).toBe(false);
+    expect(shouldStepOnboardingOnLoad(makeOnboarding('paused'), { hasManualLayout: false, hasLocation: false }, 'banner')).toBe(false);
   });
 });
 

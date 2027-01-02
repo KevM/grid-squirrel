@@ -23,13 +23,13 @@ struct SolarSystemDetailsRows: View {
 
     @ViewBuilder private var detectedRows: some View {
         LabeledContent("Total size") {
-            Text(Self.kilowatts(layout.planes.reduce(0) { $0 + $1.dcKwp }))
+            Text(SolarSystemFormatting.kilowatts(layout.planes.reduce(0) { $0 + $1.dcKwp }))
         }
         ForEach(Array(groups.enumerated()), id: \.offset) { index, plane in
             VStack(alignment: .leading, spacing: 4) {
                 Text(groups.count == 1 ? "Panels" : "Group \(index + 1)").font(.subheadline.weight(.semibold))
-                LabeledContent("Size", value: Self.kilowatts(plane.dcKwp))
-                LabeledContent("Direction", value: Self.direction(plane.azimuth))
+                LabeledContent("Size", value: SolarSystemFormatting.kilowatts(plane.dcKwp))
+                LabeledContent("Direction", value: SolarSystemFormatting.direction(plane.azimuth))
                 LabeledContent("Tilt", value: "\(Int(plane.tilt.rounded()))°")
             }
             .accessibilityElement(children: .combine)
@@ -50,16 +50,6 @@ struct SolarSystemDetailsRows: View {
             }
         }
     }
-
-    nonisolated static func kilowatts(_ value: Double) -> String {
-        "\(value.formatted(.number.precision(.fractionLength(1)))) kW"
-    }
-
-    /// "SSW 202°".
-    static func direction(_ azimuth: Double) -> String {
-        let degrees = Int(azimuth.rounded()) % 360
-        return "\(SolarSystemCompass.abbreviation(azimuth)) \(degrees)°"
-    }
 }
 
 /// The owner's systems and faces, in place of the found groups. The Settings row says Configured.
@@ -68,7 +58,7 @@ private struct ManualLayoutRows: View {
     let detected: SolarLayout
 
     var body: some View {
-        LabeledContent("Total size", value: SolarSystemDetailsRows.kilowatts(layout.nameplateKw(on: .now)))
+        LabeledContent("Total size", value: SolarSystemFormatting.kilowatts(layout.nameplateKw(on: .now)))
         ForEach(Array(layout.systems.enumerated()), id: \.element.id) { index, system in
             VStack(alignment: .leading, spacing: 4) {
                 Text(system.label ?? "System \(index + 1)").font(.subheadline.weight(.semibold))
@@ -82,14 +72,6 @@ private struct ManualLayoutRows: View {
     }
 
     private func faceRow(_ face: ManualSolarFace) -> some View {
-        let fallback = detected.planes.max { $0.dcKwp < $1.dcKwp }
-        let azimuth = face.azimuthDegrees ?? fallback?.azimuth
-        let tilt = face.tiltDegrees ?? fallback?.tilt
-        let size = "\(face.panelCount) × \(Int(face.panelWatts.rounded())) W"
-        let facing = [
-            azimuth.map(SolarSystemDetailsRows.direction),
-            tilt.map { "\(Int($0.rounded()))° tilt" }
-        ].compactMap(\.self).joined(separator: ", ")
-        return LabeledContent(face.label ?? "Face", value: facing.isEmpty ? size : "\(size), \(facing)")
+        LabeledContent(face.label ?? "Face", value: SolarSystemFormatting.faceSummary(face, detected: detected.planes))
     }
 }

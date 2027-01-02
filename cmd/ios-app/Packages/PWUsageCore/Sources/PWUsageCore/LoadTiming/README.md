@@ -37,13 +37,18 @@ The charge sheet opens on the level the page shows (a plan's estimate can differ
 `CarChargeSheetModel` holds that level and the edit rules; `updateCarCharge(shownCurrent:)` sends a pick
 equal to the saved level when the page showed another.
 
+**Presentation**
+
+[`PWUsagePresentation/SmartShift`](../../PWUsagePresentation/SmartShift/) owns the answer text, verdict,
+chart geometry, choice selection, refresh times and detail rows. The app supplies the job, clock,
+forecast and billing inputs. Test these decisions in [the native suite](../../../Tests/PWUsageCoreTests/Presentation/SmartShift/)
+with the same job and plan fixtures as the app tests (`Support/SmartShiftJobFixtures.swift`).
+
 **App side**
 
 - `PWUsage/Views/LoadTiming/`: `LoadTimingView` and its extensions build the one Smart Shift page that
   every Job uses (`Page/`: `SmartShiftPage` owns the layout and the 640 pt two-column rule, with an
-  answer card, battery card, trips or start-time section, notices and the title menu). `SmartShiftAnswer`
-  picks the server plan or the on-device estimate; `SmartShiftPresentation` holds card copy and display
-  decisions (its `evaluate` wraps `SmartShiftEvaluator` and supplies the forecast note);
+  answer card, battery card, trips or start-time section, notices and the title menu).
   `SmartShiftDetailsView` is the "How this is worked out" sheet, where the numbers and bank chart live.
   For a car, `SmartShiftTimeline` shows the three-day battery outlook and a shared map for the selected stop.
   `SmartShiftWeekMap` opens the selected day or the week, with All Trips and the shared `EvTripsModel` editor.

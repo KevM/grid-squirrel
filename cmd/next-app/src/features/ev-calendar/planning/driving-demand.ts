@@ -1,3 +1,4 @@
+import { groupDrivingBlocks, sharedDepartureMs, tripAwayEndSec, tripAwayStartSec } from './trip-timing';
 import { Temporal } from '@js-temporal/polyfill';
 import { drivingWallKwh } from '@/features/load-planning/domain/driving-settings';
 import type { DailyDrivingTotalDTO } from '../contracts/forecast';
@@ -23,22 +24,6 @@ export interface DayDemand {
     totalWallKwh: number;
     firstDepartureSec: number;
     consumptionEvents: ConsumptionEvent[];
-}
-
-/** Travel-adjusted departure time (seconds); falls back to event start when `departAt` is absent. */
-export function tripAwayStartSec(trip: TripForecast): number {
-    const startSec = Math.floor(Date.parse(trip.startAt) / 1000);
-    if (!trip.departAt) return startSec;
-    const departSec = Math.floor(Date.parse(trip.departAt) / 1000);
-    return Number.isFinite(departSec) ? Math.min(departSec, startSec) : startSec;
-}
-
-/** Travel-adjusted home return time (seconds); falls back to event end when `returnAt` is absent. */
-export function tripAwayEndSec(trip: TripForecast): number {
-    const endSec = Math.floor(Date.parse(trip.endAt) / 1000);
-    if (!trip.returnAt) return endSec;
-    const returnSec = Math.floor(Date.parse(trip.returnAt) / 1000);
-    return Number.isFinite(returnSec) ? Math.max(returnSec, endSec) : endSec;
 }
 
 export function buildDailyDemands(params: {
@@ -97,8 +82,8 @@ export function buildDailyDemands(params: {
 
         let visibleDate = effectiveDate;
         if (!params.visibleSubscriptionIds?.has(trip.subscriptionId)) {
-            const departure = Date.parse(trip.departAt ?? '');
-            if (!(departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null)) {
+            const departure = sharedDepartureMs(trip, nowMs);
+            if (departure === null) {
                 if (effectiveDate < horizonEnd) {
                     reservedWallKwh += effectiveTripWallKwh(trip);
                 }
@@ -134,10 +119,8 @@ export function buildDailyDemands(params: {
             let nextVisible = 0;
             dayTrips.forEach(trip => {
                 const owned = params.visibleSubscriptionIds?.has(trip.subscriptionId);
-                const departure = Date.parse(trip.departAt ?? '');
                 const startsChain = owned && visible[++nextVisible]?.chainedFromPrevious;
-                const sharedAt = departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null
-                    ? departure : nowMs;
+                const sharedAt = sharedDepartureMs(trip, nowMs) ?? nowMs;
                 const batteryKwh = effectiveTripWallKwh(trip) * params.chargingEfficiency;
                 trace.consumption.push({
                     tripId: owned ? trip.id : undefined,
@@ -149,9 +132,6 @@ export function buildDailyDemands(params: {
                 });
             });
         }
-        const tripWallKwh = dayTrips.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
-        const tripBatteryKwh = tripWallKwh * params.chargingEfficiency;
-
         const remainingDayFraction = offset === 0
             ? Math.max(0, (dayEndZdt.epochMilliseconds - nowMs) / DAY_MS)
             : 1;
@@ -165,37 +145,6 @@ export function buildDailyDemands(params: {
             });
         }
 
-        let firstDepartureSec = dayStartSec + 8 * 3600;
-        if (dayTrips.length > 0) {
-            const futureStarts = dayTrips
-                .map(t => tripAwayStartSec(t))
-                .filter(startSec => startSec > nowSec);
-            firstDepartureSec = futureStarts.length > 0 ? Math.min(...futureStarts) : nowSec;
-        } else if (firstDepartureSec <= nowSec) {
-            // Remaining baseline-only driving today is spread across the rest of the day, so keep
-            // a future end-of-day deadline instead of collapsing the charging window to zero.
-            firstDepartureSec = Math.max(nowSec, dayEndSec);
-        }
-
-        const consumptionEvents: ConsumptionEvent[] = dayTrips.map(t => ({
-            atSec: tripAwayEndSec(t),
-            batteryKwh: effectiveTripWallKwh(t) * params.chargingEfficiency,
-        }));
-        if (baselineBatteryKwh > 0) {
-            consumptionEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
-        }
-        consumptionEvents.sort((a, b) => a.atSec - b.atSec);
-
-        const fullDay: DayDemand = {
-            date,
-            dayStartSec,
-            dayEndSec,
-            tripCount: dayTrips.length,
-            totalBatteryKwh: tripBatteryKwh + baselineBatteryKwh,
-            totalWallKwh: tripWallKwh + baselineWallKwh,
-            firstDepartureSec,
-            consumptionEvents,
-        };
         const visible = visibleByDate.get(date) ?? [];
         const visibleWallKwh = visible.reduce((sum, trip) => sum + effectiveTripWallKwh(trip), baselineWallKwh);
         coverage.push({ date, totalBatteryKwh: (visibleWallKwh + (offset === 0 ? reservedWallKwh : 0)) * params.chargingEfficiency });
@@ -205,68 +154,32 @@ export function buildDailyDemands(params: {
             tripCount: visible.length,
         });
 
-        // Split a day with multiple unchained trip blocks separated by an at-home gap so a
-        // same-day recharge between trips can satisfy demand without tripping exceeds_capacity.
-        const blocks: TripForecast[][] = [];
-        for (const trip of dayTrips) {
-            const currentBlock = blocks[blocks.length - 1];
-            const prevTrip = currentBlock?.[currentBlock.length - 1];
-            const prevEndSec = prevTrip ? tripAwayEndSec(prevTrip) : 0;
-            const startSec = tripAwayStartSec(trip);
-            if (currentBlock && (trip.chainedFromPrevious || startSec <= prevEndSec + 300)) {
-                currentBlock.push(trip);
-            } else {
-                blocks.push([trip]);
-            }
-        }
-        if (blocks.length === 0) {
-            planningDemands.push(fullDay);
-            continue;
-        }
-        const splitPostTripBaseline = baselineBatteryKwh > 0 && dayEndSec > nowSec;
-        if (blocks.length === 1 && !splitPostTripBaseline) {
-            planningDemands.push(fullDay);
-            continue;
-        }
-        for (let b = 0; b < blocks.length; b += 1) {
-            const block = blocks[b];
-            const isLast = b === blocks.length - 1;
-            const includeBaseline = isLast && !splitPostTripBaseline && baselineBatteryKwh > 0;
-            const blockWallKwh = block.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
-            const blockBatteryKwh = blockWallKwh * params.chargingEfficiency;
-            const blockFutureStarts = block
-                .map(t => tripAwayStartSec(t))
-                .filter(s => s > nowSec);
-            const blockDepartureSec = blockFutureStarts.length > 0 ? Math.min(...blockFutureStarts) : nowSec;
-            const blockEvents: ConsumptionEvent[] = block.map(t => ({
-                atSec: tripAwayEndSec(t),
-                batteryKwh: effectiveTripWallKwh(t) * params.chargingEfficiency,
+        // Build only the blocks the scheduler will use. Baseline-only days keep
+        // the morning deadline. After a trip, baseline driving can wait until day end.
+        const blocks = groupDrivingBlocks(dayTrips);
+        const separateBaseline = blocks.length > 0 && baselineBatteryKwh > 0 && dayEndSec > nowSec;
+        if (!blocks.length || separateBaseline) blocks.push([]);
+        for (const [index, block] of blocks.entries()) {
+            const last = index === blocks.length - 1;
+            const wallKwh = block.reduce((sum, trip) => sum + effectiveTripWallKwh(trip), 0);
+            const consumptionEvents = block.map(trip => ({
+                atSec: tripAwayEndSec(trip),
+                batteryKwh: effectiveTripWallKwh(trip) * params.chargingEfficiency,
             }));
-            if (includeBaseline) {
-                blockEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
+            if (last && baselineBatteryKwh > 0) {
+                consumptionEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
             }
-            blockEvents.sort((a, bEv) => a.atSec - bEv.atSec);
+            consumptionEvents.sort((a, b) => a.atSec - b.atSec);
+            const morning = dayStartSec + 8 * 3600;
+            const nextTrip = block.find(trip => tripAwayStartSec(trip) > nowSec);
+            const firstDepartureSec = block.length
+                ? (nextTrip ? tripAwayStartSec(nextTrip) : nowSec)
+                : (separateBaseline || morning <= nowSec ? Math.max(nowSec, dayEndSec) : morning);
             planningDemands.push({
-                date,
-                dayStartSec,
-                dayEndSec,
+                date, dayStartSec, dayEndSec, firstDepartureSec, consumptionEvents,
                 tripCount: block.length,
-                totalBatteryKwh: blockBatteryKwh + (includeBaseline ? baselineBatteryKwh : 0),
-                totalWallKwh: blockWallKwh + (includeBaseline ? baselineWallKwh : 0),
-                firstDepartureSec: blockDepartureSec,
-                consumptionEvents: blockEvents,
-            });
-        }
-        if (splitPostTripBaseline) {
-            planningDemands.push({
-                date,
-                dayStartSec,
-                dayEndSec,
-                tripCount: 0,
-                totalBatteryKwh: baselineBatteryKwh,
-                totalWallKwh: baselineWallKwh,
-                firstDepartureSec: dayEndSec,
-                consumptionEvents: [{ atSec: dayEndSec, batteryKwh: baselineBatteryKwh }],
+                totalBatteryKwh: wallKwh * params.chargingEfficiency + (last ? baselineBatteryKwh : 0),
+                totalWallKwh: wallKwh + (last ? baselineWallKwh : 0),
             });
         }
     }

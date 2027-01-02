@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OAuthAccessContext } from '@/lib/oauth/types';
 
-const mockGetSitesByIds = vi.fn();
+const mockGetSitesWithTariffs = vi.fn();
 const mockGetSite = vi.fn();
 const mockRefreshLiveStatus = vi.fn();
 const mockReadCurrentBilling = vi.fn();
@@ -9,8 +9,8 @@ const mockPoolQuery = vi.fn();
 
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
-        getSitesByIds(...args: unknown[]) {
-            return mockGetSitesByIds(...args);
+        getSitesWithTariffs(...args: unknown[]) {
+            return mockGetSitesWithTariffs(...args);
         }
         getSite(...args: unknown[]) {
             return mockGetSite(...args);
@@ -23,7 +23,7 @@ vi.mock('@/lib/today-refresh', () => ({
 }));
 
 vi.mock('@/features/billing/server/current-billing-service', () => ({
-    readCurrentBilling: (...args: unknown[]) => mockReadCurrentBilling(...args),
+    readCurrentBillingWithSetup: (...args: unknown[]) => mockReadCurrentBilling(...args),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -91,7 +91,7 @@ describe('mcp tools', () => {
     });
 
     it('list_homes returns authorized homes with setupStatus', async () => {
-        mockGetSite.mockResolvedValueOnce({
+        mockGetSitesWithTariffs.mockResolvedValueOnce([{
             id: 'site-1',
             name: 'Main Home',
             utility: 'PG&E ',
@@ -99,7 +99,7 @@ describe('mcp tools', () => {
             billing_start_day: 15,
             billing_start_day_confirmed_at: null,
             tariffs: [],
-        });
+        }]);
 
         const res = await handleListHomes(singleHomeCtx);
         expect(res.isError).toBeFalsy();
@@ -114,6 +114,15 @@ describe('mcp tools', () => {
                 setupStatus: { hasTariff: false, billingDayConfirmed: false },
             },
         ]);
+    });
+
+    it('batches homes and keeps grant order when a home disappears', async () => {
+        const home = { name: 'Home', timezone: 'UTC', tariffs: [] };
+        mockGetSitesWithTariffs.mockResolvedValueOnce([{ ...home, id: 'site-2' }, { ...home, id: 'site-1' }]);
+        const ids = ['site-1', 'missing', 'site-2'];
+        const result = await handleListHomes({ ...multiHomeCtx, authorizedSiteIds: ids });
+        expect(mockGetSitesWithTariffs).toHaveBeenCalledExactlyOnceWith(ids);
+        expect(JSON.parse(result.content[0].text).homes.map((h: { siteId: string }) => h.siteId)).toEqual(['site-1', 'site-2']);
     });
 
     it('get_live_status returns live power and battery state', async () => {
@@ -183,12 +192,9 @@ describe('mcp tools', () => {
     });
 
     it('get_current_bill reads the bill without the outlook or the Smart Shift timeline', async () => {
-        mockGetSite.mockResolvedValue({
-            id: 'site-1', name: 'Main Home', timezone: 'America/Chicago',
-            billing_start_day: 11, billing_start_day_confirmed_at: '2026-01-01T00:00:00Z', tariffs: [{ id: 1 }],
-        });
         mockReadCurrentBilling.mockResolvedValue({
             status: 'current',
+            setup: { hasTariff: true, billingDayConfirmed: true },
             summary: {
                 site: { id: 'site-1', name: 'Main Home', timezone: 'America/Chicago' },
                 currentBill: { status: 'complete', estimatedCost: 34.17, currency: 'USD', cycleStart: '2026-11-11T06:00:00.000Z', cycleEnd: '2026-12-11T06:00:00.000Z', periods: [] },
@@ -200,21 +206,15 @@ describe('mcp tools', () => {
         const payload = JSON.parse((await handleGetCurrentBill(singleHomeCtx, {})).content[0].text);
         // Same read the billing integration makes (integrations/v1/billing).
         expect(mockReadCurrentBilling).toHaveBeenCalledWith('site-1', { refreshStale: true, includeLoadTimingTimeline: false });
+        expect(mockGetSite).not.toHaveBeenCalled();
         expect(payload.currentBill.estimatedCost).toBe(34.17);
         expect(payload.loadTiming).toBeNull();
     });
 
     it('get_current_bill and get_smart_shift_outlook include setupNotice when tariff or billing day is unconfirmed', async () => {
-        mockGetSite.mockResolvedValue({
-            id: 'site-1',
-            name: 'Main Home',
-            timezone: 'America/Los_Angeles',
-            billing_start_day: 1,
-            billing_start_day_confirmed_at: null,
-            tariffs: [],
-        });
         mockReadCurrentBilling.mockResolvedValue({
             status: 'current',
+            setup: { hasTariff: false, billingDayConfirmed: false },
             energyDataThrough: new Date('2026-11-25T16:55:00Z'),
             summary: {
                 version: 1,

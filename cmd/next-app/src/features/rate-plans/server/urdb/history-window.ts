@@ -1,7 +1,7 @@
+import { DEFAULT_RATE_HASH } from '../tesla-rate-fallback';
 import type { PoolClient } from 'pg';
 import type { TariffStartSource } from '@/lib/db-types';
 import { addCalendarDays } from '@/lib/calendar-day';
-import { buildDefaultTariff, tariffContentHash } from '@/lib/importer/tariff-parser';
 
 export const HISTORY_GUIDE_MIN_DAYS = 365;
 export const HISTORY_GUIDE_MIN_UNCONFIRMED = 30;
@@ -106,7 +106,6 @@ export async function loadHistoryWindow(client: Queryable, siteId: string, today
 }
 
 export async function loadHistoryWindowInput(client: Queryable, siteId: string, today: string): Promise<HistoryWindowInput | null> {
-  const fallbackHash = tariffContentHash(buildDefaultTariff('Default Rate'));
   // Sequential on purpose: estimate jobs pass a transaction client, which must not run two queries at once.
   const start = (await client.query<{ history_start: string | null }>(
     `SELECT COALESCE((SELECT min(day_start AT TIME ZONE tz)::date FROM "EnergyDayArchive" WHERE site_id = s.id), (s.installed AT TIME ZONE tz)::date)::text AS history_start
@@ -117,7 +116,7 @@ export async function loadHistoryWindowInput(client: Queryable, siteId: string, 
      FROM "Tariff" t JOIN "Site" s ON s.id = t.site_id
      LEFT JOIN "TariffUrdbSource" u ON u.tariff_id = t.id AND u.role = 'tesla_anchor'
      WHERE t.site_id = $1 AND t.source = 'tesla' AND t.content_hash IS DISTINCT FROM $2
-     ORDER BY t.updated, t.id LIMIT 1`, [siteId, fallbackHash])).rows[0];
+     ORDER BY t.updated, t.id LIMIT 1`, [siteId, DEFAULT_RATE_HASH])).rows[0];
   const ownerStart = tesla ? (await client.query<{ start: string | null }>(
     `SELECT min(effective_from)::text AS start FROM "TariffEffectivePeriod" WHERE site_id = $1 AND source = 'tesla' AND updated_by_user_id IS NOT NULL`, [siteId])).rows[0]?.start ?? null : null;
   const manual = (await client.query<{ from: string; to: string | null }>(

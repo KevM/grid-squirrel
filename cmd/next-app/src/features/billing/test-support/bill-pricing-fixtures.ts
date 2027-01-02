@@ -2,7 +2,9 @@ import { aggregateUsageByTOU } from '../domain/usage-buckets';
 import { getCurrentCycleStart, getNextCycleStart } from '../domain/billing-cycle';
 import type { BillOutlookHistory } from '../domain/bill-outlook-history';
 import type { EnergyData, Tariff, TariffSchedule, TariffSeason, TariffSource } from '@/lib/db-types';
-import { buildBillOutlook, EnergyRepo, type UsageData } from '@/lib/energy-repo';
+import { getSiteMidnight } from '@/lib/date-utils';
+import { buildBillOutlook } from '../domain/build-bill-outlook';
+import type { UsageData } from '../domain/usage-types';
 import { buildMobileLoadTiming, summarizeBillUsage, type MobileLoadTimingWithTimeline } from '../domain/mobile-bill-summary';
 import type { MobileBillPeriod } from '@/lib/mobile-dashboard-contract';
 import { priceBillUsage } from '../domain/bill-pricing';
@@ -235,8 +237,8 @@ export function buildBillPricingFixture(def: BillPricingFixtureCaseDef): BillPri
     def.days.forEach((dayDef, dayIndex) => {
         // Parse YYYY-MM-DD at noon UTC then snap to site-local midnight.
         const [y, m, d] = dayDef.day.split('-').map(Number);
-        const dayStart = EnergyRepo.getSiteMidnight(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)), timezone);
-        const nextMidnight = EnergyRepo.getSiteMidnight(new Date(+dayStart + 36 * 3600_000), timezone);
+        const dayStart = getSiteMidnight(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)), timezone);
+        const nextMidnight = getSiteMidnight(new Date(+dayStart + 36 * 3600_000), timezone);
         const dayCutoffMs = Math.min(+nextMidnight, +now, +cycleEnd);
         const slotCount = Math.max(0, Math.round((dayCutoffMs - +dayStart) / FIVE_MIN_MS));
 
