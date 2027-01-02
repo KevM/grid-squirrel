@@ -62,32 +62,38 @@ struct UtilityPickerModelTests {
     }
 
     @Test("A query of two or more characters shows the debounced results")
-    func debouncedSearchShowsResults() async throws {
+    func debouncedSearchShowsResults() async {
         let stub = UtilityStub()
         stub.immediate["pac"] = ["Pacific Gas & Electric"]
         let model = stub.model()
         model.search.query = "pac"
-        try await eventually { model.searchState == .results(["Pacific Gas & Electric"]) }
+        await model.search.task?.value
+        #expect(model.searchState == .results(["Pacific Gas & Electric"]))
         #expect(stub.searched == ["pac"])
     }
 
     @Test("Duplicate utility names from the server show once, in their original order")
-    func duplicateNamesAreDropped() async throws {
+    func duplicateNamesAreDropped() async {
         let stub = UtilityStub()
         stub.immediate["pac"] = ["PacifiCorp", "Pacific Power", "PacifiCorp"]
         let model = stub.model()
         model.search.query = "pac"
-        try await eventually { model.searchState == .results(["PacifiCorp", "Pacific Power"]) }
+        await model.search.task?.value
+        #expect(model.searchState == .results(["PacifiCorp", "Pacific Power"]))
     }
 
     @Test("Typing quickly coalesces into one search for the latest query")
-    func rapidTypingCoalesces() async throws {
+    func rapidTypingCoalesces() async {
         let stub = UtilityStub()
+        stub.immediate["ab"] = ["AB Power"]
         stub.immediate["abc"] = ["ABC Power"]
         let model = stub.model(debounce: .milliseconds(10))
         model.search.query = "ab"
+        let first = model.search.task
         model.search.query = "abc"
-        try await eventually { model.searchState == .results(["ABC Power"]) }
+        await first?.value
+        await model.search.task?.value
+        #expect(model.searchState == .results(["ABC Power"]))
         #expect(stub.searched == ["abc"])
     }
 
@@ -97,7 +103,8 @@ struct UtilityPickerModelTests {
         stub.immediate["pa"] = ["Pacific Power", "Park Electric"]
         let model = stub.model()
         model.search.query = "pa"
-        try await eventually { model.searchState == .results(["Pacific Power", "Park Electric"]) }
+        await model.search.task?.value
+        #expect(model.searchState == .results(["Pacific Power", "Park Electric"]))
 
         let previous = model.searchState
         model.search.query = "pac"
@@ -105,7 +112,8 @@ struct UtilityPickerModelTests {
         try await eventually { stub.pending["pac"] != nil }
         #expect(model.searchState == previous)
         stub.pending["pac"]?.resume(returning: ["Pacific Power"])
-        try await eventually { model.searchState == .results(["Pacific Power"]) }
+        await model.search.task?.value
+        #expect(model.searchState == .results(["Pacific Power"]))
     }
 
     @Test("A slower earlier query never overwrites a newer result")
@@ -117,19 +125,21 @@ struct UtilityPickerModelTests {
         try await eventually { stub.searched == ["ab"] }
         let previous = model.search.task
         model.search.query = "abc"
-        try await eventually { model.searchState == .results(["Newer"]) }
+        await model.search.task?.value
+        #expect(model.searchState == .results(["Newer"]))
         stub.pending["ab"]?.resume(returning: ["Older"])
         await previous?.value
         #expect(model.searchState == .results(["Newer"]))
     }
 
     @Test("Clearing the query below two characters clears the results at once")
-    func shortQueryClearsResults() async throws {
+    func shortQueryClearsResults() async {
         let stub = UtilityStub()
         stub.immediate["pac"] = ["Pacific Gas & Electric"]
         let model = stub.model()
         model.search.query = "pac"
-        try await eventually { model.searchState != .idle }
+        await model.search.task?.value
+        #expect(model.searchState != .idle)
         model.search.query = "p"
         #expect(model.searchState == .idle)
     }
@@ -148,12 +158,13 @@ struct UtilityPickerModelTests {
     }
 
     @Test("A query with no matches says so with the query in curly quotes")
-    func emptyResultNamesTheQuery() async throws {
+    func emptyResultNamesTheQuery() async {
         let stub = UtilityStub()
         stub.immediate["zzz"] = []
         let model = stub.model()
         model.search.query = "zzz"
-        try await eventually { model.searchState == .empty(query: "zzz") }
+        await model.search.task?.value
+        #expect(model.searchState == .empty(query: "zzz"))
         #expect(model.searchMessage == "No utilities match “zzz”.")
         #expect(!model.showsResultsHeader)
     }
@@ -165,7 +176,8 @@ struct UtilityPickerModelTests {
         model.search.query = "pac"
         try await eventually { stub.searched == ["pac"] }
         stub.pending["pac"]?.resume(throwing: StubFailure())
-        try await eventually { model.searchState == .failed }
+        await model.search.task?.value
+        #expect(model.searchState == .failed)
         #expect(model.searchMessage == UtilityPickerModel.searchFailureMessage)
     }
 
@@ -261,7 +273,7 @@ struct UtilityPickerModelTests {
         stub.saveGate?.resume()
         stub.saveGate = nil
         await save.value
-        try await eventually { model.searchState == .results(["Pacific Power"]) }
+        #expect(model.searchState == .results(["Pacific Power"]))
         #expect(model.submission.errorMessage != nil)
     }
 
@@ -269,7 +281,8 @@ struct UtilityPickerModelTests {
         stub.immediate["pa"] = ["Park Electric"]
         let model = stub.model()
         model.search.query = "pa"
-        try await eventually { model.searchState == .results(["Park Electric"]) }
+        await model.search.task?.value
+        #expect(model.searchState == .results(["Park Electric"]))
         model.search.query = "pac"
         try await eventually { stub.pending["pac"] != nil }
         return model
