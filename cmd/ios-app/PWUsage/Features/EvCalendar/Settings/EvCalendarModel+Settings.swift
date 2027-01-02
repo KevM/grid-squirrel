@@ -1,4 +1,8 @@
-extension EvCalendarModel {
+import PWUsageCore
+
+extension EvCalendarModel: EvCalendarListForecast {
+    var syncedSubscriptions: [EvCalendarSubscription] { forecast.live?.subscriptions ?? [] }
+
     func makeSettingsModel(siteID: String, generation: Int) -> EvCalendarSettingsModel {
         EvCalendarSettingsModel(
             siteID: siteID, api: api,

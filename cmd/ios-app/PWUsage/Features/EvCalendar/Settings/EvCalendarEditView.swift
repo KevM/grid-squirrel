@@ -12,11 +12,8 @@ struct EvCalendarEditView: View {
     let subscriptionID: String
 
     @State private var isHomeLocationPresented = false
-    @State private var fields: EvCalendarFields?
+    @State private var edit = EvCalendarEditSession()
     @State private var isConfirmingRemove = false
-    @State private var isRemoved = false
-    @State private var errorMessage: String?
-
     private var subscription: EvCalendarSubscription? {
         model.subscriptions.first { $0.id == subscriptionID }
     }
@@ -30,22 +27,12 @@ struct EvCalendarEditView: View {
     private func form(for subscription: EvCalendarSubscription) -> some View {
         let name = EvCalendarRowContent.displayName(subscription)
         let binding = Binding(
-            get: { fields ?? EvCalendarFields(subscription) },
-            set: { fields = $0 }
+            get: { edit.fields ?? EvCalendarFields(subscription) },
+            set: { edit.fields = $0 }
         )
         return Form {
-            Section {
-                TextField("Label", text: binding.label)
-                    .onSubmit { Task { await save() } }
-                colorPicker(binding.color)
-                Toggle("Only events with a car #tag", isOn: binding.taggedOnly)
-                    .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in Task { await save() } }
-                EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
-                    .task(id: binding.wrappedValue.maxRoundTripMiles) {
-                        await saveDistanceAfterPause()
-                    }
-            }
-            if let errorMessage = errorMessage ?? model.errorMessage {
+            fieldsSection(binding)
+            if let errorMessage = edit.errorMessage ?? model.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.red)
@@ -65,7 +52,9 @@ struct EvCalendarEditView: View {
         .confirmationDialog(
             "Remove \(name)?", isPresented: $isConfirmingRemove, titleVisibility: .visible
         ) {
-            Button("Remove", role: .destructive) { Task { await remove() } }
+            Button("Remove", role: .destructive) { Task {
+                if await edit.remove(subscriptionID, in: model) { dismiss() }
+            } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(EvCalendarSettingsView.removeMessage)
@@ -74,16 +63,30 @@ struct EvCalendarEditView: View {
             Task { await model.load() }
         }
         .onDisappear {
-            guard !isRemoved else { return }
-            let pending = fields
-            Task { await model.finishEditing(subscriptionID, fields: pending) }
+            edit.finish(subscriptionID, in: model)
+        }
+    }
+
+    private func fieldsSection(_ binding: Binding<EvCalendarFields>) -> some View {
+        Section {
+            TextField("Label", text: binding.label)
+                .onSubmit { Task { await edit.save(subscriptionID, in: model) } }
+            colorPicker(binding.color)
+            Toggle("Only events with a car #tag", isOn: binding.taggedOnly)
+                .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in
+                    Task { await edit.save(subscriptionID, in: model) }
+                }
+            EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
+                .task(id: binding.wrappedValue.maxRoundTripMiles) {
+                    await edit.saveDistanceAfterPause(subscriptionID, in: model)
+                }
         }
     }
 
     private func colorPicker(_ selection: Binding<EvCalendarColor>) -> some View {
         LabeledContent {
             EvCalendarSwatches(selection: selection)
-                .onChange(of: selection.wrappedValue) { _, _ in Task { await save() } }
+                .onChange(of: selection.wrappedValue) { _, _ in Task { await edit.save(subscriptionID, in: model) } }
         } label: {
             Text("Color")
             Text(selection.wrappedValue.rawValue.capitalized)
@@ -93,12 +96,8 @@ struct EvCalendarEditView: View {
     private func syncSection(for subscription: EvCalendarSubscription) -> some View {
         Section {
             LabeledContent("Car tags found") {
-                if let tags = subscription.matchedTags {
-                    Text(tags.isEmpty ? "No matches" : tags.map { "#\($0)" }.joined(separator: " "))
-                        .multilineTextAlignment(.trailing)
-                } else {
-                    Text("Sync to check")
-                }
+                Text(EvCalendarEditSession.tags(subscription.matchedTags))
+                    .multilineTextAlignment(.trailing)
             }
             LabeledContent("Provider", value: CalendarProviderGuide.name(forHost: subscription.urlHost))
             if calendar.isUpdatingTrips {
@@ -111,7 +110,7 @@ struct EvCalendarEditView: View {
             }
             syncButton
             if calendar.forecast.refreshFailed, model.errorMessage == nil {
-                Text("Could not refresh calendar trips. Try syncing again.")
+                Text(EvCalendarSettingsModel.refreshFailure)
             }
         } footer: {
             Text("To use a different link, remove this calendar and add it again.")
@@ -139,8 +138,7 @@ struct EvCalendarEditView: View {
     private var syncButton: some View {
         Button {
             Task {
-                errorMessage = nil
-                await model.syncNow(saving: fields.map { (subscriptionID, $0) })
+                await edit.sync(subscriptionID, in: model)
             }
         } label: {
             BusyRowLabel(isBusy: model.isSyncing) {
@@ -149,28 +147,5 @@ struct EvCalendarEditView: View {
         }
         .disabled(!model.canSync || calendar.isUpdatingTrips)
         .allowsHitTesting(!model.isSyncing)
-    }
-
-    private func saveDistanceAfterPause() async {
-        guard let miles = fields?.maxRoundTripMiles else { return }
-        let result = await model.saveDistanceAfterPause(subscriptionID, miles: miles) {
-            isRemoved ? nil : fields
-        }
-        if !Task.isCancelled { errorMessage = result }
-    }
-
-    private func save() async {
-        guard let fields else { return }
-        errorMessage = await model.update(subscriptionID, to: fields)
-    }
-
-    /// Pops back only once the calendar is gone; a failure stays here, edits intact.
-    private func remove() async {
-        guard await model.delete(subscriptionID) else {
-            errorMessage = model.errorMessage
-            return
-        }
-        isRemoved = true
-        dismiss()
     }
 }

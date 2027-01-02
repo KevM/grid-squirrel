@@ -1,6 +1,6 @@
 import Foundation
-@testable import PWUsage
 import PWUsageCore
+@testable import PWUsagePresentation
 import Testing
 
 @MainActor
@@ -213,7 +213,7 @@ struct EvCalendarSettingsModelTests {
 
     @Test("Bringing back an ignored place asks once and applies the returned forecast")
     func ignoredPlaceRemovalAppliesForecast() async {
-        api.forecastOnPlaceChange = EvPlanFixtures.forecast()
+        api.forecastOnPlaceChange = EvFixtures.forecast(vehicles: [])
         api.ignored = [office]
         let model = await loadedModel(with: [])
         for _ in 0 ..< 2 { await model.removeIgnoredPlace(1) }

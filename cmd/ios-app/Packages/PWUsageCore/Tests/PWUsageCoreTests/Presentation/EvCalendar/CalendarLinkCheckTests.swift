@@ -4,7 +4,7 @@ import PWUsageCore
 import Testing
 
 /// Answers with a fixed prefix or error; can hold calls until released.
-private actor FakeFeedFetcher: CalendarFeedFetching {
+actor FakeFeedFetcher: CalendarFeedFetching {
     var answer: Result<Data, any Error> = .success(Data("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n".utf8))
     var holdFirst = false
     private(set) var requests: [(URL, Int)] = []

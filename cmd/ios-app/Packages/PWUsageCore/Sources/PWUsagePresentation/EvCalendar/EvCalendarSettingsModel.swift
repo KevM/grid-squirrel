@@ -33,6 +33,22 @@ final class EvCalendarSettingsModel {
         }
     }
 
+    enum Footer: Equatable {
+        case updating
+        case message(String)
+        case none
+    }
+
+    static let refreshFailure = "Could not refresh calendar trips. Try syncing again."
+
+    func footer(updatingTrips: Bool, refreshFailed: Bool, forecast: EvCalendarForecast?) -> Footer {
+        if isSyncing || updatingTrips { return .updating }
+        guard errorMessage == nil else { return .none }
+        if refreshFailed { return .message(Self.refreshFailure) }
+        guard let forecast, forecast.siteId == siteID, let advice = forecast.calendarAdvice else { return .none }
+        return .message(advice)
+    }
+
     private let siteID: String
     private let isCurrent: @MainActor () -> Bool
     private var loadRevision = 0
@@ -67,6 +83,25 @@ final class EvCalendarSettingsModel {
         self.syncForecast = syncForecast
         self.tripProgress = tripProgress
         self.applyPlaceResult = applyPlaceResult
+    }
+
+    /// Load the list before consulting the forecast. A sync can finish during the fetch.
+    func loadList(using forecast: any EvCalendarListForecast) async {
+        await load()
+        guard isCurrent(), !Task.isCancelled else { return }
+        adoptSyncStatus(from: forecast.syncedSubscriptions)
+        await forecast.loadForecast(covering: subscriptions)
+    }
+
+    /// Keep the refresh alive if replacing the list cancels SwiftUI's refresh task.
+    func refreshList(using forecast: any EvCalendarListForecast) async {
+        await Task {
+            if subscriptions.isEmpty {
+                await loadList(using: forecast)
+            } else {
+                await syncNow()
+            }
+        }.value
     }
 
     func load() async {

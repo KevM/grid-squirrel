@@ -61,7 +61,7 @@ private struct EvCalendarSettingsContent: View {
                 ChargingReminderTestSection(calendar: calendar, siteID: siteID)
             #endif
         }
-        .refreshable { await refresh() }
+        .refreshable { await model.refreshList(using: calendar) }
         .navigationTitle("EV Calendars")
         .inlineNavigationTitle()
         .sheet(isPresented: $isAddPresented) { EvCalendarAddSheet(model: model) }
@@ -82,42 +82,20 @@ private struct EvCalendarSettingsContent: View {
             Text(EvCalendarSettingsView.removeMessage)
         }
         .task(id: calendar.locationSyncRevision) {
-            await load()
+            await model.loadList(using: calendar)
         }
         .task(id: calendar.forecast.live?.generatedAt) {
-            adoptSyncStatus()
+            model.adoptSyncStatus(from: calendar.syncedSubscriptions)
             await calendar.refreshTripsIfNeeded(force: false)
         }
     }
 
-    private func load() async {
-        await model.load()
-        adoptSyncStatus()
-        await calendar.loadForecast(covering: model.subscriptions)
-    }
-
-    /// Pulling syncs the calendars, or loads them when there are none to sync yet. It owns its task because
-    /// SwiftUI can cancel a refresh when the list changes under it.
-    private func refresh() async {
-        await Task {
-            if model.subscriptions.isEmpty { await load() } else { await model.syncNow() }
-        }.value
-    }
-
-    private func adoptSyncStatus() {
-        model.adoptSyncStatus(from: calendar.forecast.live?.subscriptions ?? [])
-    }
-
     @ViewBuilder private var calendarStatus: some View {
-        if model.isSyncing || calendar.isUpdatingTrips {
-            TripUpdateStatus()
-        } else if model.errorMessage == nil {
-            if calendar.forecast.refreshFailed {
-                Text("Could not refresh calendar trips. Try syncing again.")
-            } else if let forecast = calendar.forecast.live, forecast.siteId == siteID,
-                      let advice = forecast.calendarAdvice {
-                Text(advice)
-            }
+        switch model.footer(updatingTrips: calendar.isUpdatingTrips, refreshFailed: calendar.forecast.refreshFailed,
+                            forecast: calendar.forecast.live) {
+        case .updating: TripUpdateStatus()
+        case .message(let text): Text(text)
+        case .none: EmptyView()
         }
     }
 
