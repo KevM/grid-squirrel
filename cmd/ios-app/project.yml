@@ -193,6 +193,7 @@ targets:
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/AccountsAPIGateFake.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftJobFixtures.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/PlanningContextFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/EvPlanFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/ManualSolarLayoutFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SolarAnalysisStub.swift

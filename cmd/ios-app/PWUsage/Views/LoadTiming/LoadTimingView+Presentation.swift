@@ -145,39 +145,15 @@ extension LoadTimingView {
     /// Prices every saved job with the solar forecast when it's usable and with balances held still
     /// otherwise, so the title menu has a line for each, then picks the open job's answer.
     func smartShiftPass(now: Date, response: MobileBillResponse) -> SmartShiftPass? {
-        guard let job = selectedProfile else { return nil }
-        let timing = timing ?? LoadTiming(
-            hasTariff: false, hasCycleData: false, activeIsCheapest: false, periods: [], pricingPeriods: [],
-            tariffTimeline: [], nextCheaper: nil, nextCheaperPhrase: nil, nextStartPhraseByKey: [:])
-        let availability = LoadTimingForecastPresentation.forecastAvailability(
-            .init(state: coordinator.solar.state,
-                  connection: coordinator.solar.consumerConnection,
-                  cause: coordinator.solar.unavailableCause,
-                  reason: coordinator.solar.unavailableReason,
-                  forecastFetchedAt: coordinator.solar.fetchedAt,
-                  now: now),
-            usesAutomaticForecast: coordinator.solar.usesAutomaticForecast,
-            automaticStatus: coordinator.solar.layoutStatus
-        )
-        // One evaluator per pass, so every Job shares the projection's plan.
-        let intervals = coordinator.solar.intervals
-        // Without a usable forecast, the household pattern's grid history still projects the banks.
-        let context = coordinator.solar.loadPlanningContext ?? coordinator.solar.householdPattern
-        let evaluate = SmartShiftPresentation.evaluator(.init(
-            now: now, timing: timing, forecast: availability, intervals: intervals, context: context,
-            balanceSourceTime: response.sources.energyDataThrough, billingCycleEnd: response.currentBill.cycleEnd,
-            currencyCode: currencyCode, timeZone: timeZone
-        ))
-        let screenInputs = SmartShiftPresentation.ScreenInputs(
-            timing: timing, now: now, billingCycleEnd: response.currentBill.cycleEnd,
-            currencyCode: currencyCode, timeZone: timeZone)
-        let pricing = SmartShiftJobPricing(
-            evaluate: evaluate, screen: screenInputs, refreshUnavailable: coordinator.bill.isUnavailable,
-            forecastState: evCalendar.forecast.state, now: now, evTrips: evCalendar.trips,
-            tripsAreKnown: evCalendar.tripsAreKnown, refreshFailed: evCalendar.forecast.refreshFailed)
-        return SmartShiftPass.make(
-            job: job, jobs: profileStore.profiles, pricing: pricing,
-            diagnostics: .init(balanceSourceTime: response.sources.energyDataThrough,
-                               intervals: intervals, context: context))
+        let solar = coordinator.solar
+        let planning = SmartShiftPass.Planning(
+            response: response,
+            refreshUnavailable: coordinator.bill.isUnavailable, forecast: evCalendar.forecast,
+            solar: .init(state: solar.state, connection: solar.consumerConnection,
+                         cause: solar.unavailableCause, reason: solar.unavailableReason,
+                         forecastFetchedAt: solar.fetchedAt, now: now),
+            automatic: solar.usesAutomaticForecast, layout: solar.layoutStatus, intervals: solar.intervals,
+            context: solar.loadPlanningContext ?? solar.householdPattern)
+        return planning.plan(selected: selectedProfile, jobs: profileStore.profiles)
     }
 }

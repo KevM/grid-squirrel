@@ -231,28 +231,6 @@ struct SolarForecastCoordinatorTests {
         #expect(coordinator.solar.householdPattern != nil)
         #expect(api.contextSiteIDs == ["site-a", "site-a"])
     }
-
-    @Test("Context errors map distinctly to unavailable reasons")
-    func contextErrorsMapDistinctly() async {
-        func reason(
-            error: Error? = nil, unavailable: Bool = false, reasonText: String? = nil
-        ) async -> SolarForecastUnavailableReason? {
-            let api = ForecastDashboardAPISpy()
-            api.contextError = error
-            api.contextIsUnavailable = unavailable
-            api.contextUnavailableReason = reasonText
-            let store = PlanningContextStore(api: api, now: { api.now })
-            return await store.load(siteID: "site-a").unavailableReason
-        }
-
-        #expect(await reason(error: PWUsageAPIError.recoverableServerError(statusCode: 500)) == .requestFailed)
-        #expect(await reason(error: MobileLoadPlanningContextResponse.ContractError.invalidSource) == .contextMalformed)
-        #expect(await reason(error: MobileLoadPlanningContextResponse.ContractError.timestampSkew) == .contextInvalid)
-        #expect(await reason(error: PWUsageAPIError.requestRejected(statusCode: 404, message: nil)) == .serverOutdated)
-        #expect(await reason(unavailable: true, reasonText: "timestamp-misaligned") == .timestampMisaligned)
-        #expect(await reason(unavailable: true, reasonText: "insufficient-history") == .insufficientHistory)
-        #expect(await reason(unavailable: true) == .contextUnavailable)
-    }
 }
 
 private final class ForecastTestClock: @unchecked Sendable {
@@ -262,35 +240,6 @@ private final class ForecastTestClock: @unchecked Sendable {
     func advance(seconds: Double) {
         now = now.addingTimeInterval(seconds)
         monotonicNow = monotonicNow.advanced(by: .seconds(seconds))
-    }
-}
-
-extension MobileLoadPlanningContextResponse {
-    static func fixture(
-        siteID: String,
-        timeZone: String = "UTC",
-        asOf: Date,
-        usableDayCount: Int = 14,
-        sampleCount: Int = 14,
-        coverage: Double = 1,
-        availability: MobileLoadPlanningContextResponse.Availability = .available,
-        unavailableReason: String? = nil
-    ) -> Self {
-        Self(
-            version: 1,
-            site: Site(id: siteID, timezone: timeZone),
-            units: Units(power: "kW", localMinute: "minute-of-day"),
-            asOf: asOf,
-            availability: availability,
-            unavailableReason: unavailableReason,
-            usableDayCount: usableDayCount,
-            historyStart: asOf.addingTimeInterval(-14 * 24 * 60 * 60),
-            historyEnd: asOf.addingTimeInterval(-60),
-            slots: (0 ..< 48).map {
-                Slot(localMinute: $0 * 30, homeKw: 1, batteryNetChargeKw: 0, sampleCount: sampleCount,
-                     coverage: coverage)
-            }
-        )
     }
 }
 
