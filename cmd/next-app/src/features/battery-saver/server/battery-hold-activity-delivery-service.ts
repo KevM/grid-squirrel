@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import {
-  activityErrorTag, allowedApnsEnvironments, BatteryHoldActivityRepo, reconcileBatteryHoldActivities,
-  type ApnsEnvironment, type ClaimedActivity,
-} from './battery-hold-activity-repo';
+import * as activityStore from './battery-hold-activity-repo';
+import { activityErrorTag, allowedApnsEnvironments, reconcileBatteryHoldActivities, type ApnsEnvironment, type ClaimedActivity } from './battery-hold-activity-repo';
 import {
   APNS_REQUEST_TIMEOUT_MS, ApnsClient, apnsCredentialsFromEnv, buildLiveActivityRequest,
   type ApnsCredentials, type ApnsResult, type ApnsSendRequest,
@@ -28,7 +26,8 @@ type DeliveryClient = Pick<ApnsClient, 'send' | 'close'>;
 export interface DeliveryDeps {
   credentials?: ApnsCredentials | null;
   environments?: ApnsEnvironment[];
-  repo?: BatteryHoldActivityRepo;
+  repo?: Pick<typeof activityStore,
+    'claimForDelivery' | 'deferDelivery' | 'completeDelivery' | 'disableInvalidToken' | 'releaseClaims'>;
   createClient?: (credentials: ApnsCredentials) => DeliveryClient;
   batchLimit?: number;
   concurrency?: number;
@@ -67,7 +66,7 @@ export async function deliverBatteryHoldActivities(deps: DeliveryDeps = {}): Pro
   const credentials = deps.credentials === undefined ? apnsCredentialsFromEnv() : deps.credentials;
   if (!credentials) return finish(summary, started);
 
-  const repo = deps.repo ?? new BatteryHoldActivityRepo();
+  const repo = deps.repo ?? activityStore;
   const owner = randomUUID();
   await reconcileBatteryHoldActivities();
   const claims = await withIoDeadline(DB_BUDGET_MS, () => repo.claimForDelivery({

@@ -18,7 +18,7 @@ vi.mock('./site-membership-service', () => ({
 import { changeControl, readControls, isPaused } from './emergency-controls';
 import { restoreBattery } from '@/features/battery-saver/server/battery-hold-service';
 import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
-import { BatteryHoldActivityRepo } from '@/features/battery-saver/server/battery-hold-activity-repo';
+import * as activityStore from '@/features/battery-saver/server/battery-hold-activity-repo';
 import { SiteRepo } from './site-repo';
 import { reconcileDueMemberships } from './site-membership-daily';
 import { createTeslaClientForSite } from './tesla-client-factory';
@@ -468,7 +468,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   it('authorizes every shared-site member, but not an unrelated account', async () => {
-    const activities = new BatteryHoldActivityRepo();
+    const activities = activityStore;
     await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u3', 'r3')`);
     await local.database.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
       VALUES ('s1', 'u2', 'invited-id')`);
@@ -483,7 +483,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
 
   it.each(['home', 'compat'])('rechecks %s access before Live Activity registration and delivery', async mode => {
     const db = local.database;
-    const activities = new BatteryHoldActivityRepo();
+    const activities = activityStore;
     const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
       parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
     await db.query(`INSERT INTO "BatteryHoldActivity"

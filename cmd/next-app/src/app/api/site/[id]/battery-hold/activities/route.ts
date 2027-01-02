@@ -4,11 +4,8 @@ export const dynamic = 'force-dynamic';
 import { isJsonContentType } from '@/lib/json-content-type';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import {
-  BatteryHoldActivityRepo,
-  activityErrorTag,
-  allowedApnsEnvironments,
-} from '@/features/battery-saver/server/battery-hold-activity-repo';
+import * as activityStore from '@/features/battery-saver/server/battery-hold-activity-repo';
+import { activityErrorTag, allowedApnsEnvironments } from '@/features/battery-saver/server/battery-hold-activity-repo';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // ActivityKit push tokens are hex-encoded.
@@ -45,7 +42,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return json({ error: 'apns_environment_not_allowed' }, 400);
   }
 
-  const repo = new BatteryHoldActivityRepo();
+  const repo = activityStore;
   try {
     // The session claim can be stale; current DB access decides.
     if (!(await repo.userCanAccessSite(user.id, id))) return json({ error: 'Unauthorized' }, 403);
@@ -88,7 +85,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!registrationId || !UUID_PATTERN.test(registrationId)) return json({ error: 'invalid_registration' }, 400);
 
   try {
-    await new BatteryHoldActivityRepo().remove(user.id, id, registrationId.toLowerCase());
+    await activityStore.remove(user.id, id, registrationId.toLowerCase());
     return json({ status: 'removed' });
   } catch (e) {
     console.error('[battery-hold-activities] removal failed', activityErrorTag(e));

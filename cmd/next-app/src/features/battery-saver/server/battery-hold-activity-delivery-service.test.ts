@@ -7,7 +7,7 @@ vi.mock('./battery-hold-activity-repo', async (importOriginal) => ({
 }));
 
 import { deliverBatteryHoldActivities, retryDelayMs, type DeliveryDeps } from './battery-hold-activity-delivery-service';
-import type { BatteryHoldActivityRepo, ClaimedActivity } from './battery-hold-activity-repo';
+import type { ClaimedActivity } from './battery-hold-activity-repo';
 import type { ApnsCredentials, ApnsResult, ApnsSendRequest } from './battery-hold-apns';
 
 const CREDS: ApnsCredentials = { keyId: 'ABC123DEFG', teamId: '6HQGHHRK87', privateKey: 'PRIVATE-KEY-MATERIAL', bundleId: 'fm.rodeo.pwusage' };
@@ -39,7 +39,7 @@ function fakeClient(respond: (request: ApnsSendRequest) => ApnsResult | Promise<
 }
 
 const deps = (repo: FakeRepo, client: ReturnType<typeof fakeClient>, extra: Partial<DeliveryDeps> = {}): DeliveryDeps => ({
-  credentials: CREDS, environments: ['sandbox'], repo: repo as unknown as BatteryHoldActivityRepo,
+  credentials: CREDS, environments: ['sandbox'], repo,
   createClient: () => client, ...extra,
 });
 
