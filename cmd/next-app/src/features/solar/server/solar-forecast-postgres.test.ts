@@ -327,6 +327,24 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
       );
     }
 
+    it('never falls back to a first-fetch lease for a busy cache', async () => {
+      await seedDetectedLayout();
+      await seedCache();
+      const owners = ['a', 'b'];
+      const wins = await Promise.all(owners.map(owner => repo.acquireRefreshLease('s1', owner)));
+      expect(wins.filter(Boolean)).toHaveLength(1);
+      expect((await pool.query('SELECT * FROM "SolarForecastRefreshLease" WHERE site_id = $1', ['s1'])).rows).toEqual([]);
+      await repo.releaseRefreshLease('s1', owners[wins.indexOf(true)]);
+      expect(await repo.acquireRefreshLease('s1', 'next')).toBe(true);
+    });
+
+    it('serializes simultaneous first location saves without losing either request', async () => {
+      const locations = [{ ...coords, source: 'map' as const }, { latitude: 40, longitude: -74, source: 'device' as const }];
+      const results = await Promise.all(locations.map(loc => layoutRepo.setLocation('s1', loc)));
+      expect(results.map(row => row.latitude)).toEqual(locations.map(loc => loc.latitude));
+      expect(locations.map(loc => loc.latitude)).toContain((await layoutRepo.getBySiteId('s1'))?.latitude);
+    });
+
     it('requires a fresh calendar parse after a move even if the phone never requests a sync', async () => {
       await pool.query(`INSERT INTO "SiteCalendarSubscription" VALUES
         ('s1', now(), 'ok', now()), ('other', now(), 'ok', now())`);
@@ -476,6 +494,17 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     expect((await pool.query('SELECT url FROM net.calls')).rows.map(r => r.url)).toEqual([
       'https://example.test/api/cron/solar-forecasts',
     ]);
+
+    const start = new Date();
+    expect(await repo.acquireRefreshLease('s1', 'first', 30, start)).toBe(true);
+    const boundary = new Date(start.getTime() + 30_000);
+    expect(await repo.listDueSites(boundary)).toEqual([]);
+    const expired = new Date(boundary.getTime() + 1);
+    expect(await repo.listDueSites(expired)).toHaveLength(1);
+    expect(await repo.acquireRefreshLease('s1', 'next', 30, expired)).toBe(true);
+    await repo.releaseRefreshLease('s1', 'first');
+    expect(await repo.listDueSites(expired)).toEqual([]);
+    await repo.releaseRefreshLease('s1', 'next');
 
     // Deferred ledger -> 0 HTTP calls
     await pool.query('TRUNCATE net.calls');

@@ -1,7 +1,8 @@
 import type { Pool } from 'pg';
 import { pool } from '@/lib/db';
 import type { ForecastSite } from './forecast-batch';
-import { MAXIMUM_USABLE_AGE_MS } from '../domain/forecast-freshness';
+import { acquireRefreshLease, releaseRefreshLease, REFRESH_LEASE_SECONDS } from './forecast-lease';
+import { listDueSites, touchForecastDemand } from './forecast-demand';
 import { toNullableDate } from './forecast-dates';
 import {
   type RawCacheRow,
@@ -57,56 +58,14 @@ export class SolarForecastRepo {
   async acquireRefreshLease(
     siteId: string,
     owner: string,
-    leaseSeconds = 30,
+    leaseSeconds = REFRESH_LEASE_SECONDS,
     now: Date = new Date(),
   ): Promise<boolean> {
-    const leaseUntil = new Date(now.getTime() + leaseSeconds * 1000);
-    const updated = await this.db.query<{ site_id: string }>(
-      `UPDATE "SolarForecastCache"
-       SET refresh_in_flight_until = $3,
-           refresh_owner = $2,
-           updated_at = $4
-       WHERE site_id = $1
-         AND (refresh_in_flight_until IS NULL OR refresh_in_flight_until < $4 OR refresh_owner = $2)
-       RETURNING site_id`,
-      [siteId, owner, leaseUntil, now],
-    );
-    if (updated.rowCount && updated.rowCount > 0) {
-      return true;
-    }
-    const existing = await this.db.query<{ site_id: string }>(
-      'SELECT site_id FROM "SolarForecastCache" WHERE site_id = $1',
-      [siteId],
-    );
-    if (existing.rowCount !== 0) {
-      return false;
-    }
-    // No cache row yet (first forecast): lease on its own row so instances
-    // racing for the first fetch get exactly one winner.
-    const firstFetch = await this.db.query<{ site_id: string }>(
-      `INSERT INTO "SolarForecastRefreshLease" AS lease (site_id, owner, lease_until)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (site_id) DO UPDATE SET owner = EXCLUDED.owner, lease_until = EXCLUDED.lease_until
-       WHERE lease.lease_until < $4 OR lease.owner = EXCLUDED.owner
-       RETURNING site_id`,
-      [siteId, owner, leaseUntil, now],
-    );
-    return (firstFetch.rowCount ?? 0) > 0;
+    return acquireRefreshLease(this.db, siteId, owner, leaseSeconds, now);
   }
 
   async releaseRefreshLease(siteId: string, owner: string): Promise<void> {
-    await this.db.query(
-      `UPDATE "SolarForecastCache"
-       SET refresh_in_flight_until = NULL,
-           refresh_owner = NULL,
-           updated_at = now()
-       WHERE site_id = $1 AND refresh_owner = $2`,
-      [siteId, owner],
-    );
-    await this.db.query(
-      'DELETE FROM "SolarForecastRefreshLease" WHERE site_id = $1 AND owner = $2',
-      [siteId, owner],
-    );
+    return releaseRefreshLease(this.db, siteId, owner);
   }
 
   /**
@@ -173,55 +132,10 @@ export class SolarForecastRepo {
   }
 
   async touchForecastDemand(siteId: string, now: Date = new Date()): Promise<void> {
-    const minBefore = new Date(now.getTime() - 3_600_000);
-    await this.db.query(
-      `UPDATE "SiteSolarLayout"
-       SET last_forecast_requested_at = $2
-       WHERE site_id = $1
-         AND (last_forecast_requested_at IS NULL OR last_forecast_requested_at < $3)`,
-      [siteId, now, minBefore],
-    );
+    return touchForecastDemand(this.db, siteId, now);
   }
 
   async listDueSites(now: Date = new Date(), limit = 10): Promise<ForecastSite[]> {
-    const staleBefore = new Date(now.getTime() - MAXIMUM_USABLE_AGE_MS);
-    const coverageMinEnd = new Date(now.getTime() + 24 * 3_600_000);
-    const demandSince = new Date(now.getTime() - 7 * 86_400_000);
-    const res = await this.db.query<ForecastSite>(
-      `SELECT l.site_id AS id, s.timezone
-       FROM "SiteSolarLayout" l
-       JOIN "Site" s ON s.id = l.site_id
-       JOIN "User" u ON u.id = COALESCE(s.tesla_connection_user_id, s.user_id)
-       LEFT JOIN "SolarForecastCache" c ON c.site_id = l.site_id
-       WHERE u.is_active = true
-         AND l.last_forecast_requested_at >= $4
-         AND l.latitude IS NOT NULL
-         AND l.longitude IS NOT NULL
-         AND (
-           (
-             l.manual_layout IS NOT NULL
-             AND jsonb_typeof(l.manual_layout->'systems') = 'array'
-             AND jsonb_array_length(l.manual_layout->'systems') > 0
-           )
-           OR (
-             l.status = 'detected'
-             AND l.result IS NOT NULL
-             AND l.result->>'status' = 'detected'
-             AND l.result->>'confidence' IN ('high', 'medium')
-             AND jsonb_typeof(l.result->'planes') = 'array'
-             AND jsonb_array_length(l.result->'planes') > 0
-           )
-         )
-         AND (
-           c.site_id IS NULL
-           OR c.fetched_at < $1
-           OR c.coverage_end < $2
-         )
-         AND (c.refresh_in_flight_until IS NULL OR c.refresh_in_flight_until < $3)
-       ORDER BY c.fetched_at ASC NULLS FIRST, l.site_id ASC
-       LIMIT $5`,
-      [staleBefore, coverageMinEnd, now, demandSince, limit],
-    );
-    return res.rows;
+    return listDueSites(this.db, now, limit);
   }
 }

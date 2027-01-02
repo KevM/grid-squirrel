@@ -200,6 +200,16 @@ describe('SiteRepo.getSitesByIds', () => {
 describe('SiteRepo site summaries', () => {
     beforeEach(() => queryMock.mockReset());
 
+    it('uses the full site visibility predicate for ID-only session reads', async () => {
+        queryMock.mockResolvedValue({ rows: [{ id: 'home' }] });
+        const repo = new SiteRepo();
+        expect(await repo.getSiteIdsForUser('u1')).toEqual(['home']);
+        await repo.getSitesForUser('u1');
+        const [ids, full] = queryMock.mock.calls;
+        expect(ids[0]).toBe('SELECT id FROM "Site" WHERE ' + full[0].split('FROM "Site" WHERE ').slice(1).join('FROM "Site" WHERE '));
+        expect(ids[1]).toEqual(['u1']);
+    });
+
     it('reads only id and name for a user, ordered like getSitesForUser', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 'site-1', name: 'Home' }] });
         expect(await new SiteRepo().getSiteSummariesForUser('user-1')).toEqual([{ id: 'site-1', name: 'Home' }]);

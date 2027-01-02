@@ -90,7 +90,7 @@ extension LoadTimingView {
 
     @ViewBuilder
     private func hero(_ pass: SmartShiftPass, answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> some View {
-        if let notice = notice(for: pass) {
+        if let notice = evCalendar.forecast.notice(for: pass) {
             SmartShiftNoticeView(
                 notice: notice,
                 onOpenCalendarSettings: { isCalendarSettingsPresented = true },
@@ -122,7 +122,7 @@ extension LoadTimingView {
     @ViewBuilder
     private func batteryCard(_ pass: SmartShiftPass, timeline: EvTimelineModel.Ready? = nil,
                              answer: SmartShiftAnswer? = nil) -> some View {
-        let plan = batteryPlan(for: pass)
+        let plan = evCalendar.forecast.batteryPlan(for: pass, beforeEdit: forecastsBeforeEdit[pass.job.id])
         if let level = SmartShiftBatteryLevel(profile: pass.job, plan: plan) {
             SmartShiftBatteryCard(level: level) {
                 // The sheet opens on the level the card shows, not the job's older saved one.
@@ -131,29 +131,6 @@ extension LoadTimingView {
                 openCarSheet(for: pass.job, shownCharge: shown)
             }
         }
-    }
-
-    /// The open car's own plan, for its battery level: the one behind the answer, or a loaded forecast's.
-    /// Never another car's, and never one made before the owner set the level.
-    private func batteryPlan(for pass: SmartShiftPass) -> EvVehicleChargePlan? {
-        let beforeEdit = forecastsBeforeEdit[pass.job.id]
-        if let plan = pass.priced.plan {
-            let predatesEdit = beforeEdit != nil && beforeEdit == evCalendar.displayedForecast?.generatedAt
-            return predatesEdit ? nil : plan
-        }
-        return SmartShiftBatteryLevel.serverPlan(
-            in: evCalendar.forecast.live, jobID: pass.job.id, now: pass.now, predatingEdit: beforeEdit)
-    }
-
-    // MARK: - Notices
-
-    private func notice(for pass: SmartShiftPass) -> SmartShiftNotice? {
-        let isCar = pass.job.kind == .car
-        return SmartShiftNotice.first(
-            isOutOfDate: isCar && SmartShiftNotice.isOutOfDate(
-                state: evCalendar.forecast.state, refreshFailed: evCalendar.forecast.refreshFailed),
-            forecast: isCar ? evCalendar.displayedForecast : nil,
-            detected: evCalendar.forecast.live?.detectedCharge)
     }
 
     private func confirmCharge(_ candidate: EvDetectedChargeCandidate, _ prompt: EvDetectedChargePrompt) {
@@ -204,12 +181,13 @@ extension LoadTimingView {
 
     @ViewBuilder
     func carPrompt(_ job: LoadProfile) -> some View {
-        if job.kind == .car, let forecast = evCalendar.displayedForecast {
-            if !forecast.hasCalendars {
-                SmartShiftCalendarInvitation { isCalendarSettingsPresented = true }
-            } else if let draft = job.efficiencyPromptDraft {
-                SmartShiftEfficiencyPrompt { openJobEditor(draft, efficiencyFirst: true) }
-            }
+        switch evCalendar.forecast.prompt(for: job) {
+        case .invite:
+            SmartShiftCalendarInvitation { isCalendarSettingsPresented = true }
+        case .efficiency(let draft):
+            SmartShiftEfficiencyPrompt { openJobEditor(draft, efficiencyFirst: true) }
+        case nil:
+            EmptyView()
         }
     }
 }

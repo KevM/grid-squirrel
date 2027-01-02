@@ -5,13 +5,13 @@ import type {
   SolarLayoutRowStatus, ManualSolarLayout,
 } from '../contracts/layout';
 import { saveDetectionAttempt, type DetectionLocation } from './detection-attempt';
-import { roundCoord, validateCoordinates, validateLocationSource } from '../domain/layout-validation';
+import { setLocation, clearLocation } from './layout-location';
+import { importSetup } from './layout-import';
 import { validateManualSolarLayout } from '../domain/manual-layout';
 import type { SolarSetupUpload } from '../domain/setup-upload';
 
 import { mapRow, type RawSolarLayoutRow } from './layout-row';
 import { writeLayout } from './layout-transaction';
-import { mergeSetup } from '../domain/setup-merge';
 
 export class SolarLayoutRepo {
   constructor(private readonly db: Pool = pool) {}
@@ -20,7 +20,7 @@ export class SolarLayoutRepo {
    * Runs a layout write and, when it changed a row, deletes that site's
    * `SolarForecastCache` row in the same transaction. The forecast read path
    * trusts a fresh cache row without re-reading the layout, so every write that
-   * can change `computeForecastConfiguration` output must go through here.
+   * can change `computeForecastConfiguration` output must go through writeLayout.
    * The layout row stays locked until commit, so a concurrent guarded
    * `upsertCache` either committed first (and is deleted here) or sees the new
    * `updated_at` and writes nothing.
@@ -28,11 +28,10 @@ export class SolarLayoutRepo {
   private async writeAndInvalidateForecast(
     siteId: string,
     write: (client: PoolClient) => Promise<QueryResult<RawSolarLayoutRow>>,
-    options: { locationChanged?: boolean } = {},
   ): Promise<QueryResult<RawSolarLayoutRow>> {
     return writeLayout(this.db, siteId, async client => {
       const value = await write(client);
-      return { value, invalidate: Boolean(value.rows[0]), locationChanged: options.locationChanged };
+      return { value, invalidate: Boolean(value.rows[0]) };
     });
   }
 
@@ -49,83 +48,11 @@ export class SolarLayoutRepo {
     location: { latitude: number; longitude: number; source: LocationSource },
     now: Date = new Date(),
   ): Promise<SiteSolarLayoutRow> {
-    const { latitude, longitude } = validateCoordinates(location.latitude, location.longitude);
-    const source = validateLocationSource(location.source);
-    const existing = await this.getBySiteId(siteId);
-    const coordsChanged =
-      !existing || existing.latitude !== latitude || existing.longitude !== longitude;
-
-    if (!existing) {
-      const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
-        `INSERT INTO "SiteSolarLayout" (
-           site_id, latitude, longitude, location_source, location_set_at, status, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, 'pending', $5)
-         RETURNING *`,
-        [siteId, latitude, longitude, source, now],
-      ), { locationChanged: true });
-      return mapRow(res.rows[0]);
-    }
-
-    if (coordsChanged) {
-      const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
-        `UPDATE "SiteSolarLayout"
-         SET latitude = $2,
-             longitude = $3,
-             location_source = $4,
-             location_set_at = $5,
-             result = NULL,
-             status = 'pending',
-             detected_at = NULL,
-             attempted_at = NULL,
-             detector_version = NULL,
-             result_latitude = NULL,
-             result_longitude = NULL,
-             result_location_source = NULL,
-             reveal_owed = false,
-             updated_at = $5
-         WHERE site_id = $1
-         RETURNING *`,
-        [siteId, latitude, longitude, source, now],
-      ), { locationChanged: true });
-      return mapRow(res.rows[0]);
-    }
-
-    const res = await this.db.query<RawSolarLayoutRow>(
-      `UPDATE "SiteSolarLayout"
-       SET location_source = $2,
-           location_set_at = $3,
-           updated_at = $3
-       WHERE site_id = $1
-       RETURNING *`,
-      [siteId, source, now],
-    );
-    // Same coordinates: only source/timestamp change, nothing the forecast
-    // configuration reads, so the cached forecast stays valid.
-    return mapRow(res.rows[0]);
+    return setLocation(this.db, siteId, location, now);
   }
 
   async clearLocation(siteId: string, now: Date = new Date()): Promise<SiteSolarLayoutRow | null> {
-    const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
-      `UPDATE "SiteSolarLayout"
-       SET latitude = NULL,
-           longitude = NULL,
-           location_source = NULL,
-           location_set_at = NULL,
-           result = NULL,
-           status = 'pending',
-           detected_at = NULL,
-           attempted_at = NULL,
-           detector_version = NULL,
-           result_latitude = NULL,
-           result_longitude = NULL,
-           result_location_source = NULL,
-           reveal_owed = false,
-           updated_at = $2
-       WHERE site_id = $1
-       RETURNING *`,
-      [siteId, now],
-    ), { locationChanged: true });
-    return res.rows[0] ? mapRow(res.rows[0]) : null;
+    return clearLocation(this.db, siteId, now);
   }
 
   /**
@@ -179,79 +106,8 @@ export class SolarLayoutRepo {
     return mapRow(res.rows[0]);
   }
 
-  /**
-   * Merges a phone's one-time solar setup into the server row without ever
-   * overwriting what the server already has. Each group (location, manual
-   * layout, result) is applied independently; `updated_at` and the forecast
-   * cache only change when at least one group is applied. The empty-row insert
-   * followed by `FOR UPDATE` serializes concurrent uploads for a site.
-   */
-  async importSetup(
-    siteId: string,
-    upload: SolarSetupUpload,
-    now: Date = new Date(),
-  ): Promise<{
-    row: SiteSolarLayoutRow;
-    applied: { location: boolean; manualLayout: boolean; result: boolean };
-  }> {
-    return writeLayout(this.db, siteId, async client => {
-      await client.query(
-        `INSERT INTO "SiteSolarLayout" (site_id, status) VALUES ($1, 'pending') ON CONFLICT (site_id) DO NOTHING`,
-        [siteId],
-      );
-      const locked = await client.query<RawSolarLayoutRow>(
-        'SELECT * FROM "SiteSolarLayout" WHERE site_id = $1 FOR UPDATE',
-        [siteId],
-      );
-      const current = mapRow(locked.rows[0]);
-
-      const { location, lat, lon, resultToApply, manualToApply, applied } = mergeSetup(current, upload);
-      const { location: applyLocation, manualLayout: applyManual, result: applyResult } = applied;
-      const invalidate = applyLocation || applyManual || applyResult;
-      let row = current;
-      if (invalidate) {
-        const updated = await client.query<RawSolarLayoutRow>(
-          `UPDATE "SiteSolarLayout"
-           SET latitude = CASE WHEN $2 THEN $3::numeric ELSE latitude END,
-               longitude = CASE WHEN $2 THEN $4::numeric ELSE longitude END,
-               location_source = CASE WHEN $2 THEN $5 ELSE location_source END,
-               location_set_at = CASE WHEN $2 THEN $1::timestamptz ELSE location_set_at END,
-               manual_layout = CASE WHEN $6 THEN $7::jsonb ELSE manual_layout END,
-               manual_set_at = CASE WHEN $6 THEN $1::timestamptz ELSE manual_set_at END,
-               result = CASE WHEN $8 THEN $9::jsonb ELSE result END,
-               status = CASE WHEN $8 THEN $10 ELSE status END,
-               detected_at = CASE WHEN $8 THEN $11::timestamptz ELSE detected_at END,
-               attempted_at = CASE WHEN $8 THEN $1::timestamptz ELSE attempted_at END,
-               detector_version = CASE WHEN $8 THEN $12::smallint ELSE detector_version END,
-               result_latitude = CASE WHEN $8 THEN $13::numeric ELSE result_latitude END,
-               result_longitude = CASE WHEN $8 THEN $14::numeric ELSE result_longitude END,
-               result_location_source = CASE WHEN $8 THEN $15 ELSE result_location_source END,
-               updated_at = $1::timestamptz
-           WHERE site_id = $16
-           RETURNING *`,
-          [
-            now,
-            applyLocation,
-            applyLocation ? lat : null,
-            applyLocation ? lon : null,
-            location ? location.source : null,
-            applyManual,
-            manualToApply ? JSON.stringify(manualToApply) : null,
-            applyResult,
-            resultToApply ? JSON.stringify(resultToApply.result) : null,
-            resultToApply ? resultToApply.result.status : null,
-            resultToApply ? resultToApply.detectedAt : null,
-            resultToApply ? resultToApply.detectorVersion : null,
-            resultToApply ? roundCoord(resultToApply.resultLatitude) : null,
-            resultToApply ? roundCoord(resultToApply.resultLongitude) : null,
-            resultToApply ? resultToApply.resultLocationSource : null,
-            siteId,
-          ],
-        );
-        row = mapRow(updated.rows[0]);
-      }
-      return { value: { row, applied }, invalidate };
-    });
+  importSetup(siteId: string, upload: SolarSetupUpload, now = new Date()) {
+    return importSetup(this.db, siteId, upload, now);
   }
 
   async acknowledgeReveal(siteId: string): Promise<void> {

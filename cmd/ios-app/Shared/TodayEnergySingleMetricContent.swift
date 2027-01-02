@@ -16,12 +16,13 @@ struct TodayEnergySingleMetricContent: View {
                 if let snapshot, availability != .missing,
                    let source = snapshot.energy.energyDataThrough {
                     let stale = availability == .stale
-                    Label(time(source, timezone: snapshot.timezone),
+                    let time = TodayEnergyPresentation.updatedTime(source, timezone: snapshot.timezone)
+                    Label(time,
                           systemImage: stale ? "clock.badge.exclamationmark" : "clock")
                         .font(.system(size: 9)).foregroundStyle(.white.opacity(stale ? 1 : secondaryOpacity))
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .accessibilityLabel(
-                            "\(stale ? "Stale. " : "")Updated \(time(source, timezone: snapshot.timezone))"
+                            "\(stale ? "Stale. " : "")Updated \(time)"
                         )
                 }
             }
@@ -30,7 +31,7 @@ struct TodayEnergySingleMetricContent: View {
             } else {
                 let identity = TodayEnergyPresentation.tiles(homeKwh: 0, solarKwh: 0, gridNetKwh: 0, batteryNetKwh: 0,
                                                              compact: true, showsStateOfCharge: true)[metric.index]
-                MetricTile(title: identity.title, value: "—", symbol: identity.symbol, tint: identity.tint,
+                MetricTile(title: identity.title, value: "—", symbol: identity.symbol, tint: identity.metric.tint,
                            compact: true, prominentValue: true,
                            spokenRole: "Energy unavailable. Open \(Brand.name) to refresh.", surface: .onFill)
             }
@@ -54,17 +55,11 @@ struct TodayEnergySingleMetricContent: View {
     private let secondaryOpacity = 0.8
 
     private func selectedTile(availability: TodayEnergySnapshot.Availability) -> MetricTile? {
-        guard var tile = TodayEnergyPresentation.tile(for: metric, snapshot: snapshot, at: date,
-                                                      availability: availability) else { return nil }
+        guard let content = TodayEnergyPresentation.tile(for: metric, snapshot: snapshot, at: date,
+                                                         availability: availability) else { return nil }
+        var tile = MetricTile(energy: content)
         tile.prominentValue = true
         tile.surface = .onFill
         return tile
-    }
-
-    private func time(_ date: Date, timezone: String) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: timezone)
-        formatter.dateFormat = "h:mm a"
-        return formatter.string(from: date)
     }
 }

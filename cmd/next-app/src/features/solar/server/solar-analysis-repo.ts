@@ -24,9 +24,20 @@ export interface SolarAnalysisClaim {
     site_id: string;
     lease_until: Date;
     revision: string | null;
-    result: SolarAnalysisSnapshot | null;
+}
+
+// Leave large JSON columns on the server for unchanged revisions and
+// ineligible phases. An omitted cache in finishSolarAnalysis stays intact.
+interface SolarHealthCache {
     weather: WeatherSnapshot | null;
     health_years: SolarHealthYearCache | null;
+}
+
+export async function readSolarHealthCache(siteId: string): Promise<SolarHealthCache> {
+    const { rows } = await pool.query<SolarHealthCache>(
+        'SELECT weather, health_years FROM "SolarAnalysisSnapshot" WHERE site_id = $1', [siteId],
+    );
+    return rows[0] ?? { weather: null, health_years: null };
 }
 
 export interface SolarAnalysisUpdate {
@@ -55,7 +66,7 @@ export async function claimSolarAnalysis(): Promise<SolarAnalysisClaim | null> {
         )
         UPDATE "SolarAnalysisSnapshot" s SET lease_until = date_trunc('milliseconds', now()) + interval '90 seconds'
         FROM due WHERE s.site_id = due.site_id
-        RETURNING s.site_id, s.lease_until, s.revision, s.result, s.weather, s.health_years
+        RETURNING s.site_id, s.lease_until, s.revision
     `);
     return rows[0] ?? null;
 }
@@ -89,55 +100,4 @@ export async function finishSolarAnalysis(
         update?.savingsCycles ?? null,
     ]);
     return result.rowCount === 1;
-}
-
-export interface SolarHealthMonthInput {
-    year: number;
-    month: number;
-    factor: number;
-    clearDays: number;
-}
-
-/** The overall result as of the latest completed month, kept on that month's row. */
-export interface SolarHealthCheckpointInput {
-    year: number;
-    month: number;
-    scoreVsNew: number | null;
-    agingPercentPerYear: number | null;
-}
-
-/**
- * Upserts each month's Solar Health factor (`trend.months`, which spans the whole stored history,
- * so the first write fills past months too) and stores the overall score on the latest month's row.
- * Earlier months keep the score recorded when they were the latest.
- */
-export async function recordSolarHealthMonths(
-    siteId: string, months: SolarHealthMonthInput[], checkpoint: SolarHealthCheckpointInput,
-): Promise<void> {
-    if (!months.length) return;
-    await pool.query(`
-        INSERT INTO "SolarHealthMonth" (site_id, month, factor, clear_days, score_vs_new, aging_percent_per_year, updated_at)
-        SELECT $1, make_date(m.year, m.month, 1), m.factor, m.clear_days,
-            CASE WHEN m.year = $5 AND m.month = $6 THEN $7::float8 END,
-            CASE WHEN m.year = $5 AND m.month = $6 THEN $8::float8 END,
-            now()
-        FROM unnest($2::int[], $3::int[], $4::float8[], $9::int[]) AS m(year, month, factor, clear_days)
-        ON CONFLICT (site_id, month) DO UPDATE SET
-            factor = EXCLUDED.factor, clear_days = EXCLUDED.clear_days, updated_at = EXCLUDED.updated_at,
-            score_vs_new = COALESCE(EXCLUDED.score_vs_new, "SolarHealthMonth".score_vs_new),
-            aging_percent_per_year = COALESCE(EXCLUDED.aging_percent_per_year, "SolarHealthMonth".aging_percent_per_year)
-    `, [
-        siteId, months.map(m => m.year), months.map(m => m.month), months.map(m => m.factor),
-        checkpoint.year, checkpoint.month, checkpoint.scoreVsNew, checkpoint.agingPercentPerYear,
-        months.map(m => m.clearDays),
-    ]);
-}
-
-/** Whether a month's row exists: it is written, with its checkpoint score, when it is the latest month. */
-export async function hasSolarHealthMonth(siteId: string, year: number, month: number): Promise<boolean> {
-    const { rows } = await pool.query(
-        'SELECT 1 FROM "SolarHealthMonth" WHERE site_id = $1 AND month = make_date($2, $3, 1)',
-        [siteId, year, month],
-    );
-    return rows.length > 0;
 }

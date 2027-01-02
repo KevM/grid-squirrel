@@ -7,6 +7,13 @@ struct EvPlanStore {
     static let shared = EvPlanStore()
     private let directory: URL
 
+    // Unlike background energy history, charging plans are only available while unlocked.
+    #if os(macOS)
+        static let writeOptions: Data.WritingOptions = [.atomic]
+    #else
+        static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
+    #endif
+
     init(directory: URL = URL.applicationSupportDirectory.appendingPathComponent("EvPlans", isDirectory: true)) {
         self.directory = directory
     }
@@ -24,7 +31,7 @@ struct EvPlanStore {
 
     func markLocationPending(for scope: SolarForecastSiteScope) throws {
         try prepareDirectory()
-        try Data().write(to: marker(for: scope), options: [.atomic, .completeFileProtection])
+        try Data().write(to: marker(for: scope), options: Self.writeOptions)
         try clearChoices(for: scope)
     }
 
@@ -33,7 +40,7 @@ struct EvPlanStore {
         encoder.dateEncodingStrategy = .secondsSince1970
         try prepareDirectory()
         let url = file(for: scope)
-        try encoder.encode(snapshot).write(to: url, options: [.atomic, .completeFileProtection])
+        try encoder.encode(snapshot).write(to: url, options: Self.writeOptions)
         try excludeFromBackup(url)
         try clearLocationMarker(for: scope)
     }
@@ -93,7 +100,7 @@ struct EvPlanStore {
         values[job] = choice
         if values.isEmpty { return try clearChoices(for: scope) }
         try prepareDirectory()
-        try JSONEncoder().encode(values).write(to: choicesFile(scope), options: [.atomic, .completeFileProtection])
+        try JSONEncoder().encode(values).write(to: choicesFile(scope), options: Self.writeOptions)
     }
 
     func reminderSessions(for scope: SolarForecastSiteScope, forecast: EvCalendarForecast,

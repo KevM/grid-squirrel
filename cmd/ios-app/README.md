@@ -489,7 +489,7 @@ See [Apple's refresh guidance](https://developer.apple.com/documentation/widgetk
    first unlock, sign-out, offline aging and site-local midnight. Simulator compilation
    does not verify Apple provisioning or WidgetKit's real refresh budget.
 
-The shared `TodayEnergy` presentation model/store lives outside app UI and networking.
+`PWUsagePresentation/EnergyTiles` builds the Home and widget tile content, battery glyphs, costs and update times. SwiftUI renders those values in `Shared/`, alongside the widget snapshot store.
 Future Battery Hold Live Activities can add their own state contract and lifecycle without
 sharing authentication or command handling with this widget. ActivityKit is not added.
 

@@ -10,7 +10,7 @@ vi.mock('@/lib/db', async importOriginal => ({
     pool: { query: (sql: string, values?: unknown[]) => local.client.query(sql, values) },
 }));
 // Site membership is not under test: the account keeps its one site throughout.
-vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = async () => local.sites; } }));
+vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSiteIdsForUser = async () => local.sites.map(site => site.id); } }));
 
 import { POST as exchangeSession } from './route';
 import { createCodeChallenge, createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
