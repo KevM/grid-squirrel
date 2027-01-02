@@ -327,6 +327,13 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
       );
     }
 
+    it('serializes simultaneous first location saves without losing either request', async () => {
+      const locations = [{ ...coords, source: 'map' as const }, { latitude: 40, longitude: -74, source: 'device' as const }];
+      const results = await Promise.all(locations.map(loc => layoutRepo.setLocation('s1', loc)));
+      expect(results.map(row => row.latitude)).toEqual(locations.map(loc => loc.latitude));
+      expect(locations.map(loc => loc.latitude)).toContain((await layoutRepo.getBySiteId('s1'))?.latitude);
+    });
+
     it('requires a fresh calendar parse after a move even if the phone never requests a sync', async () => {
       await pool.query(`INSERT INTO "SiteCalendarSubscription" VALUES
         ('s1', now(), 'ok', now()), ('other', now(), 'ok', now())`);
