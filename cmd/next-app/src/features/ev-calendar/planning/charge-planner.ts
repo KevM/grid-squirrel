@@ -1,3 +1,4 @@
+import { avoidedChargeNote, planned, unplanned } from './charge-plan-result';
 import { planLaterCharges } from './later-charges';
 import { sizeCharge } from './charge-sizing';
 import { compareSplitCharge } from './split-charge';
@@ -37,23 +38,6 @@ import { formatChargeSession } from './charge-windows';
 const LEVEL1_POWER_KW = jobRules.power(1);
 const LEVEL2_POWER_KW = jobRules.power(2);
 
-function formatShortDay(isoDate: string, timeZone: string): string {
-    const [year, month, day] = isoDate.split('-').map(Number);
-    const zdt = Temporal.PlainDate.from({ year, month, day }).toZonedDateTime({
-        timeZone,
-        plainTime: Temporal.PlainTime.from('12:00:00'),
-    });
-    return new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(zdt.epochMilliseconds));
-}
-
-function formatClock(epochSec: number, timeZone: string): string {
-    return new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        hour: 'numeric',
-        minute: '2-digit',
-    }).format(new Date(epochSec * 1000));
-}
-
 /**
  * Compares a single top-up with a split, then rolls forward through the remaining demand for
  * a single EV job over the rolling 10-day forecast.
@@ -88,15 +72,6 @@ export function planVehicleCharges(params: {
         params.trace?.gains.set(session, window.wallKwh * driving.chargingEfficiency);
         return session;
     }
-    const basePlan: Omit<VehicleChargePlanDTO, 'status' | 'mode' | 'avoidedChargeNote' | 'charge1' | 'charge2' | 'dailyTotals' | 'total10DayWallKwh' | 'coveredDays'> = {
-        vehicleJobId: params.car.id,
-        vehicleName: params.car.name,
-        capacityKwh: settings.capacityKwh,
-        targetStateOfCharge: settings.targetStateOfCharge,
-        comfortFloorPct: driving.comfortFloorPct,
-        estimatedSoc: params.estimatedSoc,
-    };
-
     const nowInstant = Temporal.Instant.fromEpochMilliseconds(params.now.getTime());
     const nowSec = Math.floor(params.now.getTime() / 1000);
     const isDirectMeasurement = (source?: string) =>
@@ -124,7 +99,6 @@ export function planVehicleCharges(params: {
         trace: params.trace,
     });
 
-    if (temperatureAdjusted) basePlan.temperatureAdjusted = true;
     if (params.trace) {
         params.trace.expectedKwh = demands.reduce((sum, demand) => sum + demand.totalBatteryKwh, 0);
     }
@@ -144,32 +118,21 @@ export function planVehicleCharges(params: {
         ? 0
         : findFirstDeadline(demands, 0, currentBatteryKwh, floorKwh);
 
+    const summary = {
+        vehicleJobId: params.car.id,
+        vehicleName: params.car.name,
+        capacityKwh: settings.capacityKwh,
+        targetStateOfCharge: settings.targetStateOfCharge,
+        comfortFloorPct: driving.comfortFloorPct,
+        estimatedSoc: params.estimatedSoc,
+        total10DayWallKwh, coveredDays, dailyTotals,
+        ...(temperatureAdjusted ? { temperatureAdjusted: true } : {}),
+    };
     if (d1Index === null) {
-        return {
-            ...basePlan,
-            status: total10DayWallKwh > 0 ? 'covered' : 'no_driving',
-            mode: null,
-            avoidedChargeNote: null,
-            total10DayWallKwh,
-            coveredDays,
-            dailyTotals,
-            charge1: null,
-            charge2: null,
-        };
+        return unplanned(summary, total10DayWallKwh > 0 ? 'covered' : 'no_driving');
     }
-
-    if (!params.timing || !params.timing.hasTariff || params.timing.tariffTimeline.length === 0) {
-        return {
-            ...basePlan,
-            status: 'missing_tariff',
-            mode: null,
-            avoidedChargeNote: null,
-            total10DayWallKwh,
-            coveredDays,
-            dailyTotals,
-            charge1: null,
-            charge2: null,
-        };
+    if (!params.timing?.hasTariff || params.timing.tariffTimeline.length === 0) {
+        return unplanned(summary, 'missing_tariff');
     }
 
     const horizonEndSec = demands[demands.length - 1].dayEndSec;
@@ -205,7 +168,7 @@ export function planVehicleCharges(params: {
         horizonEndSec,
         trace: params.trace,
     });
-    basePlan.availabilityRevision = revision;
+    const basePlan = { ...summary, availabilityRevision: revision };
     // Every candidate uses the same ordered driving events, including edited sessions.
     const events = collectConsumptionEvents(demands);
 
@@ -217,19 +180,9 @@ export function planVehicleCharges(params: {
             chargingEfficiency: driving.chargingEfficiency, coveredThrough,
         });
         commitBanks(banks);
-        return {
-            ...basePlan,
-            dailyTotals,
-            total10DayWallKwh,
-            coveredDays,
-            status: 'planned',
-            mode: sessions.length > 1 ? 'two_charges' : sessions.length ? 'single_big_charge' : null,
-            charge1: sessions[0] ?? null,
-            charge2: sessions[1] ?? null,
-            additionalCharges: sessions.slice(2),
-            needsChargingStop: scenario.sessions.some((s) => s.charge.needsChargingStop),
-            avoidedChargeNote: null,
-        };
+        return planned(basePlan, sessions, {
+            replay: true, needsChargingStop: scenario.sessions.some(s => s.charge.needsChargingStop),
+        });
     }
 
     const {
@@ -253,14 +206,7 @@ export function planVehicleCharges(params: {
             slow: settings.chargingLevel === 'level1',
         }, prefix, added, balance, earliest);
         commitBanks(banks);
-        return {
-            ...basePlan, total10DayWallKwh, coveredDays, dailyTotals,
-            status: sessions.length === 0 ? 'exceeds_capacity' : 'planned',
-            mode: sessions.length > 1 ? 'two_charges' : sessions.length ? 'single_big_charge' : null,
-            avoidedChargeNote: null, charge1: sessions[0] ?? null, charge2: sessions[1] ?? null,
-            ...(sessions.length > 2 ? { additionalCharges: sessions.slice(2) } : {}),
-            ...(needsChargingStop ? { needsChargingStop } : {}),
-        };
+        return planned(basePlan, sessions, { needsChargingStop });
     };
     if (minNeededForD1Battery > maxAddToFullBeforeD1 + 1e-6) {
         return rollForward([], 0, initialBanks, nowSec);
@@ -273,19 +219,7 @@ export function planVehicleCharges(params: {
         powerKw, timeline, initialBanks, billingCycleEndSec: params.billingCycleEndSec,
         awayIntervals: unavailable, resize: { kind: 'first' },
     });
-    if (!first) {
-        return {
-            ...basePlan,
-            status: 'insufficient_time',
-            mode: null,
-            avoidedChargeNote: null,
-            total10DayWallKwh,
-            coveredDays,
-            dailyTotals,
-            charge1: null,
-            charge2: null,
-        };
-    }
+    if (!first) return unplanned(basePlan, 'insufficient_time');
     const {
         window: bigWindow, batteryKwh: bigAddBatteryKwh, wallKwh: bigWallKwh,
         earliestStartSec: charge1EarliestSec, atStart: batteryAtCharge1Start,
@@ -358,28 +292,11 @@ export function planVehicleCharges(params: {
         return rollForward([fullCharge], bigAddBatteryKwh, bigWindow.best.remainingBanks, bigWindow.best.endSec);
     }
 
-    let avoidedNote: string | null = null;
-    if (avoidedMidWeekCandidate) {
-        const startDay = formatShortDay(
-            Temporal.Instant.fromEpochMilliseconds(bigWindow.best.startSec * 1000)
-                .toZonedDateTimeISO(params.timeZone)
-                .toPlainDate()
-                .toString(),
-            params.timeZone,
-        );
-        const coveredDay = formatShortDay(coveredDate, params.timeZone);
-        avoidedNote = `Charging to ${fullCharge.toSocPct}% ${startDay} covers through ${coveredDay}, avoiding a mid-week charge at ${formatClock(avoidedMidWeekCandidate.small2Window.best.startSec, params.timeZone)}.`;
-    }
     commitBanks(bigWindow.best.remainingBanks);
-    return {
-        ...basePlan,
-        status: 'planned',
-        mode: 'single_big_charge',
-        avoidedChargeNote: avoidedNote,
-        total10DayWallKwh,
-        coveredDays,
-        dailyTotals,
-        charge1: fullCharge,
-        charge2: null,
-    };
+    return planned(basePlan, [fullCharge], {
+        avoidedChargeNote: avoidedMidWeekCandidate
+            ? avoidedChargeNote(fullCharge.toSocPct, bigWindow.best.startSec, coveredDate,
+                avoidedMidWeekCandidate.small2Window.best.startSec, params.timeZone)
+            : null,
+    });
 }
