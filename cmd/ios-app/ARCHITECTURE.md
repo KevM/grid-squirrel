@@ -119,6 +119,18 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 - Codable synthesized members
 - Protocol witnesses and test doubles
 
+## Dependency checks
+
+The [SwiftLint rules](../../.swiftlint.yml) reject UI framework imports in package sources
+and direct URL session or request use in presentation. In `PWUsage/Views` and feature files
+named for views, sheets, cards or rows, they also flag direct network access, JSON codecs,
+file reads through `Data(contentsOf:)` and formatter construction. Dashboard preview fixtures
+serialize sample timestamps separately from production display formatting.
+
+These checks catch common dependencies by name. Review new calculations and state transitions
+for placement using [Where code goes](#where-code-goes). Run `./test-architecture-lint.sh`
+from this directory after changing the rules. The existing Mac lint job runs these fixtures.
+
 ## Budgets (SwiftLint)
 - Line length: 120
 - File length: 400 warning / 500 error

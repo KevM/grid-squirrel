@@ -97,6 +97,35 @@ identifier_name:
 # after it. The bare literal "pwusage" is flagged too: identifier uses go through
 # Brand.legacyURLScheme / Brand.cacheFolderName (see LegacyIdentifiers.swift).
 custom_rules:
+  package_ui_import:
+    name: "UI dependency in a package"
+    included: 'cmd/ios-app/Packages/PWUsageCore/Sources/.*\.swift$'
+    regex: '\bimport\s+(?:(?:class|struct|enum|func|protocol|typealias|let|var)\s+)?(?:SwiftUI|UIKit|AppKit|Charts|WidgetKit)\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Keep rendering in app or widget targets. Pass values into package models."
+    severity: error
+  presentation_transport:
+    name: "Network transport in presentation"
+    included: 'cmd/ios-app/Packages/PWUsageCore/Sources/PWUsagePresentation/.*\.swift$'
+    regex: '\b(?:URLSession|URLRequest|URLSessionConfiguration)\b'
+    match_kinds: [identifier, typeidentifier]
+    message: "Inject a client protocol and implement HTTP in the networking layer."
+    severity: error
+  view_data_access:
+    name: "Data access in a view"
+    included: 'cmd/ios-app/PWUsage/(?:Views/.*|Features/.*(?:View|Sheet|Card|Row)[^/]*)\.swift$'
+    regex: '\b(?:URLSession|URLRequest|URLSessionConfiguration|JSONDecoder|JSONEncoder|MobileAPIClient)\b|\bData\s*\(\s*contentsOf\s*:'
+    match_kinds: [identifier, typeidentifier]
+    message: "Move transport, file reads and serialization into a service or store."
+    severity: error
+  view_formatter:
+    name: "Formatter construction in a view"
+    included: 'cmd/ios-app/PWUsage/(?:Views/.*|Features/.*(?:View|Sheet|Card|Row)[^/]*)\.swift$'
+    excluded: 'DashboardPreviewFixtures\.swift$'
+    regex: '\b(?:DateFormatter|ISO8601DateFormatter|NumberFormatter|DateComponentsFormatter)\s*\('
+    match_kinds: [identifier, typeidentifier]
+    message: "Put formatting policy in a testable presentation helper."
+    severity: error
   legacy_brand_name:
     name: "Legacy brand name"
     regex: '(?<![\w.\-/:])(?:pwusage|PWUsage|Pwusage|Powerwall Usage)(?![\w\-:/]|\.\w)'
