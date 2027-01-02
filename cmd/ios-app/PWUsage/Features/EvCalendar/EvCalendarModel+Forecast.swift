@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import PWUsageCore
 
 extension EvCalendarModel {
@@ -42,7 +43,19 @@ extension EvCalendarModel {
                       forecast.live?.siteId == siteID else { return nil }
                 return forecast.live
             },
-            save: { [self] in forecast.save($0, scope: scope) })
+            save: { [self] in savePlan($0) })
+    }
+
+    private func savePlan(_ forecast: EvCalendarForecast) {
+        guard let scope, forecast.siteId == scope.siteID else { return }
+        let snapshot = EvPlanSnapshot(forecast: forecast, trips: tripCache.trips, savedAt: now())
+        do {
+            try store.save(snapshot, for: scope)
+        } catch {
+            let kind = String(describing: type(of: error))
+            Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
+                .error("Could not save the charging plan: \(kind, privacy: .public)")
+        }
     }
 
     /// Wait for all job writes so the plan reflects the new charge level. Ignore switches to another home.
@@ -154,7 +167,8 @@ extension EvCalendarModel {
             await reminders.clearPending(for: forecast.siteId)?.value
             return
         }
-        self.forecast.accept(forecast, scope: scope)
+        self.forecast.accept(forecast)
+        savePlan(forecast)
         await syncReminders()
     }
 }

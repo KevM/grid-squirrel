@@ -1,7 +1,12 @@
 import Foundation
 import Observation
-import OSLog
 import PWUsageCore
+
+@MainActor
+protocol EvForecastReading: EvTripReading {
+    func fetchEvCalendarForecast(siteID: String, syncIfStale: Bool) async throws -> EvCalendarForecast
+    func syncEvCalendar(siteID: String, force: Bool) async throws -> EvCalendarForecast
+}
 
 /// One home's charging forecast. The dashboard supplies session and location checks,
 /// while this model owns the shared read, its cooldown and the displayed plan.
@@ -12,14 +17,13 @@ final class EvForecastModel {
 
     struct Session {
         let siteID: String
-        let api: any EvCalendarAPI
+        let api: any EvForecastReading
         let isCurrent: @MainActor () -> Bool
         let validate: @MainActor (EvCalendarForecast) throws -> Void
         let apply: @MainActor (EvCalendarForecast) async -> Void
     }
 
     let tripCache: EvTripCache
-    let reminders = EvChargeReminders()
     private let now: () -> Date
     private(set) var state: EvForecastState = .unsupported
     private(set) var refreshFailed = false
@@ -31,7 +35,6 @@ final class EvForecastModel {
     @ObservationIgnored private(set) var task: Task<Bool, Never>?
     @ObservationIgnored private var syncing = false
     @ObservationIgnored private var lastLoadedAt: Date?
-    @ObservationIgnored var store = EvPlanStore.shared
 
     init(now: @escaping () -> Date) {
         self.now = now
@@ -80,28 +83,15 @@ final class EvForecastModel {
         errorMessage = "Trip estimates need an update. Sync your calendars and try again."
     }
 
-    func accept(_ forecast: EvCalendarForecast, scope: SolarForecastSiteScope?) {
+    func accept(_ forecast: EvCalendarForecast) {
         if !forecast.hasCalendars { tripCache.reset() }
         state = .loaded(forecast)
-        save(forecast, scope: scope)
         let date = now()
         lastLoadedAt = date
         errorMessage = nil
         refreshFailed = forecast.syncStatus == "sync_failed"
         if let expired = state.latestExpiredPlan(now: date), let handledExpiry, expired <= handledExpiry {
             refreshFailed = true
-        }
-    }
-
-    func save(_ forecast: EvCalendarForecast, scope: SolarForecastSiteScope?) {
-        guard let scope, forecast.siteId == scope.siteID else { return }
-        let snapshot = EvPlanSnapshot(forecast: forecast, trips: tripCache.trips, savedAt: now())
-        do {
-            try store.save(snapshot, for: scope)
-        } catch {
-            let kind = String(describing: type(of: error))
-            Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
-                .error("Could not save the charging plan: \(kind, privacy: .public)")
         }
     }
 

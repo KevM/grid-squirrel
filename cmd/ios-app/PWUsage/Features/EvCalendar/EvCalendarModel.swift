@@ -29,15 +29,12 @@ final class EvCalendarModel {
     }
 
     var displayedForecast: EvCalendarForecast? { forecast.state.forecast }
-    var reminders: EvChargeReminders { forecast.reminders }
+    let reminders = EvChargeReminders()
     var tripCache: EvTripCache { forecast.tripCache }
     var trips: [EvSavedTrip] { tripCache.trips }
     var tripsAreKnown: Bool { tripCache.knowsTrips(for: forecast.live) }
     var mapStops: EvMapStops? { tripCache.mapStops.stops }
-    var store: EvPlanStore {
-        get { forecast.store }
-        set { forecast.store = newValue }
-    }
+    @ObservationIgnored var store = EvPlanStore.shared
 
     init(
         siteID: String, accountScopeID: String?, generation: Int, api: (any EvCalendarAPI)?,
