@@ -1,3 +1,4 @@
+import { withTransaction } from '@/lib/pg-transaction';
 import { projectTariffSchedule } from '../domain/tariff-schedules';
 import { commitSelection } from './selection-transaction';
 import { applyHandoff, type HandoffInput } from './apply-handoff';
@@ -229,9 +230,7 @@ export class TariffTimelineRepo {
 
   /** Replaces both components: a `null` component deletes its row. Costs are not re-attributed. */
   async saveSystemCosts(siteId: string, userId: string, input: SystemCostsInput): Promise<SiteTariffsTimelineResponse> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    await withTransaction(pool, async client => {
       const site = await client.query('SELECT id FROM "Site" WHERE id = $1 FOR UPDATE', [siteId]);
       if (!site.rowCount) throw new TariffNotFoundError('Site not found');
       for (const component of SYSTEM_COST_COMPONENTS) {
@@ -249,8 +248,7 @@ export class TariffTimelineRepo {
           [siteId, component, cost.installDate, cost.price, cost.taxCreditPercent, cost.incentives, userId]
         );
       }
-      await client.query('COMMIT');
-    } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    });
     new SiteRepo().invalidateCache(siteId);
     return this.getTimeline(siteId, userId);
   }

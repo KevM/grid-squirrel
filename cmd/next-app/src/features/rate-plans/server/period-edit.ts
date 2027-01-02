@@ -16,29 +16,20 @@ import { countProtectedResultingSpans } from './tariff-period-store';
 import { loadSelectionMetadata, bumpSiteTimelineRevisionOnClient } from './tariff-selection-store';
 import { TariffNotFoundError } from './tariff-not-found';
 import { spansOverlap } from '../domain/period-dates';
-import { tryRollback } from '@/lib/pg-transaction';
+import { withTransaction } from '@/lib/pg-transaction';
 
 /** Every direct period edit holds the site lock through revision stamping. */
 export async function editPeriod<T>(siteId: string, edit: (client: PoolClient, today: string) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  let discard = false;
-  let result: T;
-  try {
-    await client.query('BEGIN');
+  const result = await withTransaction(pool, async client => {
     const site = await client.query<{ timezone: string }>(
       'SELECT timezone FROM "Site" WHERE id = $1 FOR UPDATE',
       [siteId]
     );
     if (!site.rows[0]) throw new TariffNotFoundError('Site not found');
-    result = await edit(client, siteLocalDateString(new Date(), site.rows[0].timezone || 'UTC'));
+    const result = await edit(client, siteLocalDateString(new Date(), site.rows[0].timezone || 'UTC'));
     await bumpSiteTimelineRevisionOnClient(client, siteId);
-    await client.query('COMMIT');
-  } catch (error) {
-    discard = !await tryRollback(client);
-    throw error;
-  } finally {
-    client.release(discard);
-  }
+    return result;
+  });
   new SiteRepo().invalidateCache(siteId);
   return result;
 }

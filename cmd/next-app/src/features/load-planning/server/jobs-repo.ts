@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '@/lib/db';
 import { STARTER_LOAD_PROFILES } from '@/features/load-planning/domain/job-catalog';
 import type { CreateJobInput, SiteLoadProfile, UpdateJobInput } from '@/features/load-planning/domain/jobs';
-import { tryRollback } from '@/lib/pg-transaction';
+import { withTransaction } from '@/lib/pg-transaction';
 import { prepareNewJob, prepareJobUpdate, SmartShiftJobsValidationError } from './job-input';
 import {
     type RawSiteLoadProfileRow,
@@ -27,22 +27,6 @@ export class SmartShiftJobsNotFoundError extends Error {
 
 export class SmartShiftJobsRepo {
     constructor(private readonly db: Pool = defaultPool) {}
-
-    private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-        const client = await this.db.connect();
-        let discard = false;
-        try {
-            await client.query('BEGIN');
-            const result = await work(client);
-            await client.query('COMMIT');
-            return result;
-        } catch (error) {
-            discard = !await tryRollback(client);
-            throw error;
-        } finally {
-            client.release(discard);
-        }
-    }
 
     /** Saved jobs in display order, without seeding (for background readers such as calendar sync). */
     async list(siteId: string, client: PoolClient | Pool = this.db): Promise<SiteLoadProfile[]> {
@@ -79,7 +63,7 @@ export class SmartShiftJobsRepo {
                 .map(mapRow);
         }
 
-        return this.transaction(async client => {
+        return withTransaction(this.db, async client => {
             const siteRes = await client.query<{ load_profiles_seeded_at: Date | string | null }>(
                 `SELECT load_profiles_seeded_at
                  FROM "Site"
@@ -108,7 +92,7 @@ export class SmartShiftJobsRepo {
 
     async create(siteId: string, input: CreateJobInput): Promise<SiteLoadProfile> {
         const job = await prepareNewJob(input);
-        return this.transaction(async client => {
+        return withTransaction(this.db, async client => {
             // Creating the first job explicitly opts out of starter jobs.
             const siteRes = await client.query<{ load_profiles_seeded_at: Date | string | null }>(
                 `SELECT load_profiles_seeded_at FROM "Site" WHERE id = $1 FOR UPDATE`,
@@ -142,7 +126,7 @@ export class SmartShiftJobsRepo {
     }
 
     async update(siteId: string, jobId: string, patch: UpdateJobInput): Promise<SiteLoadProfile> {
-        return this.transaction(async client => {
+        return withTransaction(this.db, async client => {
             const existingRes = await client.query<RawSiteLoadProfileRow>(
                 `SELECT ${SELECT_COLUMNS}
                  FROM "SiteLoadProfile"
@@ -188,7 +172,7 @@ export class SmartShiftJobsRepo {
     }
 
     async delete(siteId: string, jobId: string): Promise<SiteLoadProfile[]> {
-        return this.transaction(async client => {
+        return withTransaction(this.db, async client => {
             const rows = await readOrdered(client, siteId);
             const target = rows.find(r => r.id === jobId);
             if (!target) {
@@ -205,7 +189,7 @@ export class SmartShiftJobsRepo {
     }
 
     async duplicate(siteId: string, sourceJobId: string): Promise<SiteLoadProfile[]> {
-        return this.transaction(async client => {
+        return withTransaction(this.db, async client => {
             const rows = await readOrdered(client, siteId);
             const sourceIndex = rows.findIndex(r => r.id === sourceJobId);
             if (sourceIndex === -1) {
@@ -233,7 +217,7 @@ export class SmartShiftJobsRepo {
     }
 
     async reorder(siteId: string, orderedIds: string[]): Promise<SiteLoadProfile[]> {
-        return this.transaction(async client => {
+        return withTransaction(this.db, async client => {
             const rows = await readOrdered(client, siteId);
             const existingIds = new Set(rows.map(r => r.id));
             if (
@@ -250,7 +234,7 @@ export class SmartShiftJobsRepo {
     }
 
     async select(siteId: string, jobId: string): Promise<SiteLoadProfile[]> {
-        return this.transaction(async client => {
+        return withTransaction(this.db, async client => {
             const rows = await readOrdered(client, siteId);
             const target = rows.find(r => r.id === jobId);
             if (!target) {
