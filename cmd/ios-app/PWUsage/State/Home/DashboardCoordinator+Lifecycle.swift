@@ -58,23 +58,8 @@ extension DashboardCoordinator {
         requiresSignIn = false
         siteStore?.selectWidgetSite(selectedSiteID)
         resumeAfterSiteCheck()
-        today.cadence.reset()
-        power.cadence.reset()
-        bill.cadence.reset()
-        tariffs.cadence.reset()
+        resetCadences()
         if sceneIsActive { enterForeground(restoringAccess: true) }
-    }
-
-    func startTimer() {
-        scheduler.startTimer(interval: timerInterval) { [weak self] in
-            guard let self, isForeground, canRequestAccountData else { return false }
-            await refreshDue()
-            return true
-        }
-    }
-
-    func stopTimer() {
-        scheduler.stopTimer()
     }
 
     /// Switching, suspension and sign-out all invalidate the current generation.

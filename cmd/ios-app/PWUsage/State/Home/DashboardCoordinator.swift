@@ -56,7 +56,6 @@ final class DashboardCoordinator: ObservableObject {
     /// Median home kWh over the last 28 complete days of on-device history; `nil` under seven days.
     @Published var usualDailyUseKwh: Double?
 
-    var pollingTimerIsActive: Bool { scheduler.timer != nil }
     var livePowerIsUnavailable: Bool { power.isUnavailable }
     var canFetchTariffs: Bool { api is any MobileTariffDataAPI }
 

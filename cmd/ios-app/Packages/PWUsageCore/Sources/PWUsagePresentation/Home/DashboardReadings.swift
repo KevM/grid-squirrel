@@ -1,6 +1,22 @@
 import Foundation
+import PWUsageCore
 
-extension DashboardCoordinator {
+/// Endpoint storage stays with the observable owner. Freshness transitions apply to all four
+/// readings together, including the timeline whose validity depends on the site rather than age.
+@MainActor
+protocol DashboardReadings: AnyObject {
+    var today: DashboardEndpointState<SiteTodayState> { get set }
+    var bill: DashboardEndpointState<MobileBillResponse> { get set }
+    var power: DashboardEndpointState<MobileLivePowerResponse> { get set }
+    var tariffs: DashboardEndpointState<SiteTariffsTimelineResponse> { get set }
+    var canFetchTariffs: Bool { get }
+    var activeTariffTimeline: SiteTariffsTimelineResponse? { get }
+    var cadenceNow: () -> ContinuousClock.Instant { get }
+}
+
+extension DashboardReadings {
+    typealias Endpoint = DashboardRefreshScheduler.Endpoint
+
     func holdStaleReadings(at date: Date, seenUntil: Date? = nil) {
         today.assessFreshness(at: date, seenUntil: seenUntil)
         bill.assessFreshness(at: date, seenUntil: seenUntil)
@@ -41,4 +57,28 @@ extension DashboardCoordinator {
     var billAwaitsFetch: Bool { bill.awaitsFetch }
     var powerAwaitsFetch: Bool { power.awaitsFetch }
     var tariffsAwaitsFetch: Bool { tariffs.awaitsFetch }
+
+    /// Records a completed attempt on the endpoint's monotonic cadence. Callers
+    /// record after a request finishes and never for an abandoned one, so a
+    /// cancelled request cannot consume a retry window.
+    func recordAttempt(_ endpoint: Endpoint) {
+        let cadence = cadenceNow()
+        switch endpoint {
+        case .today:
+            today.cadence.recordAttempt(at: cadence)
+        case .bill:
+            bill.cadence.recordAttempt(at: cadence)
+        case .power:
+            power.cadence.recordAttempt(at: cadence)
+        case .tariffs:
+            tariffs.cadence.recordAttempt(at: cadence)
+        }
+    }
+
+    func resetCadences() {
+        today.cadence.reset()
+        power.cadence.reset()
+        bill.cadence.reset()
+        tariffs.cadence.reset()
+    }
 }

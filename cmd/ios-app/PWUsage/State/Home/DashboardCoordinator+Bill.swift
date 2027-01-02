@@ -2,46 +2,6 @@ import Foundation
 import PWUsageCore
 
 extension DashboardCoordinator {
-    private func hasNewBillInputs(since start: DashboardRefreshScheduler.Checkpoint) -> Bool {
-        guard scheduler.historyAdvanced(since: start), scheduler.billPredatesHistory,
-              !today.isUnavailable, let response = today.response else { return false }
-        if response.status == .changed { return true }
-        guard let todayThrough = todayEnergyDataThrough else { return false }
-        return todayThrough > (bill.response?.sources.energyDataThrough ?? .distantPast)
-    }
-
-    /// Reconciles the bill request against the today refresh that just ran. Returns false
-    /// when the caller must stop without waiting on the bill task.
-    func reconcileBillAfterToday(
-        trigger: RefreshTrigger,
-        requestTime: Date,
-        since start: DashboardRefreshScheduler.Checkpoint,
-        generation: Int
-    ) async -> Bool {
-        switch BillRefreshPolicy.afterToday(
-            trigger: trigger, scheduler: scheduler, since: start, needsRecovery: hasNewBillInputs(since: start)
-        ) {
-        case .yieldToPull: return false
-        case .join: return true
-        case .request(let billTrigger):
-            launchBillTaskIfNeeded(trigger: billTrigger, requestTime: requestTime, generation: generation)
-        case .reconcile:
-            // Another caller attempted the bill while today was still importing
-            // history, so that bill is stale. Let it finish, then recalculate
-            // once, whichever waiting refresh gets here first.
-            _ = await scheduler.wait(for: .bill)
-            // Cancellation is deliberately not checked here: the waiter already
-            // committed to recalculating the stale bill, and abandoning it would
-            // leave the billed history stale for a full cadence window.
-            guard canStillReconcile(trigger: trigger, generation: generation),
-                  trigger != .scheduled || scheduler.manualRefreshCount == 0 else { return false }
-            if scheduler.billPredatesHistory {
-                launchBillTaskIfNeeded(trigger: .userGesture, requestTime: now(), generation: generation)
-            }
-        }
-        return true
-    }
-
     /// Refreshes the bill estimate, subject to the trigger's cadence.
     func refreshBill(trigger: RefreshTrigger) async {
         guard canRequestAccountData else { return }
