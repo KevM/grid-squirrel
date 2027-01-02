@@ -1,4 +1,4 @@
-import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
+import * as refreshStore from '@/lib/live-refresh-store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { queryMock, dataCacheStore, taggedKeys, revalidateTagMock, unstableCacheImpl } = vi.hoisted(() => {
@@ -178,9 +178,9 @@ describe('SiteRepo Vercel Data Cache backing', () => {
 
         queryMock.mockResolvedValue({ rowCount: 1, rows: [{ timezone: 'America/Chicago' }] });
 
-        await new SiteRefreshRepo().claimLiveRefresh('site-1', 10_000, 5_000);
-        await new SiteRefreshRepo().releaseLiveRefreshClaim('site-1', 10_000, null);
-        await new SiteRefreshRepo().updateLiveStatusCache('site-1', {}, 10_000);
+        await refreshStore.claimLiveRefresh('site-1', 10_000, 5_000);
+        await refreshStore.releaseLiveRefreshClaim('site-1', 10_000, null);
+        await refreshStore.updateLiveStatusCache('site-1', {}, 10_000);
         expect(revalidateTagMock).not.toHaveBeenCalled();
         expect(dataCacheStore.size).toBe(1);
 

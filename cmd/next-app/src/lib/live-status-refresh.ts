@@ -1,4 +1,4 @@
-import { SiteRefreshRepo } from './site-refresh-repo';
+import * as refreshStore from '@/lib/live-refresh-store';
 import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import { withIoDeadline } from './io-deadline';
 import type { EnergySiteLiveStatus } from './tesla-fleet-contract';
@@ -59,13 +59,12 @@ export async function refreshLiveStatus(
     siteId: string,
     options: RefreshLiveStatusOptions = {}
 ): Promise<RefreshLiveStatusResult> {
-    const refreshRepo = new SiteRefreshRepo();
     // The stored reading, kept for a transient failure (e.g. a refresh backoff)
     // so routes degrade to it instead of failing.
     let fallback: Pick<RefreshLiveStatusResult, 'liveStatus' | 'fetchedAt'> = {};
 
     try {
-        const site = await refreshRepo.getLiveRefreshState(siteId);
+        const site = await refreshStore.getLiveRefreshState(siteId);
         if (!site) {
             return { status: 'site-not-found' };
         }
@@ -120,7 +119,7 @@ export async function refreshLiveStatus(
             // force callers skip it — they explicitly want a fresh fetch.
             const claimMs = Date.now();
             if (options.force !== true) {
-                const claimed = await refreshRepo.claimLiveRefresh(siteId, claimMs, minIntervalMs);
+                const claimed = await refreshStore.claimLiveRefresh(siteId, claimMs, minIntervalMs);
                 if (!claimed) {
                     return cached?.() ?? { status: 'throttled' };
                 }
@@ -132,14 +131,14 @@ export async function refreshLiveStatus(
                 const refreshedAt = Date.now();
                 state.lastLiveRefreshAt = refreshedAt;
 
-                await refreshRepo.updateLiveStatusCache(siteId, liveStatus, refreshedAt);
+                await refreshStore.updateLiveStatusCache(siteId, liveStatus, refreshedAt);
 
                 return { status: 'refreshed', liveStatus, fetchedAt: refreshedAt };
             } catch (fetchError) {
                 // Give the claim back so the next caller can retry immediately
                 // instead of waiting out minIntervalMs on a failure.
                 if (options.force !== true) {
-                    await refreshRepo.releaseLiveRefreshClaim(siteId, claimMs, fetchedAt ?? null);
+                    await refreshStore.releaseLiveRefreshClaim(siteId, claimMs, fetchedAt ?? null);
                 }
                 throw fetchError;
             }

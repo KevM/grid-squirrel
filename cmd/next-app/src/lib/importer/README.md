@@ -11,4 +11,6 @@ Import `Importer` and `planMissingWindows` from `@/lib/importer`. The [entry poi
 | Coordinate site leases, time budgets, throttles and partial progress | [Import run](import-run.ts) | [Orchestration](importer.test.ts) |
 | Retry, skip or persist day records | [Importer](index.ts) and [energy history](../energy-history/README.md) | [Day records](day-records.test.ts) and [orchestration](importer.test.ts) |
 
+[Import locks](../import-lock.ts) own acquisition and bounded release. [Lease storage](../import-lease.ts) captures the previous import timestamp atomically for callers that restore it on failure. Live polling uses separate [refresh claims](../live-refresh-store.ts).
+
 Run `npm test -- --run src/lib/importer` from the web app. Keep the [tariff versioning rules](../../../../../DesignDecisions.md#2-append-only-tariff-versioning) when changing either import path.

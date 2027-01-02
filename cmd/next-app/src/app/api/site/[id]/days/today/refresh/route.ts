@@ -1,4 +1,4 @@
-import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
+import * as refreshStore from '@/lib/import-lease';
 import { Temporal } from '@js-temporal/polyfill';
 import type { NextResponse } from 'next/server';
 import { dayResponse } from '../../day-response';
@@ -130,7 +130,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ id: str
 
             if (checkOnly) {
                 // Read the lease before history, so a finished import's commit is visible.
-                const followed = await new SiteRefreshRepo().getImportStatus(siteId);
+                const followed = await refreshStore.getImportStatus(siteId);
                 [versions, history] = await readMetadata(now);
                 latestBefore = latestTodaySample(history.latest, siteMidnight);
                 const isStale = !latestBefore || +now - +latestBefore > MOBILE_ENERGY_STALE_AFTER_MS;

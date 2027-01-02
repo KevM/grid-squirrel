@@ -18,7 +18,7 @@ vi.mock('../energy-repo', () => ({ EnergyRepo: class {
 vi.mock('../energy-repo-factory', () => ({
     createEnergyRepo: () => ({ getDailyCoverage: mocks.coverage }),
 }));
-vi.mock('../import-lock', () => ({ withImportLock: async <T>(_r: unknown, _o: unknown, callback: () => Promise<T>) => ({ status: 'acquired', value: await callback() }) }));
+vi.mock('../import-lock', () => ({ withImportLock: async <T>(_o: unknown, callback: () => Promise<T>) => ({ status: 'acquired', value: await callback() }) }));
 vi.mock('../db', () => ({ pool: {} }));
 
 import { getSiteMidnight as getSiteMidnightReal } from '../date-utils';

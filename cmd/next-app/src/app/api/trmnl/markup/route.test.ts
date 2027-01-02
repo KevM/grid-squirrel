@@ -57,10 +57,8 @@ vi.mock('@/features/trmnl/server/trmnl-installation-repo', () => ({
     }
 }));
 
-vi.mock('@/lib/site-refresh-repo', () => ({
-    SiteRefreshRepo: class {
-        getLiveRefreshState = mocks.getLiveRefreshState;
-    },
+vi.mock('@/lib/live-refresh-store', () => ({
+    getLiveRefreshState: mocks.getLiveRefreshState,
 }));
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {

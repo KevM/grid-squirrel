@@ -1,4 +1,4 @@
-import { SiteRefreshRepo } from '@/lib/site-refresh-repo';
+import * as refreshStore from '@/lib/import-lease';
 import { getRefreshState, refreshFailure } from './refresh-state';
 import { withIoDeadline, ioSignal, checkIoDeadline } from './io-deadline';
 import { Importer } from './importer';
@@ -74,7 +74,6 @@ async function refreshTodayDataWithinDeadline(siteId: string, options: RefreshTo
 
     // Cached site. The latest stored sample decides the latch
     // and whether yesterday's tail (after the last pre-midnight refresh) is missing.
-    const refreshRepo = new SiteRefreshRepo();
     const site = await new SiteRepo().getSite(siteId);
     if (!site) return { status: 'no-new-rows' };
     const latest = await createEnergyRepo(site.timezone).getLatestEnergyData(siteId);
@@ -89,7 +88,6 @@ async function refreshTodayDataWithinDeadline(siteId: string, options: RefreshTo
     }
 
     const lockResult = await withImportLock<RefreshTodayResult>(
-        refreshRepo,
         {
             siteId,
             lockDurationMs: 60000,
@@ -118,7 +116,7 @@ async function refreshTodayDataWithinDeadline(siteId: string, options: RefreshTo
     );
 
     if (lockResult.status === 'not-acquired') {
-        const status = await refreshRepo.getImportStatus(siteId);
+        const status = await refreshStore.getImportStatus(siteId);
         if (status.isImporting) {
             return { status: 'in-flight' };
         }
